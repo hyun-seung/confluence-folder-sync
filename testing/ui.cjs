@@ -49,7 +49,7 @@ const puppeteer = require("puppeteer-core");
           this.modalEl = make("div", document.body, { cls: "modal" });
           this.contentEl = make("div", this.modalEl);
         }
-        open() { this.onOpen(); }
+        open() { this.selection = window.getSelection(); this.onOpen(); }
         close() { this.onClose(); this.modalEl.remove(); }
       }
       class Setting {

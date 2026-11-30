@@ -175,7 +175,7 @@ class PublicationModal extends ConnectionScopedModal {
     super(plugin);
     this.plugin = plugin;
     this.review = review;
-    this.selection = new Set();
+    this.noteSelection = new Set();
     this.t = (message, values) => plugin.t(message, values);
   }
 
@@ -204,11 +204,11 @@ class PublicationModal extends ConnectionScopedModal {
     const controls = new Setting(contentEl);
     controls.addButton(button => button.setButtonText(t("Select eligible notes")).setDisabled(this.busy)
       .onClick(() => {
-        this.selection = new Set(review.rows.filter(row => ["New", "Changed"].includes(row.status)).map(row => row.path));
+        this.noteSelection = new Set(review.rows.filter(row => ["New", "Changed"].includes(row.status)).map(row => row.path));
         this.render();
       }));
     controls.addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
-      .onClick(() => { this.selection.clear(); this.render(); }));
+      .onClick(() => { this.noteSelection.clear(); this.render(); }));
     controls.addButton(button => button.setButtonText(t("Refresh review")).setDisabled(this.busy).onClick(() => this.refresh()));
     if (this.busy) controls.addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
@@ -219,11 +219,11 @@ class PublicationModal extends ConnectionScopedModal {
       }));
     this.rowsEl = contentEl.createDiv({ cls: "cfs-publication-rows" });
     this.renderRows();
-    new Setting(contentEl).setName(t("Selected notes: {count}", { count: this.selection.size }))
+    new Setting(contentEl).setName(t("Selected notes: {count}", { count: this.noteSelection.size }))
       .addButton(button => {
         this.publishButton = button;
         button.setButtonText(t("Publish selected")).setCta()
-          .setDisabled(this.busy || !this.selection.size || !this.plugin.data.settings.allowPublish)
+          .setDisabled(this.busy || !this.noteSelection.size || !this.plugin.data.settings.allowPublish)
           .onClick(() => this.publish());
       });
   }
@@ -236,10 +236,10 @@ class PublicationModal extends ConnectionScopedModal {
       const description = row.reason ?? (row.renamedFrom ? t("Linked page moved from {path}", { path: row.renamedFrom }) : row.dependencies.length ?
         t("Also required: {paths}", { paths: row.dependencies.join(", ") }) : row.id ? "Confluence " + row.id + " · v" + row.version : "");
       new Setting(rowsEl).setName(t(row.status) + " · " + row.path).setDesc(description)
-        .addToggle(toggle => toggle.setValue(this.selection.has(row.path))
+        .addToggle(toggle => toggle.setValue(this.noteSelection.has(row.path))
           .setDisabled(this.busy || !["New", "Changed"].includes(row.status)).onChange(enabled => {
-            if (enabled) this.selection.add(row.path);
-            else this.selection.delete(row.path);
+            if (enabled) this.noteSelection.add(row.path);
+            else this.noteSelection.delete(row.path);
             this.render();
           }));
     }
@@ -251,7 +251,7 @@ class PublicationModal extends ConnectionScopedModal {
     try {
       this.checkConnection();
       this.review = await this.plugin.preparePublication();
-      this.selection.clear();
+      this.noteSelection.clear();
       this.status = "";
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
@@ -265,7 +265,7 @@ class PublicationModal extends ConnectionScopedModal {
     if (this.busy || !this.opened) return;
     this.busy = true;
     this.cancelled = false;
-    const paths = Array.from(this.selection);
+    const paths = Array.from(this.noteSelection);
     this.render();
     try {
       this.checkConnection();
@@ -294,7 +294,7 @@ class PublicationModal extends ConnectionScopedModal {
         }));
       this.status = this.t("Published {count} selected notes.", { count: updated });
       this.review = await this.plugin.preparePublication();
-      this.selection.clear();
+      this.noteSelection.clear();
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {

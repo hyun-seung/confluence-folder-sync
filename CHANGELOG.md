@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.4
+
+- Avoid a collision with Obsidian 1.15 modal selection state that interrupted publication rendering and could affect text-review closure.
+- Keep note and change selections separate from the host's editor selection snapshot. Add real-modal lifecycle and checkbox checks.
+- Obsidian 1.15에서 발행 목록과 실행 버튼이 표시되지 않는 호환성 오류를 수정했습니다.
+
 ## 0.12.3
 
 - Decode named HTML entities once when importing, preserving literal entity examples and code blocks.

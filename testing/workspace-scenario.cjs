@@ -66,6 +66,19 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   await app.vault.process(file, text => text + "\n\nLocal edit\n");
   const changed = await lib.publicationReview(app, client, profile, await lib.preparedNotes(app, config), await client.catalog());
   check(changed.rows.find(row => row.id === "303")?.status === "Changed", "Local edit was not detected");
+  const publicationPanel = new lib.PublicationModal(uiPlugin, changed);
+  publicationPanel.open();
+  const nativeSelection = publicationPanel.selection;
+  const selectedRow = [...publicationPanel.contentEl.querySelectorAll('.setting-item')].find(row => row.textContent.includes(child.path));
+  check(publicationPanel.contentEl.querySelectorAll('.setting-item').length >= changed.rows.length + 3, 'Publication modal did not finish rendering its rows and footer');
+  const selectedToggle = selectedRow?.querySelector('input[type=checkbox], .checkbox-container');
+  check(selectedToggle, 'Publication row has no selection control');
+  selectedToggle.click();
+  check(publicationPanel.noteSelection.has(child.path) && publicationPanel.selection === nativeSelection, 'Publication selection replaced the host modal snapshot');
+  const selectedButton = [...publicationPanel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Publish selected'));
+  check(selectedButton && !selectedButton.disabled, 'Selected publication action was not rendered or enabled');
+  publicationPanel.close();
+
   await lib.publishSelection(app, client, profile, save, changed, [file.path]);
   check(writes === 1 && records.get("303").body.storage.value.includes("Local edit") && records.get("303").parentId === "301", "Edited working copy did not PUT the same page under its original parent");
   check(!records.get("303").body.storage.value.includes("confluence-sync-import"), "Local import ticket leaked into publication");

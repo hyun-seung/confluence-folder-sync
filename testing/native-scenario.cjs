@@ -3,7 +3,7 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
-  const lib = new Function("require", "module", source + "\nreturn { mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+  const lib = new Function("require", "module", source + "\nreturn { PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name !== "obsidian") throw new Error("Unexpected dependency"); return api; }, { exports: {} });
   let plugin = app.plugins.plugins["confluence-folder-sync"];
   check(plugin instanceof api.Plugin, "Production plugin did not load as a real Obsidian Plugin");
@@ -84,6 +84,10 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     check([...dashboard.contentEl.querySelectorAll("button")].some(button => button.textContent === plugin.t("Load pages")), "Localized native controls missing");
     await dashboard.loadPages();
     check(dashboard.pages.length === 2, "Native dashboard page list failed");
+    const hostSelection = dashboard.selection;
+    dashboard.pageId = '201';
+    await dashboard.loadReview();
+    check(dashboard.review?.hunks.length === 1 && dashboard.selection === hostSelection, 'Local review overwrote the native modal selection snapshot');
     dashboard.close();
     const review = await lib.prepareLocalReview(app, client, profile, catalog.get("201"));
     check(review.hunks.length === 1 && review.hunks[0].at !== null, "Native local review mismatch");

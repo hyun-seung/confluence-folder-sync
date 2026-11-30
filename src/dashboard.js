@@ -123,10 +123,10 @@ class SyncDashboard extends ConnectionScopedModal {
         new Setting(contentEl).setName(label).setDesc(hunk.at === null ?
           t("The local context is missing or ambiguous.") : t("Local line {number}", { number: hunk.at + 1 }))
           .addToggle(toggle => toggle.setDisabled(this.busy || hunk.at === null)
-            .setValue(this.selection.has(index)).onChange(enabled => {
-              if (enabled) this.selection.add(index);
-              else this.selection.delete(index);
-              this.applyButton?.setDisabled(this.selection.size === 0);
+            .setValue(this.changeSelection.has(index)).onChange(enabled => {
+              if (enabled) this.changeSelection.add(index);
+              else this.changeSelection.delete(index);
+              this.applyButton?.setDisabled(this.changeSelection.size === 0);
             }));
         this.renderDiff(contentEl, [
           ...hunk.remove.map(line => "-" + line), ...hunk.insert.map(line => "+" + line),
@@ -134,7 +134,7 @@ class SyncDashboard extends ConnectionScopedModal {
       }
       new Setting(contentEl).addButton(component => {
         this.applyButton = component;
-        button("Apply selected changes", () => this.applyReview(), !this.selection.size)(component);
+        button("Apply selected changes", () => this.applyReview(), !this.changeSelection.size)(component);
       });
     }
     if (this.backup) {
@@ -245,7 +245,7 @@ class SyncDashboard extends ConnectionScopedModal {
       this.review = null;
       this.backup = null;
       this.review = await prepareLocalReview(this.app, client, profile, page);
-      this.selection = new Set();
+      this.changeSelection = new Set();
       const total = this.review.hunks.length;
       const available = this.review.hunks.filter(hunk => hunk.at !== null).length;
       this.status = total ? this.t("{available} of {total} changes match the local note.", { available, total }) :
@@ -264,7 +264,7 @@ class SyncDashboard extends ConnectionScopedModal {
 
   applyReview() {
     const review = this.review;
-    const selection = Array.from(this.selection);
+    const selection = Array.from(this.changeSelection);
     return this.selected("Checking the selected changes…", async (client, page, profile) => {
       if (!this.opened) return;
       const approved = await this.plugin.confirm(this.t("Apply selected changes"),
@@ -277,7 +277,7 @@ class SyncDashboard extends ConnectionScopedModal {
       const result = await applyLocalReview(this.app, client, profile, page, review, selection,
         receipt => this.plugin.recordBackup(receipt));
       this.review = null;
-      this.selection = new Set();
+      this.changeSelection = new Set();
       this.backup = result.backup;
       this.status = this.t("{count} changes applied to the local note.", { count: result.count });
     });
