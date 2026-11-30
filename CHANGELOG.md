@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.5
+
+- Identify attachment uploads as the desktop app so Confluence's browser XSRF checks do not reject authenticated file uploads.
+- Restore native Mermaid from Cloud storage containing `ri:version-at-save`, retaining images with unknown or independently edited versions.
+- Keep the generated output hash separate from the confirmed server-stored body hash. Confirm the exact published version before saving a baseline, including interrupted-publication recovery.
+- 실제 Confluence 저장 형식과 첨부 업로드 호환성을 보완했습니다. 저장 직후 반복 발행·허위 변경 표시를 막고, Mermaid를 접힌 영역 없이 복원합니다.
+
 ## 0.12.4
 
 - Avoid a collision with Obsidian 1.15 modal selection state that interrupted publication rendering and could affect text-review closure.

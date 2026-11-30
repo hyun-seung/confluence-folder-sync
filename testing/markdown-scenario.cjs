@@ -67,6 +67,18 @@ module.exports = async function markdownScenario(lib) {
   const imageRecords = [{ id: '900', title: png.name, version: 1, size: png.data.byteLength, comment: png.hash }];
   const native = await lib.fromStorage(diagramStorage, 'https://example.test/page', new Map(), true, imageRecords);
   check(!native.includes('[Mermaid diagram]') && !native.includes('[!note]') && native.startsWith('```mermaid'), "Verified generated PNG was not replaced by native Mermaid");
+  const cloudStorage = diagramStorage.replaceAll('<ac:structured-macro ', '<ac:structured-macro ac:schema-version="1" ac:macro-id="synthetic-cloud-id" ')
+    .replace('ri:filename="' + png.name + '"', 'ri:filename="' + png.name + '" ri:version-at-save="1"');
+  const cloudNative = await lib.fromStorage(cloudStorage, 'https://example.test/page', new Map(), true, imageRecords);
+  check(cloudNative.startsWith('```mermaid') && !cloudNative.includes('[Mermaid diagram]') && !cloudNative.includes('[!note]'), 'Cloud attachment version metadata kept the native source collapsed');
+  const otherVersion = await lib.fromStorage(cloudStorage.replace('ri:version-at-save="1"', 'ri:version-at-save="2"'), 'https://example.test/page', new Map(), true, imageRecords);
+  check(otherVersion.includes('[Mermaid diagram]') && otherVersion.includes('```mermaid') && !otherVersion.includes('[!note]'), 'An explicitly different saved image version was discarded');
+  for (const value of ['0','01','1x','9007199254740992']) {
+    const malformed = await lib.fromStorage(cloudStorage.replace('ri:version-at-save="1"', 'ri:version-at-save="' + value + '"'), 'https://example.test/page', new Map(), true, imageRecords);
+    check(malformed.includes('[Mermaid diagram]') && malformed.includes('[!note]'), 'Malformed saved version was treated as a verified derivative');
+  }
+  const unrelated = await lib.fromStorage(cloudStorage.replace('ri:version-at-save="1"', 'ri:version-at-save="1" ri:content-id="99999"'), 'https://example.test/page', new Map(), true, imageRecords);
+  check(unrelated.includes('[Mermaid diagram]') && unrelated.includes('[!note]'), 'Another-page attachment reference was treated as the generated local PNG');
   const againUnits = lib.markdownLines(native + '\nEdited paragraph');
   for (const token of againUnits) if (token.type === 'fence' && token.info === 'mermaid') token.cfsDiagram = png;
   const republished = lib.toStorage(againUnits, linkFor);

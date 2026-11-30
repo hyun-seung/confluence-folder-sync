@@ -77,7 +77,7 @@ async function publicationReview(app, client, profile, tree, catalog) {
       row.status = !page ? "New" : entry.creating || entry.pending ||
         page.title !== note.title || String(page.parentId) !== parent?.id ? "Changed" :
         preservePublishedBody(entry, note) ||
-        row.outputHash === entry.bodyHash ? "Unchanged" : "Changed";
+        row.outputHash === (entry.outputHash ?? entry.bodyHash) ? "Unchanged" : "Changed";
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = "Conflict";

@@ -24,7 +24,8 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
     update: async (item, body, message, destination) => {
       writes++;
       const current = records.get(item.id);
-      current.body.storage.value = body;
+      current.body.storage.value = body.replace(/<ac:structured-macro\b[^>]*>/g, tag => tag.includes('ac:schema-version=') ? tag :
+        tag.replace(/>$/, ' ac:schema-version="1" ac:macro-id="synthetic-cloud-id">'));
       current.version = { number: current.version.number + 1, message };
       if (destination) { current.title = destination.title; current.parentId = destination.parent; }
       return structuredClone(current);
@@ -82,6 +83,7 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   await lib.publishSelection(app, client, profile, save, changed, [file.path]);
   check(writes === 1 && records.get("303").body.storage.value.includes("Local edit") && records.get("303").parentId === "301", "Edited working copy did not PUT the same page under its original parent");
   check(!records.get("303").body.storage.value.includes("confluence-sync-import"), "Local import ticket leaked into publication");
+  const locallyPublished = await app.vault.read(file);
   records.get("303").version.number++;
   records.get("303").body.storage.value = "<p>Remote only edit</p>";
   const incoming = await lib.reviewWorkingFolder(app, client, profile);
@@ -89,6 +91,10 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   let backups = 0;
   await lib.applyWorkingFolder(app, client, profile, save, incoming, ["303"], () => { backups++; });
   check(backups === 1 && (await app.vault.read(file)).includes("Remote only edit"), "Remote edit did not update the same file after backup");
+  check(profile.pages['file:' + file.path].outputHash === undefined, 'Incoming text retained the output baseline from an older publication');
+  await app.vault.process(file, () => locallyPublished);
+  const restoredLocal = await lib.publicationReview(app, client, profile, await lib.preparedNotes(app, config), await client.catalog());
+  check(restoredLocal.rows.find(row => row.id === '303')?.status === 'Changed', 'Restoring an older local text was incorrectly treated as unchanged after a remote pull');
   await app.vault.process(file, text => text + "\nLocal conflict");
   records.get("303").version.number++;
   records.get("303").body.storage.value = "<p>Remote conflict</p>";
@@ -160,7 +166,8 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   lib.mermaidRenderers.set(app, { render: async () => asset });
   const diagramTokens = lib.markdownLines('```mermaid\n' + diagram + '\n```');
   diagramTokens[0].cfsDiagram = asset;
-  const diagramBody = lib.toStorage(diagramTokens, ({ label }) => label) + '<p>Symbol &middot; body</p>';
+  const diagramBody = lib.toStorage(diagramTokens, ({ label }) => label)
+    .replace('ri:filename="' + asset.name + '"', 'ri:filename="' + asset.name + '" ri:version-at-save="1"') + '<p>Symbol &middot; body</p>';
   records.set('311', page('311', 'Working native diagram', '100'));
   records.get('311').body.storage.value = diagramBody;
   const diagramPlan = await lib.reviewWorkingFolder(app, client, profile);

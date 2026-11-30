@@ -195,6 +195,17 @@ function validateVersion(remote, entry) {
   throw new SyncError("Confluence page has an independent edit: {title}. Run Preview Confluence changes.", { title: remote.title });
 }
 
+async function confirmedPublicationHash(client, id, version, message, parent, title) {
+  const stored = await client.page(id, version, true);
+  confirmParent("page", stored, { id }, parent, title, client.spaceId);
+  if (stored.version.number !== version || stored.version.message !== message) {
+    throw new Error("Confluence did not confirm the expected update.");
+  }
+  const body = stored.body?.storage?.value;
+  if (typeof body !== "string") throw new Error("Confluence did not return the page's storage body.");
+  return digest(body);
+}
+
 function placeholder(entry) {
   return "<p>Confluence Folder Sync pending " + entry.ticket + "</p>";
 }
@@ -349,19 +360,24 @@ class Publisher {
         recovery ? entry.pending.title ?? note.title : entry.renamedFrom ? entry.title : note.title, this.client.spaceId);
       if (validateVersion(page, entry)) {
         const recoveredInput = entry.pending.preserveMigrated ? entry.pending.inputHash : null;
+        await control.check?.(note);
+        const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, page.version.number,
+          entry.pending.message, entry.pending.parent ?? parent, entry.pending.title ?? note.title);
         const recoveredFiles = await this.client.attachments(entry.id);
         const inventory = attachmentInventory(recoveredFiles);
         const imageRecords = conversionImageRecords(recoveredFiles);
         const managed = new Set([...publicationAssets(note).map(asset => asset.name), ...Object.keys(entry.uploadIntents ?? {})]);
         const merged = new Map((entry.remoteAttachments ?? []).map(asset => [asset.id, asset]));
         for (const asset of inventory) if (managed.has(asset.title)) merged.set(asset.id, asset);
+        await control.check?.(note);
         entry.inputHash = entry.pending.inputHash;
         entry.formatRevision = entry.pending.formatRevision ?? 0;
         entry.importImages = imageRecords;
         entry.remoteAttachments = entry.remoteAttachments ? Array.from(merged.values()) : inventory;
         delete entry.uploadIntents;
         entry.version = page.version.number;
-        entry.bodyHash = entry.pending.bodyHash;
+        entry.bodyHash = storedBodyHash;
+        entry.outputHash = entry.pending.bodyHash;
         entry.sourceHash = entry.pending.sourceHash;
         entry.title = entry.pending.title ?? note.title;
         entry.parent = entry.pending.parent ?? parent;
@@ -378,7 +394,7 @@ class Publisher {
       const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page) :
         resolvedStorage(note, this.app, this.client, ids);
       const bodyHash = await digest(body);
-      if (bodyHash === entry.bodyHash && !relocation) {
+      if (bodyHash === (entry.outputHash ?? entry.bodyHash) && !relocation) {
         const unfinished = Boolean(entry.pending || entry.uploadIntents);
         if (unfinished) {
           const files = await this.client.attachments(entry.id);
@@ -435,11 +451,15 @@ class Publisher {
           (relocation && (result.title !== note.title || String(result.parentId) !== parent))) {
         throw new Error("Confluence did not confirm the expected update.");
       }
+      await control.check?.(note);
+      const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, result.version.number,
+        message, parent, note.title);
       const updateInventory = !entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length;
       const recordImages = entry.workingCopy || note.diagrams?.size || entry.importImages;
       const finalFiles = updateInventory || recordImages ? await this.client.attachments(entry.id) : [];
       const inventory = attachmentInventory(finalFiles);
       const imageRecords = recordImages ? conversionImageRecords(finalFiles) : null;
+      await control.check?.(note);
       if (updateInventory) {
         if (!entry.remoteAttachments) {
           entry.remoteAttachments = inventory;
@@ -452,7 +472,8 @@ class Publisher {
       }
       entry.version = result.version.number;
       if (imageRecords) entry.importImages = imageRecords;
-      entry.bodyHash = bodyHash;
+      entry.bodyHash = storedBodyHash;
+      entry.outputHash = bodyHash;
       if (!preserveMigrated) entry.formatRevision = MARKDOWN_FORMAT_REVISION;
       entry.sourceHash = note.sourceHash;
       delete entry.uploadIntents;

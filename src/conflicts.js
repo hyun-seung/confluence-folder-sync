@@ -59,6 +59,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   const priorEntry = structuredClone(entry);
   entry.version = review.version;
   entry.bodyHash = review.bodyHash;
+  delete entry.outputHash;
   entry.sourceHash = await digest(review.remote);
   entry.remoteAttachments = review.inventory;
   if (review.imageRecords) entry.importImages = review.imageRecords;

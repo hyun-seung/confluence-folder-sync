@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const lib = new Function('require', 'module', readFileSync(join(__dirname, '../main.js'), 'utf8') +
-  '\nreturn { LocalMermaid, automaticCandidates, prepareMappingChange, applyMappingChange, publicationTarget, validatedConfig, markdownLines, toStorage, checkMermaidSource, MERMAID_ERROR, mermaidRenderers, digest, Publisher, publicationReview, preparedNotes, publishSelection, ConfluenceFolderSync, checkPublicationInput };')(
+  '\nreturn { ConfluenceCloud, LocalMermaid, automaticCandidates, prepareMappingChange, applyMappingChange, publicationTarget, validatedConfig, markdownLines, toStorage, checkMermaidSource, MERMAID_ERROR, mermaidRenderers, digest, Publisher, publicationReview, preparedNotes, publishSelection, ConfluenceFolderSync, checkPublicationInput };')(
   () => ({ Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class {} }), { exports: {} });
 const { selectionFixture } = require('./fixtures.cjs');
 async function diagramFixture() {
@@ -16,6 +16,140 @@ async function diagramFixture() {
   const asset = { data, hash, name: 'cfs-' + hash.slice(0,24) + '-mermaid.png' };
   lib.mermaidRenderers.set(fixture.app, { render: async () => asset });
   return { ...fixture, asset };
+}
+function canonicalStorageFixture(f = selectionFixture(lib)) {
+  const update = f.remote.update;
+  f.requestedBodies = [];
+  f.remote.update = async (page, body, message, destination) => {
+    f.requestedBodies.push(body);
+    const stored = body.replace(/<ac:structured-macro\b[^>]*>/g, tag => tag.includes('ac:schema-version=') ? tag :
+      tag.replace(/>$/, ' ac:schema-version="1" ac:macro-id="synthetic-cloud-id">'));
+    return update(page, stored, message, destination);
+  };
+  return f;
+}
+test('attachment uploads identify the desktop app and retain the authenticated gateway and POST policy', async () => {
+  const calls = [];
+  const client = new lib.ConfluenceCloud(lib.validatedConfig({folderUrl:'https://example.atlassian.net/wiki/spaces/DOC/folder/100', source:'Docs', inbox:'Incoming', email:'fixture@example.com', secretId:'fixture', allowPublish:true}), 'synthetic-token', async request => {
+    calls.push(request);
+    return {status:403, json:{message:'synthetic rejection'}};
+  });
+  client.gateway = 'https://api.atlassian.com/ex/confluence/12345678-1234-1234-1234-123456789012';
+  await assert.rejects(client.upload('401', {name:'fixture.png', hash:'1'.repeat(64), data:new Uint8Array([1,2,3]).buffer}));
+  assert.equal(calls.length, 1, 'POST must not be retried automatically');
+  assert.equal(calls[0].headers['User-Agent'], 'ConfluenceFolderSync');
+  assert.equal(calls[0].headers['X-Atlassian-Token'], 'no-check');
+  assert.match(calls[0].headers.Authorization, /^Basic /);
+  assert.equal(new URL(calls[0].url).hostname, 'api.atlassian.com');
+  assert.equal(calls[0].method, 'POST');
+});
+test('server canonicalization has separate remote and generated baselines without repeated PUTs', async () => {
+  const f = canonicalStorageFixture(); f.files.splice(1);
+  await f.publish(await f.review(), ['Docs/One.md']);
+  const entry = f.profile.pages['file:Docs/One.md'];
+  const page = f.remote.records.get(entry.id);
+  assert.equal(entry.bodyHash, await lib.digest(page.body.storage.value));
+  assert.equal(entry.outputHash, await lib.digest(f.requestedBodies.at(-1)));
+  assert.notEqual(entry.bodyHash, entry.outputHash);
+  const before = f.remote.stats.updates;
+  assert.equal((await f.review()).rows[0].status, 'Unchanged');
+  await new lib.Publisher(f.remote, f.app, f.profile, async () => {}).publish(await lib.preparedNotes(f.app, f.config), await f.remote.catalog());
+  assert.equal(f.remote.stats.updates, before);
+  f.bodies.set('Docs/One.md', '# One\nEdited after canonical storage');
+  await f.publish(await f.review(), ['Docs/One.md']);
+  assert.equal(f.remote.stats.updates, before + 1);
+  assert.equal(entry.bodyHash, await lib.digest(page.body.storage.value));
+  assert.equal((await f.review()).rows[0].status, 'Unchanged');
+});
+test('a linked page ID changing is detected even when the source and input hashes are unchanged', async () => {
+  const f = canonicalStorageFixture(); f.files.splice(2);
+  f.bodies.set('Docs/One.md', '# One\n[[Two]]');
+  await f.publish(await f.review(), ['Docs/One.md','Docs/Two.md']);
+  const one = f.profile.pages['file:Docs/One.md'];
+  const two = f.profile.pages['file:Docs/Two.md'];
+  const oldInput = one.inputHash;
+  const replacement = await f.remote.create('page', 'Two', '100', f.remote.records.get(two.id).body.storage.value);
+  Object.assign(two, {id:replacement.id, version:replacement.version.number});
+  const plan = await f.review();
+  assert.equal(plan.rows.find(row => row.id === one.id).status, 'Changed');
+  assert.equal(one.inputHash, oldInput);
+  const before = f.remote.stats.updates;
+  await f.publish(plan, ['Docs/One.md']);
+  assert.equal(f.remote.stats.updates, before + 1);
+  assert.ok(f.remote.records.get(one.id).body.storage.value.includes('pageId='+replacement.id));
+});
+test('repeated confirmed-body read failures recover canonical storage with exactly one PUT', async () => {
+  const f = canonicalStorageFixture(); f.files.splice(1);
+  const page = f.remote.page;
+  let failures = 2;
+  f.remote.page = async (id, version, readBody) => {
+    if (version !== undefined && readBody && failures-- > 0) throw new Error('Synthetic confirmed body read failure');
+    return page(id);
+  };
+  await assert.rejects(f.publish(await f.review(), ['Docs/One.md']), /confirmed body read failure/);
+  const entry = f.profile.pages['file:Docs/One.md'];
+  assert.equal(entry.version, 1);
+  assert.ok(entry.pending);
+  await assert.rejects(f.publish(await f.review(), ['Docs/One.md']), /confirmed body read failure/);
+  assert.equal(entry.version, 1);
+  assert.ok(entry.pending);
+  await f.publish(await f.review(), ['Docs/One.md']);
+  assert.equal(f.remote.stats.updates, 1);
+  assert.equal(entry.pending, undefined);
+  assert.equal(entry.bodyHash, await lib.digest(f.remote.records.get(entry.id).body.storage.value));
+  assert.notEqual(entry.outputHash, entry.bodyHash);
+  assert.equal((await f.review()).rows[0].status, 'Unchanged');
+});
+test('cancellation after confirmed storage read preserves the old baseline and pending request', async () => {
+  const f = canonicalStorageFixture(); f.files.splice(1);
+  const page = f.remote.page;
+  let confirmed = false;
+  f.remote.page = async (id, version, readBody) => {
+    const result = await page(id);
+    if (version !== undefined && readBody) confirmed = true;
+    return result;
+  };
+  const tree = await lib.preparedNotes(f.app, f.config);
+  await assert.rejects(new lib.Publisher(f.remote, f.app, f.profile, async () => {}).publish(tree, await f.remote.catalog(), {
+    check: () => { if (confirmed) throw new Error('Synthetic cancellation after confirmation'); },
+  }), /Synthetic cancellation/);
+  const entry = f.profile.pages['file:Docs/One.md'];
+  assert.equal(entry.version, 1);
+  assert.equal(entry.bodyHash, undefined);
+  assert.equal(entry.outputHash, undefined);
+  assert.ok(entry.pending);
+  assert.equal(f.remote.stats.updates, 1);
+});
+for (const mismatch of ['id','version','message','title','parent','space','status','body']) {
+  test('an invalid confirmed '+mismatch+' retains the pending baseline and does not repeat the PUT', async () => {
+    const f = canonicalStorageFixture(); f.files.splice(1);
+    const originalPage = f.remote.page;
+    let invalid = true;
+    f.remote.page = async (id, version, readBody) => {
+      const page = await originalPage(id);
+      if (version !== undefined && readBody && invalid) {
+        if (mismatch === 'id') page.id = '99999';
+        if (mismatch === 'version') page.version.number++;
+        if (mismatch === 'message') page.version.message = 'independent request';
+        if (mismatch === 'title') page.title = 'Other title';
+        if (mismatch === 'parent') page.parentId = '99999';
+        if (mismatch === 'space') page.spaceId = '99999';
+        if (mismatch === 'status') page.status = 'historical';
+        if (mismatch === 'body') delete page.body;
+      }
+      return page;
+    };
+    await assert.rejects(f.publish(await f.review(), ['Docs/One.md']));
+    const entry = f.profile.pages['file:Docs/One.md'];
+    assert.equal(entry.version, 1);
+    assert.ok(entry.pending);
+    assert.equal(entry.bodyHash, undefined);
+    assert.equal(entry.outputHash, undefined);
+    invalid = false;
+    await f.publish(await f.review(), ['Docs/One.md']);
+    assert.equal(f.remote.stats.updates, 1);
+    assert.equal(entry.pending, undefined);
+  });
 }
 test('a formatter upgrade preserves an unchanged 0.8 page in both review and writer', async () => {
   const f = selectionFixture(lib);

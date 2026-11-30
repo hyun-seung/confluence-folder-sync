@@ -362,7 +362,8 @@ class ConfluenceCloud {
     ];
     const body = await new Blob(segments).arrayBuffer();
     await this.call("POST", REST + `/content/${numericId(id)}/child/attachment`, {
-      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}`, "X-Atlassian-Token": "nocheck" },
+      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}`, "X-Atlassian-Token": "no-check",
+        "User-Agent": "ConfluenceFolderSync" },
       body,
     });
   }

@@ -836,6 +836,47 @@ test("completed lost-response updates reconcile only own version, body and verif
   assert.deepEqual(f.remote.stats, stats);
 });
 
+test("completed recovery records normalized server storage separately from the requested output", async () => {
+  const f = managementFixture();
+  await f.publish(await f.review(), ["Docs/One.md"]);
+  const entry = f.profile.pages["file:Docs/One.md"];
+  const page = f.remote.records.get(entry.id);
+  const requested = '<p>Canonical recovery</p>';
+  const stored = requested + '<!-- server normalization -->';
+  entry.pending = { bodyHash: await lib.digest(requested), sourceHash: "prior-input", inputHash: "prior-input-hash",
+    message: "own-canonical-request", title: "One", parent: "100" };
+  page.version = { number: entry.version + 1, message: entry.pending.message };
+  page.body.storage.value = stored;
+  const request = { action: "recover", path: "Docs/One.md" };
+  const plan = await f.prepare(request);
+  const before = { ...f.remote.stats };
+  await f.apply(plan);
+  const recovered = f.data.profiles[f.target].pages["file:Docs/One.md"];
+  assert.equal(recovered.bodyHash, await lib.digest(stored));
+  assert.equal(recovered.outputHash, await lib.digest(requested));
+  assert.notEqual(recovered.bodyHash, recovered.outputHash);
+  assert.equal(recovered.pending, undefined);
+  assert.deepEqual(f.remote.stats, before);
+});
+
+test("completed recovery rejects image-proof-only changes after management preview", async () => {
+  const f = managementFixture();
+  await f.publish(await f.review(), ["Docs/One.md"]);
+  const entry = f.profile.pages["file:Docs/One.md"];
+  const page = f.remote.records.get(entry.id);
+  const file = { id: 'att900', title: 'fixture.png', fileSize: 1, version: {number:1}, comment:'1'.repeat(64) };
+  const attachments = f.remote.attachments;
+  f.remote.attachments = async id => id === entry.id ? [structuredClone(file)] : attachments(id);
+  entry.remoteAttachments = lib.attachmentInventory([file]);
+  entry.pending = {bodyHash:await lib.digest('<p>Requested</p>'),sourceHash:'prior',inputHash:'prior',message:'own-proof-request',title:'One',parent:'100'};
+  page.version = {number:entry.version+1,message:entry.pending.message};
+  page.body.storage.value = '<p>Requested</p><!-- normalized -->';
+  const plan = await f.prepare({action:'recover',path:'Docs/One.md'});
+  file.comment = '2'.repeat(64);
+  await assert.rejects(f.apply(plan), /changed|review/i);
+  assert.ok(f.data.profiles[f.target].pages['file:Docs/One.md'].pending);
+});
+
 test("source root migration moves ownership with unchanged IDs and verified content and retains prior metadata", async () => {
   const f = managementFixture();
   await f.publish(await f.review(), f.files.map(file => file.path));

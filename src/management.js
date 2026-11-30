@@ -76,7 +76,7 @@ async function prepareMappingChange(app, client, data, request) {
     const files = await client.attachments(id);
     const bodyHash = await digest(body);
     remotes.push({ id, title: page.title, parent: String(page.parentId), version: page.version.number,
-      message: page.version.message ?? "", bodyHash, inventory: attachmentInventory(files) });
+      message: page.version.message ?? "", bodyHash, inventory: attachmentInventory(files), imageRecords: conversionImageRecords(files) });
     return { page, body, bodyHash, files, inventory: attachmentInventory(files) };
   };
   const folderAt = async path => {
@@ -166,7 +166,7 @@ async function prepareMappingChange(app, client, data, request) {
       const remote = await pageAt(entry.id);
       const pending = entry.pending;
       const completed = pending && remote.page.version.number === entry.version + 1 &&
-        remote.page.version.message === pending.message && remote.bodyHash === pending.bodyHash;
+        remote.page.version.message === pending.message;
       const unchanged = remote.page.version.number === entry.version && remote.bodyHash === entry.bodyHash;
       const title = completed ? pending.title ?? entry.title : entry.title;
       const parent = completed ? pending.parent ?? entry.parent : entry.parent;
@@ -176,7 +176,9 @@ async function prepareMappingChange(app, client, data, request) {
       }
       if (!completed) throw new Error("The page update is not confirmed. Resume it through Review publication; no marker was cleared.");
       entry.version = remote.page.version.number;
-      entry.bodyHash = pending.bodyHash;
+      entry.bodyHash = remote.bodyHash;
+      entry.outputHash = pending.bodyHash;
+      entry.importImages = conversionImageRecords(remote.files);
       entry.sourceHash = pending.sourceHash;
       entry.inputHash = pending.inputHash;
       entry.formatRevision = pending.formatRevision ?? 0;

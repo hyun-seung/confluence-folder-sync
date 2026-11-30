@@ -4136,7 +4136,8 @@ class ConfluenceCloud {
     ];
     const body = await new Blob(segments).arrayBuffer();
     await this.call("POST", REST + `/content/${numericId(id)}/child/attachment`, {
-      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}`, "X-Atlassian-Token": "nocheck" },
+      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}`, "X-Atlassian-Token": "no-check",
+        "User-Agent": "ConfluenceFolderSync" },
       body,
     });
   }
@@ -4516,7 +4517,7 @@ function storageCode(text, language) {
 }
 
 const MARKDOWN_FORMAT_REVISION = 3;
-const IMPORT_FORMAT_REVISION = 1;
+const IMPORT_FORMAT_REVISION = 2;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 function textMarkup(value) { return xml(value); }
 const markdownParser = new CfsMarkdown.MarkdownIt({ html: false, xhtmlOut: true, breaks: true, linkify: false, typographer: false });
@@ -4690,7 +4691,10 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
     const children = meaningful(node);
     const attachment = children[0];
     if (children.length !== 1 || attachment.namespaceURI !== ri || attachment.localName !== "attachment" || meaningful(attachment).length) return null;
-    if (Array.from(attachment.attributes).some(attribute => attribute.namespaceURI !== ri || attribute.localName !== "filename")) return null;
+    if (Array.from(attachment.attributes).some(attribute => attribute.namespaceURI !== ri ||
+        !["filename", "version-at-save"].includes(attribute.localName))) return null;
+    const savedVersion = attachment.getAttributeNS(ri, "version-at-save");
+    if (savedVersion !== null && (!/^[1-9][0-9]*$/.test(savedVersion) || !Number.isSafeInteger(Number(savedVersion)))) return null;
     return /^cfs-[a-f0-9]{24}-mermaid\.png$/.test(attachment.getAttributeNS(ri, "filename") ?? "") ? node : null;
   };
   const sourceInfo = (node, depth = 0) => {
@@ -4731,6 +4735,7 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
     const matches = imageRecords.filter(record => record.title === filename);
     const record = matches.length === 1 ? matches[0] : null;
     if (binding && filename === "cfs-" + binding[2].slice(0, 24) + "-mermaid.png" &&
+        (!image.firstElementChild.hasAttributeNS(ri, "version-at-save") || image.firstElementChild.getAttributeNS(ri, "version-at-save") === "1") &&
         record?.version === 1 && record.comment === binding[2] && await digest(source.text) === binding[1]) hiddenImages.add(image);
   }
   const contents = node => Array.from(node.childNodes).map(render).join("");
@@ -5099,6 +5104,17 @@ function validateVersion(remote, entry) {
   throw new SyncError("Confluence page has an independent edit: {title}. Run Preview Confluence changes.", { title: remote.title });
 }
 
+async function confirmedPublicationHash(client, id, version, message, parent, title) {
+  const stored = await client.page(id, version, true);
+  confirmParent("page", stored, { id }, parent, title, client.spaceId);
+  if (stored.version.number !== version || stored.version.message !== message) {
+    throw new Error("Confluence did not confirm the expected update.");
+  }
+  const body = stored.body?.storage?.value;
+  if (typeof body !== "string") throw new Error("Confluence did not return the page's storage body.");
+  return digest(body);
+}
+
 function placeholder(entry) {
   return "<p>Confluence Folder Sync pending " + entry.ticket + "</p>";
 }
@@ -5253,19 +5269,24 @@ class Publisher {
         recovery ? entry.pending.title ?? note.title : entry.renamedFrom ? entry.title : note.title, this.client.spaceId);
       if (validateVersion(page, entry)) {
         const recoveredInput = entry.pending.preserveMigrated ? entry.pending.inputHash : null;
+        await control.check?.(note);
+        const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, page.version.number,
+          entry.pending.message, entry.pending.parent ?? parent, entry.pending.title ?? note.title);
         const recoveredFiles = await this.client.attachments(entry.id);
         const inventory = attachmentInventory(recoveredFiles);
         const imageRecords = conversionImageRecords(recoveredFiles);
         const managed = new Set([...publicationAssets(note).map(asset => asset.name), ...Object.keys(entry.uploadIntents ?? {})]);
         const merged = new Map((entry.remoteAttachments ?? []).map(asset => [asset.id, asset]));
         for (const asset of inventory) if (managed.has(asset.title)) merged.set(asset.id, asset);
+        await control.check?.(note);
         entry.inputHash = entry.pending.inputHash;
         entry.formatRevision = entry.pending.formatRevision ?? 0;
         entry.importImages = imageRecords;
         entry.remoteAttachments = entry.remoteAttachments ? Array.from(merged.values()) : inventory;
         delete entry.uploadIntents;
         entry.version = page.version.number;
-        entry.bodyHash = entry.pending.bodyHash;
+        entry.bodyHash = storedBodyHash;
+        entry.outputHash = entry.pending.bodyHash;
         entry.sourceHash = entry.pending.sourceHash;
         entry.title = entry.pending.title ?? note.title;
         entry.parent = entry.pending.parent ?? parent;
@@ -5282,7 +5303,7 @@ class Publisher {
       const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page) :
         resolvedStorage(note, this.app, this.client, ids);
       const bodyHash = await digest(body);
-      if (bodyHash === entry.bodyHash && !relocation) {
+      if (bodyHash === (entry.outputHash ?? entry.bodyHash) && !relocation) {
         const unfinished = Boolean(entry.pending || entry.uploadIntents);
         if (unfinished) {
           const files = await this.client.attachments(entry.id);
@@ -5339,11 +5360,15 @@ class Publisher {
           (relocation && (result.title !== note.title || String(result.parentId) !== parent))) {
         throw new Error("Confluence did not confirm the expected update.");
       }
+      await control.check?.(note);
+      const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, result.version.number,
+        message, parent, note.title);
       const updateInventory = !entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length;
       const recordImages = entry.workingCopy || note.diagrams?.size || entry.importImages;
       const finalFiles = updateInventory || recordImages ? await this.client.attachments(entry.id) : [];
       const inventory = attachmentInventory(finalFiles);
       const imageRecords = recordImages ? conversionImageRecords(finalFiles) : null;
+      await control.check?.(note);
       if (updateInventory) {
         if (!entry.remoteAttachments) {
           entry.remoteAttachments = inventory;
@@ -5356,7 +5381,8 @@ class Publisher {
       }
       entry.version = result.version.number;
       if (imageRecords) entry.importImages = imageRecords;
-      entry.bodyHash = bodyHash;
+      entry.bodyHash = storedBodyHash;
+      entry.outputHash = bodyHash;
       if (!preserveMigrated) entry.formatRevision = MARKDOWN_FORMAT_REVISION;
       entry.sourceHash = note.sourceHash;
       delete entry.uploadIntents;
@@ -5905,7 +5931,7 @@ async function publicationReview(app, client, profile, tree, catalog) {
       row.status = !page ? "New" : entry.creating || entry.pending ||
         page.title !== note.title || String(page.parentId) !== parent?.id ? "Changed" :
         preservePublishedBody(entry, note) ||
-        row.outputHash === entry.bodyHash ? "Unchanged" : "Changed";
+        row.outputHash === (entry.outputHash ?? entry.bodyHash) ? "Unchanged" : "Changed";
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = "Conflict";
@@ -6193,6 +6219,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   const priorEntry = structuredClone(entry);
   entry.version = review.version;
   entry.bodyHash = review.bodyHash;
+  delete entry.outputHash;
   entry.sourceHash = await digest(review.remote);
   entry.remoteAttachments = review.inventory;
   if (review.imageRecords) entry.importImages = review.imageRecords;
@@ -6664,7 +6691,7 @@ async function prepareMappingChange(app, client, data, request) {
     const files = await client.attachments(id);
     const bodyHash = await digest(body);
     remotes.push({ id, title: page.title, parent: String(page.parentId), version: page.version.number,
-      message: page.version.message ?? "", bodyHash, inventory: attachmentInventory(files) });
+      message: page.version.message ?? "", bodyHash, inventory: attachmentInventory(files), imageRecords: conversionImageRecords(files) });
     return { page, body, bodyHash, files, inventory: attachmentInventory(files) };
   };
   const folderAt = async path => {
@@ -6754,7 +6781,7 @@ async function prepareMappingChange(app, client, data, request) {
       const remote = await pageAt(entry.id);
       const pending = entry.pending;
       const completed = pending && remote.page.version.number === entry.version + 1 &&
-        remote.page.version.message === pending.message && remote.bodyHash === pending.bodyHash;
+        remote.page.version.message === pending.message;
       const unchanged = remote.page.version.number === entry.version && remote.bodyHash === entry.bodyHash;
       const title = completed ? pending.title ?? entry.title : entry.title;
       const parent = completed ? pending.parent ?? entry.parent : entry.parent;
@@ -6764,7 +6791,9 @@ async function prepareMappingChange(app, client, data, request) {
       }
       if (!completed) throw new Error("The page update is not confirmed. Resume it through Review publication; no marker was cleared.");
       entry.version = remote.page.version.number;
-      entry.bodyHash = pending.bodyHash;
+      entry.bodyHash = remote.bodyHash;
+      entry.outputHash = pending.bodyHash;
+      entry.importImages = conversionImageRecords(remote.files);
       entry.sourceHash = pending.sourceHash;
       entry.inputHash = pending.inputHash;
       entry.formatRevision = pending.formatRevision ?? 0;

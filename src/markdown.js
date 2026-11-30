@@ -28,7 +28,7 @@ function storageCode(text, language) {
 }
 
 const MARKDOWN_FORMAT_REVISION = 3;
-const IMPORT_FORMAT_REVISION = 1;
+const IMPORT_FORMAT_REVISION = 2;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 function textMarkup(value) { return xml(value); }
 const markdownParser = new CfsMarkdown.MarkdownIt({ html: false, xhtmlOut: true, breaks: true, linkify: false, typographer: false });
@@ -202,7 +202,10 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
     const children = meaningful(node);
     const attachment = children[0];
     if (children.length !== 1 || attachment.namespaceURI !== ri || attachment.localName !== "attachment" || meaningful(attachment).length) return null;
-    if (Array.from(attachment.attributes).some(attribute => attribute.namespaceURI !== ri || attribute.localName !== "filename")) return null;
+    if (Array.from(attachment.attributes).some(attribute => attribute.namespaceURI !== ri ||
+        !["filename", "version-at-save"].includes(attribute.localName))) return null;
+    const savedVersion = attachment.getAttributeNS(ri, "version-at-save");
+    if (savedVersion !== null && (!/^[1-9][0-9]*$/.test(savedVersion) || !Number.isSafeInteger(Number(savedVersion)))) return null;
     return /^cfs-[a-f0-9]{24}-mermaid\.png$/.test(attachment.getAttributeNS(ri, "filename") ?? "") ? node : null;
   };
   const sourceInfo = (node, depth = 0) => {
@@ -243,6 +246,7 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
     const matches = imageRecords.filter(record => record.title === filename);
     const record = matches.length === 1 ? matches[0] : null;
     if (binding && filename === "cfs-" + binding[2].slice(0, 24) + "-mermaid.png" &&
+        (!image.firstElementChild.hasAttributeNS(ri, "version-at-save") || image.firstElementChild.getAttributeNS(ri, "version-at-save") === "1") &&
         record?.version === 1 && record.comment === binding[2] && await digest(source.text) === binding[1]) hiddenImages.add(image);
   }
   const contents = node => Array.from(node.childNodes).map(render).join("");
