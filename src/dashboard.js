@@ -6,7 +6,7 @@ class SyncDashboard extends ConnectionScopedModal {
     this.pages = [];
     this.versions = [];
     this.connectionLabel = activeConnectionName(plugin);
-    this.status = this.t("Load pages to view their Confluence versions.");
+    this.status = "";
   }
 
   onOpen() {
@@ -29,19 +29,19 @@ class SyncDashboard extends ConnectionScopedModal {
       try { this.checkConnection(); return callback(); }
       catch (error) { this.status = localizedError(error, this.plugin.language); if (this.opened) this.render(); }
     };
+    new Setting(contentEl).setName(t("Working folder sync"))
+      .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
+      .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
+        this.close(); new WorkingFolderModal(this.plugin).open();
+      })));
     new Setting(contentEl).setName(t("Saved connections and templates"))
       .addButton(button => button.setButtonText(t("Manage saved connections")).onClick(action(() => {
         this.close(); new ConnectionsModal(this.plugin).open();
       })));
     new Setting(contentEl).setName(t("Connection setup and diagnostics"))
       .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); new SetupModal(this.plugin).open(); })));
-    contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
+    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
-    new Setting(contentEl).setName(t("Working folder sync"))
-      .setDesc(t("Download into the working folder, edit the same notes and review publication."))
-      .addButton(button => button.setButtonText(t("Open working-folder sync")).setDisabled(this.busy).onClick(action(() => {
-        this.close(); new WorkingFolderModal(this.plugin).open();
-      })));
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
     const command = action => () => {
@@ -52,11 +52,15 @@ class SyncDashboard extends ConnectionScopedModal {
       .addButton(button("Preview changes", command("preview")))
       .addButton(button("Import new pages", command("import")))
       .addButton(button("Review publication", command("publish")));
-    new Setting(contentEl).setName(t("Download the full folder"))
-      .setDesc(t("Save every current page as a new snapshot under the import folder."))
+    new Setting(contentEl).setName(t("Backup copies"))
+      .setDesc(t("Copy destination: {path}/Snapshots", { path: this.plugin.data.settings.inbox }))
       .addButton(button("Download snapshot", () => this.saveSnapshot()))
       .addButton(button("Download text-only snapshot", () => this.saveSnapshot(undefined, "text-only")));
-    contentEl.createEl("p", { text: t("If attachment downloads are restricted, choose body and links only. Including attachment files saves images and files locally; body and links only keeps references to the originals.") });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Backup copies do not update working notes or page links.") });
+    renderHelp(contentEl, t, "Attachments and formatting", [
+      "Use working-folder sync to download editable notes. Snapshots keep separate copies; including attachments saves files locally, while body and links only keeps source links.",
+      "If attachment downloads are restricted, use body and links only.",
+    ]);
     new Setting(contentEl).setName(t("Page versions"))
       .addButton(button("Load pages", () => this.loadPages()));
     new Setting(contentEl).setName(t("Activity and backups"))
@@ -84,6 +88,7 @@ class SyncDashboard extends ConnectionScopedModal {
       .addText(input => input.setValue(this.filter ?? "").setPlaceholder(t("Title or folder"))
         .setDisabled(this.busy).onChange(value => this.filterPages(value)));
     new Setting(contentEl).setName(t("Selected page"))
+      .setDesc(t("Copy destination: {path}/Snapshots", { path: this.plugin.data.settings.inbox }))
       .addButton(button("Load versions", () => this.loadVersions(), !this.pageId))
       .addButton(button("Review local application", () => this.loadReview(), !this.pageId))
       .addButton(button("Download latest copy", () => this.saveSnapshot(this.pageId), !this.pageId))

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1
+
+- Shorten setup and settings copy in English and Korean. Keep examples and key warnings visible; fold token steps and folder-path details into optional help.
+- Put working-folder sync first and show its destination. Label snapshot actions as separate backup copies with their own visible destination; do not relocate files or change saved paths.
+- Verify custom emoji working paths and distinct snapshot destinations in shared browser/native fixtures.
+- 연결 화면의 반복 안내를 줄이고 긴 도움말을 접었습니다. 작업 문서와 별도 사본의 버튼·저장 위치를 구분했습니다. 기존 파일과 설정은 이동·변경하지 않습니다.
+
 ## 0.12.0
 
 - Add a working-folder review that downloads selected new Confluence pages into titled Markdown files and binds them to their existing page IDs. Edit and publish the same files; unchanged imports preserve original storage, remote-only updates create backups, and independent edits remain conflicts. Imports store durable ownership tickets and resume verified interrupted creates. No attachment binaries are fetched.

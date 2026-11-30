@@ -8,7 +8,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.12.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.12.0/confluence-folder-sync-0.12.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.12.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.12.1/confluence-folder-sync-0.12.1.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connection setup and diagnostics → Open setup wizard** from the plugin settings or dashboard. The command palette has the same setup command.
 3. Complete the four steps below, run the read-only check, then select **Save connection (read-only)**.
 4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or from the command palette. Use **Review publication** to inspect all source notes. Enable **Enable publish**, select eligible notes, and verify the destination before uploading.
@@ -44,7 +44,14 @@ Import/export validation runs locally without fetching notes, credentials or Con
 
 ## One working folder for download, editing and publication
 
-Open **Working folder sync** from the dashboard or command palette. Choose **Review working-folder changes**, select new remote pages or remote-only changes, and **Download selected into working folder**. This creates `Working folder/01. Overview/Procedure.md` rather than a page folder containing `v2.md`. Edit that same note and use **Review publication** to update its existing Confluence page ID. Publisher mode and explicit publication permission are still required for uploads; read-only mode can download working notes.
+| Goal | Action | Destination |
+| --- | --- | --- |
+| Download editable notes | **Working folder sync → Review downloads** | **Working vault folder** |
+| Keep a separate export | **Backup copy · with files / body and links** | **Backup and snapshot folder / Snapshots** |
+
+Changing the working folder does not move snapshots or change their destination. Set the working folder on each PC and check the path shown above the download buttons.
+
+Open **Working folder sync** from the dashboard or command palette. Choose **Review downloads**, select new remote pages or remote-only changes, and **Download selected**. This creates `Working folder/01. Overview/Procedure.md` rather than a page folder containing `v2.md`. Edit that same note and use **Review publication** to update its existing Confluence page ID. Publisher mode and explicit publication permission are still required for uploads; read-only mode can download working notes.
 
 Working downloads convert the page body to Markdown and keep image/file references as ordinary source links. They read attachment metadata for a verified comparison baseline but do not request attachment binaries. An unchanged working note preserves the original Confluence storage. Editing and publishing converts Markdown, so review rich content and image links before uploading. Table/code conversion has the existing documented limits. A remote-only edit is explicitly reviewed and backs up the local note before updating it. When both sides changed, **Resolve text conflict** opens the existing comparison/resolution flow; it does not silently overwrite either side.
 
@@ -56,7 +63,7 @@ URL and email fields now wrap and grow to display their complete values. Other l
 
 Choose **Download text-only snapshot** in the dashboard to save every page as Markdown, or select a page and use **Download text-only copy**. These explicit actions read page bodies without requesting attachment metadata or binary files. Attached images and file references become ordinary links to their source Confluence page; remote images remain ordinary links. Every note states that attachments were omitted. Tables and code blocks use the existing Markdown conversion, with the same rich-content limitations. The Confluence page API must still be accessible; this mode does not change network policy.
 
-Snapshot copies are saved in a new timestamped subfolder under the support folder's `Snapshots`, using the parent hierarchy and page title as the Markdown filename. Version numbers remain inside each copy rather than becoming its filename. Earlier snapshots are preserved. Existing notes, page links and import/version baselines are retained. This is a fresh export, so repeated downloads create additional copies. **Download snapshot**, **Download latest copy** and **Import new pages** keep their existing attachment downloads; they do not silently fall back to text-only mode.
+Snapshot copies are saved in a new timestamped subfolder under the support folder's `Snapshots`, using the parent hierarchy and page title as the Markdown filename. Version numbers remain inside each copy rather than becoming its filename. Earlier snapshots are preserved. Existing notes, page links and import/version baselines are retained. This is a fresh export, so repeated downloads create additional copies. **Backup copy · with files**, **Selected copy · with files** and **Import new pages** keep their existing attachment downloads; they do not silently fall back to text-only mode.
 
 ## Choosing folders and registering a token
 
@@ -74,7 +81,7 @@ In **Add secret**, **ID** is an alias you choose, such as `confluence-token`. **
 | --- | --- |
 | Publish local edits | **Review publication → select eligible notes → Publish selected**. Choose Publisher mode and enable publishing in settings first; check the destination in the confirmation. |
 | Bring in new remote pages | **Preview changes → Import new pages**. Copies are saved in the separate import folder. |
-| Get a fresh current export | **Download snapshot**, or choose a page and **Download latest copy**. Existing originals and prior copies remain available. |
+| Get a fresh current export | **Backup copy · with files**, or choose a page and **Selected copy · with files**. Existing originals and prior copies remain available. |
 | Apply remote edits to a linked note | Load the page and use **Review local application** for individual matching changes. Use **Resolve text conflict** when you need to choose the full resolution and accept a new remote baseline. |
 | Check or repair links | **Manage connections → Load connections → choose action → Preview mapping change → Apply mapping change**. |
 | Recover a local change | **Open history → Open backup**. Use **Restore backup** only when the current note still matches the recorded result. |
@@ -98,10 +105,10 @@ Migrating from an external publisher requires verifying each page's ID, parent, 
 | **Open setup wizard** | Edit a draft connection, check read access, save explicitly with automation off, or copy redacted diagnostics. |
 | **Preview changes** | Compare remote page and attachment versions with the recorded versions. Flag edits on both sides and attachment additions, changes, and removals even when page versions match. |
 | **Import new pages** | Save previously unlinked pages as Markdown with binary attachments under `Imported pages`. Use this on the first run to record imported versions for later previews. |
-| **Download snapshot** | Save every current page in a fresh subfolder under `Snapshots`. Use this for a one-time export or a fresh copy even if pages are already tracked. |
+| **Backup copy · with files** | Save every current page in a fresh subfolder under `Snapshots`. Use this for a one-time export or a fresh copy even if pages are already tracked. |
 | **Load pages → Load versions → Compare** | Pick a page and two available Confluence versions. Added and removed Markdown lines appear in the dashboard. |
 | **Review local application** | Compare the linked page's last published version with its current Confluence version. Choose individual text changes with a unique matching location, then confirm local application. |
-| **Download latest copy** | Save the selected page's current version under `Snapshots`, including when a copy already exists. |
+| **Selected copy · with files** | Save the selected page's current version under `Snapshots`, including when a copy already exists. |
 | **Review publication** | List new, changed, unchanged and conflicting notes. Select eligible notes and confirm **Publish selected**. Unselected pages and folders are preserved. |
 | **Resolve text conflict** | Compare the previous baseline, local note and Confluence text. Keep local text, use remote text or edit a resolution, then back up and save locally. Review and publish the resolution separately. |
 | **Manage connections** | Inspect linked, unlinked, missing and interrupted items; preview verified reconnection, source-root migration or completed-operation recovery. |
@@ -203,7 +210,7 @@ CI installs the pinned root build dependencies with scripts disabled, runs 163 N
 
 To publish a new version, update `manifest.json`, `package.json`, `package-lock.json`, `versions.json`, `CHANGELOG.md` and installation links, build and commit the result, then push an exact `x.y.z` tag. The release workflow waits for CI, packages only the three runtime assets, both guides, changelog, MIT license and bundled dependency notices, and attests all downloadable assets. It creates a draft, downloads and verifies its bytes, ZIP whitelist, signing workflow, source tag and commit, then publishes. Existing release assets are never replaced; a retry can resume an existing draft bound to the same commit after verifying every existing asset, uploading only missing assets and verifying provenance. A changed tag or mismatched draft is refused. Ordinary CI and pull requests have read-only permissions; only the tag release job can publish and request provenance certificates.
 
-Local packaging checks: `python3 -m unittest discover -s tools -p 'test_*.py' -v`. Build a fresh package with `python3 tools/release.py --tag 0.12.0 --output /tmp/confluence-folder-sync-0.12.0`. Download the standard assets, optional ZIP and checksums from the same release. Verify checksums, then use `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.12.0`; repeat for each other asset. Add `--source-digest <full-tag-commit>` to enforce an exact commit. See [GitHub's provenance documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+Local packaging checks: `python3 -m unittest discover -s tools -p 'test_*.py' -v`. Build a fresh package with `python3 tools/release.py --tag 0.12.1 --output /tmp/confluence-folder-sync-0.12.1`. Download the standard assets, optional ZIP and checksums from the same release. Verify checksums, then use `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.12.1`; repeat for each other asset. Add `--source-digest <full-tag-commit>` to enforce an exact commit. See [GitHub's provenance documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
 Use synthetic notes and test identifiers in public materials. Keep personal configuration, vault content, account tokens, synchronization state, and organizational paths in local storage.
 

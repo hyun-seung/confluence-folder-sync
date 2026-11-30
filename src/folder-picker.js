@@ -45,7 +45,7 @@ class VaultFolderPicker extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Choose or create a vault folder") });
     contentEl.createEl("p", { text: t("Current vault: {name}", { name: this.app.vault.getName?.() || "Vault" }) });
-    contentEl.createEl("p", { text: t("Select a folder in the tree, then use it. To add a folder, select its parent or the vault root and enter a new folder name.") });
+    contentEl.createEl("p", { text: t("Choose a folder, or select a parent to create one inside it.") });
     const paths = visibleVaultFolders(this.app.vault, this.selected);
     if (!paths.includes(this.selected)) this.selected = "";
     const tree = contentEl.createDiv({ cls: "cfs-folder-tree" });
@@ -66,7 +66,7 @@ class VaultFolderPicker extends ConnectionScopedModal {
     contentEl.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
     new Setting(contentEl).setName(t("New folder name")).addText(input => input.setValue(this.name ?? "")
       .setDisabled(this.busy).onChange(value => { this.name = value; }));
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence. Creates one folder inside the selected parent; it does not create notes. Created folders remain if you cancel setup.") });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy)
       .onClick(() => this.create()));
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });

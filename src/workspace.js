@@ -225,8 +225,11 @@ class WorkingFolderModal extends ConnectionScopedModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Working folder sync") });
-    contentEl.createEl("p", { text: t("Download, edit and publish the same notes in {path}. Backups and historical copies use the separate support folder.", { path: this.plugin.data.settings.source }) });
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working downloads keep images and files as source links. No attachment binaries are fetched. Publication after editing converts Markdown; review rich content and image links before uploading.") });
+    contentEl.createEl("p", { text: t("Working folder: {path}", { path: this.plugin.data.settings.source }) });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Attachments stay as source links. Review formatting before publishing edited notes.") });
+    renderHelp(contentEl, t, "Attachments and formatting", [
+      "No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first.",
+    ]);
     new Setting(contentEl)
       .addButton(button => button.setButtonText(t("Review working-folder changes")).setDisabled(this.busy).onClick(() => this.load()))
       .addButton(button => button.setButtonText(t("Review publication")).setDisabled(this.busy).onClick(() => {

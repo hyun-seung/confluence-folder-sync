@@ -188,13 +188,15 @@ const puppeteer = require("puppeteer-core");
       const opened = [];
       const workspace = { getLeavesOfType: () => [], getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
       let confirm = false;
-      const plugin = { language, t: (message, values) => lib.translate(language, message, values), app: { vault, workspace }, data: { settings: { allowPublish: false }, history: [], backups: [] },
+      const plugin = { language, t: (message, values) => lib.translate(language, message, values), app: { vault, workspace }, data: { settings: { ...remote.config, allowPublish: false }, history: [], backups: [] },
         withConnection: async task => task({ client: remote, folder: root, profile }),
         operation: async (_message, task) => task({ client: remote, folder: root, profile }),
         recordBackup: async receipt => plugin.data.backups.push(receipt),
         confirm: async () => confirm, run: async () => {} };
       const panel = new lib.SyncDashboard(plugin);
       panel.open();
+      if (!panel.contentEl.innerText.includes("Docs") || !panel.contentEl.innerText.includes("Incoming/Snapshots")) throw new Error("Download destinations are not visible before choosing an action");
+      window.__cfsDashboardPreview = panel.contentEl.outerHTML;
       const button = label => {
         const el = Array.from(document.querySelectorAll("button")).find(el => el.textContent === plugin.t(label));
         if (!el) throw new Error("Missing button " + label);
@@ -222,7 +224,7 @@ const puppeteer = require("puppeteer-core");
       if (backups.length !== 1 || files.get(backups[0]) !== original) throw new Error("Local backup missing");
       confirm = false;
       await click("Download latest copy");
-      if (!opened[0].endsWith("/One.md") || !opened[0].includes("/Snapshots/")) {
+      if (!opened[0].endsWith("/One.md") || !opened[0].startsWith("Incoming/Snapshots/")) {
         throw new Error("Latest copy not opened under snapshots");
       }
       const fresh = new lib.SyncDashboard(plugin);
@@ -246,6 +248,7 @@ const puppeteer = require("puppeteer-core");
       confirm = true;
       await click("Download text-only snapshot");
       if (opened.length !== 3 || !files.get(opened.at(-1)).includes(plugin.t("{count} text-only copies saved", { count: 2 }))) throw new Error("Text-only button failed with blocked attachments");
+      if (!opened.at(-1).startsWith("Incoming/Snapshots/")) throw new Error("Text-only copy used the working folder or a default location");
       opened.pop();
       const singleTextPanel = new lib.SyncDashboard(plugin);
       singleTextPanel.open();
@@ -476,6 +479,8 @@ const puppeteer = require("puppeteer-core");
       setupPanel.open();
       await setupClick(setupPanel, "Next");
       if (!setupPanel.contentEl.textContent.includes("confluence-token") || !setupPanel.contentEl.querySelector('a[href="https://id.atlassian.com/manage-profile/security/api-tokens"]')) throw new Error("Token ID/secret help missing");
+      const tokenHelp = setupPanel.contentEl.querySelector("details.cfs-help");
+      if (!tokenHelp || tokenHelp.open || !setupPanel.contentEl.innerText.includes("confluence-token")) throw new Error("Token examples should remain visible while detailed instructions are collapsed");
       window.__cfsTokenPreview = setupPanel.contentEl.outerHTML;
       setupField(setupPanel, "Atlassian email", "wizard@example.com");
       await setupClick(setupPanel, "Next");
@@ -608,7 +613,7 @@ const puppeteer = require("puppeteer-core");
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"]]) {
+      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

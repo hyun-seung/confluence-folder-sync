@@ -1,7 +1,7 @@
 module.exports = async function workspaceScenario(lib, plugin) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   const app = plugin.app;
-  const source = "Docs/Workspace-" + plugin.language;
+  const source = "Docs/📁 Workspace-" + plugin.language;
   if (!app.vault.getFolderByPath(source)) await app.vault.createFolder(source);
   const originalSource = await app.vault.read(app.vault.getFileByPath("Docs/One.md"));
   const config = { ...plugin.data.settings, source, inbox: "Working backups", origin: "https://example.atlassian.net",

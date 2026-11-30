@@ -64,10 +64,10 @@ class SyncSettings extends PluginSettingTab {
       .addButton(button => button.setButtonText(t("Manage saved connections"))
         .onClick(action(() => new ConnectionsModal(plugin, () => this.display()).open())));
     new Setting(containerEl).setName(t("Connection setup and diagnostics"))
-      .setDesc(t("Check a draft connection step by step without publishing or changing notes."))
+      .setDesc(t("Set up and test a connection."))
       .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => new SetupModal(plugin, () => this.display()).open())));
     new Setting(containerEl).setName(t("Language"))
-      .setDesc(t("Follow Obsidian or choose the language for this plugin."))
+      .setDesc(t("Choose the plugin language."))
       .addDropdown(dropdown => dropdown.addOption("auto", t("Follow Obsidian"))
         .addOption("en", "English").addOption("ko", "한국어").setValue(settings.language)
         .onChange(async value => {
@@ -86,12 +86,12 @@ class SyncSettings extends PluginSettingTab {
     renderWorkspaceFolders(containerEl, plugin, t, () => plugin.data.settings, configure, false,
       () => assertConnection(plugin, context));
     new Setting(containerEl).setName(t("Mermaid publication"))
-      .setDesc(t("Render diagrams locally as PNG and keep their source. Image mode requires manual review; no external renderer is used."))
+      .setDesc(t("Render PNG locally with source retained. Image mode needs manual review."))
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
         .addOption("image", t("Local image and source")).setValue(settings.mermaidMode)
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
     new Setting(containerEl).setName(t("Confluence access mode"))
-      .setDesc(t("Read-only connections can preview and import. Publisher connections require a separate publish opt-in."))
+      .setDesc(t("Read-only allows downloads. Publishing also requires Enable publish."))
       .addDropdown(dropdown => dropdown.addOption("read-only", t("Read-only in Confluence"))
         .addOption("publisher", t("Publisher")).setValue(settings.connectionMode)
         .onChange(async value => { await configure("connectionMode", value); this.display(); }));

@@ -44,6 +44,13 @@ function vaultFolderLocation(vault, value) {
   return base.replace(/[\\/]+$/, "") + separator + path.replace(/\//g, separator);
 }
 
+function renderHelp(container, t, title, messages) {
+  const details = container.createEl("details", { cls: "cfs-help" });
+  details.createEl("summary", { text: t(title) });
+  for (const message of messages) details.createEl("p", { cls: "cfs-field-hint", text: t(message) });
+  return details;
+}
+
 function renderVaultFolderField(container, plugin, t, key, value, onChange, disabled = false, settings = () => plugin.data.settings, parentCheck = () => {}) {
   const app = plugin.app;
   let current = value;
@@ -52,12 +59,12 @@ function renderVaultFolderField(container, plugin, t, key, value, onChange, disa
   let field;
   let picker;
   const row = new Setting(container).setName(t(source ? "Source vault folder" : "Import vault folder"))
-    .setDesc(t(source ? "Upload notes from this existing folder to Confluence. Downloading copies does not change these notes." :
-      "Save downloaded copies inside this folder, under Snapshots or Imported pages. Choose an existing folder or enter a new name."));
-  container.createEl("p", { cls: "cfs-field-hint", text: t(source ? "Example: 📁 Work/Project — omit the vault name; keep emoji and spaces from the actual folder name." : "Example: 📥 Confluence — downloaded copies are saved in this folder under Snapshots or Imported pages.") });
+    .setDesc(t(source ? "Download and publish editable notes here." :
+      "Store backups, reports and snapshots in a separate folder."));
+  container.createEl("p", { cls: "cfs-field-hint", text: t(source ? "Example: 📁 Work/Project · relative to this vault; emoji and spaces are allowed." : "Example: 📥 Confluence backups · separate from the working folder.") });
   const preview = container.createEl("p", { cls: "cfs-folder-location", attr: { "aria-live": "polite" } });
   const show = next => {
-    try { preview.textContent = t("Folder location on this PC: {path}", { path: vaultFolderLocation(app.vault, next) }); }
+    try { preview.textContent = t("Location: {path}", { path: vaultFolderLocation(app.vault, next) }); }
     catch { preview.textContent = t("Enter a folder path inside the current vault, for example 📁 Work/Project. Do not enter a drive letter or an absolute path."); }
   };
   const change = next => {
@@ -103,15 +110,17 @@ function renderVaultFolderField(container, plugin, t, key, value, onChange, disa
 
 function renderVaultFolderHelp(container, app, t) {
   container.createEl("p", { text: t("Current vault: {name}", { name: app.vault.getName?.() || "Vault" }) });
-  container.createEl("p", { text: t("Use folders already shown in Obsidian's file list. Paths start inside this vault; omit the vault name. Keep emoji and spaces in actual folder names; decorative icons are not part of the name.") });
-  container.createEl("p", { text: t("On Windows too, use / between folder names, for example Work/Project. The full location below is a preview, not a value to paste into the field.") });
-  container.createEl("p", { cls: "cfs-field-hint", text: t("For a directory outside this vault, open that directory as an Obsidian vault first. On another PC, choose folders inside that PC's open vault. Source and import folders must be separate, including parent/child folders.") });
-  container.createEl("p", { cls: "cfs-field-hint", text: t("Use Browse or create folder to choose the existing hierarchy or create an empty source folder. Folder creation is explicit and remains if setup is cancelled; other setup checks do not create folders or notes.") });
+  renderHelp(container, t, "Folder path help", [
+    "Choose a folder in this vault, or browse to create one.",
+    "Use / between folder names, including on Windows. Enter a vault-relative path, not the full location shown below.",
+    "On another PC, choose folders in that PC's open vault. Open an external directory as a vault first. Working and backup folders must not overlap.",
+    "Folders created with Browse or create folder remain if setup is cancelled.",
+  ]);
 }
 
 function renderSetupExample(container, t, key) {
-  const example = key === "folderUrl" ? "Example: https://example.atlassian.net/wiki/spaces/DOC/folder/1234 — copy a folder URL from the Confluence sidebar." :
-    "Example: name@example.com — use the Atlassian account that issued this token.";
+  const example = key === "folderUrl" ? "Example: https://example.atlassian.net/wiki/spaces/DOC/folder/1234 · folder URL, not a page URL." :
+    "Example: name@example.com · the account that issued the token.";
   container.createEl("p", { cls: "cfs-field-hint", text: t(example) });
 }
 
@@ -137,17 +146,18 @@ function renderWorkspaceFolders(container, plugin, t, values, change, disabled =
   renderVaultFolderField(container, plugin, t, "source", values().source, value => change("source", value), disabled, values, check);
   const advanced = container.createEl("details", { cls: "cfs-support-folder" });
   advanced.createEl("summary", { text: t("Backups and historical copies (advanced): {path}", { path: values().inbox }) });
-  advanced.createEl("p", { cls: "cfs-field-hint", text: t("This support folder stores backups, reports and snapshots. Working-folder sync downloads editable notes into the working folder above; do not choose the same folder for support files.") });
   renderVaultFolderField(advanced, plugin, t, "inbox", values().inbox, value => change("inbox", value), disabled, values, check);
 }
 
 function renderTokenHelp(container, t) {
-  container.createEl("p", { text: t("In Add secret, ID is a name you choose, for example confluence-token. Secret is the actual Atlassian API token, not your account password. If a saved secret already exists on this PC, select it.") });
-  container.createEl("p", { text: t("A matching secret ID on another PC does not transfer the token. Register the token in that PC's Obsidian secret store. Atlassian shows a new token value only once; an existing token's value cannot be recovered from its website.") });
-  container.createEl("p", { cls: "cfs-field-hint", text: t("Token route: Atlassian account → Security → Create and manage API tokens → Create API token with scopes → Confluence. Choose a name and expiry, select scopes, then copy the new token into Secret.") });
-  container.createEl("p", { cls: "cfs-field-hint", text: t("For preview and download, select read:folder:confluence, read:hierarchical-content:confluence, read:page:confluence and read:attachment:confluence. Publication additionally needs the write scopes listed in the usage guide.") });
+  container.createEl("p", { cls: "cfs-field-hint", text: t("ID: a name such as confluence-token. Secret: your API token, not your password.") });
   container.createEl("a", { text: t("Create or manage an Atlassian API token"),
     attr: { href: "https://id.atlassian.com/manage-profile/security/api-tokens", target: "_blank", rel: "noopener noreferrer" } });
+  renderHelp(container, t, "Token setup help", [
+    "Security → Create and manage API tokens → Create API token with scopes → Confluence. Copy the issued token into Secret.",
+    "For preview and download, select read:folder:confluence, read:hierarchical-content:confluence, read:page:confluence and read:attachment:confluence. Publication additionally needs the write scopes listed in the usage guide.",
+    "Register the token separately on each PC. Atlassian shows a new token only once; create another if you no longer have its value.",
+  ]);
 }
 
 function setupDraft(settings) {
@@ -344,19 +354,18 @@ class SetupModal extends ConnectionScopedModal {
     }
     const titles = ["Confluence target", "Account and token", "Local folders", "Verify and save"];
     contentEl.createEl("p", { text: t("Step {step} of 4: {title}", { step: this.step + 1, title: t(titles[this.step]) }), attr: { "aria-live": "polite" } });
-    contentEl.createEl("p", { text: t("Inputs stay in this draft until Save connection. Existing page links are retained.") });
+    contentEl.createEl("p", { text: t("Changes apply only when you save the connection.") });
     const text = (name, key) => renderConnectionText(contentEl, t, name, key,
       this.draft[key], value => this.change(key, value), this.busy);
     if (this.step === 0) {
       text("Confluence folder URL", "folderUrl", "https://example.atlassian.net/wiki/spaces/DOC/folder/1234");
-      contentEl.createEl("p", { text: t("Use a Confluence folder URL, not a page URL. No remote content is created by setup.") });
     } else if (this.step === 1) {
       text("Atlassian email", "email", "name@example.com");
       new Setting(contentEl).setName(t("Confluence API token"))
         .addComponent(el => new SecretComponent(plugin.app, el).setValue(this.draft.secretId)
           .onChange(value => this.change("secretId", value ?? "")));
       renderTokenHelp(contentEl, t);
-      contentEl.createEl("p", { text: t("Manage token values in Obsidian SecretStorage. Secret edits there are saved separately, even if this wizard is cancelled.") });
+      contentEl.createEl("p", { text: t("Secret edits are saved even if setup is cancelled.") });
     } else if (this.step === 2) {
       renderWorkspaceFolders(contentEl, plugin, t, () => this.draft, (key, value) => this.change(key, value), this.busy,
         () => this.guard(setupFingerprint(this.draft)));
@@ -365,7 +374,7 @@ class SetupModal extends ConnectionScopedModal {
         ["Source vault folder", "source"], ["Import vault folder", "inbox"]]) {
         new Setting(contentEl).setName(t(label)).setDesc(this.draft[key]);
       }
-      contentEl.createEl("p", { text: t("The test checks authentication and folder read access only. Publishing permissions are checked when publishing; no test page is created.") });
+      contentEl.createEl("p", { text: t("Checks read access only; creates no test pages. Publishing permissions are checked when publishing.") });
       new Setting(contentEl).addButton(button => button.setButtonText(t("Run read-only check")).setDisabled(this.busy)
         .onClick(() => this.verify()));
       if (this.verified?.ok) contentEl.createEl("p", { text: t("Read access verified. {count} source Markdown notes found.", { count: this.verified.noteCount }) });
