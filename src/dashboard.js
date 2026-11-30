@@ -37,6 +37,11 @@ class SyncDashboard extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); new SetupModal(this.plugin).open(); })));
     contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
+    new Setting(contentEl).setName(t("Working folder sync"))
+      .setDesc(t("Download into the working folder, edit the same notes and review publication."))
+      .addButton(button => button.setButtonText(t("Open working-folder sync")).setDisabled(this.busy).onClick(action(() => {
+        this.close(); new WorkingFolderModal(this.plugin).open();
+      })));
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
     const command = action => () => {
@@ -51,7 +56,7 @@ class SyncDashboard extends ConnectionScopedModal {
       .setDesc(t("Save every current page as a new snapshot under the import folder."))
       .addButton(button("Download snapshot", () => this.saveSnapshot()))
       .addButton(button("Download text-only snapshot", () => this.saveSnapshot(undefined, "text-only")));
-    contentEl.createEl("p", { text: t("On restricted networks, choose text-only download. It saves Markdown without requesting attachment files. Full download includes attachments and needs access to the file server.") });
+    contentEl.createEl("p", { text: t("If attachment downloads are restricted, choose body and links only. Including attachment files saves images and files locally; body and links only keeps references to the originals.") });
     new Setting(contentEl).setName(t("Page versions"))
       .addButton(button("Load pages", () => this.loadPages()));
     new Setting(contentEl).setName(t("Activity and backups"))

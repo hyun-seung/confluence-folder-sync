@@ -19,8 +19,8 @@ test("language follows Obsidian with explicit overrides and preserves interpolat
   assert.equal(lib.syncLanguage("auto", "de"), "en");
   assert.equal(lib.syncLanguage("en", "ko"), "en");
   assert.equal(lib.syncLanguage("ko", "en"), "ko");
-  assert.equal(lib.translate("ko", "Download snapshot"), "전체 사본 내려받기");
-  assert.equal(lib.translate("en", "Download snapshot"), "Download snapshot");
+  assert.equal(lib.translate("ko", "Download snapshot"), "사본 내려받기 · 첨부파일 포함");
+  assert.equal(lib.translate("en", "Download snapshot"), "Download snapshot · include attachment files");
   const path = "Docs/{count}/<Example>.md";
   assert.equal(lib.translate("ko", "Apply selected changes to {path}", { path }), path + "에 선택한 변경 반영");
   assert.equal(lib.translate("ko", "Untranslated diagnostic"), "Untranslated diagnostic");

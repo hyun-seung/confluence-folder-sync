@@ -75,10 +75,7 @@ class SyncSettings extends PluginSettingTab {
           this.display();
         }));
     const text = (name, description, property, placeholder) => {
-      new Setting(containerEl).setName(t(name)).setDesc(t(description)).addText(field => {
-        field.setValue(settings[property]).setPlaceholder(placeholder).onChange(value => configure(property, value));
-      });
-      renderSetupExample(containerEl, t, property);
+      renderConnectionText(containerEl, t, name, property, settings[property], value => configure(property, value));
     };
     text("Confluence folder URL", "Copy the URL of a folder from the Confluence sidebar.", "folderUrl", "https://example.atlassian.net/wiki/spaces/DOC/folder/1234");
     text("Atlassian email", "Use the account that issued the Confluence Cloud token.", "email", "name@example.com");
@@ -86,11 +83,8 @@ class SyncSettings extends PluginSettingTab {
       .addComponent(el => new SecretComponent(plugin.app, el).setValue(settings.secretId)
         .onChange(value => configure("secretId", value ?? "")));
     renderTokenHelp(containerEl, t);
-    renderVaultFolderHelp(containerEl, plugin.app, t);
-    for (const key of ["source", "inbox"]) {
-      renderVaultFolderField(containerEl, plugin, t, key, settings[key], value => configure(key, value), false,
-        () => plugin.data.settings, () => assertConnection(plugin, context));
-    }
+    renderWorkspaceFolders(containerEl, plugin, t, () => plugin.data.settings, configure, false,
+      () => assertConnection(plugin, context));
     new Setting(containerEl).setName(t("Mermaid publication"))
       .setDesc(t("Render diagrams locally as PNG and keep their source. Image mode requires manual review; no external renderer is used."))
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
@@ -161,6 +155,7 @@ class ConfluenceFolderSync extends Plugin {
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
+      { id: "workspace", name: "Working folder sync", callback: () => new WorkingFolderModal(this).open() },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => new SetupModal(this).open() },
       { id: "saved-connections", name: "Saved connections and templates", callback: () => new ConnectionsModal(this).open() },
       { id: "connections", name: "Connections and recovery", callback: () => new MappingModal(this).open() },
@@ -341,6 +336,7 @@ class ConfluenceFolderSync extends Plugin {
       const folder = await client.connect();
       const key = publicationTarget(config);
       const profile = this.data.profiles[key] ??= { folders: {}, pages: {}, imports: {} };
+      config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");
       return task({ client, folder, config, profile, save: () => this.persist() });
     });

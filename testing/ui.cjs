@@ -22,13 +22,14 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const workspaceScenario = readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8");
     const folderPickerScenario = readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8");
     const textOnlyScenario = readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8");
     const connectionsScenario = readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -89,6 +90,15 @@ const puppeteer = require("puppeteer-core");
           };
           builder(api); return this;
         }
+        addTextArea(builder) {
+          const el = make("textarea", this.el);
+          const api = { inputEl: el,
+            setValue(value) { el.value = value; return api; },
+            setDisabled(flag) { el.disabled = Boolean(flag); return api; },
+            onChange(fn) { el.addEventListener("input", () => fn(el.value)); return api; },
+          };
+          builder(api); return this;
+        }
         addText(builder) {
           const el = make("input", this.el);
           const api = {
@@ -110,18 +120,26 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
         }, { exports: {} });
+      const loadFixtures = () => {
+        const module = { exports: {} };
+        new Function("require", "module", fixtures)(name => {
+          if (name !== "node:assert/strict") throw new Error("Unexpected fixture dependency");
+          return { ok: value => { if (!value) throw new Error("Synthetic assertion failed"); }, equal: (a,b) => { if (a !== b) throw new Error("Synthetic values differ"); } };
+        }, module);
+        return module.exports;
+      };
       const files = new Map([["Docs/One.md", "Intro\nold A\nMiddle\nold B\nTail\n"],
         ["Incoming/Imported pages/One -- 201/v2.md", "previous import"]]);
       const folders = new Set(["Docs", "Incoming", "Incoming/Imported pages", "Incoming/Imported pages/One -- 201"]);
       const original = files.get("Docs/One.md");
       const vault = {
         getAllLoadedFiles: () => [...folders].map(path => ({ path, children: [] })),
-        getFolderByPath: path => folders.has(path),
+        getFolderByPath: path => folders.has(path) ? loadFixtures().fixtureFolder(path, [...files.keys()].map(path => ({ path, extension: path.split(".").at(-1), basename: path.split("/").at(-1).replace(/\.[^.]+$/, "") }))) : null,
         getAbstractFileByPath: path => files.has(path),
         createFolder: async path => folders.add(path),
         getFileByPath: path => files.has(path) ? { path, extension: path.split(".").at(-1) } : null,
@@ -204,7 +222,7 @@ const puppeteer = require("puppeteer-core");
       if (backups.length !== 1 || files.get(backups[0]) !== original) throw new Error("Local backup missing");
       confirm = false;
       await click("Download latest copy");
-      if (!opened[0].endsWith("/One -- 201/v3.md") || !opened[0].includes("/Snapshots/")) {
+      if (!opened[0].endsWith("/One.md") || !opened[0].includes("/Snapshots/")) {
         throw new Error("Latest copy not opened under snapshots");
       }
       const fresh = new lib.SyncDashboard(plugin);
@@ -214,7 +232,7 @@ const puppeteer = require("puppeteer-core");
       confirm = true;
       await click("Download snapshot");
       const index = files.get(opened[1]);
-      if (!index?.includes("One -- 201") || !index.includes("Two -- 202") || index.includes("Outside")) {
+      if (!index?.includes("One") || !index.includes("Two") || index.includes("Outside")) {
         throw new Error("Wrong snapshot index");
       }
       const oldAttachments = remote.attachments;
@@ -242,6 +260,9 @@ const puppeteer = require("puppeteer-core");
       const textModule = { exports: {} };
       new Function("module", textOnlyScenario)(textModule);
       const textOnlyVerified = await textModule.exports(lib, plugin, remote, profile);
+      const workingModule = { exports: {} };
+      new Function("module", workspaceScenario)(workingModule);
+      await workingModule.exports(lib, plugin);
       const folderModule = { exports: {} };
       new Function("module", folderPickerScenario)(folderModule);
       await folderModule.exports(lib, plugin, { onPreview: element => { window.__cfsFolderTreePreview = element.outerHTML; } });
@@ -261,14 +282,6 @@ const puppeteer = require("puppeteer-core");
       const assertion = {
         ok: value => { if (!value) throw new Error("Synthetic assertion failed"); },
         equal: (a, b) => { if (a !== b) throw new Error("Synthetic values differ"); },
-      };
-      const loadFixtures = () => {
-        const module = { exports: {} };
-        new Function("require", "module", fixtures)(name => {
-          if (name !== "node:assert/strict") throw new Error("Unexpected fixture dependency");
-          return assertion;
-        }, module);
-        return module.exports;
       };
       const fixture = loadFixtures().selectionFixture(lib);
       fixture.config.language = language;
@@ -435,7 +448,7 @@ const puppeteer = require("puppeteer-core");
       const setupClick = async (panel, label) => { const el = setupButton(panel, label); el.click(); await el.pending; };
       const setupField = (panel, label, value) => {
         const row = [...panel.contentEl.querySelectorAll(".setting-item")].find(item => item.querySelector("span")?.textContent === setupPlugin.t(label));
-        const input = row?.querySelector("input");
+        const input = row?.querySelector("input,textarea");
         if (!input) throw new Error("Missing setup field: " + label);
         input.value = value; input.dispatchEvent(new Event("input"));
       };
@@ -450,6 +463,15 @@ const puppeteer = require("puppeteer-core");
       setupField(cancelledSetup, "Confluence folder URL", "https://other.atlassian.net/wiki/spaces/DOC/folder/101");
       await setupClick(cancelledSetup, "Cancel");
       if (JSON.stringify(setupPlugin.data) !== beforeSetup || setupSaves || setupRequests) throw new Error("Cancelled draft changed stored settings or made requests");
+      const readability = new lib.SetupModal(setupPlugin);
+      readability.open();
+      const longUrl = "https://example.atlassian.net/wiki/spaces/DOC/folder/100/" + "VeryLongTitle".repeat(35);
+      setupField(readability, "Confluence folder URL", longUrl);
+      const readable = readability.contentEl.querySelector("textarea");
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (readable.value !== longUrl || readable.wrap !== "soft" || readable.scrollWidth > readable.clientWidth + 4) throw new Error("Long URL is clipped horizontally");
+      window.__cfsReadablePreview = readability.contentEl.outerHTML.replace("</textarea>", longUrl + "</textarea>");
+      readability.close();
       const setupPanel = new lib.SetupModal(setupPlugin);
       setupPanel.open();
       await setupClick(setupPanel, "Next");
@@ -547,11 +569,11 @@ const puppeteer = require("puppeteer-core");
       connectionPlugin.running = true;
       const originalEmail = connectionPlugin.data.settings.email;
       const emailRow = () => [...settingsPanel.containerEl.querySelectorAll('.setting-item')].find(row => row.textContent.startsWith(connectionPlugin.t("Atlassian email")));
-      const blockedEmail = emailRow().querySelector('input');
+      const blockedEmail = emailRow().querySelector('textarea');
       blockedEmail.value = "blocked@example.com";
       blockedEmail.dispatchEvent(new Event('input'));
       await new Promise(resolve => setTimeout(resolve, 20));
-      if (connectionPlugin.data.settings.email !== originalEmail || emailRow().querySelector('input').value !== originalEmail) throw new Error("Rejected settings edit stayed visible as a different account");
+      if (connectionPlugin.data.settings.email !== originalEmail || emailRow().querySelector('textarea').value !== originalEmail) throw new Error("Rejected settings edit stayed visible as a different account");
       connectionPlugin.running = false;
       let approve;
       connectionPlugin.confirm = () => new Promise(resolve => { approve = resolve; });
@@ -580,13 +602,13 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario });
+    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"]]) {
+      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

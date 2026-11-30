@@ -115,6 +115,32 @@ function renderSetupExample(container, t, key) {
   container.createEl("p", { cls: "cfs-field-hint", text: t(example) });
 }
 
+function renderConnectionText(container, t, name, key, value, onChange, disabled = false) {
+  const row = new Setting(container).setName(t(name));
+  row.addTextArea(field => {
+    const resize = () => { field.inputEl.style.height = "auto"; field.inputEl.style.height = Math.max(64, field.inputEl.scrollHeight + 4) + "px"; };
+    field.setValue(value).setDisabled(disabled).onChange(next => { resize(); return onChange(next); });
+    field.inputEl.rows = key === "folderUrl" ? 3 : 2;
+    field.inputEl.wrap = "soft";
+    field.inputEl.spellcheck = false;
+    field.inputEl.setAttribute("aria-label", t(name));
+    field.inputEl.setAttribute("autocomplete", "off");
+    field.inputEl.classList.add("cfs-connection-text");
+    field.inputEl.addEventListener("focus", resize);
+    requestAnimationFrame(resize);
+  });
+  renderSetupExample(container, t, key);
+}
+
+function renderWorkspaceFolders(container, plugin, t, values, change, disabled = false, check = () => {}) {
+  renderVaultFolderHelp(container, plugin.app, t);
+  renderVaultFolderField(container, plugin, t, "source", values().source, value => change("source", value), disabled, values, check);
+  const advanced = container.createEl("details", { cls: "cfs-support-folder" });
+  advanced.createEl("summary", { text: t("Backups and historical copies (advanced): {path}", { path: values().inbox }) });
+  advanced.createEl("p", { cls: "cfs-field-hint", text: t("This support folder stores backups, reports and snapshots. Working-folder sync downloads editable notes into the working folder above; do not choose the same folder for support files.") });
+  renderVaultFolderField(advanced, plugin, t, "inbox", values().inbox, value => change("inbox", value), disabled, values, check);
+}
+
 function renderTokenHelp(container, t) {
   container.createEl("p", { text: t("In Add secret, ID is a name you choose, for example confluence-token. Secret is the actual Atlassian API token, not your account password. If a saved secret already exists on this PC, select it.") });
   container.createEl("p", { text: t("A matching secret ID on another PC does not transfer the token. Register the token in that PC's Obsidian secret store. Atlassian shows a new token value only once; an existing token's value cannot be recovered from its website.") });
@@ -319,12 +345,8 @@ class SetupModal extends ConnectionScopedModal {
     const titles = ["Confluence target", "Account and token", "Local folders", "Verify and save"];
     contentEl.createEl("p", { text: t("Step {step} of 4: {title}", { step: this.step + 1, title: t(titles[this.step]) }), attr: { "aria-live": "polite" } });
     contentEl.createEl("p", { text: t("Inputs stay in this draft until Save connection. Existing page links are retained.") });
-    const text = (name, key, placeholder) => {
-      new Setting(contentEl).setName(t(name)).addText(field =>
-        field.setValue(this.draft[key]).setPlaceholder(placeholder).setDisabled(this.busy)
-          .onChange(value => this.change(key, value)));
-      renderSetupExample(contentEl, t, key);
-    };
+    const text = (name, key) => renderConnectionText(contentEl, t, name, key,
+      this.draft[key], value => this.change(key, value), this.busy);
     if (this.step === 0) {
       text("Confluence folder URL", "folderUrl", "https://example.atlassian.net/wiki/spaces/DOC/folder/1234");
       contentEl.createEl("p", { text: t("Use a Confluence folder URL, not a page URL. No remote content is created by setup.") });
@@ -336,11 +358,8 @@ class SetupModal extends ConnectionScopedModal {
       renderTokenHelp(contentEl, t);
       contentEl.createEl("p", { text: t("Manage token values in Obsidian SecretStorage. Secret edits there are saved separately, even if this wizard is cancelled.") });
     } else if (this.step === 2) {
-      renderVaultFolderHelp(contentEl, plugin.app, t);
-      for (const key of ["source", "inbox"]) {
-        renderVaultFolderField(contentEl, plugin, t, key, this.draft[key], value => this.change(key, value), this.busy,
-          () => this.draft, () => this.guard(setupFingerprint(this.draft)));
-      }
+      renderWorkspaceFolders(contentEl, plugin, t, () => this.draft, (key, value) => this.change(key, value), this.busy,
+        () => this.guard(setupFingerprint(this.draft)));
     } else {
       for (const [label, key] of [["Confluence folder URL", "folderUrl"], ["Atlassian email", "email"],
         ["Source vault folder", "source"], ["Import vault folder", "inbox"]]) {

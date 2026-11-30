@@ -1,0 +1,313 @@
+function workingComponent(title) {
+  if (typeof title !== "string" || normalized(title) !== title || title.length > 180 ||
+      new TextEncoder().encode(title).byteLength > 240 || newVaultFolderPath("", title) !== title) {
+    throw new SyncError("This title cannot be used as a portable local filename. Rename the Confluence item before downloading it into the working folder.");
+  }
+  return title;
+}
+
+function workingText(body, url, ticket) {
+  return (ticket ? "---\nconfluence-sync-import: " + ticket + "\n---\n\n" : "") + fromStorage(body, url, new Map(), true);
+}
+
+async function reviewWorkingFolder(app, client, profile) {
+  const catalog = await client.catalog();
+  const remote = await remotePages(client, catalog);
+  const source = client.config.source;
+  const root = app.vault.getFolderByPath(source);
+  if (!root) throw new Error("The selected source folder does not exist in this vault.");
+  const localFiles = sourceMarkdownFiles(root, source);
+  const localPaths = new Map(localFiles.map(file => [normalized(file.path).toLowerCase(), file.path]));
+  const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
+  const plannedPaths = new Map();
+  const rows = [];
+  for (const [id, page] of remote.pages) {
+    await client.check?.();
+    const row = { id, title: page.title, version: page.version.number, parent: String(page.parentId), status: "Conflict" };
+    try {
+      const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
+      if (owners.length > 1) throw new Error("The destination note already has a mapping.");
+      const allOwners = client.config.workingOwners?.(id) ?? [];
+      if (allOwners.length > 1 || allOwners.some(owner => owner.target !== publicationTarget(client.config))) {
+        throw new Error("The destination note already has a mapping.");
+      }
+      const [key, entry] = owners[0] ?? [];
+      row.interrupted = Boolean(entry?.workingImport);
+      if (entry && (!key.startsWith("file:" + source + "/") || entry.pending || entry.creating || entry.renamedFrom)) {
+        throw new Error("The link has an unfinished publish. Resolve it before reviewing edits.");
+      }
+      const trail = remote.trails.get(id);
+      row.folders = [];
+      let directory = source;
+      for (const ancestor of trail.slice(0, -1)) {
+        directory += "/" + workingComponent(ancestor.title);
+        const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type };
+        const prior = profile.folders["dir:" + directory];
+        const foldedDirectory = normalized(directory).toLowerCase();
+        const reserved = plannedPaths.get(foldedDirectory);
+        if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
+        plannedPaths.set(foldedDirectory, mapping.id);
+        if (visibleVaultFolders(app.vault, directory).some(path => path.startsWith(source + "/") &&
+            normalized(path).toLowerCase() === foldedDirectory && path !== directory)) throw new Error("A file or folder already uses that name.");
+        if (prior && (prior.id !== mapping.id || prior.creating)) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
+        const occupied = app.vault.getAbstractFileByPath(directory);
+        if (occupied && !app.vault.getFolderByPath(directory)) throw new Error("A file or folder already uses that name.");
+        row.folders.push({ path: directory, mapping });
+      }
+      const newPath = directory + "/" + workingComponent(page.title) + ".md";
+      row.path = key ? key.slice(5) : newPath;
+      guardMappedPath(profile, row.path);
+      if (entry && (entry.title !== page.title || entry.parent !== row.parent)) {
+        throw new Error("Resolve page moves or title changes before resolving text.");
+      }
+      const folded = normalized(row.path).toLowerCase();
+      if (plannedPaths.has(folded) && plannedPaths.get(folded) !== id ||
+          localPaths.has(folded) && localPaths.get(folded) !== row.path ||
+          titles.has(normalized(page.title).toLowerCase()) && titles.get(normalized(page.title).toLowerCase()) !== row.path) {
+        throw new Error("A file or folder already uses that name.");
+      }
+      plannedPaths.set(folded, id);
+      titles.set(normalized(page.title).toLowerCase(), row.path);
+      const file = app.vault.getFileByPath(row.path);
+      if (!entry && app.vault.getAbstractFileByPath(row.path)) throw new Error("A file or folder already uses that name.");
+      if (entry && !file && !entry.workingImport) throw new Error("The linked local Markdown file is unavailable.");
+      row.original = file ? await app.vault.read(file) : null;
+      if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
+      row.body = await checkedBody(client, page);
+      row.bodyHash = await digest(row.body);
+      row.inventory = attachmentInventory(await client.attachments(id));
+      row.remote = workingText(row.body, client.pageUrl(id));
+      row.entryHash = await digest(JSON.stringify(entry ?? null));
+      if (entry?.workingImport) {
+        const intent = entry.workingImport;
+        if (intent.target !== publicationTarget(client.config) || intent.bodyHash !== row.bodyHash || entry.version !== row.version ||
+            JSON.stringify(intent.inventory) !== JSON.stringify(row.inventory) ||
+            file && await digest(row.original) !== intent.sourceHash) throw new Error("An interrupted working copy changed. Keep the file and review its connection before retrying.");
+        row.status = "Resume download";
+      } else if (!entry) row.status = "New remote page";
+      else {
+        const localChanged = await digest(row.original) !== entry.sourceHash;
+        const remoteChanged = row.version !== entry.version || row.bodyHash !== entry.bodyHash ||
+          JSON.stringify(row.inventory) !== JSON.stringify(entry.remoteAttachments);
+        row.status = remoteChanged ? localChanged ? "Conflict" : "Remote changes" : localChanged ? "Local changes" : "Unchanged";
+        if (row.status === "Conflict") row.reason = "Both the local note and the Confluence page changed.";
+      }
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      row.reason = localizedError(error, client.config.language ?? "en");
+      if (row.interrupted) row.status = "Interrupted working download";
+    }
+    row.fingerprint = await digest(JSON.stringify(row));
+    rows.push(row);
+  }
+  return { target: publicationTarget(client.config), context: client.config.connectionContext ?? null, rows };
+}
+
+async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}) {
+  const previous = client.check;
+  client.check = async () => { await previous?.(); await check(); };
+  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup); }
+  finally { client.check = previous; }
+}
+
+async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup) {
+  const guard = async () => { await client.check?.(); };
+  await guard();
+  const current = await reviewWorkingFolder(app, client, profile);
+  if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
+  const ids = [...new Set(selected)];
+  if (!ids.length) throw new Error("Select at least one eligible note.");
+  const rows = ids.map(id => {
+    const row = current.rows.find(item => item.id === id);
+    if (!row || !["New remote page", "Remote changes", "Resume download"].includes(row.status) ||
+        row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
+    return row;
+  });
+  let completed = 0;
+  for (const row of rows) {
+    await guard();
+    for (const folder of row.folders) {
+      const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
+      confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
+    }
+    const latest = await client.page(row.id, undefined, true);
+    confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
+    if (latest.version.number !== row.version || await digest(latest.body?.storage?.value ?? "") !== row.bodyHash ||
+        JSON.stringify(attachmentInventory(await client.attachments(row.id))) !== JSON.stringify(row.inventory)) {
+      throw new Error("The Confluence page or destination changed. Review the latest version again.");
+    }
+    const key = "file:" + row.path;
+    const prior = profile.pages[key];
+    if (await digest(JSON.stringify(prior ?? null)) !== row.entryHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
+    if (row.status === "Remote changes") {
+      const conflict = { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
+        baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory, target: review.target };
+      await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup);
+    } else {
+      const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
+      const text = workingText(row.body, client.pageUrl(row.id), ticket);
+      const sourceHash = await digest(text);
+      if (prior?.workingImport && prior.workingImport.sourceHash !== sourceHash) throw new Error("An interrupted working copy changed. Keep the file and review its connection before retrying.");
+      if (!prior) {
+        await guard();
+        for (const folder of row.folders) profile.folders["dir:" + folder.path] ??= { ...folder.mapping, ticket: "working-" + ticket };
+        profile.pages[key] = { id: row.id, title: row.title, parent: row.parent, version: row.version, requiresReview: true,
+          workingImport: { ticket, target: review.target, bodyHash: row.bodyHash, sourceHash, inventory: row.inventory } };
+        await save(); // Persist ownership before creating the editable note.
+      } else await save(); // A prior save may have failed in this process; confirm the journal again before any retry write.
+      await guard();
+      for (const folder of row.folders) {
+        await guard();
+        if (!app.vault.getFolderByPath(folder.path)) await app.vault.createFolder(folder.path);
+      }
+      await guard();
+      let file = app.vault.getFileByPath(row.path);
+      if (!file) file = await app.vault.create(row.path, text);
+      else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
+      await guard();
+      const tree = await preparedNotes(app, client.config, guard, new Set([row.path]));
+      const note = tree.notes.find(item => item.path === row.path);
+      if (!note || note.problem || note.sourceHash !== sourceHash || !editorMatches(app, row.path, text)) throw new Error("The local note changed after review. Review it again.");
+      const entry = profile.pages[key];
+      const pending = structuredClone(entry);
+      await guard();
+      Object.assign(entry, { bodyHash: row.bodyHash, sourceHash, migratedInputHash: note.inputHash,
+        remoteAttachments: row.inventory, workingCopy: true, requiresReview: true });
+      delete entry.workingImport;
+      try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
+    }
+    completed++;
+    await guard();
+  }
+  return completed;
+}
+
+async function recoverWorkingImport(app, client, profile, save, id, check = () => {}) {
+  const guard = async () => { await client.check?.(); await check(); };
+  await guard();
+  const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
+  if ((client.config.workingOwners?.(id) ?? []).some(owner => owner.target !== publicationTarget(client.config))) throw new Error("The destination note already has a mapping.");
+  if (owners.length !== 1) throw new Error("The destination note already has a mapping.");
+  const [key, entry] = owners[0];
+  const intent = entry.workingImport;
+  const path = key.slice(5);
+  if (!intent || intent.target !== publicationTarget(client.config) || !visibleSourcePath(path, client.config.source)) throw new SyncError(CONNECTION_STALE);
+  const fingerprint = JSON.stringify(entry);
+  const remote = await remotePages(client, await client.catalog());
+  if (!remote.pages.has(id)) throw new Error("The selected page is unavailable in this folder.");
+  const originalBody = await checkedBody(client, remote.pages.get(id), entry.version);
+  if (await digest(originalBody) !== intent.bodyHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
+  const file = app.vault.getFileByPath(path);
+  const text = file ? await app.vault.read(file) : null;
+  const marker = "---\nconfluence-sync-import: " + intent.ticket + "\n---\n\n";
+  if (!file || !text.startsWith(marker) || !editorMatches(app, path, text)) {
+    throw new SyncError("The interrupted note's ownership ticket is missing or its editor has unsaved changes. Keep the note and restore its import ticket before recovery.");
+  }
+  await guard();
+  const tree = await preparedNotes(app, client.config, guard, new Set([path]));
+  const note = tree.notes.find(item => item.path === path);
+  if (!note || note.problem || await app.vault.read(file) !== text || JSON.stringify(entry) !== fingerprint) throw new Error("The local note changed after review. Review it again.");
+  await guard();
+  const previous = structuredClone(entry);
+  Object.assign(entry, { bodyHash: intent.bodyHash, sourceHash: intent.sourceHash, remoteAttachments: intent.inventory,
+    workingCopy: true, requiresReview: true });
+  if (note.sourceHash === intent.sourceHash) entry.migratedInputHash = note.inputHash;
+  delete entry.workingImport;
+  try { await save(); } catch (error) { profile.pages[key] = previous; throw error; }
+}
+
+class WorkingFolderModal extends ConnectionScopedModal {
+  constructor(plugin) { super(plugin); this.t = (message, values) => plugin.t(message, values); this.selected = new Set(); }
+  onOpen() { this.opened = true; this.contentEl.addClass("cfs-working"); this.render(); }
+  onClose() { this.opened = false; this.contentEl.empty(); }
+  guard() { this.checkConnection(); if (!this.opened) { const error = new Error("Snapshot cancelled."); error.name = "AbortError"; throw error; } }
+  render() {
+    const { contentEl, t } = this;
+    contentEl.empty();
+    contentEl.createEl("h2", { text: t("Working folder sync") });
+    contentEl.createEl("p", { text: t("Download, edit and publish the same notes in {path}. Backups and historical copies use the separate support folder.", { path: this.plugin.data.settings.source }) });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working downloads keep images and files as source links. No attachment binaries are fetched. Publication after editing converts Markdown; review rich content and image links before uploading.") });
+    new Setting(contentEl)
+      .addButton(button => button.setButtonText(t("Review working-folder changes")).setDisabled(this.busy).onClick(() => this.load()))
+      .addButton(button => button.setButtonText(t("Review publication")).setDisabled(this.busy).onClick(() => {
+        try { this.guard(); this.close(); void this.plugin.run("publish"); } catch (error) { this.status = localizedError(error, this.plugin.language); }
+      }));
+    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
+    if (!this.review) return;
+    for (const row of this.review.rows) {
+      const item = new Setting(contentEl).setName(row.title).setDesc(t(row.status) + " · " + (row.path ?? "") + (row.reason ? " · " + t(row.reason) : ""));
+      const eligible = ["New remote page", "Remote changes", "Resume download"].includes(row.status);
+      item.addToggle(toggle => toggle.setValue(this.selected.has(row.id)).setDisabled(this.busy || !eligible).onChange(value => {
+        if (value) this.selected.add(row.id); else this.selected.delete(row.id);
+        this.render();
+      }));
+      if (row.status === "Conflict" && row.path && row.original !== undefined && row.body) {
+        item.addButton(button => button.setButtonText(t("Resolve text conflict")).setDisabled(this.busy).onClick(() => this.resolve(row.id)));
+      }
+      if (row.interrupted) item.addButton(button => button.setButtonText(t("Recover working-copy link")).setDisabled(this.busy).onClick(() => this.recover(row.id)));
+      if (row.status === "Remote changes" || row.status === "Conflict") {
+        const details = contentEl.createEl("details");
+        details.createEl("summary", { text: t("Version differences") });
+        details.createEl("pre", { cls: "cfs-diff", text: lineChange(row.original ?? "", row.remote ?? "", this.plugin.language) });
+      }
+    }
+    new Setting(contentEl)
+      .addButton(button => button.setButtonText(t("Select downloadable notes")).setDisabled(this.busy).onClick(() => {
+        this.selected = new Set(this.review.rows.filter(row => ["New remote page", "Remote changes", "Resume download"].includes(row.status)).map(row => row.id)); this.render();
+      }))
+      .addButton(button => button.setButtonText(t("Download selected into working folder")).setDisabled(this.busy || !this.selected.size).setCta().onClick(() => this.apply()));
+  }
+  async load() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.guard();
+      this.review = await this.plugin.withConnection(({ client, profile }) => reviewWorkingFolder(this.app, client, profile));
+      this.guard(); this.selected.clear(); this.status = null;
+    } catch (error) { this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+  async resolve(id) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.guard();
+      const review = await this.plugin.withConnection(async ({ client, profile }) => {
+        const remote = await remotePages(client, await client.catalog());
+        if (!remote.pages.has(id)) throw new Error("The selected page is unavailable in this folder.");
+        return prepareConflict(this.app, client, profile, remote.pages.get(id));
+      });
+      this.guard(); this.close(); new ConflictModal(this.plugin, review).open();
+    } catch (error) { this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+  async recover(id) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      this.guard();
+      if (!await this.plugin.confirm(this.t("Recover working-copy link"),
+        this.t("Recover only the recorded page link and comparison baseline? The current note is retained. Local or remote edits remain subject to conflict review."), this.t("Apply changes"))) return;
+      this.guard();
+      await this.plugin.operation("Recover working-copy link", ({ client, profile, save }) =>
+        recoverWorkingImport(this.app, client, profile, save, id, () => this.guard()));
+      this.guard(); this.review = null; this.selected.clear(); this.status = this.t("Working-copy link recovered. Review changes again before downloading or publishing.");
+    } catch (error) { this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+  async apply() {
+    if (this.busy || !this.selected.size) return;
+    this.busy = true;
+    const ids = [...this.selected];
+    try {
+      this.guard();
+      if (!await this.plugin.confirm(this.t("Download selected into working folder"),
+        this.t("Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution.", { count: ids.length }), this.t("Apply changes"))) return;
+      this.guard();
+      const count = await this.plugin.operation("Working folder sync", ({ client, profile, save }) =>
+        applyWorkingFolder(this.app, client, profile, save, this.review, ids, receipt => this.plugin.recordBackup(receipt), () => this.guard()));
+      this.guard(); this.review = null; this.selected.clear(); this.status = this.t("{count} working notes downloaded. Edit these files and review publication to upload changes.", { count });
+    } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; this.selected.clear(); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+}

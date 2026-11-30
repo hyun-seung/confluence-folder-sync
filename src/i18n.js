@@ -1,5 +1,34 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "Interrupted working download": "중단된 작업 문서 내려받기",
+  "Recover working-copy link": "작업 문서 연결 복구",
+  "Recover only the recorded page link and comparison baseline? The current note is retained. Local or remote edits remain subject to conflict review.": "기록된 페이지 연결과 비교 기준만 복구할까요? 현재 문서는 그대로 두며 로컬·원격 수정은 충돌 검토 대상으로 유지합니다.",
+  "Working-copy link recovered. Review changes again before downloading or publishing.": "작업 문서 연결을 복구했습니다. 내려받거나 올리기 전에 변경 사항을 다시 검토하세요.",
+  "The interrupted note's ownership ticket is missing or its editor has unsaved changes. Keep the note and restore its import ticket before recovery.": "중단된 문서의 소유 확인 정보가 없거나 편집기에 저장하지 않은 변경이 있습니다. 문서를 보존하고 최초 가져온 사본의 소유 확인 정보를 복원한 뒤 연결을 복구하세요.",
+
+  "Working folder sync": "작업 폴더 동기화",
+  "Open working-folder sync": "작업 폴더 동기화 열기",
+  "Download into the working folder, edit the same notes and review publication.": "같은 폴더의 문서를 내려받아 편집하고, 변경한 파일을 다시 올립니다.",
+  "Download, edit and publish the same notes in {path}. Backups and historical copies use the separate support folder.": "{path}에서 같은 문서를 내려받고 편집한 뒤 다시 올립니다. 백업과 과거 사본만 별도 보관 위치에 저장합니다.",
+  "Working downloads keep images and files as source links. No attachment binaries are fetched. Publication after editing converts Markdown; review rich content and image links before uploading.": "작업 문서의 이미지·첨부파일은 원본 링크로 남기며 실제 파일은 다운로드하지 않습니다. 편집 후 올릴 때 Markdown으로 변환하므로 고급 양식과 이미지 링크를 먼저 검토하세요.",
+  "Review working-folder changes": "내려받을 변경 검토",
+  "Select downloadable notes": "내려받을 수 있는 문서 선택",
+  "Download selected into working folder": "선택한 문서를 작업 폴더로 내려받기",
+  "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution.": "검토한 문서 {count}개를 작업 폴더에 저장할까요? 변경되는 기존 문서는 먼저 백업합니다. 양쪽 수정이 겹친 문서는 수동 해결 대상으로 남습니다.",
+  "{count} working notes downloaded. Edit these files and review publication to upload changes.": "작업 문서 {count}개를 내려받았습니다. 이 파일들을 편집한 뒤 발행할 문서 검토로 변경을 올리세요.",
+  "New remote page": "새 Confluence 문서",
+  "Remote changes": "Confluence 수정",
+  "Local changes": "로컬 수정",
+  "Resume download": "중단된 내려받기 재개",
+  "This title cannot be used as a portable local filename. Rename the Confluence item before downloading it into the working folder.": "이 제목은 여러 운영체제에서 사용할 수 있는 파일명이 아닙니다. Confluence 제목을 변경한 뒤 작업 폴더로 내려받으세요.",
+  "Finish or recover the working-folder download before publishing this note.": "이 문서를 올리기 전에 중단된 작업 폴더 내려받기를 완료하거나 복구하세요.",
+  "A page used as a parent folder cannot be moved or renamed locally. Restore its original path before publishing.": "하위 문서의 부모로 연결된 페이지는 로컬에서 이름·위치를 바꿀 수 없습니다. 올리기 전에 원래 경로로 되돌리세요.",
+  "Working-folder parent-page links or interrupted downloads must be resolved before mapping migration or recovery.": "상위 페이지 폴더 연결이나 중단된 내려받기가 있는 경우 매핑 이전·복구 전에 해결해야 합니다.",
+  "An interrupted working copy changed. Keep the file and review its connection before retrying.": "중단된 작업 사본이나 원격 내용이 바뀌었습니다. 파일을 보존하고 연결을 검토한 뒤 다시 시도하세요.",
+  "Backups and historical copies (advanced): {path}": "백업·과거 사본 보관 위치 (고급): {path}",
+  "This support folder stores backups, reports and snapshots. Working-folder sync downloads editable notes into the working folder above; do not choose the same folder for support files.": "이 위치는 백업·보고서·과거 사본 보관용입니다. 편집할 문서는 위 작업 폴더로 내려받으므로 같은 위치를 지정하지 마세요.",
+  "The linked local Markdown file is unavailable.": "연결된 로컬 Markdown 파일을 찾을 수 없습니다.",
+
   "Choose or create a vault folder": "보관함 폴더 선택·만들기",
   "Select a folder in the tree, then use it. To add a folder, select its parent or the vault root and enter a new folder name.": "폴더 트리에서 원하는 폴더를 고른 뒤 사용하세요. 새 폴더는 상위 폴더 또는 보관함 최상위를 고르고 이름을 입력해 만듭니다.",
   "Vault root (for creating a folder)": "보관함 최상위 (새 폴더 생성 위치)",
@@ -26,16 +55,16 @@ const KOREAN = {
   "On Windows too, use / between folder names, for example Work/Project. The full location below is a preview, not a value to paste into the field.": "Windows에서도 폴더 이름 사이는 /로 구분합니다. 예: 업무/프로젝트. 아래의 전체 위치는 확인용이며 입력란에 붙여 넣는 값이 아닙니다.",
   "Preparing a text-only Confluence snapshot…": "Confluence 본문 사본 준비 중…",
   "Choose a valid snapshot mode.": "올바른 사본 다운로드 방식을 선택하세요.",
-  "Download text-only snapshot": "본문만 전체 내려받기",
+  "Download text-only snapshot": "사본 내려받기 · 본문과 링크만",
   "Download text-only copy": "본문만 내려받기",
-  "On restricted networks, choose text-only download. It saves Markdown without requesting attachment files. Full download includes attachments and needs access to the file server.": "내부망 등에서 첨부파일 다운로드가 제한되면 본문만 내려받기를 사용하세요. 첨부파일을 요청하지 않고 Markdown으로 저장합니다. 전체 사본 내려받기는 첨부파일 서버 접속이 필요합니다.",
+  "If attachment downloads are restricted, choose body and links only. Including attachment files saves images and files locally; body and links only keeps references to the originals.": "첨부파일 다운로드가 제한될 때는 본문과 링크만 내려받으세요. 첨부파일 포함은 이미지·파일도 PC에 저장하고, 본문과 링크만은 파일을 받지 않고 원본 링크로 남깁니다.",
   "Save {count} pages from {folder} as text-only copies under {inbox}? Images and attachment files will not be downloaded; existing notes and page links are retained.": "{folder}의 문서 {count}개를 {inbox} 안에 본문 사본으로 저장할까요? 이미지·첨부파일은 다운로드하지 않으며 기존 문서와 페이지 연결은 유지합니다.",
   "Text-only copy: images and attachment files were not downloaded. Attachment references link to the source Confluence page.": "본문 전용 사본: 이미지·첨부파일은 다운로드하지 않았습니다. 첨부파일 참조는 원본 Confluence 페이지로 연결됩니다.",
   "{count} text-only copies saved": "본문 사본 {count}개 저장 완료",
   "Choose an existing folder…": "기존 폴더에서 선택…",
   "Choose source folder": "발행할 기존 폴더 선택",
   "Choose import folder": "가져올 기존 폴더 선택",
-  "Upload notes from this existing folder to Confluence. Downloading copies does not change these notes.": "이 기존 폴더의 문서를 Confluence에 올립니다. 사본을 내려받아도 이 원본 문서는 변경되지 않습니다.",
+  "Upload notes from this existing folder to Confluence. Downloading copies does not change these notes.": "작업 폴더 동기화에서 이 폴더로 문서를 내려받고, 편집한 같은 파일을 Confluence에 올립니다. 기존 문서는 검토·백업 후에만 갱신합니다.",
   "Save downloaded copies inside this folder, under Snapshots or Imported pages. Choose an existing folder or enter a new name.": "내려받은 사본을 이 폴더의 Snapshots 또는 Imported pages 안에 저장합니다. 기존 폴더를 선택하거나 새 폴더 이름을 입력하세요.",
   "Folder location on this PC: {path}": "이 PC에서의 폴더 위치: {path}",
   "Enter a folder path inside the current vault, for example 📁 Work/Project. Do not enter a drive letter or an absolute path.": "현재 보관함 안의 폴더 경로를 입력하세요. 예: 📁 업무/프로젝트. 드라이브 문자나 절대 경로는 넣지 않습니다.",
@@ -295,9 +324,9 @@ const KOREAN = {
   "Use the account that issued the Confluence Cloud token.": "Confluence Cloud 토큰을 발급한 계정의 이메일을 입력합니다.",
   "Confluence API token": "Confluence API 토큰",
   "Select a scoped Atlassian API token stored in Obsidian.": "Obsidian에 저장한 범위 지정 Atlassian API 토큰을 선택합니다.",
-  "Source vault folder": "발행할 보관함 폴더",
+  "Source vault folder": "작업 보관함 폴더",
   "Publish only notes and referenced files from this folder.": "이 폴더 안의 노트와 참조된 첨부파일을 발행합니다.",
-  "Import vault folder": "가져오기 보관함 폴더",
+  "Import vault folder": "백업·사본 보관 폴더",
   "Save previews and imported copies in a separate folder.": "변경 보고서와 가져온 사본을 저장할 별도 폴더입니다.",
   "Enable publish": "발행 허용",
   "Allow explicit, confirmed uploads from this vault.": "사용자가 실행하고 확인한 경우 이 보관함의 문서를 업로드합니다.",
@@ -323,7 +352,7 @@ const KOREAN = {
   "Publish folder": "폴더 발행",
   "Download the full folder": "전체 폴더 내려받기",
   "Save every current page as a new snapshot under the import folder.": "모든 페이지의 현재 버전을 가져오기 폴더 안에 새 사본으로 저장합니다.",
-  "Download snapshot": "전체 사본 내려받기",
+  "Download snapshot": "사본 내려받기 · 첨부파일 포함",
   "Page versions": "페이지 버전",
   "Load pages": "페이지 목록 불러오기",
   "Confluence page": "Confluence 페이지",
@@ -463,8 +492,19 @@ function syncLanguage(setting, appLanguage = "en") {
   return /^ko(?:[-_]|$)/i.test(selected) ? "ko" : "en";
 }
 
+const ENGLISH_DISPLAY = {
+  "Upload notes from this existing folder to Confluence. Downloading copies does not change these notes.": "Download, edit and publish the same notes in this working folder. Existing notes are updated only after review and backup.",
+  "Source vault folder": "Working vault folder",
+  "Import vault folder": "Backup and snapshot folder",
+  "Download snapshot": "Download snapshot · include attachment files",
+  "Download text-only snapshot": "Download snapshot · body and links only",
+  "Download latest copy": "Download selected copy · include attachment files",
+  "Download text-only copy": "Download selected copy · body and links only",
+};
+
 function translate(language, message, values = {}) {
-  const template = language === "ko" && Object.hasOwn(KOREAN, message) ? KOREAN[message] : message;
+  const template = language === "ko" && Object.hasOwn(KOREAN, message) ? KOREAN[message] :
+    language !== "ko" && Object.hasOwn(ENGLISH_DISPLAY, message) ? ENGLISH_DISPLAY[message] : message;
   return template.replace(/\{([a-z]+)\}/gi, (token, key) => Object.hasOwn(values, key) ? String(values[key]) : token);
 }
 

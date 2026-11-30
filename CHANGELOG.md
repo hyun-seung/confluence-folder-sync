@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0
+
+- Add a working-folder review that downloads selected new Confluence pages into titled Markdown files and binds them to their existing page IDs. Edit and publish the same files; unchanged imports preserve original storage, remote-only updates create backups, and independent edits remain conflicts. Imports store durable ownership tickets and resume verified interrupted creates. No attachment binaries are fetched.
+- Preserve folder and parent-page hierarchy. Parent pages can also act as structural directory links; local moves/renames and mapping migration involving those links remain blocked rather than relocating remote content implicitly.
+- Expand URL/email inputs to full-width, wrapping, auto-growing text areas. Keep folder examples visible and place backup/snapshot location under advanced settings without moving any existing files.
+- Store new snapshots as titled Markdown files below parent folders instead of page-folder/vN.md. Keep prior snapshots intact and distinguish attachment-inclusive copies from body/link-only copies in English and Korean.
+- Add same-file round-trip, remote backup, conflict, journal recovery and parent-page tests. Existing source notes, mappings and tokens are retained.
+- 한 폴더에서 내려받기·편집·올리기를 검토하는 흐름과 긴 입력 전체 표시, 문서 제목 기반 사본 저장을 추가했습니다. 첨부파일 다운로드 제한 안내와 버튼 이름을 명확히 했습니다.
+
 ## 0.11.1
 
 - Keep small examples visible below URL, email and folder inputs rather than relying on placeholders or a collapsed example box. Add the official token issuance route and required read scopes.

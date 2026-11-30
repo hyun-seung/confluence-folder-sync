@@ -12,8 +12,8 @@ async function prepareConflict(app, client, profile, page) {
   const latest = await checkedBody(client, page);
   const prior = await checkedBody(client, page, entry.version);
   const url = client.pageUrl(page.id);
-  return { id: String(page.id), path, original, local: original, base: fromStorage(prior, url),
-    remote: fromStorage(latest, url), version: page.version.number, baseVersion: entry.version,
+  return { id: String(page.id), path, original, local: original, base: fromStorage(prior, url, new Map(), Boolean(entry.workingCopy)),
+    remote: fromStorage(latest, url, new Map(), Boolean(entry.workingCopy)), version: page.version.number, baseVersion: entry.version,
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
     inventory: attachmentInventory(await client.attachments(page.id)),
     target: publicationTarget(client.config) };
@@ -41,8 +41,10 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
     }
   };
   await checkRemote();
+  await client.check?.();
   const { backup } = await saveNoteBackup(app, client.config, path, review.original, text, recordBackup);
   await checkRemote();
+  await client.check?.();
   await app.vault.process(file, current => {
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
@@ -67,6 +69,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
       entry.migratedInputHash = note.inputHash;
       entry.sourceHash = note.sourceHash;
     }
+    await client.check?.();
     await save();
   } catch (error) {
     for (const key of Object.keys(entry)) delete entry[key];

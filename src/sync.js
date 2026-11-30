@@ -70,7 +70,7 @@ async function publicationInputHash(sourceHash, assetHashes, diagrams) {
   return digest(JSON.stringify(inputs));
 }
 
-async function preparedNotes(app, config, check) {
+async function preparedNotes(app, config, check, onlyPaths) {
   const guard = async () => { config.checkPreparation?.(); await check?.(); };
   await guard();
   const renderer = config.mermaidMode === "image" ? localMermaid(app) : null;
@@ -80,7 +80,7 @@ async function preparedNotes(app, config, check) {
   const folders = new Set();
   const titles = new Map();
   const binaries = new Map();
-  const files = sourceMarkdownFiles(folder, config.source);
+  const files = sourceMarkdownFiles(folder, config.source).filter(file => !onlyPaths || onlyPaths.has(file.path));
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
     for (const path of ancestors(file.path, config.source)) folders.add(path);
@@ -210,6 +210,19 @@ class Publisher {
   async inspect(kind, entries, key, title, parent, catalog) {
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
+    if (recorded?.workingImport) throw new SyncError("Finish or recover the working-folder download before publishing this note.");
+    if (kind === "page" && recorded?.id) {
+      const alias = Object.values(this.profile.folders).find(entry => entry.remoteKind === "page" && entry.id === recorded.id);
+      if (alias && (title !== alias.title || parent !== alias.parent)) {
+        throw new SyncError("A page used as a parent folder cannot be moved or renamed locally. Restore its original path before publishing.");
+      }
+    }
+    if (kind === "folder" && recorded?.remoteKind === "page") {
+      if (!catalog.has(recorded.id) || catalog.get(recorded.id).type !== "page") throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
+      const remote = await this.client.page(recorded.id);
+      confirmParent("page", remote, recorded, parent, title, this.client.spaceId);
+      return remote;
+    }
     if (recorded?.id) {
       if ((!parent && !(kind === "page" && recorded.renamedFrom)) || !catalog.has(recorded.id)) {
         throw new SyncError("A mapped item is outside the configured folder: {title}", { title });
@@ -514,10 +527,10 @@ function attachmentName(entry) {
   return entry.id + "-v" + entry.version + "-" + (Array.from(name).slice(-100).join("").replace(/[. ]+$/g, "") || "attachment");
 }
 
-async function copyRemotePage(vault, client, page, trail, body, destination, mode = "full", check = () => client.check?.()) {
+async function copyRemotePage(vault, client, page, trail, body, destination, mode = "full", check = () => client.check?.(), namedTrail) {
   if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
   const textOnly = mode === "text-only";
-  const directory = destination + "/" + trail.map(readableComponent).join("/");
+  const directory = namedTrail ? [destination, ...namedTrail.slice(0, -1)].join("/") : destination + "/" + trail.map(readableComponent).join("/");
   const id = numericId(page.id);
   const version = page.version.number;
   const url = client.pageUrl(id);
@@ -529,14 +542,15 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
   }
   await check();
   await makeVaultFolders(vault, directory, client.config.inbox, check);
-  if (attachments.length) await makeVaultFolders(vault, directory + "/Attachments", client.config.inbox, check);
+  const assetDirectory = directory + "/Attachments" + (namedTrail ? "/" + id : "");
+  if (attachments.length) await makeVaultFolders(vault, assetDirectory, client.config.inbox, check);
   const links = new Map();
   for (const attachment of attachments) {
     const entry = attachmentEntry(attachment);
     if (seen.has(entry.title)) throw new Error("Confluence returned duplicate attachment names.");
     seen.add(entry.title);
     const name = attachmentName(entry);
-    const path = directory + "/Attachments/" + name;
+    const path = assetDirectory + "/" + name;
     const data = await client.downloadAttachment(id, attachment);
     await check();
     const prior = vault.getFileByPath(path);
@@ -544,14 +558,14 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
     else if (await digest(await vault.readBinary(prior)) !== await digest(data)) {
       throw new SyncError("An existing local attachment has different content: {name}", { name });
     }
-    links.set(entry.title, { path: "Attachments/" + encodeURIComponent(name), image: IMAGE_FILE.test(entry.title) });
+    links.set(entry.title, { path: "Attachments/" + (namedTrail ? id + "/" : "") + encodeURIComponent(name), image: IMAGE_FILE.test(entry.title) });
   }
   const notice = textOnly ? translate(client.config.language ?? "en",
     "Text-only copy: images and attachment files were not downloaded. Attachment references link to the source Confluence page.") + "\n\n" : "";
   const markdown = "# " + markdownText(page.title) + "\n\n[Confluence · version " + version + "](" + url + ")\n\n" + notice +
     fromStorage(body, url, links, textOnly) + (links.size ? "\n## Confluence attachments\n\n" +
       Array.from(links, ([title, link]) => "- [" + markdownText(title) + "](<" + link.path + ">)").join("\n") + "\n" : "");
-  const path = directory + "/v" + version + ".md";
+  const path = directory + "/" + (namedTrail ? namedTrail.at(-1) : "v" + version) + ".md";
   await check();
   const existing = vault.getFileByPath(path);
   if (existing && await vault.read(existing) !== markdown) {
@@ -572,12 +586,38 @@ async function remotePages(client, catalog) {
   return { trails, pages };
 }
 
+function snapshotNames(items) {
+  const names = new Map();
+  const reserved = new Map();
+  const parents = new Set([...items.values()].map(item => String(item.parentId)));
+  for (const item of [...items.values()].sort((a, b) => String(a.id).localeCompare(String(b.id)))) {
+    const parent = String(item.parentId);
+    if (!reserved.has(parent)) reserved.set(parent, new Set(["snapshot index.md", "attachments"]));
+    const used = reserved.get(parent);
+    let stem = normalized(item.title).replace(/[\\/:*?"<>|#^[\]\x00-\x1f]/g, "-").replace(/^[. ]+|[. ]+$/g, "");
+    stem = Array.from(stem).slice(0, 90).join("").trim() || "Confluence";
+    while (new TextEncoder().encode(stem).byteLength > 180) stem = Array.from(stem).slice(0, -1).join("");
+    stem = stem.replace(/[. ]+$/, "") || "Confluence";
+    if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(stem)) stem = "Confluence " + stem;
+    const slots = name => [...(item.type === "page" ? [name + ".md"] : []),
+      ...(item.type !== "page" || parents.has(String(item.id)) ? [name] : [])].map(value => normalized(value).toLowerCase());
+    let name = stem;
+    let attempt = 0;
+    while (slots(name).some(slot => used.has(slot))) name = stem + " -- " + numericId(item.id).slice(-32) + (++attempt > 1 ? "-" + attempt : "");
+    for (const slot of slots(name)) used.add(slot);
+    names.set(String(item.id), name);
+  }
+  return names;
+}
+
 async function downloadSnapshot(vault, client, remote, selectedId, mode = "full", check = () => {}) {
   if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
   const guard = async () => { await client.check?.(); await check(); };
   const language = client.config.language ?? "en";
   const t = (message, values) => translate(language, message, values);
   const copies = [];
+  const items = new Map([...(remote.trails?.values() ?? [])].flat().map(item => [String(item.id), item]));
+  const names = snapshotNames(items);
   const selection = selectedId ? [[selectedId, remote.pages.get(selectedId)]] : Array.from(remote.pages);
   if (selection.some(([, page]) => !page)) throw new Error("The selected page is unavailable in this folder.");
   if (!selection.length) throw new Error("The selected folder contains no pages.");
@@ -587,7 +627,8 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
     for (const [id, page] of selection) {
       await guard();
       const body = await checkedBody(client, page);
-      const copy = await copyRemotePage(vault, client, page, remote.trails.get(id), body, destination, mode, guard);
+      const trail = remote.trails.get(id);
+      const copy = await copyRemotePage(vault, client, page, trail, body, destination, mode, guard, trail.map(item => names.get(String(item.id))));
       copies.push(copy.file);
       await guard();
     }
@@ -595,7 +636,7 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
     if (copies.length === 1) return { file: copies[0], summary };
     const links = copies.map(file => {
       const route = file.path.slice(destination.length + 1);
-      return "- [" + markdownText(parentPath(route).split("/").at(-1)) + "](<" + encodeURI(route).replace(/#/g, "%23") + ">)";
+      return "- [" + markdownText(route.replace(/\.md$/, "")) + "](<" + encodeURI(route).replace(/#/g, "%23") + ">)";
     });
     await guard();
     const file = await vault.create(destination + "/Snapshot index.md",

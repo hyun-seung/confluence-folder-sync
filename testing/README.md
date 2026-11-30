@@ -61,3 +61,5 @@ Version 0.10.0 adds 163 Node checks and shared browser/native connection/templat
 0.11.0 adds 172 Node checks and shared browser/native text-only snapshot fixtures. Synthetic attachment metadata and binary methods throw to prove zero calls in text-only mode; formatting, omission/source links, cancellation, full-mode behavior and unchanged notes/mappings are checked. Browser fixtures exercise both new buttons and existing emoji-folder selection with Windows location previews in English/Korean at 1280/390px. Local and CI tests use no real Confluence content.
 
 0.11.1 expands Node coverage to 181 and exercises the shared native/browser folder-tree picker, explicit creation, stale/closed guards, preserved settings and source notes.
+
+0.12.0 adds 191 Node checks and shared browser/native working-folder round trips: same-ID update after local edit, no-op storage preservation, remote-only backup, two-sided conflict, page-as-directory parenting, journal-save failure and interrupted-create recovery. Long input wrapping and titled snapshots are covered with synthetic content.

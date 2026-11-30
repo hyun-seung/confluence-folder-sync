@@ -6,6 +6,16 @@ function rekeySource(profile, oldPath, newPath) {
     profile.renameConflicts = profile.renameConflicts.filter(item => item !== conflict);
     return 0;
   }
+  const protectedPaths = Object.entries(profile.folders).filter(([, entry]) => entry.remoteKind === "page").map(([key]) => key.slice(4));
+  for (const [key, entry] of Object.entries(profile.pages)) {
+    if (entry.workingImport || protectedPaths.some(path => profile.folders["dir:" + path]?.id === entry.id)) protectedPaths.push(key.slice(5));
+  }
+  if (protectedPaths.some(path => pathIn(path, oldPath))) {
+    const error = new SyncError("A page used as a parent folder cannot be moved or renamed locally. Restore its original path before publishing.");
+    error.code = "RENAME_COLLISION";
+    error.from = oldPath;
+    throw error;
+  }
   if (conflict) {
     oldPath = conflict.from + oldPath.slice(conflict.to.length);
     if (pathIn(newPath, conflict.to)) newPath = conflict.from + newPath.slice(conflict.to.length);

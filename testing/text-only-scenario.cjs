@@ -27,7 +27,7 @@ module.exports = async function textOnlyScenario(lib, plugin, client, profile) {
   const full = await lib.downloadSnapshot(vault, blocked, remote, undefined, "text-only");
   check(full.summary === plugin.t("{count} text-only copies saved", { count: remote.pages.size }), "Text-only summary missing");
   const index = await vault.read(full.file);
-  check(index.includes("-- " + selected), "Text-only full snapshot index missing");
+  check(index.includes(remote.pages.get(selected).title), "Text-only full snapshot index missing");
   const single = await lib.downloadSnapshot(vault, blocked, remote, selected, "text-only");
   const text = await vault.read(single.file);
   check(text.includes(plugin.t("Text-only copy: images and attachment files were not downloaded. Attachment references link to the source Confluence page.")), "Omission notice missing");

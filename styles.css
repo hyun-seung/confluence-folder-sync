@@ -99,3 +99,11 @@
 .cfs-folder-tree button[aria-pressed=true] { background: var(--interactive-accent); color: var(--text-on-accent); }
 .cfs-folder-picker p { overflow-wrap: anywhere; }
 .cfs-folder-picker .setting-item-control { flex-wrap: wrap; }
+
+.cfs-settings .setting-item, .cfs-setup .setting-item { flex-wrap: wrap; gap: var(--size-4-2); }
+.cfs-settings .setting-item-control, .cfs-setup .setting-item-control { min-width: 0; max-width: 100%; }
+.cfs-connection-text { width: 100%; min-height: 3.5em; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+.cfs-settings .setting-item:has(.cfs-connection-text), .cfs-setup .setting-item:has(.cfs-connection-text) { display: block; }
+.cfs-settings .setting-item:has(.cfs-connection-text) .setting-item-control, .cfs-setup .setting-item:has(.cfs-connection-text) .setting-item-control { width: 100%; margin-top: 8px; }
+.cfs-working .setting-item-control { flex-wrap: wrap; }
+.cfs-working .setting-item-description, .cfs-working p, .cfs-working pre { overflow-wrap: anywhere; white-space: pre-wrap; }

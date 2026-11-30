@@ -5,7 +5,7 @@ function automaticCandidates(review, profile, tree) {
     const note = notes.get(row.path);
     const baseline = entry?.inputHash ?? entry?.migratedInputHash;
     return row.status === "Changed" && !row.formatReviewRequired && row.id && entry && note && !entry.renamedFrom &&
-      entry.bodyHash && entry.sourceHash && !entry.requiresReview && !entry.pending && !entry.creating && !row.dependencies.length &&
+      entry.bodyHash && entry.sourceHash && !entry.requiresReview && !entry.pending && !entry.creating && !entry.workingImport && !row.dependencies.length &&
       (baseline ? baseline !== note.inputHash : entry.sourceHash !== note.sourceHash);
   }).map(row => row.path);
 }

@@ -1,9 +1,9 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
-  const lib = new Function("require", "module", source + "\nreturn { VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, markdownLines, toStorage, fromStorage, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+  const lib = new Function("require", "module", source + "\nreturn { reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, markdownLines, toStorage, fromStorage, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name !== "obsidian") throw new Error("Unexpected dependency"); return api; }, { exports: {} });
   let plugin = app.plugins.plugins["confluence-folder-sync"];
   check(plugin instanceof api.Plugin, "Production plugin did not load as a real Obsidian Plugin");
@@ -106,6 +106,9 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     const textFixture = { exports: {} };
     new Function("module", textOnlyScenario)(textFixture);
     await textFixture.exports(lib, plugin, client, profile);
+    const workingFixture = { exports: {} };
+    new Function("module", workspaceScenario)(workingFixture);
+    await workingFixture.exports(lib, plugin);
     const folderFixture = { exports: {} };
     new Function("module", folderPickerScenario)(folderFixture);
     await folderFixture.exports(lib, plugin);

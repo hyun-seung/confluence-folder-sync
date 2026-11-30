@@ -8,7 +8,7 @@ function mappingProfileKey(key) {
 }
 
 function mappingInterrupted(entry) {
-  return Boolean(entry?.creating || entry?.pending || Object.keys(entry?.uploadIntents ?? {}).length);
+  return Boolean(entry?.creating || entry?.pending || entry?.workingImport || Object.keys(entry?.uploadIntents ?? {}).length);
 }
 
 async function mappingInventory(app, client, profile) {
@@ -85,12 +85,13 @@ async function prepareMappingChange(app, client, data, request) {
       const key = "dir:" + folder;
       const title = normalized(folder.split("/").at(-1));
       const entry = destination.folders[key];
-      const matches = Array.from(catalog.values()).filter(item => item.type === "folder" &&
+      const kind = entry?.remoteKind === "page" ? "page" : "folder";
+      const matches = Array.from(catalog.values()).filter(item => item.type === kind &&
         item.status === "current" && String(item.parentId) === parent && normalized(item.title) === title);
       if (matches.length !== 1 || (entry && entry.id !== String(matches[0].id))) {
         throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
       }
-      const remote = await client.get(API + "/folders/" + numericId(matches[0].id));
+      const remote = kind === "page" ? await client.page(numericId(matches[0].id)) : await client.get(API + "/folders/" + numericId(matches[0].id));
       confirmParent("folder", remote, entry, parent, title, client.spaceId);
       remotes.push({ folder: String(remote.id), parent, title });
       destination.folders[key] ??= { id: String(remote.id), ticket: "reconnected-" + remote.id };
