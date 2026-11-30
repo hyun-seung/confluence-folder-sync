@@ -6,6 +6,7 @@ const common = { absWorkingDir: root, bundle: true, write: false, platform: "bro
   format: "iife", legalComments: "inline", minifyWhitespace: true, metafile: true, logLevel: "warning" };
 const parser = buildSync({ ...common, stdin: { contents: "export {default as MarkdownIt} from 'markdown-it'; export {decodeHTMLStrict} from 'entities';",
   resolveDir: root }, globalName: "CfsMarkdown" });
+const mermaidInput = buildSync({ ...common, entryPoints: ["src/mermaid-input.cjs"], globalName: "CfsMermaidInput" });
 const frame = buildSync({ ...common, entryPoints: ["src/mermaid-frame.js"] });
 // The official Tiny IIFE is evaluated as a classic script inside our sandbox.
 // Keep its global binding intact; bundling it as CommonJS changes its semantics.
@@ -36,7 +37,7 @@ writeFileSync(join(root, "THIRD_PARTY_NOTICES.txt"), notices);
 const modules = ["i18n.js", "requests.js", "confluence.js", "connections.js", "reads.js", "mermaid.js", "markdown.js", "sync.js", "review.js", "publication.js", "conflicts.js", "renames.js", "history.js", "automatic.js", "management.js", "folder-picker.js", "setup.js", "workspace.js", "changes.js", "connection-ui.js", "dashboard.js", "plugin.js"];
 const source = modules.map(name => readFileSync(join(root, "src", name), "utf8").trimEnd());
 const output = '\"use strict\";\n/*\n' + notices.replace(/\*\//g, "* /") +
-  "*/\n" + parser.outputFiles[0].text + "\nconst MERMAID_FRAME_SOURCE = " + JSON.stringify(tiny + "\n" + frame.outputFiles[0].text) +
+  "*/\n" + parser.outputFiles[0].text + "\n" + mermaidInput.outputFiles[0].text + "\nconst MERMAID_FRAME_SOURCE = " + JSON.stringify(tiny + "\n" + frame.outputFiles[0].text) +
   ";\n" + source.join("\n\n") + "\n";
 if (Buffer.byteLength(output) > 5_000_000) throw new Error("Runtime exceeds the 5 MB Obsidian Sync compatibility budget");
 writeFileSync(join(root, "main.js"), output);

@@ -70,10 +70,71 @@ async function publicationInputHash(sourceHash, assetHashes, diagrams) {
   return digest(JSON.stringify(inputs));
 }
 
-async function preparedNotes(app, config, check, onlyPaths) {
+function noteMermaidMode(config, profile, path) {
+  const entry = profile?.pages?.["file:" + path];
+  const override = entry?.id ? entry.mermaidMode : undefined;
+  if (override !== undefined && !["image", "code"].includes(override)) {
+    throw new SyncError("The saved Mermaid setting is invalid. Review the note's setting before publishing.");
+  }
+  return override ?? config.mermaidMode;
+}
+
+function checkNoteMermaidMode(note, config, profile) {
+  if (note.mermaidMode !== undefined && note.mermaidMode !== noteMermaidMode(config, profile, note.path)) {
+    throw new SyncError("The note's Mermaid setting changed. Review publication again.");
+  }
+}
+
+async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmedCode = false, check = () => {}, expectedId) {
+  return plugin.exclusive(async () => {
+    assertConnection(plugin, expected);
+    check();
+    if (!["inherit", "image", "code"].includes(mode)) throw new SyncError("Choose a supported Mermaid publication mode.");
+    const config = validatedConfig(plugin.data.settings);
+    const target = publicationTarget(config);
+    const profile = plugin.data.profiles[target];
+    const entry = profile?.pages?.["file:" + path];
+    const file = plugin.app.vault.getFileByPath(path);
+    if (profile?.movedTo || !visibleSourcePath(path, config.source) || !file || file.path !== path ||
+        file.extension?.toLowerCase() !== "md" || !entry?.id || mappingInterrupted(entry) || entry.renamedFrom) {
+      throw new SyncError("Choose an owned linked note without an unfinished operation before changing Mermaid mode.");
+    }
+    guardMappedPath(profile, path);
+    numericId(entry.id);
+    if (expectedId !== undefined && entry.id !== expectedId) throw new SyncError("The mapping changed. Preview it again.");
+    const owners = mappingOwners(plugin.data.profiles, config, entry.id);
+    if (owners.length !== 1 || owners[0].target !== target || owners[0].path !== "file:" + path) {
+      throw new SyncError("The page is already linked to another note or source profile.");
+    }
+    const next = mode === "inherit" ? undefined : mode;
+    if (entry.mermaidMode === next) return false;
+    if ((next ?? config.mermaidMode) === "code" && !confirmedCode) {
+      throw new SyncError("Confirm source-only publication before changing this note's Mermaid mode.");
+    }
+    const previous = structuredClone(entry);
+    if (next === undefined) delete entry.mermaidMode;
+    else entry.mermaidMode = next;
+    entry.requiresReview = true;
+    plugin.data.settings.autoPublish = false;
+    plugin.connectionEpoch = (plugin.connectionEpoch ?? 0) + 1;
+    try {
+      await plugin.persist();
+    } catch {
+      for (const key of Object.keys(entry)) delete entry[key];
+      Object.assign(entry, previous);
+      try { await plugin.persist(); }
+      catch { throw new SyncError("The Mermaid setting save outcome is uncertain. Reopen this window and inspect the note before publishing."); }
+      throw new SyncError("The prior Mermaid setting was restored. Automatic publishing stays off.");
+    }
+    plugin.automatic?.configure();
+    return true;
+  });
+}
+
+async function preparedNotes(app, config, check, onlyPaths, profile) {
   const guard = async () => { config.checkPreparation?.(); await check?.(); };
   await guard();
-  const renderer = config.mermaidMode === "image" ? localMermaid(app) : null;
+  let renderer;
   const folder = app.vault.getFolderByPath(config.source);
   if (!folder) throw new Error("The selected source folder does not exist in this vault.");
   const notes = [];
@@ -97,16 +158,26 @@ async function preparedNotes(app, config, check, onlyPaths) {
     const diagrams = new Map();
     const references = [];
     const units = markdownLines(source, reference => references.push(reference));
-    if (config.mermaidMode === "image") {
+    const mermaidMode = noteMermaidMode(config, profile, path);
+    const mermaidCount = units.filter(token => token.type === "fence" && token.info.trim().split(/\s+/)[0].toLowerCase() === "mermaid").length;
+    let mermaidIssue = null;
+    if (mermaidMode === "image") {
       for (const [index, token] of units.entries()) {
         if (token.type !== "fence" || token.info.trim().split(/\s+/)[0].toLowerCase() !== "mermaid") continue;
         await guard();
         try {
+          renderer ??= localMermaid(app);
           const asset = await renderer.render(token.content.replace(/\n$/, ""));
           await guard();
           token.cfsDiagram = { ...asset, sourceHash: await digest(token.content.replace(/\n$/, "")) };
           diagrams.set(index, asset);
-        } catch (error) { if (error.name === "AbortError") throw error; problem = error; }
+        } catch (error) {
+          if (error.name === "AbortError") throw error;
+          const code = typeof error.code === "string" ? error.code.replace(/^MERMAID_/, "") : "";
+          const message = typeof MERMAID_MESSAGES !== "undefined" && Object.hasOwn(MERMAID_MESSAGES, code) ? MERMAID_MESSAGES[code] : MERMAID_ERROR;
+          mermaidIssue ??= { code: Object.hasOwn(typeof MERMAID_MESSAGES === "undefined" ? {} : MERMAID_MESSAGES, code) ? "MERMAID_" + code : "MERMAID_UNKNOWN", message };
+          problem ??= new SyncError(message);
+        }
       }
     }
     for (const reference of references) {
@@ -141,7 +212,7 @@ async function preparedNotes(app, config, check, onlyPaths) {
     const inputHash = await publicationInputHash(sourceHash, assetHashes, diagrams);
     const dependencies = references.map(reference => vaultReference(reference, file, app, config.source))
       .filter(target => target?.file.extension?.toLowerCase() === "md").map(target => target.file.path);
-    notes.push({ file, path, title, original: source, units, assets, diagrams, sourceHash, inputHash, dependencies, problem });
+    notes.push({ file, path, title, original: source, units, assets, diagrams, sourceHash, inputHash, dependencies, problem, mermaidMode, mermaidCount, mermaidIssue });
   }
   for (const note of notes) {
     if (!unchangedSourcePaths(note, config.source)) throw new Error("The source folder hierarchy changed. Reload the review.");
@@ -280,7 +351,10 @@ class Publisher {
 
   async plan(tree, catalog) {
     if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
-    for (const note of tree.notes) if (note.problem) throw note.problem;
+    for (const note of tree.notes) {
+      if (note.problem) throw note.problem;
+      checkNoteMermaidMode(note, this.client.config, this.profile);
+    }
     const folders = new Map([[this.client.config.source, this.client.config.folderId]]);
     for (const path of tree.folders) {
       const remote = await this.inspect("folder", this.profile.folders, "dir:" + path,
@@ -336,7 +410,10 @@ class Publisher {
 
   async publish(tree, catalog, control = {}) {
     if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
-    for (const note of tree.notes) if (note.problem) throw note.problem;
+    for (const note of tree.notes) {
+      if (note.problem) throw note.problem;
+      checkNoteMermaidMode(note, this.client.config, this.profile);
+    }
     const folders = new Map([[this.client.config.source, this.client.config.folderId]]);
     const ids = new Map(Object.entries(this.profile.pages)
       .filter(([key, entry]) => key.startsWith("file:" + this.client.config.source + "/") && entry.id && catalog.has(entry.id))

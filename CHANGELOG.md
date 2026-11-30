@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- Render bounded flowchart spacing, padding and font-size settings from a leading JSON Mermaid init block. Keep the complete original code in image/source publications.
+- Share strict input validation between the host and isolated renderer; keep offline rendering, fixed security settings, SVG checks and image limits. Return redacted, actionable failure reasons.
+- Add explicit per-document Mermaid publication preferences for linked notes. Keep source-only publishing opt-in and invalidate older reviews when preferences change.
+- Mermaid 설정 때문에 이미지 생성이 막히던 문제를 수정했습니다. 문서별 발행 방식과 실패 이유를 확인할 수 있으며, 이미지 발행 실패를 코드만으로 자동 대체하지 않습니다.
+
 ## 0.13.0
 
 - Combine incoming/outgoing/conflict/unchanged documents in one searchable review with directional filters, explicit selection counts and progress.

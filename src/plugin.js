@@ -269,6 +269,10 @@ class ConfluenceFolderSync extends Plugin {
     }
   }
 
+  configureNoteMermaid(path, mode, expected = connectionContext(this), confirmedCode = false, check = () => {}, expectedId) {
+    return saveNoteMermaidPreference(this, path, mode, expected, confirmedCode, check, expectedId);
+  }
+
   confirm(title, summary, button) {
     return new Promise(resolve => new Confirmation(this.app, title, summary, button, this.t("Cancel"), resolve).open());
   }
@@ -375,7 +379,7 @@ class ConfluenceFolderSync extends Plugin {
 
   preparePublication() {
     return this.withConnection(async ({ client, profile }) => {
-      const tree = await preparedNotes(this.app, client.config, () => client.check?.());
+      const tree = await preparedNotes(this.app, client.config, () => client.check?.(), undefined, profile);
       return publicationReview(this.app, client, profile, tree, await client.catalog());
     });
   }
@@ -396,7 +400,7 @@ class ConfluenceFolderSync extends Plugin {
           new Notice(result.summary);
           return;
         }
-        const tree = await preparedNotes(this.app, config, () => client.check?.());
+        const tree = await preparedNotes(this.app, config, () => client.check?.(), undefined, profile);
         const review = await publicationReview(this.app, client, profile, tree, catalog);
         new PublicationModal(this, review).open();
       });

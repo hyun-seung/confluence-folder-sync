@@ -9,7 +9,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스를 엽니다.
-2. [confluence-folder-sync-0.13.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.13.0/confluence-folder-sync-0.13.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.14.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.14.0/confluence-folder-sync-0.14.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
@@ -211,7 +211,11 @@ URL·이메일·폴더 입력란 바로 아래에 작은 예시가 항상 남아
 
 **설정 → Mermaid 다이어그램 올리기 → 이미지와 원본 코드**를 선택하면 PC에서 PNG를 만듭니다. 방식 변경 시 자동 올리기를 해제하므로 **올릴 문서 확인**에서 영향을 받는 문서를 확인하세요. 원본 문서는 읽기만 하며 Confluence에는 PNG 첨부파일과 접힌 원본 코드 매크로를 함께 보냅니다. 가져오면 원본 코드를 Obsidian의 Mermaid 블록으로 복원합니다. 생성 이력이 확인된 PNG는 생략하므로 이미지를 받지 않아도 다이어그램을 표시할 수 있습니다. 이전 버전의 PNG나 별도로 수정한 이미지는 원본 코드와 함께 링크로 남깁니다. **원본 코드**로 바꾸면 다음 승인한 발행에서 이미지 참조를 제거하지만 기존 첨부파일은 삭제하지 않습니다.
 
-번들한 공식 [Mermaid Tiny](https://mermaid.js.org/config/usage.html#tiny-mermaid) 렌더러는 네트워크를 차단한 별도 출처의 sandbox에서 실행합니다. 부모 앱·Node 권한이 없는지 확인하고 sandbox 안에서 SVG를 검사한 뒤 PNG만 반환합니다. 외부 렌더링 사이트·CDN·실행 중 패키지 다운로드를 사용하지 않습니다. flowchart·sequence·class를 왕복 시험하며 나머지 허용한 기본 종류는 문법과 렌더러 지원 범위에 따릅니다. 이미지 방식에서 mindmap·architecture, HTML 라벨, 설정 directive/frontmatter, 상호작용 링크, 이미지·아이콘, 수식·ELK 레이아웃·외부 자원은 지원하지 않습니다. 원본 코드 방식에서는 해당 예시를 코드로 보존할 수 있습니다.
+연결된 문서는 **변경사항 확인 → 해당 문서의 Mermaid 설정**에서 연결 기본값·이미지와 원본 코드·원본 코드 중 하나를 선택할 수 있습니다. 설정은 로컬 문서 연결 정보에 저장하며 원본 Markdown을 수정하지 않습니다. 방식 변경은 검토 목록을 무효화하고 자동 올리기를 해제합니다. 코드만 올리기는 명시적으로 선택하고 확인해야 하며, 이미지 생성 실패를 코드 발행으로 자동 대체하지 않습니다.
+
+선두 `%%{init: ...}%%`의 **올바른 JSON**에서 `flowchart.nodeSpacing`·`rankSpacing`은 1–200, `padding`은 0–50, `themeVariables.fontSize`는 `8px`–`32px`만 허용합니다. 이 값들은 [Mermaid의 레이아웃 옵션](https://mermaid.js.org/config/schema-docs/config-defs-flowchart-diagram-config.html)을 제한해 적용하며, 보안 수준·HTML·외부 리소스 설정은 허용하지 않습니다. 원본 코드에는 설정 구문까지 그대로 보관합니다. 실패 이유는 설정·지원 종류·문법·크기·시간 초과로 구분하며, 문서 내용이나 라이브러리 원문 오류는 표시하지 않습니다.
+
+번들한 공식 [Mermaid Tiny](https://mermaid.js.org/config/usage.html#tiny-mermaid) 렌더러는 네트워크를 차단한 별도 출처의 sandbox에서 실행합니다. 부모 앱·Node 권한이 없는지 확인하고 sandbox 안에서 SVG를 검사한 뒤 PNG만 반환합니다. 외부 렌더링 사이트·CDN·실행 중 패키지 다운로드를 사용하지 않습니다. flowchart·sequence·class를 왕복 시험하며 나머지 허용한 기본 종류는 문법과 렌더러 지원 범위에 따릅니다. 이미지 방식에서 mindmap·architecture, HTML 라벨, 허용 범위 밖의 설정 directive와 YAML frontmatter, 상호작용 링크, 이미지·아이콘, 수식·ELK 레이아웃·외부 자원은 지원하지 않습니다. 원본 코드 방식에서는 해당 예시를 코드로 보존할 수 있습니다.
 
 기존에 가져온 뒤 편집하지 않은 작업 문서는 **변경사항 확인**의 가져오기 항목에 **가져온 문서 양식 개선**으로 표시될 수 있습니다. 차이를 확인하고 적용하면 기존 파일을 백업한 뒤 특수문자·Mermaid 양식을 고칩니다. 직접 편집한 문서는 먼저 내용을 비교해야 합니다. 원본 코드 없이 PNG만 있는 페이지는 원래 Mermaid 문서에서 다시 발행해야 합니다.
 
@@ -239,7 +243,7 @@ CI는 설치 스크립트를 끄고 고정한 빌드 의존성을 설치하며 L
 
 새 버전은 manifest·package·lockfile·versions·변경 이력과 설치 링크를 갱신하고 빌드·커밋한 뒤 정확한 `x.y.z` 태그를 푸시합니다. 릴리스 워크플로가 CI를 기다린 뒤 실행 파일 3개·두 언어의 안내·변경 이력·MIT 라이선스·번들 의존성 고지를 패키징하고 배포 파일에 빌드 출처 증명을 붙입니다. 초안을 만든 뒤 내려받은 파일·ZIP 허용 목록·서명 워크플로·원본 태그·커밋을 검증하고 공개합니다. 기존 릴리스 파일은 덮어쓰지 않습니다. 실패한 초안은 동일 커밋과 기존 파일이 모두 일치할 때 누락 파일만 추가하고 출처를 재검증해 재개합니다. 변경된 태그나 일치하지 않는 초안은 거절합니다. 일반 CI와 PR은 읽기 전용 권한이며 태그 릴리스 작업만 배포·출처 증명 권한을 사용합니다.
 
-로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.13.0 --output /tmp/confluence-folder-sync-0.13.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.13.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
+로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.14.0 --output /tmp/confluence-folder-sync-0.14.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.14.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
 
 공개 자료에는 합성 예시를 사용합니다. 개인 설정, 보관함 문서, 토큰, 동기화 상태와 사내 경로는 로컬에 유지하세요.
 

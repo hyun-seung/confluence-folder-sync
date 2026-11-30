@@ -54,8 +54,14 @@ async function publicationReview(app, client, profile, tree, catalog) {
     const row = { path: note.path, inputHash: note.inputHash, title: note.title, id: entry?.id ?? null,
       renamedFrom: entry?.renamedFrom ?? null,
       dependencies: Array.from(new Set(note.dependencies.filter(path => path !== note.path && !ids.has(path)))) };
+    if (note.mermaidCount) {
+      row.mermaid = { count: note.mermaidCount, mode: note.mermaidMode,
+        override: entry?.mermaidMode ?? "inherit", issue: note.mermaidIssue,
+        configurable: Boolean(entry?.id && !mappingInterrupted(entry) && !entry.renamedFrom) };
+    }
     try {
       if (note.problem) throw note.problem;
+      checkNoteMermaidMode(note, client.config, profile);
       if (!editorMatches(app, note.path, note.original)) throw new Error("Save the open editor before publication.");
       if (parent?.error) throw parent.error;
       const page = await publisher.inspect("page", profile.pages, "file:" + note.path,
@@ -121,7 +127,8 @@ function checkedSelection(review, current, paths) {
   return selected;
 }
 
-async function checkPublicationInput(app, note, source) {
+async function checkPublicationInput(app, note, source, config, profile) {
+  if (config) checkNoteMermaidMode(note, config, profile);
   const changed = () => { throw new Error("A selected note or page changed. Refresh the publication review."); };
   if (!unchangedSourcePaths(note, source)) changed();
   const inputs = [note.file, ...Array.from(note.assets.values(), asset => asset.file)];
@@ -158,7 +165,7 @@ async function publishSelection(app, client, profile, save, review, paths, contr
 
 async function publishReviewedSelection(app, client, profile, save, review, paths, control) {
   if (!client.config.allowPublish) throw new Error("Enable publishing in the plugin settings first.");
-  const tree = await preparedNotes(app, client.config, () => client.check?.());
+  const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
   tree.source = client.config.source;
   const catalog = await client.catalog();
   const current = await publicationReview(app, client, profile, tree, catalog);
@@ -166,7 +173,7 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const subset = selectionTree(tree, selected);
   // Re-read after remote preflight. A modal can stay open while local files change.
   for (const note of subset.notes) {
-    await checkPublicationInput(app, note, client.config.source);
+    await checkPublicationInput(app, note, client.config.source, client.config, profile);
   }
   const publisher = new Publisher(client, app, profile, save);
   await publisher.plan(subset, catalog);
@@ -175,7 +182,7 @@ async function publishReviewedSelection(app, client, profile, save, review, path
     check: async note => {
       await control.check?.(note);
       for (const selectedNote of note ? [note] : subset.notes) {
-        await checkPublicationInput(app, selectedNote, client.config.source);
+        await checkPublicationInput(app, selectedNote, client.config.source, client.config, profile);
       }
     },
   });

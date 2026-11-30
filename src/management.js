@@ -12,7 +12,7 @@ function mappingInterrupted(entry) {
 }
 
 async function mappingInventory(app, client, profile) {
-  const tree = await preparedNotes(app, client.config, () => client.check?.());
+  const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
   const catalog = await client.catalog();
   const visible = pageTrails(catalog, client.config.folderId);
   const paths = new Set(tree.notes.map(note => note.path));
@@ -42,6 +42,26 @@ function mappingOwners(profiles, config, id) {
   });
 }
 
+function mappingPreparationProfile(data, config, request, profile) {
+  const pages = { ...profile.pages };
+  if (request.action === "migrate") {
+    const parts = mappingProfileKey(request.fromTarget);
+    const origin = data.profiles[request.fromTarget];
+    if (parts && parts[0] === config.origin && parts[1] === config.folderId && parts[2] !== config.source && origin) {
+      const oldSource = vaultPath(parts[2]);
+      for (const [key, entry] of Object.entries(origin.pages ?? {})) {
+        if (key.startsWith("file:" + oldSource + "/")) pages["file:" + config.source + key.slice(5 + oldSource.length)] = entry;
+      }
+    }
+  } else if (request.action === "reconnect" && visibleSourcePath(request.path, config.source) &&
+      visibleSourcePath(request.from, config.source)) {
+    const prior = profile.pages["file:" + request.from];
+    if (prior) pages["file:" + request.path] = prior;
+  }
+  // Preferences are read through a temporary path projection; ownership is validated separately below.
+  return { pages };
+}
+
 async function prepareMappingChange(app, client, data, request) {
   const config = client.config;
   const target = publicationTarget(config);
@@ -50,7 +70,8 @@ async function prepareMappingChange(app, client, data, request) {
   const state = await digest(JSON.stringify(data.profiles));
   const next = structuredClone(data.profiles);
   const destination = next[target];
-  const tree = await preparedNotes(app, config, () => client.check?.());
+  const preparationProfile = mappingPreparationProfile(data, config, request, profile);
+  const tree = await preparedNotes(app, config, () => client.check?.(), undefined, preparationProfile);
   const catalog = await client.catalog();
   const trails = pageTrails(catalog, config.folderId);
   const locals = [];
@@ -243,7 +264,7 @@ async function prepareMappingChange(app, client, data, request) {
     delete destination.movedTo;
   } else throw new Error("Choose a connection management action.");
   // Remote reads can take time: re-read all local inputs after the last await.
-  const latest = await preparedNotes(app, config, () => client.check?.());
+  const latest = await preparedNotes(app, config, () => client.check?.(), undefined, preparationProfile);
   for (const local of locals) {
     const note = latest.notes.find(item => item.path === local.path);
     if (!note || note.inputHash !== local.inputHash || !editorMatches(app, local.path, note.original)) {

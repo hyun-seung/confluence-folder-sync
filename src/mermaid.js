@@ -2,14 +2,25 @@ const MERMAID_RENDER_REVISION = "mermaid-tiny-12.3.0-local-v1";
 const MERMAID_ERROR = "Mermaid could not be rendered locally. Check the syntax and limits, or select source code mode.";
 const mermaidRenderers = new WeakMap();
 
+const MERMAID_MESSAGES = {
+  LIMIT: "The diagram exceeds the local rendering limit. Split it into smaller diagrams.",
+  SETTINGS: "Mermaid settings support only node spacing (1–200), rank spacing (1–200), padding (0–50), and font size (8–32px) in a leading JSON init block.",
+  UNSAFE: "This diagram uses unsupported HTML, links, images, or interactive features.",
+  TYPE: "This diagram type is not supported by the local image renderer.",
+  SYNTAX: "The diagram could not be rendered. Check its syntax in Obsidian.",
+  SIZE: "The rendered diagram is too large. Split it into smaller diagrams.",
+  TIMEOUT: "Diagram rendering timed out. Try a smaller diagram.",
+};
+function mermaidFailure(code) {
+  const safe = Object.hasOwn(MERMAID_MESSAGES, code) ? code : "SYNTAX";
+  const error = new SyncError(MERMAID_ERROR);
+  error.code = "MERMAID_" + safe;
+  error.detail = MERMAID_MESSAGES[safe];
+  return error;
+}
 function checkMermaidSource(source) {
-  // Configuration, HTML, image/icon and interactive directives are unsupported.
-  // CSP remains the network boundary even for unforeseen syntax.
-  if (source.length > 20_000 || source.split("\n").length > 500 ||
-      source.split(/[^\p{L}\p{N}_]+/u).filter(Boolean).length > 600 ||
-      (source.match(/-->|---|==>|-\.->|->>|-->>|<\|--|o--|\*--/g) ?? []).length > 200 ||
-      /%%\{|^\s*---|<\/?[a-z!]|\b(?:href|image|icon|img|javascript|https?):|^\s*click\s|@\{|\$\$/im.test(source) ||
-      !/^\s*(?:%%[^\n]*\n\s*)*(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|erDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|requirementDiagram)\b/.test(source)) throw new SyncError(MERMAID_ERROR);
+  try { return CfsMermaidInput.parseMermaidInput(source); }
+  catch (error) { throw mermaidFailure(error.code); }
 }
 
 class LocalMermaid {
@@ -41,10 +52,11 @@ class LocalMermaid {
       const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
       const channel = new MessageChannel();
       const cleanup = () => { clearTimeout(timer); channel.port1.close(); channel.port2.close(); frame.remove(); this.jobs.delete(cancel); };
-      const cancel = () => { cleanup(); reject(new SyncError(MERMAID_ERROR)); };
-      const timer = setTimeout(cancel, 15_000); this.jobs.add(cancel);
+      const cancel = () => { cleanup(); reject(mermaidFailure("SYNTAX")); };
+      const timer = setTimeout(() => { cleanup(); reject(mermaidFailure("TIMEOUT")); }, 15_000); this.jobs.add(cancel);
       channel.port1.onmessage = event => {
-        const { data, width, height, isolated } = event.data ?? {};
+        const { data, width, height, isolated, code } = event.data ?? {};
+        if (typeof code === "string") { cleanup(); reject(mermaidFailure(code)); return; }
         const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : null;
         if (isolated !== true || !bytes || bytes.length < 24 || bytes.length > 8 * 1024 * 1024 ||
             ![137, 80, 78, 71, 13, 10, 26, 10].every((n, i) => bytes[i] === n) ||

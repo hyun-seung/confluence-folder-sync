@@ -42,6 +42,21 @@ module.exports = async function markdownScenario(lib) {
   const diagram = 'flowchart LR\n A[Start] --> B[완료]';
   const png = await renderer.render(diagram);
   check(png.data.byteLength > 100 && png.name.endsWith('-mermaid.png'), "Offline PNG missing");
+  const styledSource = '%%{init: {"flowchart":{"nodeSpacing":12,"rankSpacing":18,"padding":7},"themeVariables":{"fontSize":"14px"}}}%%\n' + diagram;
+  const styled = await renderer.render(styledSource);
+  check(styled.data.byteLength > 100 && styled.hash !== png.hash, "Safe init layout options were not rendered");
+  const styledAgain = await new lib.LocalMermaid().render(styledSource);
+  check(styledAgain.hash === styled.hash, "Safe init output was not deterministic");
+  const styledUnits = lib.markdownLines('```mermaid\n' + styledSource + '\n```');
+  styledUnits[0].cfsDiagram = styled;
+  const styledStorage = lib.toStorage(styledUnits, linkFor);
+  const styledNative = await lib.fromStorage(styledStorage, 'https://example.test/page', new Map(), true,
+    [{id:'899',title:styled.name,version:1,size:styled.data.byteLength,comment:styled.hash}]);
+  check(lib.markdownLines(styledNative)[0].content.replace(/\n$/, '') === styledSource && !styledNative.includes('[Mermaid diagram]'), "Init source was modified or image proof lost during roundtrip");
+  let sandboxRejected = false;
+  try { await renderer.renderFrame('%%{init: {"securityLevel":"loose"}}%%\n' + diagram); }
+  catch (error) { sandboxRejected = error.code === 'MERMAID_SETTINGS' && !error.message.includes('loose'); }
+  check(sandboxRejected, "Sandbox accepted settings that bypassed host preflight");
   const another = new lib.LocalMermaid();
   check((await another.render(diagram)).hash === png.hash, "Repeated diagram PNG differs");
   for (const code of ['sequenceDiagram\n A->>B: Ping\n B-->>A: Pong', 'classDiagram\n class Example\n Example : +run()']) {

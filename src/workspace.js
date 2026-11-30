@@ -192,7 +192,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       if (!file) file = await app.vault.create(row.path, text);
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await guard();
-      const tree = await preparedNotes(app, client.config, guard, new Set([row.path]));
+      const tree = await preparedNotes(app, client.config, guard, new Set([row.path]), profile);
       const note = tree.notes.find(item => item.path === row.path);
       if (!note || note.problem || note.sourceHash !== sourceHash || !editorMatches(app, row.path, text)) throw new Error("The local note changed after review. Review it again.");
       const entry = profile.pages[key];
@@ -233,7 +233,7 @@ async function recoverWorkingImport(app, client, profile, save, id, check = () =
     throw new SyncError("The interrupted note's ownership ticket is missing or its editor has unsaved changes. Keep the note and restore its import ticket before recovery.");
   }
   await guard();
-  const tree = await preparedNotes(app, client.config, guard, new Set([path]));
+  const tree = await preparedNotes(app, client.config, guard, new Set([path]), profile);
   const note = tree.notes.find(item => item.path === path);
   if (!note || note.problem || await app.vault.read(file) !== text || JSON.stringify(entry) !== fingerprint) throw new Error("The local note changed after review. Review it again.");
   await guard();

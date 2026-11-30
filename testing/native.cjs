@@ -119,9 +119,9 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
       });
       await page.exposeFunction("__cfsCaptureUI", async label => {
-        if (!/^(unified|dashboard)-(en|ko)$/.test(label)) throw new Error("Unexpected capture label");
+        if (!/^(unified|dashboard|preferences)-(en|ko)$/.test(label)) throw new Error("Unexpected capture label");
         // Obsidian may host a modal in a separate window. Capture the visible owner.
-        const selector = label.startsWith("unified-") ? ".cfs-changes" : ".cfs-dashboard";
+        const selector = label.startsWith("dashboard-") ? ".cfs-dashboard" : ".cfs-changes";
         let owner;
         for (const candidate of await browser.pages()) {
           if (await candidate.evaluate(selector => [...document.querySelectorAll(selector)]
@@ -140,6 +140,7 @@ const root = resolve(__dirname, "..");
       connectionsScenario: readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8"),
       textOnlyScenario: readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8"),
       folderPickerScenario: readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8"),
+      preferenceScenario: readFileSync(join(__dirname, "mermaid-preferences-scenario.cjs"), "utf8"),
       changesScenario: readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8"),
       workspaceScenario: readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8") });
     console.log(JSON.stringify(result));

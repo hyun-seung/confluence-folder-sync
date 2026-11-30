@@ -1,5 +1,5 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
@@ -120,6 +120,9 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
         button.setAttribute("data-cfs-footer-target", "true");
         await window.__cfsFooterCheck?.(language);
       } });
+    const preferenceFixture = { exports: {} };
+    new Function("module", preferenceScenario)(preferenceFixture);
+    await preferenceFixture.exports(lib, plugin, { onControls: async () => { await window.__cfsCaptureUI?.("preferences-" + language); } });
     const workingFixture = { exports: {} };
     new Function("module", workspaceScenario)(workingFixture);
     await workingFixture.exports(lib, plugin);

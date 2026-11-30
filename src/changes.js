@@ -71,7 +71,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}) {
     await client.check();
     const reads = new ReviewReads(client);
     const incoming = await reviewWorkingFolder(app, reads, profile);
-    const tree = await preparedNotes(app, client.config, () => client.check?.());
+    const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
     const publication = await publicationReview(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
       const entry = profile.pages["file:" + note.path];
@@ -113,9 +113,9 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
 }
 
 class SyncChangesModal extends WorkingFolderModal {
-  constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; }
+  constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
   onOpen() { this.opened = true; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
-  onClose() { this.cancelled = true; this.review = null; this.selected.clear(); super.onClose(); }
+  onClose() { this.cancelled = true; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
     super.guard();
     if (this.cancelled || this.plugin.unloaded) {
@@ -186,6 +186,7 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
         (row.reason ? " · " + t(row.reason) : "") });
+      this.renderMermaidOptions(item, row);
       const input = row.incoming;
       if (row.group === "Conflict" && ["Conflict", "Remote changes", "Formatting update"].includes(input?.status) && input.path && input.original !== undefined && input.body) {
         new Setting(item).addButton(button => button.setButtonText(t("Resolve text conflict")).setDisabled(this.busy)
@@ -201,6 +202,53 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     this.updateActions();
   }
+  renderMermaidOptions(item, row) {
+    const option = row.outgoing?.mermaid;
+    if (!option) return;
+    const { t } = this;
+    const details = item.createEl("details", { cls: "cfs-note-mermaid" });
+    details.createEl("summary", { text: t("Mermaid settings") });
+    details.createEl("p", { cls: "cfs-field-hint", text: t("Effective mode: {mode}", {
+      mode: t(option.mode === "image" ? "Local image and source" : "Source code only"),
+    }) });
+    if (!option.configurable) return;
+    let draft = this.mermaidDrafts.get(row.path) ?? option.override;
+    let saveButton;
+    new Setting(details).setName(t("This note's Mermaid mode")).addDropdown(dropdown => {
+      dropdown.selectEl.setAttribute("aria-label", t("Mermaid mode for {title}", { title: row.title }));
+      dropdown.addOption("inherit", t("Inherit connection setting")).addOption("image", t("Local image and source"))
+        .addOption("code", t("Source code only")).setValue(draft).setDisabled(this.busy).onChange(value => {
+          draft = value; this.mermaidDrafts.set(row.path, value);
+          saveButton?.setDisabled(this.busy || value === option.override);
+        });
+    }).addButton(button => {
+      saveButton = button;
+      button.setButtonText(t("Save Mermaid setting")).setDisabled(this.busy || draft === option.override)
+        .onClick(() => this.saveMermaidMode(row, draft));
+    });
+  }
+  async saveMermaidMode(row, mode) {
+    if (this.busy || !this.review || !row.outgoing?.mermaid?.configurable) return;
+    this.busy = true; this.cancelled = false; this.render();
+    let started = false;
+    try {
+      this.guard();
+      const sourceOnly = mode === "code" || mode === "inherit" && this.plugin.data.settings.mermaidMode === "code";
+      if (sourceOnly && !await this.plugin.confirm(this.t("Use source-only Mermaid"),
+        this.t("This note will publish Mermaid code without images. Existing attachments stay in Confluence. Continue?"),
+        this.t("Use source code only"))) return;
+      this.guard();
+      started = true;
+      await this.plugin.configureNoteMermaid(row.path, mode, this.connectionContext, sourceOnly, () => this.guard(), row.id);
+      this.connectionContext = connectionContext(this.plugin);
+      this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
+      this.status = this.t("Mermaid setting saved. Check changes again before publishing.");
+    } catch (error) {
+      if (started) this.connectionContext = connectionContext(this.plugin);
+      this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
+      this.status = localizedError(error, this.plugin.language);
+    } finally { this.busy = false; if (this.opened) this.render(); }
+  }
   updateActions() {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t("Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
@@ -211,7 +259,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load() {
     if (this.busy) return;
-    this.busy = true; this.cancelled = false; this.review = null; this.selected.clear();
+    this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
     this.status = this.t("Checking both directions…"); this.render();
     try {
       this.guard();

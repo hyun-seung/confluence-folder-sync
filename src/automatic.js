@@ -50,7 +50,7 @@ class AutomaticSync {
     this.lastAttempt = Date.now();
     try {
       const result = await plugin.operation("Automatic check", async ({ client, profile, save }) => {
-        const tree = await preparedNotes(plugin.app, client.config, () => client.check?.());
+        const tree = await preparedNotes(plugin.app, client.config, () => client.check?.(), undefined, profile);
         const catalog = await client.catalog();
         const reads = new ReviewReads(client);
         const review = await publicationReview(plugin.app, reads, profile, tree, catalog);

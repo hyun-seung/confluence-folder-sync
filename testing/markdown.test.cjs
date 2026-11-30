@@ -313,7 +313,7 @@ test('styled and duplicate multilingual heading anchors are stable', () => {
   assert.match(result, />제목-one<\/ac:parameter>/);
   assert.match(result, />제목-one-1<\/ac:parameter>/);
 });
-for (const [label, source] of Object.entries({ directive: '%%{init:{}}%%\nflowchart LR\n A-->B',
+for (const [label, source] of Object.entries({ directive: '%%{init:{"securityLevel":"loose"}}%%\nflowchart LR\n A-->B',
   html: 'flowchart LR\n A[<script>]', url: 'flowchart LR\n click A "https://example.test"',
   size: 'flowchart LR\n' + 'a'.repeat(20_001), words: 'flowchart LR\n' + 'A '.repeat(601),
   edges: 'flowchart LR\n' + 'A-->'.repeat(201) + 'B', unsupported: 'mindmap\n root' })) {
