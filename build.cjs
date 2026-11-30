@@ -4,7 +4,7 @@ const { buildSync } = require("esbuild");
 const root = __dirname;
 const common = { absWorkingDir: root, bundle: true, write: false, platform: "browser", target: "chrome120",
   format: "iife", legalComments: "inline", minifyWhitespace: true, metafile: true, logLevel: "warning" };
-const parser = buildSync({ ...common, stdin: { contents: "export {default as MarkdownIt} from 'markdown-it';",
+const parser = buildSync({ ...common, stdin: { contents: "export {default as MarkdownIt} from 'markdown-it'; export {decodeHTMLStrict} from 'entities';",
   resolveDir: root }, globalName: "CfsMarkdown" });
 const frame = buildSync({ ...common, entryPoints: ["src/mermaid-frame.js"] });
 // The official Tiny IIFE is evaluated as a classic script inside our sandbox.

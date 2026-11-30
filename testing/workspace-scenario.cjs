@@ -135,6 +135,120 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   let staleRejected = false;
   try { await lib.applyWorkingFolder(app, client, profile, save, staleReview, ["308"], () => {}); } catch { staleRejected = true; }
   check(staleRejected && !app.vault.getFileByPath(source + "/Working stale.md"), "Stale remote review created a file");
+  // A generated PNG/source pair becomes native Mermaid without downloading the PNG.
+  const diagram = 'flowchart LR\n A[Start] --> B[Done]';
+  const pngData = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]).buffer;
+  const pngHash = await lib.digest(pngData);
+  const asset = { data: pngData, hash: pngHash, sourceHash: await lib.digest(diagram), name: 'cfs-' + pngHash.slice(0, 24) + '-mermaid.png' };
+  const imageFile = { id: 'att930', title: asset.name, comment: pngHash, fileSize: pngData.byteLength, version: { number: 1 } };
+  const oldAttachments = client.attachments;
+  client.attachments = async id => id === '311' ? structuredClone([imageFile]) : oldAttachments(id);
+  config.mermaidMode = 'image';
+  lib.mermaidRenderers.set(app, { render: async () => asset });
+  const diagramTokens = lib.markdownLines('```mermaid\n' + diagram + '\n```');
+  diagramTokens[0].cfsDiagram = asset;
+  const diagramBody = lib.toStorage(diagramTokens, ({ label }) => label) + '<p>Symbol &middot; body</p>';
+  records.set('311', page('311', 'Working native diagram', '100'));
+  records.get('311').body.storage.value = diagramBody;
+  const diagramPlan = await lib.reviewWorkingFolder(app, client, profile);
+  await lib.applyWorkingFolder(app, client, profile, save, diagramPlan, ['311'], () => {});
+  const diagramNote = app.vault.getFileByPath(source + '/Working native diagram.md');
+  const nativeText = await app.vault.read(diagramNote);
+  check(nativeText.includes('Symbol · body') && !nativeText.includes('&amp;middot;') && !nativeText.includes('[Mermaid diagram]') && !nativeText.includes('[!note]'), 'Working import did not restore entities and native Mermaid');
+  check(lib.markdownLines(nativeText).some(token => token.type === 'fence' && token.level === 0 && token.content.trim() === diagram), 'Working import kept Mermaid in a collapsed wrapper');
+  await app.vault.process(diagramNote, text => text + '\nEdited after import\n');
+  const diagramPublication = await lib.publicationReview(app, client, profile, await lib.preparedNotes(app, config), await client.catalog());
+  await lib.publishSelection(app, client, profile, save, diagramPublication, [diagramNote.path]);
+  check((records.get('311').body.storage.value.match(/ac:name="expand"/g) ?? []).length === 1, 'Editing and publishing nested the Mermaid source wrapper');
+  check((await lib.reviewWorkingFolder(app, client, profile)).rows.find(row => row.id === '311')?.status === 'Unchanged', 'Successful upload left a false remote attachment change');
+  const diagramEntry = profile.pages['file:' + diagramNote.path];
+  const publishedImages = diagramEntry.importImages;
+  diagramEntry.workingCopy = false;
+  delete diagramEntry.importImages; // Older ordinary publication without image-proof baseline.
+  const sameVersionReview = await lib.prepareLocalReview(app, client, profile, structuredClone(records.get('311')));
+  check(sameVersionReview.hunks.length === 0, 'Identical current bodies produced a false image-removal difference');
+  diagramEntry.workingCopy = true;
+  diagramEntry.importImages = publishedImages;
+  records.get('311').version.number++;
+  records.get('311').body.storage.value += '<p>Remote addition</p>';
+  const diagramIncoming = await lib.reviewWorkingFolder(app, client, profile);
+  imageFile.comment = '0'.repeat(64); // Same id/version/size; the conversion proof alone changes.
+  let proofRejected = false;
+  try { await lib.applyWorkingFolder(app, client, profile, save, diagramIncoming, ['311'], () => {}); } catch { proofRejected = true; }
+  check(proofRejected && (await app.vault.read(diagramNote)).includes('Edited after import'), 'A stale image proof changed a local note');
+  imageFile.comment = pngHash;
+  const beforeBackupProof = await lib.reviewWorkingFolder(app, client, profile);
+  const beforeBackupText = await app.vault.read(diagramNote);
+  let backupProofRejected = false;
+  try {
+    await lib.applyWorkingFolder(app, client, profile, save, beforeBackupProof, ['311'], () => { imageFile.comment = '1'.repeat(64); });
+  } catch { backupProofRejected = true; }
+  check(backupProofRejected && await app.vault.read(diagramNote) === beforeBackupText, 'Image proof changed during backup but the local file was replaced');
+  imageFile.comment = pngHash;
+
+  // Older imported formatting can be refreshed explicitly, with a backup and no remote write.
+  records.set('312', page('312', 'Working old formatting', '100'));
+  records.get('312').body.storage.value = '<p>Remote &middot; body</p>';
+  await lib.applyWorkingFolder(app, client, profile, save, await lib.reviewWorkingFolder(app, client, profile), ['312'], () => {});
+  const oldFormatFile = app.vault.getFileByPath(source + '/Working old formatting.md');
+  await app.vault.process(oldFormatFile, text => text.replace('Remote · body', 'Remote &amp;middot; body'));
+  const oldFormatEntry = profile.pages['file:' + oldFormatFile.path];
+  oldFormatEntry.sourceHash = await lib.digest(await app.vault.read(oldFormatFile));
+  delete oldFormatEntry.importFormatRevision;
+  oldFormatEntry.workingCopy = false;
+  check((await lib.reviewWorkingFolder(app, client, profile)).rows.find(row => row.id === '312')?.status === 'Unchanged', 'Formatter tried to rewrite a published original');
+  oldFormatEntry.workingCopy = true;
+  const formattingPlan = await lib.reviewWorkingFolder(app, client, profile);
+  check(formattingPlan.rows.find(row => row.id === '312')?.status === 'Formatting update', 'Unchanged older imported formatting cannot be selected for repair');
+  let formattingBackups = 0;
+  const writesBeforeFormatting = writes;
+  await lib.applyWorkingFolder(app, client, profile, save, formattingPlan, ['312'], () => { formattingBackups++; });
+  check(formattingBackups === 1 && writes === writesBeforeFormatting && (await app.vault.read(oldFormatFile)).includes('Remote · body'), 'Formatting refresh skipped backup or wrote Confluence');
+  check((await lib.reviewWorkingFolder(app, client, profile)).rows.find(row => row.id === '312')?.status === 'Unchanged', 'Formatting refresh repeated instead of accepting its new baseline');
+  delete oldFormatEntry.importFormatRevision;
+  await app.vault.process(oldFormatFile, text => text + '\nKeep this user edit\n');
+  const editedFormatting = await lib.reviewWorkingFolder(app, client, profile);
+  check(editedFormatting.rows.find(row => row.id === '312')?.status === 'Local changes', 'Formatting refresh ignored a user edit');
+  let editedRejected = false;
+  try { await lib.applyWorkingFolder(app, client, profile, save, editedFormatting, ['312'], () => {}); } catch { editedRejected = true; }
+  check(editedRejected && (await app.vault.read(oldFormatFile)).includes('Keep this user edit'), 'Formatting refresh overwrote edited content');
+
+  // A pre-create journal from the older converter must persist a new hash before create.
+  for (const [id, title, exists] of [['314', 'Working old journal missing', false], ['315', 'Working old journal file', true]]) {
+    const item = page(id, title, '100'); item.body.storage.value = '<p>Journal &middot; body</p>'; records.set(id, item);
+    const path = source + '/' + title + '.md';
+    const ticket = crypto.randomUUID();
+    const oldText = '---\nconfluence-sync-import: ' + ticket + '\n---\n\nJournal &amp;middot; body\n';
+    const oldHash = await lib.digest(oldText);
+    profile.pages['file:' + path] = { id, title, parent: '100', version: 1, requiresReview: true,
+      workingImport: { ticket, target: lib.publicationTarget(config), bodyHash: await lib.digest(item.body.storage.value), sourceHash: oldHash, inventory: [] } };
+    if (exists) await app.vault.create(path, oldText);
+    const oldJournalPlan = await lib.reviewWorkingFolder(app, client, profile);
+    if (!exists) {
+      check(oldJournalPlan.rows.find(row => row.id === id)?.status === 'Resume download', 'Old pre-create journal cannot resume');
+      let failedRebase = false;
+      try {
+        await lib.applyWorkingFolder(app, client, profile, async () => { throw new Error('Synthetic converter journal save failure'); }, oldJournalPlan, [id], () => {});
+      } catch { failedRebase = true; }
+      check(failedRebase && !app.vault.getFileByPath(path), 'Converter journal save failure created a file');
+      const retryJournalPlan = await lib.reviewWorkingFolder(app, client, profile);
+      let journalSaves = 0;
+      await lib.applyWorkingFolder(app, client, profile, async () => {
+        if (++journalSaves === 1) check(!app.vault.getFileByPath(path) && profile.pages['file:' + path].workingImport.sourceHash !== oldHash, 'New converter hash was not persisted before create');
+        await save();
+      }, retryJournalPlan, [id], () => {});
+      check((await app.vault.read(app.vault.getFileByPath(path))).includes('Journal · body'), 'Old missing-file journal did not adopt the fixed converter');
+    } else {
+      check(oldJournalPlan.rows.find(row => row.id === id)?.status === 'Interrupted working download', 'Older existing file was silently replaced');
+      await lib.recoverWorkingImport(app, client, profile, save, id);
+      check(await app.vault.read(app.vault.getFileByPath(path)) === oldText, 'Link recovery changed the older file');
+      const repair = await lib.reviewWorkingFolder(app, client, profile);
+      check(repair.rows.find(row => row.id === id)?.status === 'Formatting update', 'Recovered older file cannot refresh its format');
+      await lib.applyWorkingFolder(app, client, profile, save, repair, [id], () => {});
+      check((await app.vault.read(app.vault.getFileByPath(path))).includes('Journal · body'), 'Recovered old journal formatting was not repaired');
+    }
+  }
+
   check(await app.vault.read(app.vault.getFileByPath("Docs/One.md")) === originalSource, "Working import changed an unrelated original note");
   check(binaries === 0, "Working import requested a binary attachment");
   return { sameFileRoundTrip: true, parentPages: true, backup: true, conflictProtected: true, journalRecovery: true, binaryRequests: 0 };

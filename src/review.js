@@ -105,10 +105,13 @@ async function prepareLocalReview(app, client, profile, page) {
   const latest = await checkedBody(client, page);
   const prior = page.version.number === entry.version ? latest : await checkedBody(client, page, entry.version);
   const url = client.pageUrl(id);
-  const hunks = reviewHunks(fromStorage(prior, url), fromStorage(latest, url));
+  const imageRecords = conversionImageRecords(await client.attachments(id));
+  const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
+  const hunks = reviewHunks(await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+    await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords));
   return { id, path, original, baseVersion: entry.version, version: page.version.number,
     bodyHash: await digest(latest), origin: client.config.origin, folderId: client.config.folderId,
-    hunks: hunks.map(hunk => ({ ...hunk, at: matchHunk(textLines(original), hunk) })) };
+    imageRecords, hunks: hunks.map(hunk => ({ ...hunk, at: matchHunk(textLines(original), hunk) })) };
 }
 
 function editorMatches(app, path, original) {
@@ -124,7 +127,8 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
   }
   const { path, entry } = mappedSource(profile, review.id, client.config.source);
   if (path !== review.path || entry.version !== review.baseVersion || entry.pending ||
-      await digest(await checkedBody(client, page)) !== review.bodyHash) {
+      await digest(await checkedBody(client, page)) !== review.bodyHash ||
+      review.imageRecords && JSON.stringify(conversionImageRecords(await client.attachments(review.id))) !== JSON.stringify(review.imageRecords)) {
     throw new Error("The Confluence page or its link changed. Review the latest version again.");
   }
   const indexes = Array.from(new Set(selection));
@@ -144,7 +148,8 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
   const latest = await client.page(review.id);
   if (String(latest.id) !== review.id || String(latest.spaceId) !== client.spaceId ||
       latest.version.number !== review.version || String(latest.parentId) !== String(page.parentId) ||
-      latest.title !== page.title || latest.status !== "current") {
+      latest.title !== page.title || latest.status !== "current" ||
+      review.imageRecords && JSON.stringify(conversionImageRecords(await client.attachments(review.id))) !== JSON.stringify(review.imageRecords)) {
     throw new Error("The Confluence page changed while preparing the backup. No local change was applied.");
   }
   await app.vault.process(file, current => {

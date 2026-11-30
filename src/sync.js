@@ -104,7 +104,7 @@ async function preparedNotes(app, config, check, onlyPaths) {
         try {
           const asset = await renderer.render(token.content.replace(/\n$/, ""));
           await guard();
-          token.cfsDiagram = asset;
+          token.cfsDiagram = { ...asset, sourceHash: await digest(token.content.replace(/\n$/, "")) };
           diagrams.set(index, asset);
         } catch (error) { if (error.name === "AbortError") throw error; problem = error; }
       }
@@ -349,12 +349,15 @@ class Publisher {
         recovery ? entry.pending.title ?? note.title : entry.renamedFrom ? entry.title : note.title, this.client.spaceId);
       if (validateVersion(page, entry)) {
         const recoveredInput = entry.pending.preserveMigrated ? entry.pending.inputHash : null;
-        entry.inputHash = entry.pending.inputHash;
-        entry.formatRevision = entry.pending.formatRevision ?? 0;
-        const inventory = attachmentInventory(await this.client.attachments(entry.id));
+        const recoveredFiles = await this.client.attachments(entry.id);
+        const inventory = attachmentInventory(recoveredFiles);
+        const imageRecords = conversionImageRecords(recoveredFiles);
         const managed = new Set([...publicationAssets(note).map(asset => asset.name), ...Object.keys(entry.uploadIntents ?? {})]);
         const merged = new Map((entry.remoteAttachments ?? []).map(asset => [asset.id, asset]));
         for (const asset of inventory) if (managed.has(asset.title)) merged.set(asset.id, asset);
+        entry.inputHash = entry.pending.inputHash;
+        entry.formatRevision = entry.pending.formatRevision ?? 0;
+        entry.importImages = imageRecords;
         entry.remoteAttachments = entry.remoteAttachments ? Array.from(merged.values()) : inventory;
         delete entry.uploadIntents;
         entry.version = page.version.number;
@@ -432,8 +435,12 @@ class Publisher {
           (relocation && (result.title !== note.title || String(result.parentId) !== parent))) {
         throw new Error("Confluence did not confirm the expected update.");
       }
-      if (!entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length) {
-        const inventory = attachmentInventory(await this.client.attachments(entry.id));
+      const updateInventory = !entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length;
+      const recordImages = entry.workingCopy || note.diagrams?.size || entry.importImages;
+      const finalFiles = updateInventory || recordImages ? await this.client.attachments(entry.id) : [];
+      const inventory = attachmentInventory(finalFiles);
+      const imageRecords = recordImages ? conversionImageRecords(finalFiles) : null;
+      if (updateInventory) {
         if (!entry.remoteAttachments) {
           entry.remoteAttachments = inventory;
         } else {
@@ -444,6 +451,7 @@ class Publisher {
         }
       }
       entry.version = result.version.number;
+      if (imageRecords) entry.importImages = imageRecords;
       entry.bodyHash = bodyHash;
       if (!preserveMigrated) entry.formatRevision = MARKDOWN_FORMAT_REVISION;
       entry.sourceHash = note.sourceHash;
@@ -563,7 +571,7 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
   const notice = textOnly ? translate(client.config.language ?? "en",
     "Text-only copy: images and attachment files were not downloaded. Attachment references link to the source Confluence page.") + "\n\n" : "";
   const markdown = "# " + markdownText(page.title) + "\n\n[Confluence · version " + version + "](" + url + ")\n\n" + notice +
-    fromStorage(body, url, links, textOnly) + (links.size ? "\n## Confluence attachments\n\n" +
+    await fromStorage(body, url, links, textOnly, conversionImageRecords(attachments)) + (links.size ? "\n## Confluence attachments\n\n" +
       Array.from(links, ([title, link]) => "- [" + markdownText(title) + "](<" + link.path + ">)").join("\n") + "\n" : "");
   const path = directory + "/" + (namedTrail ? namedTrail.at(-1) : "v" + version) + ".md";
   await check();
@@ -718,9 +726,9 @@ async function incoming(app, client, catalog, profile, save, importNew) {
     }
     if (version !== local.version) {
       const url = client.pageUrl(id);
-      const latest = fromStorage(await checkedBody(client, page), url);
+      const latest = await fromStorage(await checkedBody(client, page), url);
       try {
-        details.push(lineChange(fromStorage(await checkedBody(client, page, local.version), url), latest, language));
+        details.push(lineChange(await fromStorage(await checkedBody(client, page, local.version), url), latest, language));
       } catch (error) {
         if (!(error instanceof ApiError) || ![403, 404].includes(error.status)) throw error;
         details.push(t("The previous version cannot be read."), codeFence(latest, "markdown"));

@@ -27,7 +27,8 @@ function storageCode(text, language) {
     '</ac:structured-macro>';
 }
 
-const MARKDOWN_FORMAT_REVISION = 2;
+const MARKDOWN_FORMAT_REVISION = 3;
+const IMPORT_FORMAT_REVISION = 1;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 function textMarkup(value) { return xml(value); }
 const markdownParser = new CfsMarkdown.MarkdownIt({ html: false, xhtmlOut: true, breaks: true, linkify: false, typographer: false });
@@ -140,7 +141,9 @@ markdownParser.renderer.rules.fence = (tokens, index) => {
   const language = token.info.trim().split(/\s+/)[0];
   const source = storageCode(code, language);
   if (!token.cfsDiagram) return source + "\n";
-  return '<ac:image ac:alt="Mermaid diagram"><ri:attachment ri:filename="' + xml(token.cfsDiagram.name) + '" /></ac:image>' +
+  const marker = /^[a-f0-9]{64}$/.test(token.cfsDiagram.sourceHash ?? "") && /^[a-f0-9]{64}$/.test(token.cfsDiagram.hash ?? "") ?
+    '<ac:structured-macro ac:name="anchor"><ac:parameter ac:name="">cfs-mermaid-v1:' + token.cfsDiagram.sourceHash + ':' + token.cfsDiagram.hash + '</ac:parameter></ac:structured-macro>' : "";
+  return marker + '<ac:image ac:alt="Mermaid diagram"><ri:attachment ri:filename="' + xml(token.cfsDiagram.name) + '" /></ac:image>' +
     '<ac:structured-macro ac:name="expand"><ac:parameter ac:name="title">Mermaid source</ac:parameter><ac:rich-text-body>' + source + '</ac:rich-text-body></ac:structured-macro>\n';
 };
 markdownParser.renderer.rules.code_block = (tokens, index) => storageCode(tokens[index].content.replace(/\n$/, ""), "") + "\n";
@@ -165,13 +168,17 @@ function markdownText(text) {
     .replace(/([\\\x60*\[\]_|])/g, "\\$1");
 }
 
-function fromStorage(body, pageUrl, attachments = new Map(), attachmentPageLinks = false) {
+async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPageLinks = false, imageRecords = []) {
   const ac = "http://atlassian.com/content";
   const ri = "http://atlassian.com/resource/identifier";
-  const entities = { nbsp: "&#160;", ndash: "&#8211;", mdash: "&#8212;", hellip: "&#8230;" };
   const storage = body.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/g).map((part, index) =>
-    index % 2 ? part : part.replace(/&([a-z]+);/gi, (match, name) =>
-      ["amp", "lt", "gt", "quot", "apos"].includes(name) ? match : entities[name] ?? "&amp;" + name + ";")
+    index % 2 ? part : part.replace(/&([a-z][a-z0-9]*);/gi, (match, name) => {
+      const decoded = CfsMarkdown.decodeHTMLStrict(match);
+      // Numeric references remain XML text, even for <, quotes or ampersands.
+      // Decode once only: an escaped entity example is not a second entity.
+      return decoded === match ? "&amp;" + name + ";" :
+        Array.from(decoded, character => "&#" + character.codePointAt(0) + ";").join("");
+    })
   ).join("");
   const parsed = new DOMParser().parseFromString(
     '<body xmlns:ac="' + ac + '" xmlns:ri="' + ri + '">' + storage + "</body>", "application/xml"
@@ -181,6 +188,63 @@ function fromStorage(body, pageUrl, attachments = new Map(), attachmentPageLinks
   }
   const element = (node, ns, name) =>
     Array.from(node.children).find(child => child.namespaceURI === ns && child.localName === name);
+  const meaningful = node => Array.from(node.childNodes).filter(child =>
+    child.nodeType === 1 || [3, 4].includes(child.nodeType) && child.nodeValue.trim());
+  const previous = node => {
+    let candidate = node.previousSibling;
+    while (candidate && (candidate.nodeType === 8 || candidate.nodeType === 3 && !candidate.nodeValue.trim())) candidate = candidate.previousSibling;
+    return candidate;
+  };
+  const imageNode = node => {
+    if (node?.localName === "p" && meaningful(node).length === 1) node = meaningful(node)[0];
+    if (node?.namespaceURI !== ac || node.localName !== "image" || node.getAttributeNS(ac, "alt") !== "Mermaid diagram") return null;
+    if (Array.from(node.attributes).some(attribute => attribute.namespaceURI !== ac || attribute.localName !== "alt")) return null;
+    const children = meaningful(node);
+    const attachment = children[0];
+    if (children.length !== 1 || attachment.namespaceURI !== ri || attachment.localName !== "attachment" || meaningful(attachment).length) return null;
+    if (Array.from(attachment.attributes).some(attribute => attribute.namespaceURI !== ri || attribute.localName !== "filename")) return null;
+    return /^cfs-[a-f0-9]{24}-mermaid\.png$/.test(attachment.getAttributeNS(ri, "filename") ?? "") ? node : null;
+  };
+  const sourceInfo = (node, depth = 0) => {
+    if (!node || depth > 16 || node.namespaceURI !== ac || node.localName !== "structured-macro" || node.getAttributeNS(ac, "name") !== "expand") return null;
+    const children = meaningful(node);
+    const title = children.find(child => child.namespaceURI === ac && child.localName === "parameter" && child.getAttributeNS(ac, "name") === "title");
+    const detail = element(node, ac, "rich-text-body");
+    if (children.length !== 2 || title?.textContent !== "Mermaid source" || !detail) return null;
+    const content = meaningful(detail).filter(child => !(child.localName === "p" && !child.textContent.trim() && !child.children.length));
+    const code = content[0];
+    if (content.length === 1 && code.namespaceURI === ac && code.localName === "structured-macro" && code.getAttributeNS(ac, "name") === "code") {
+      const codeChildren = meaningful(code);
+      const language = codeChildren.find(child => child.namespaceURI === ac && child.localName === "parameter" && child.getAttributeNS(ac, "name") === "language");
+      const plain = element(code, ac, "plain-text-body");
+      if (codeChildren.length === 2 && language?.textContent.trim().toLowerCase() === "mermaid" && plain && !plain.children.length) {
+        return { text: plain.textContent, images: [] };
+      }
+    }
+    if (content.length === 2 && imageNode(content[0])) {
+      const nested = sourceInfo(content[1], depth + 1);
+      if (nested) return { text: nested.text, images: [imageNode(content[0]), ...nested.images] };
+    }
+    return null;
+  };
+  const nativeSources = new WeakMap();
+  const hiddenImages = new WeakSet();
+  for (const macro of parsed.getElementsByTagNameNS(ac, "structured-macro")) {
+    const source = sourceInfo(macro);
+    if (!source) continue;
+    const image = imageNode(previous(macro));
+    if (!image && !source.images.length) continue;
+    nativeSources.set(macro, source);
+    // Legacy pairs retain their image. New invisible anchors bind source and PNG hashes.
+    const marker = image ? previous(image.parentNode?.localName === "p" ? image.parentNode : image) : null;
+    const parameter = marker?.namespaceURI === ac && marker.localName === "structured-macro" && marker.getAttributeNS(ac, "name") === "anchor" ? element(marker, ac, "parameter") : null;
+    const binding = /^cfs-mermaid-v1:([a-f0-9]{64}):([a-f0-9]{64})$/.exec(parameter?.textContent ?? "");
+    const filename = image?.firstElementChild?.getAttributeNS(ri, "filename");
+    const matches = imageRecords.filter(record => record.title === filename);
+    const record = matches.length === 1 ? matches[0] : null;
+    if (binding && filename === "cfs-" + binding[2].slice(0, 24) + "-mermaid.png" &&
+        record?.version === 1 && record.comment === binding[2] && await digest(source.text) === binding[1]) hiddenImages.add(image);
+  }
   const contents = node => Array.from(node.childNodes).map(render).join("");
   const block = text => "\n\n" + text.trim() + "\n\n";
   const headingAnchors = new Map();
@@ -210,6 +274,10 @@ function fromStorage(body, pageUrl, attachments = new Map(), attachmentPageLinks
     if (node.nodeType === 3 || node.nodeType === 4) return markdownText(node.nodeValue);
     if (node.nodeType !== 1) return "";
     const tag = node.localName;
+    if (hiddenImages.has(node)) return "";
+    const native = nativeSources.get(node);
+    if (native) return block(native.images.filter(image => !hiddenImages.has(image)).map(render).join("\n\n") +
+      (native.images.length ? "\n\n" : "") + codeFence(native.text, "mermaid"));
     if (node.namespaceURI === ac && tag === "structured-macro") {
       const name = node.getAttributeNS(ac, "name") || "unknown";
       if (name === "anchor") return "";

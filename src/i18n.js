@@ -1,5 +1,7 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "Formatting update": "가져온 문서 양식 개선",
+  "Recover this older import's link before updating its formatting. The existing file is retained.": "이전 버전에서 중단된 가져오기입니다. 문서는 그대로 두고 가져오기 연결 복구를 먼저 실행하세요.",
   "Folder path help": "폴더는 어떻게 고르나요?",
   "Token setup help": "토큰은 어떻게 등록하나요?",
   "Attachments and formatting": "이미지·첨부파일 안내",

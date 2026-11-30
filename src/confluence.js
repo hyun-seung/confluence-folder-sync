@@ -101,6 +101,13 @@ function attachmentInventory(files) {
   return entries;
 }
 
+// Only digest-shaped comments participate in derivative image verification.
+function conversionImageRecords(files) {
+  return files.map(file => ({ ...attachmentEntry(file), comment:
+    [file.comment, file.version?.message, file.metadata?.comment].find(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)) ?? null,
+  })).sort((left, right) => left.id.localeCompare(right.id));
+}
+
 function attachmentDiff(before, after) {
   const prior = new Map(before.map(entry => [entry.id, entry]));
   const changes = [];

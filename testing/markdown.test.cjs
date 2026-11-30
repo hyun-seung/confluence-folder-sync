@@ -34,7 +34,7 @@ test('a formatter upgrade preserves an unchanged 0.8 page in both review and wri
   f.bodies.set('Docs/One.md', '# One\nEdited');
   assert.equal((await f.review()).rows.find(row => row.path === 'Docs/One.md').status, 'Changed');
   await f.publish(await f.review(), ['Docs/One.md']);
-  assert.equal(entry.formatRevision, 2);
+  assert.equal(entry.formatRevision, 3);
 });
 test('image mode uses generated attachments without trying to read a synthetic vault file', async () => {
   const f = await diagramFixture();
@@ -51,6 +51,48 @@ test('image mode uses generated attachments without trying to read a synthetic v
   assert.match(body, /A-->B/);
   assert.match(body, /cfs-.*-mermaid.png/);
   assert.equal((await f.review()).rows[0].status, 'Unchanged');
+});
+test('new Mermaid import markers do not republish unchanged format-2 pages', async () => {
+  const f = await diagramFixture();
+  await f.publish(await f.review(), ['Docs/One.md']);
+  const entry = f.profile.pages['file:Docs/One.md'];
+  const page = f.remote.records.get(entry.id);
+  page.body.storage.value = page.body.storage.value.replace(/<ac:structured-macro ac:name="anchor"><ac:parameter ac:name="">cfs-mermaid-v1:[\s\S]*?<\/ac:structured-macro>/, '');
+  entry.bodyHash = await lib.digest(page.body.storage.value);
+  entry.formatRevision = 2;
+  const before = f.remote.stats.updates;
+  assert.equal((await f.review()).rows[0].status, 'Unchanged');
+  const tree = await lib.preparedNotes(f.app, f.config);
+  await new lib.Publisher(f.remote, f.app, f.profile, async () => {}).publish(tree, await f.remote.catalog());
+  assert.equal(f.remote.stats.updates, before);
+  f.bodies.set('Docs/One.md', f.bodies.get('Docs/One.md') + '\nEdited text\n');
+  await f.publish(await f.review(), ['Docs/One.md']);
+  assert.equal(entry.formatRevision, 3);
+  assert.match(page.body.storage.value, /cfs-mermaid-v1:/);
+});
+test('failed post-publish image metadata read retains the pending baseline and recovers without another PUT', async () => {
+  const f = selectionFixture(lib);
+  f.files.splice(1);
+  await f.publish(await f.review(), ['Docs/One.md']);
+  const entry = f.profile.pages['file:Docs/One.md'];
+  entry.workingCopy = true;
+  const prior = structuredClone(entry);
+  const before = f.remote.stats.updates;
+  f.bodies.set('Docs/One.md', '# One\nEdited working copy');
+  const attachments = f.remote.attachments;
+  let failed = false;
+  f.remote.attachments = async id => {
+    if (!failed && f.remote.stats.updates === before + 1) { failed = true; throw new Error('Synthetic metadata read failure'); }
+    return attachments(id);
+  };
+  await assert.rejects(f.publish(await f.review(), ['Docs/One.md']), /Synthetic metadata read failure/);
+  assert.equal(entry.version, prior.version);
+  assert.equal(entry.bodyHash, prior.bodyHash);
+  assert.ok(entry.pending);
+  await f.publish(await f.review(), ['Docs/One.md']);
+  assert.equal(f.remote.stats.updates, before + 1);
+  assert.equal(entry.pending, undefined);
+  assert.deepEqual(entry.importImages, []);
 });
 test('a local Mermaid failure becomes Conflict before creating or uploading anything', async () => {
   const f = await diagramFixture();
@@ -114,7 +156,7 @@ test('a lost page response recovers PNG inventory and the new formatter baseline
   await f.publish(await f.review(), ['Docs/One.md']);
   const entry = f.profile.pages['file:Docs/One.md'];
   assert.equal(entry.pending, undefined);
-  assert.equal(entry.formatRevision, 2);
+  assert.equal(entry.formatRevision, 3);
   assert.equal(entry.remoteAttachments.length, 1);
   assert.equal(f.remote.stats.uploads, 1);
   assert.equal(f.remote.stats.updates, 1);

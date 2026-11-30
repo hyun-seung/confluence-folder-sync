@@ -233,7 +233,7 @@ class SyncDashboard extends ConnectionScopedModal {
       if (before === after) throw new Error("Choose two different versions.");
       const url = client.pageUrl(page.id);
       const [oldBody, newBody] = await mapConcurrent([before, after], version => checkedBody(client, page, version));
-      const diff = diffLines(fromStorage(oldBody, url), fromStorage(newBody, url));
+      const diff = diffLines(await fromStorage(oldBody, url), await fromStorage(newBody, url));
       this.difference = { title: page.title + " · v" + before + " → v" + after,
         text: diff || this.t("No converted Markdown body difference.") };
       this.status = this.t("Version comparison complete.");

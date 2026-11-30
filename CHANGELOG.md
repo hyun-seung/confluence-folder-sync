@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.3
+
+- Decode named HTML entities once when importing, preserving literal entity examples and code blocks.
+- Restore generated Mermaid source as native Markdown instead of a collapsed callout. Bind new PNG/source pairs with hashes and retain images whose provenance cannot be verified.
+- Offer a reviewed, backed-up formatting refresh for unchanged older working imports. Preserve local edits, published originals and interrupted-import ownership journals.
+- HTML 특수문자와 Mermaid 왕복 변환을 수정했습니다. 기존 작업 문서는 **가져온 문서 양식 개선**에서 차이를 확인하고 백업 후 적용할 수 있습니다.
+
 ## 0.12.2
 
 - Rewrite Korean and English action labels around importing documents, uploading edits and saving separate copies. Separate list checks from confirmed writes and document-link repair from saved account connections.

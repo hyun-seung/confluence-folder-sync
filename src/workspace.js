@@ -6,8 +6,8 @@ function workingComponent(title) {
   return title;
 }
 
-function workingText(body, url, ticket) {
-  return (ticket ? "---\nconfluence-sync-import: " + ticket + "\n---\n\n" : "") + fromStorage(body, url, new Map(), true);
+async function workingText(body, url, ticket, imageRecords = []) {
+  return (ticket ? "---\nconfluence-sync-import: " + ticket + "\n---\n\n" : "") + await fromStorage(body, url, new Map(), true, imageRecords);
 }
 
 async function reviewWorkingFolder(app, client, profile) {
@@ -75,21 +75,31 @@ async function reviewWorkingFolder(app, client, profile) {
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
       row.body = await checkedBody(client, page);
       row.bodyHash = await digest(row.body);
-      row.inventory = attachmentInventory(await client.attachments(id));
-      row.remote = workingText(row.body, client.pageUrl(id));
+      const files = await client.attachments(id);
+      row.inventory = attachmentInventory(files);
+      row.imageRecords = conversionImageRecords(files);
+      row.remote = await workingText(row.body, client.pageUrl(id), undefined, row.imageRecords);
       row.entryHash = await digest(JSON.stringify(entry ?? null));
       if (entry?.workingImport) {
         const intent = entry.workingImport;
         if (intent.target !== publicationTarget(client.config) || intent.bodyHash !== row.bodyHash || entry.version !== row.version ||
             JSON.stringify(intent.inventory) !== JSON.stringify(row.inventory) ||
             file && await digest(row.original) !== intent.sourceHash) throw new Error("An interrupted working copy changed. Keep the file and review its connection before retrying.");
+        if (file && await digest(await workingText(row.body, client.pageUrl(id), intent.ticket, row.imageRecords)) !== intent.sourceHash) {
+          throw new SyncError("Recover this older import's link before updating its formatting. The existing file is retained.");
+        }
         row.status = "Resume download";
       } else if (!entry) row.status = "New remote page";
       else {
         const localChanged = await digest(row.original) !== entry.sourceHash;
         const remoteChanged = row.version !== entry.version || row.bodyHash !== entry.bodyHash ||
-          JSON.stringify(row.inventory) !== JSON.stringify(entry.remoteAttachments);
+          JSON.stringify(row.inventory) !== JSON.stringify(entry.remoteAttachments) ||
+          Boolean(entry.importImages && JSON.stringify(row.imageRecords) !== JSON.stringify(entry.importImages));
         row.status = remoteChanged ? localChanged ? "Conflict" : "Remote changes" : localChanged ? "Local changes" : "Unchanged";
+        const comparable = row.original.replace(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/, "");
+        if (!localChanged && !remoteChanged && entry.workingCopy && (entry.importFormatRevision ?? 0) < IMPORT_FORMAT_REVISION && row.remote !== comparable) {
+          row.status = "Formatting update";
+        }
         if (row.status === "Conflict") row.reason = "Both the local note and the Confluence page changed.";
       }
     } catch (error) {
@@ -119,7 +129,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   if (!ids.length) throw new Error("Select at least one eligible note.");
   const rows = ids.map(id => {
     const row = current.rows.find(item => item.id === id);
-    if (!row || !["New remote page", "Remote changes", "Resume download"].includes(row.status) ||
+    if (!row || !["New remote page", "Remote changes", "Resume download", "Formatting update"].includes(row.status) ||
         row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
     return row;
   });
@@ -131,28 +141,36 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
     }
     const latest = await client.page(row.id, undefined, true);
+    const files = await client.attachments(row.id);
     confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
     if (latest.version.number !== row.version || await digest(latest.body?.storage?.value ?? "") !== row.bodyHash ||
-        JSON.stringify(attachmentInventory(await client.attachments(row.id))) !== JSON.stringify(row.inventory)) {
+        JSON.stringify(attachmentInventory(files)) !== JSON.stringify(row.inventory) ||
+        JSON.stringify(conversionImageRecords(files)) !== JSON.stringify(row.imageRecords)) {
       throw new Error("The Confluence page or destination changed. Review the latest version again.");
     }
     const key = "file:" + row.path;
     const prior = profile.pages[key];
     if (await digest(JSON.stringify(prior ?? null)) !== row.entryHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
-    if (row.status === "Remote changes") {
+    if (row.status === "Remote changes" || row.status === "Formatting update") {
       const conflict = { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
-        baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory, target: review.target };
+        baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
+        imageRecords: row.imageRecords, target: review.target };
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup);
     } else {
       const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
-      const text = workingText(row.body, client.pageUrl(row.id), ticket);
+      const text = await workingText(row.body, client.pageUrl(row.id), ticket, row.imageRecords);
       const sourceHash = await digest(text);
-      if (prior?.workingImport && prior.workingImport.sourceHash !== sourceHash) throw new Error("An interrupted working copy changed. Keep the file and review its connection before retrying.");
+      if (prior?.workingImport && prior.workingImport.sourceHash !== sourceHash) {
+        // An old journal may adopt the new conversion only before its file exists.
+        if (app.vault.getAbstractFileByPath(row.path)) throw new Error("An interrupted working copy changed. Keep the file and review its connection before retrying.");
+        prior.workingImport = { ...prior.workingImport, sourceHash, imageRecords: row.imageRecords, importFormatRevision: IMPORT_FORMAT_REVISION };
+      }
       if (!prior) {
         await guard();
         for (const folder of row.folders) profile.folders["dir:" + folder.path] ??= { ...folder.mapping, ticket: "working-" + ticket };
         profile.pages[key] = { id: row.id, title: row.title, parent: row.parent, version: row.version, requiresReview: true,
-          workingImport: { ticket, target: review.target, bodyHash: row.bodyHash, sourceHash, inventory: row.inventory } };
+          workingImport: { ticket, target: review.target, bodyHash: row.bodyHash, sourceHash, inventory: row.inventory,
+            imageRecords: row.imageRecords, importFormatRevision: IMPORT_FORMAT_REVISION } };
         await save(); // Persist ownership before creating the editable note.
       } else await save(); // A prior save may have failed in this process; confirm the journal again before any retry write.
       await guard();
@@ -172,7 +190,8 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       const pending = structuredClone(entry);
       await guard();
       Object.assign(entry, { bodyHash: row.bodyHash, sourceHash, migratedInputHash: note.inputHash,
-        remoteAttachments: row.inventory, workingCopy: true, requiresReview: true });
+        remoteAttachments: row.inventory, importImages: row.imageRecords, importFormatRevision: IMPORT_FORMAT_REVISION,
+        workingCopy: true, requiresReview: true });
       delete entry.workingImport;
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
@@ -210,6 +229,7 @@ async function recoverWorkingImport(app, client, profile, save, id, check = () =
   await guard();
   const previous = structuredClone(entry);
   Object.assign(entry, { bodyHash: intent.bodyHash, sourceHash: intent.sourceHash, remoteAttachments: intent.inventory,
+    importImages: intent.imageRecords ?? [], importFormatRevision: intent.importFormatRevision ?? 0,
     workingCopy: true, requiresReview: true });
   if (note.sourceHash === intent.sourceHash) entry.migratedInputHash = note.inputHash;
   delete entry.workingImport;
@@ -239,7 +259,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
     if (!this.review) return;
     for (const row of this.review.rows) {
       const item = new Setting(contentEl).setName(row.title).setDesc(t(row.status) + " · " + (row.path ?? "") + (row.reason ? " · " + t(row.reason) : ""));
-      const eligible = ["New remote page", "Remote changes", "Resume download"].includes(row.status);
+      const eligible = ["New remote page", "Remote changes", "Resume download", "Formatting update"].includes(row.status);
       item.addToggle(toggle => toggle.setValue(this.selected.has(row.id)).setDisabled(this.busy || !eligible).onChange(value => {
         if (value) this.selected.add(row.id); else this.selected.delete(row.id);
         this.render();
@@ -248,7 +268,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
         item.addButton(button => button.setButtonText(t("Resolve text conflict")).setDisabled(this.busy).onClick(() => this.resolve(row.id)));
       }
       if (row.interrupted) item.addButton(button => button.setButtonText(t("Recover working-copy link")).setDisabled(this.busy).onClick(() => this.recover(row.id)));
-      if (row.status === "Remote changes" || row.status === "Conflict") {
+      if (row.status === "Remote changes" || row.status === "Conflict" || row.status === "Formatting update") {
         const details = contentEl.createEl("details");
         details.createEl("summary", { text: t("Version differences") });
         details.createEl("pre", { cls: "cfs-diff", text: lineChange(row.original ?? "", row.remote ?? "", this.plugin.language) });
@@ -256,7 +276,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
     }
     new Setting(contentEl)
       .addButton(button => button.setButtonText(t("Select downloadable notes")).setDisabled(this.busy).onClick(() => {
-        this.selected = new Set(this.review.rows.filter(row => ["New remote page", "Remote changes", "Resume download"].includes(row.status)).map(row => row.id)); this.render();
+        this.selected = new Set(this.review.rows.filter(row => ["New remote page", "Remote changes", "Resume download", "Formatting update"].includes(row.status)).map(row => row.id)); this.render();
       }))
       .addButton(button => button.setButtonText(t("Download selected into working folder")).setDisabled(this.busy || !this.selected.size).setCta().onClick(() => this.apply()));
   }

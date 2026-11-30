@@ -12,10 +12,13 @@ async function prepareConflict(app, client, profile, page) {
   const latest = await checkedBody(client, page);
   const prior = await checkedBody(client, page, entry.version);
   const url = client.pageUrl(page.id);
-  return { id: String(page.id), path, original, local: original, base: fromStorage(prior, url, new Map(), Boolean(entry.workingCopy)),
-    remote: fromStorage(latest, url, new Map(), Boolean(entry.workingCopy)), version: page.version.number, baseVersion: entry.version,
+  const files = await client.attachments(page.id);
+  const imageRecords = conversionImageRecords(files);
+  const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
+  return { id: String(page.id), path, original, local: original, base: await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+    remote: await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords), version: page.version.number, baseVersion: entry.version,
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
-    inventory: attachmentInventory(await client.attachments(page.id)),
+    inventory: attachmentInventory(files), imageRecords,
     target: publicationTarget(client.config) };
 }
 
@@ -33,10 +36,12 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   }
   const checkRemote = async () => {
     const page = await client.page(review.id, undefined, true);
+    const files = await client.attachments(review.id);
     if (String(page.id) !== review.id || page.status !== "current" || String(page.spaceId) !== client.spaceId || page.title !== review.title ||
         String(page.parentId) !== review.parent || page.version.number !== review.version ||
         await digest(page.body?.storage?.value ?? "") !== review.bodyHash ||
-        JSON.stringify(attachmentInventory(await client.attachments(review.id))) !== JSON.stringify(review.inventory)) {
+        JSON.stringify(attachmentInventory(files)) !== JSON.stringify(review.inventory) ||
+        review.imageRecords && JSON.stringify(conversionImageRecords(files)) !== JSON.stringify(review.imageRecords)) {
       throw new Error("The Confluence page changed. Review the conflict again.");
     }
   };
@@ -56,6 +61,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   entry.bodyHash = review.bodyHash;
   entry.sourceHash = await digest(review.remote);
   entry.remoteAttachments = review.inventory;
+  if (review.imageRecords) entry.importImages = review.imageRecords;
   entry.requiresReview = true;
   delete entry.migratedInputHash;
   delete entry.inputHash;
@@ -68,6 +74,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
       }
       entry.migratedInputHash = note.inputHash;
       entry.sourceHash = note.sourceHash;
+      if (entry.workingCopy) entry.importFormatRevision = IMPORT_FORMAT_REVISION;
     }
     await client.check?.();
     await save();

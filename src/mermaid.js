@@ -22,7 +22,7 @@ class LocalMermaid {
     if (this.cache.has(key)) return this.cache.get(key);
     const data = await this.renderFrame(source);
     const hash = await digest(data);
-    const asset = { data, hash, name: "cfs-" + hash.slice(0, 24) + "-mermaid.png" };
+    const asset = { data, hash, sourceHash: await digest(source), name: "cfs-" + hash.slice(0, 24) + "-mermaid.png" };
     if (this.disposed) throw new SyncError(MERMAID_ERROR);
     while (this.cache.size >= 32 || this.bytes + data.byteLength > 32 * 1024 * 1024) {
       const first = this.cache.keys().next().value;
