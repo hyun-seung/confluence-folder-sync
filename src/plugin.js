@@ -43,6 +43,7 @@ class SyncSettings extends PluginSettingTab {
   display() {
     const { containerEl, plugin } = this;
     containerEl.empty();
+    containerEl.addClass("cfs-settings");
     const settings = plugin.data.settings;
     const t = (message, values) => plugin.t(message, values);
     let context = connectionContext(plugin);
@@ -83,8 +84,11 @@ class SyncSettings extends PluginSettingTab {
     new Setting(containerEl).setName(t("Confluence API token")).setDesc(t("Select a scoped Atlassian API token stored in Obsidian."))
       .addComponent(el => new SecretComponent(plugin.app, el).setValue(settings.secretId)
         .onChange(value => configure("secretId", value ?? "")));
-    text("Source vault folder", "Publish only notes and referenced files from this folder.", "source", "Project");
-    text("Import vault folder", "Save previews and imported copies in a separate folder.", "inbox", "Confluence inbox");
+    renderTokenHelp(containerEl, t);
+    renderVaultFolderHelp(containerEl, plugin.app, t);
+    for (const key of ["source", "inbox"]) {
+      renderVaultFolderField(containerEl, plugin.app, t, key, settings[key], value => configure(key, value));
+    }
     new Setting(containerEl).setName(t("Mermaid publication"))
       .setDesc(t("Render diagrams locally as PNG and keep their source. Image mode requires manual review; no external renderer is used."))
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))

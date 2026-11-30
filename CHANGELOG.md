@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+- Add explicit full-folder and selected-page text-only snapshot buttons for restricted networks. Skip attachment metadata and binary requests, retain non-embedded source links and omission notices, and preserve existing notes and mapping/version baselines. Full downloads and imports retain attachment behavior.
+- Add existing visible-folder selectors, current-vault explanations, live local destination previews, emoji/Windows path examples and guidance for another PC in setup and settings. Keep existing draft verification, save/rollback and separate-folder rules.
+- Explain secret ID versus actual API token, per-PC registration and the official token creation page without reading or exporting secret values.
+- Add Node and shared browser/native regressions for text-only snapshots, zero attachment requests, default full behavior, cancellation, folder selection and original-state preservation.
+- 내부망용 본문 전용 사본 다운로드와 토큰·기존 폴더 선택 안내를 추가했습니다. 원본 문서와 기존 연결·설정은 유지합니다.
+
 ## 0.10.1
 
 - Set the displayed plugin developer name to **hyunseung**. Runtime behavior and private synchronization data are unchanged.

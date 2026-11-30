@@ -84,3 +84,10 @@
 .cfs-connections select { max-width: min(420px, 65vw); }
 .cfs-connections textarea { box-sizing: border-box; max-width: 100%; }
 .cfs-template-preview { max-height: 26vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.cfs-folder-location { color: var(--text-muted); overflow-wrap: anywhere; user-select: text; }
+.cfs-folder-examples pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cfs-folder-examples { margin-bottom: var(--size-4-3); }
+.cfs-setup select, .cfs-settings select { max-width: 100%; }
+.cfs-settings .setting-item-control { flex-wrap: wrap; }
+.cfs-settings p, .cfs-dashboard p { overflow-wrap: anywhere; }

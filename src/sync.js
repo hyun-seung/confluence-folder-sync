@@ -492,11 +492,12 @@ function readableComponent(item) {
   return (title || "Confluence") + " -- " + numericId(item.id);
 }
 
-async function makeVaultFolders(vault, target, inbox) {
+async function makeVaultFolders(vault, target, inbox, check = () => {}) {
   if (!pathIn(target, inbox)) throw new Error("The import path is outside the configured import folder.");
   const parts = target.split("/");
   let folder;
   for (const part of parts) {
+    await check();
     folder = folder ? folder + "/" + part : part;
     if (vault.getFolderByPath(folder)) continue;
     if (vault.getAbstractFileByPath(folder)) throw new SyncError("A file occupies the import folder path: {path}", { path: folder });
@@ -513,19 +514,22 @@ function attachmentName(entry) {
   return entry.id + "-v" + entry.version + "-" + (Array.from(name).slice(-100).join("").replace(/[. ]+$/g, "") || "attachment");
 }
 
-async function copyRemotePage(vault, client, page, trail, body, destination) {
+async function copyRemotePage(vault, client, page, trail, body, destination, mode = "full", check = () => client.check?.()) {
+  if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
+  const textOnly = mode === "text-only";
   const directory = destination + "/" + trail.map(readableComponent).join("/");
   const id = numericId(page.id);
   const version = page.version.number;
   const url = client.pageUrl(id);
-  const attachments = await client.attachments(id);
+  const attachments = textOnly ? [] : await client.attachments(id);
   const inventory = attachmentInventory(attachments);
   const seen = new Set();
   if (inventory.some(asset => asset.size > MAX_ATTACHMENT_BYTES)) {
     throw new SyncError("A Confluence attachment exceeds the 25 MiB limit for {title}.", { title: page.title });
   }
-  await makeVaultFolders(vault, directory, client.config.inbox);
-  if (attachments.length) await makeVaultFolders(vault, directory + "/Attachments", client.config.inbox);
+  await check();
+  await makeVaultFolders(vault, directory, client.config.inbox, check);
+  if (attachments.length) await makeVaultFolders(vault, directory + "/Attachments", client.config.inbox, check);
   const links = new Map();
   for (const attachment of attachments) {
     const entry = attachmentEntry(attachment);
@@ -534,6 +538,7 @@ async function copyRemotePage(vault, client, page, trail, body, destination) {
     const name = attachmentName(entry);
     const path = directory + "/Attachments/" + name;
     const data = await client.downloadAttachment(id, attachment);
+    await check();
     const prior = vault.getFileByPath(path);
     if (!prior) await vault.createBinary(path, data);
     else if (await digest(await vault.readBinary(prior)) !== await digest(data)) {
@@ -541,10 +546,13 @@ async function copyRemotePage(vault, client, page, trail, body, destination) {
     }
     links.set(entry.title, { path: "Attachments/" + encodeURIComponent(name), image: IMAGE_FILE.test(entry.title) });
   }
-  const markdown = "# " + markdownText(page.title) + "\n\n[Confluence · version " + version + "](" + url + ")\n\n" +
-    fromStorage(body, url, links) + (links.size ? "\n## Confluence attachments\n\n" +
+  const notice = textOnly ? translate(client.config.language ?? "en",
+    "Text-only copy: images and attachment files were not downloaded. Attachment references link to the source Confluence page.") + "\n\n" : "";
+  const markdown = "# " + markdownText(page.title) + "\n\n[Confluence · version " + version + "](" + url + ")\n\n" + notice +
+    fromStorage(body, url, links, textOnly) + (links.size ? "\n## Confluence attachments\n\n" +
       Array.from(links, ([title, link]) => "- [" + markdownText(title) + "](<" + link.path + ">)").join("\n") + "\n" : "");
   const path = directory + "/v" + version + ".md";
+  await check();
   const existing = vault.getFileByPath(path);
   if (existing && await vault.read(existing) !== markdown) {
     throw new SyncError("An existing local file has different contents: {path}", { path });
@@ -564,7 +572,9 @@ async function remotePages(client, catalog) {
   return { trails, pages };
 }
 
-async function downloadSnapshot(vault, client, remote, selectedId) {
+async function downloadSnapshot(vault, client, remote, selectedId, mode = "full", check = () => {}) {
+  if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
+  const guard = async () => { await client.check?.(); await check(); };
   const language = client.config.language ?? "en";
   const t = (message, values) => translate(language, message, values);
   const copies = [];
@@ -575,23 +585,29 @@ async function downloadSnapshot(vault, client, remote, selectedId) {
   const destination = client.config.inbox + "/Snapshots/" + date + " " + crypto.randomUUID().slice(0, 8);
   try {
     for (const [id, page] of selection) {
+      await guard();
       const body = await checkedBody(client, page);
-      const copy = await copyRemotePage(vault, client, page, remote.trails.get(id), body, destination);
+      const copy = await copyRemotePage(vault, client, page, remote.trails.get(id), body, destination, mode, guard);
       copies.push(copy.file);
+      await guard();
     }
+    const summary = t(mode === "text-only" ? "{count} text-only copies saved" : "{count} current copies saved", { count: copies.length });
+    if (copies.length === 1) return { file: copies[0], summary };
+    const links = copies.map(file => {
+      const route = file.path.slice(destination.length + 1);
+      return "- [" + markdownText(parentPath(route).split("/").at(-1)) + "](<" + encodeURI(route).replace(/#/g, "%23") + ">)";
+    });
+    await guard();
+    const file = await vault.create(destination + "/Snapshot index.md",
+      "# " + t("Confluence snapshot") + "\n\n" + summary + "\n\n" + links.join("\n") + "\n");
+    await guard();
+    return { file, summary };
   } catch (error) {
-    throw new SyncError("Snapshot stopped after {count} copies. {reason} Check {path} for saved files.",
+    const stopped = new SyncError("Snapshot stopped after {count} copies. {reason} Check {path} for saved files.",
       { count: copies.length, reason: localizedError(error, language), path: destination });
+    if (error?.name === "AbortError") stopped.name = "AbortError";
+    throw stopped;
   }
-  const summary = t("{count} current copies saved", { count: copies.length });
-  if (copies.length === 1) return { file: copies[0], summary };
-  const links = copies.map(file => {
-    const route = file.path.slice(destination.length + 1);
-    return "- [" + markdownText(parentPath(route).split("/").at(-1)) + "](<" + encodeURI(route).replace(/#/g, "%23") + ">)";
-  });
-  const file = await vault.create(destination + "/Snapshot index.md",
-    "# " + t("Confluence snapshot") + "\n\n" + summary + "\n\n" + links.join("\n") + "\n");
-  return { file, summary };
 }
 
 async function incoming(app, client, catalog, profile, save, importNew) {

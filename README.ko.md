@@ -9,7 +9,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스을 엽니다.
-2. [confluence-folder-sync-0.10.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.10.1/confluence-folder-sync-0.10.1.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.11.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.11.0/confluence-folder-sync-0.11.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
@@ -29,6 +29,20 @@ GitHub가 자동 생성한 **Source code (zip)**은 개발용 소스 압축파�
 검사 실패 시 URL·폴더·비밀 항목·인증 거절·읽기 권한·폴더 접근·서버 제한별 조치 방법을 안내합니다. **진단 보고서 복사**는 화면에 보이는 JSON을 로컬 클립보드로 복사합니다. 공개 플러그인 ID·플러그인/Obsidian 버전·고정 검사/오류 코드·HTTP 상태만 포함하고 사이트 주소·계정 이메일·보관함 경로·연결/비밀 ID·토큰 값/해시·문서 본문은 제외합니다. 자동 업로드하거나 문서 파일로 저장하지 않습니다.
 
 발행하려면 **Confluence 접근 방식 → 발행용**을 선택하고 별도로 **발행 허용**을 켜고 **발행할 문서 검토 → 문서 선택 → 선택한 문서 발행**을 실행한 뒤 확인창에서 대상을 확인합니다. 자동 확인·발행은 별도 선택 사항이며 원격 변경을 무인으로 로컬에 반영하지 않습니다.
+
+## 내부망에서 본문만 내려받기
+
+대시보드에서 **본문만 전체 내려받기**를 누르거나, 페이지를 선택하고 **본문만 내려받기**를 누르세요. 첨부파일 목록과 실제 파일을 요청하지 않고 문서 본문을 Markdown으로 저장합니다. 첨부 이미지·파일 참조는 원본 Confluence 페이지로 연결되는 일반 링크로 남기고, 외부 이미지도 일반 링크로 유지합니다. 각 문서에 첨부 생략 안내를 표시합니다. 표·코드 블록은 기존 Markdown 변환을 사용하며 풍부한 편집 기능의 변환 한계는 동일합니다. 문서 API 접속은 필요하며 사내망 정책을 바꾸는 기능은 아닙니다.
+
+가져오기 폴더의 `Snapshots` 안에 새 사본을 만들며 기존 문서·페이지 연결·가져오기/버전 비교 기준은 유지합니다. 재실행할 때마다 새 사본이 생깁니다. 기존 **전체 사본 내려받기**, **최신 사본 내려받기**, **새 페이지 가져오기**는 계속 첨부파일도 다운로드하며, 실패했을 때 자동으로 본문 전용으로 바꾸지 않습니다.
+
+## 폴더와 토큰을 쉽게 지정하기
+
+설정 마법사와 플러그인 설정의 **기존 폴더에서 선택…**으로 이미 만들어 둔 폴더를 고르세요. 직접 입력도 가능하며 화면에 현재 보관함 이름과 이 PC에서의 폴더 위치를 표시합니다. 이 로컬 위치 표시는 진단 보고서나 공유 템플릿에 넣지 않습니다. 파일 목록이 `내 보관함 → 📁 업무 → 프로젝트`라면 `📁 업무/프로젝트`를 입력합니다. 보관함 이름은 빼고 실제 이름의 이모지·띄어쓰기는 포함하세요. Windows에서도 폴더 사이는 `/`로 구분하며 드라이브 문자나 절대 경로는 넣지 않습니다. 꾸밈 아이콘은 이름에 포함하지 않습니다. 보관함 밖의 디렉터리를 쓰려면 먼저 그 디렉터리를 Obsidian 보관함으로 여세요.
+
+**발행할 보관함 폴더**는 올릴 원본 문서가 있는 기존 폴더입니다. 가져오기만 할 때도 현재는 기존 폴더가 필요하며 빈 폴더도 됩니다. **가져오기 보관함 폴더**는 사본 저장용 별도 폴더입니다. 기존 폴더를 써도 되며 없는 폴더는 다운로드할 때 만듭니다. 두 폴더는 서로 같거나 상하위로 겹치면 안 됩니다. 다른 PC에서는 그 PC에 열린 보관함의 폴더를 선택합니다.
+
+**비밀 추가**의 **ID**에는 `confluence-token`처럼 직접 정한 이름을, **비밀**에는 계정 비밀번호 대신 Atlassian의 실제 API 토큰을 입력합니다. 기존 비밀이 있으면 해당 항목을 선택하세요. 다른 PC에서 같은 ID를 입력해도 토큰 값은 복사되지 않으므로 그 PC의 Obsidian 비밀 저장소에 등록해야 합니다. 설정 화면에 공식 토큰 발급 페이지 링크를 제공합니다. Atlassian은 새 토큰 값을 한 번만 보여주므로 보관하지 않았다면 새로 발급해야 합니다.
 
 ## 일상적인 사용 순서
 
@@ -188,7 +202,7 @@ CI는 설치 스크립트를 끄고 고정한 빌드 의존성을 설치하며 L
 
 새 버전은 manifest·package·lockfile·versions·변경 이력과 설치 링크를 갱신하고 빌드·커밋한 뒤 정확한 `x.y.z` 태그를 푸시합니다. 릴리스 워크플로가 CI를 기다린 뒤 실행 파일 3개·두 언어의 안내·변경 이력·MIT 라이선스·번들 의존성 고지를 패키징하고 배포 파일에 빌드 출처 증명을 붙입니다. 초안을 만든 뒤 내려받은 파일·ZIP 허용 목록·서명 워크플로·원본 태그·커밋을 검증하고 공개합니다. 기존 릴리스 파일은 덮어쓰지 않습니다. 실패한 초안은 동일 커밋과 기존 파일이 모두 일치할 때 누락 파일만 추가하고 출처를 재검증해 재개합니다. 변경된 태그나 일치하지 않는 초안은 거절합니다. 일반 CI와 PR은 읽기 전용 권한이며 태그 릴리스 작업만 배포·출처 증명 권한을 사용합니다.
 
-로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.10.1 --output /tmp/confluence-folder-sync-0.10.1`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.10.1`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
+로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.11.0 --output /tmp/confluence-folder-sync-0.11.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.11.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
 
 공개 자료에는 합성 예시를 사용합니다. 개인 설정, 보관함 문서, 토큰, 동기화 상태와 사내 경로는 로컬에 유지하세요.
 

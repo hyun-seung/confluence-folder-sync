@@ -25,6 +25,78 @@ class SetupIssue extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
+function visibleVaultFolders(vault, current) {
+  const folders = new Set();
+  for (const file of vault.getAllLoadedFiles?.() ?? []) {
+    if (!Array.isArray(file.children)) continue;
+    try { vaultPath(file.path); folders.add(file.path); } catch { /* Hidden folders and the vault root are excluded. */ }
+  }
+  try { if (vault.getFolderByPath(current)) { vaultPath(current); folders.add(current); } } catch { /* Keep invalid drafts editable. */ }
+  return Array.from(folders).sort((a, b) => a.localeCompare(b));
+}
+
+function vaultFolderLocation(vault, value) {
+  const path = vaultPath(value);
+  let base;
+  try { base = vault.adapter?.getBasePath?.(); } catch { /* Non-filesystem adapters use the vault name. */ }
+  if (typeof base !== "string" || !base) return (vault.getName?.() || "Vault") + "/" + path;
+  const separator = base.includes("\\") ? "\\" : "/";
+  return base.replace(/[\\/]+$/, "") + separator + path.replace(/\//g, separator);
+}
+
+function renderVaultFolderField(container, app, t, key, value, onChange, disabled = false) {
+  const source = key === "source";
+  const paths = visibleVaultFolders(app.vault, value);
+  let field;
+  let picker;
+  const row = new Setting(container).setName(t(source ? "Source vault folder" : "Import vault folder"))
+    .setDesc(t(source ? "Upload notes from this existing folder to Confluence. Downloading copies does not change these notes." :
+      "Save downloaded copies inside this folder, under Snapshots or Imported pages. Choose an existing folder or enter a new name."));
+  const preview = container.createEl("p", { cls: "cfs-folder-location", attr: { "aria-live": "polite" } });
+  const show = next => {
+    try { preview.textContent = t("Folder location on this PC: {path}", { path: vaultFolderLocation(app.vault, next) }); }
+    catch { preview.textContent = t("Enter a folder path inside the current vault, for example 📁 Work/Project. Do not enter a drive letter or an absolute path."); }
+  };
+  const change = next => {
+    field?.setValue(next);
+    picker?.setValue(paths.includes(next) ? next : "");
+    show(next);
+    return onChange(next);
+  };
+  row.addDropdown(dropdown => {
+    picker = dropdown;
+    dropdown.addOption("", t("Choose an existing folder…"));
+    for (const path of paths) dropdown.addOption(path, path);
+    dropdown.setValue(paths.includes(value) ? value : "").setDisabled(disabled || !paths.length)
+      .onChange(next => { if (next) return change(next); });
+    dropdown.selectEl.setAttribute("aria-label", t(source ? "Choose source folder" : "Choose import folder"));
+  });
+  row.addText(input => {
+    field = input;
+    input.setValue(value).setPlaceholder(source ? "📁 Work/Project" : "Confluence inbox").setDisabled(disabled)
+      .onChange(change);
+  });
+  show(value);
+}
+
+function renderVaultFolderHelp(container, app, t) {
+  container.createEl("p", { text: t("Current vault: {name}", { name: app.vault.getName?.() || "Vault" }) });
+  container.createEl("p", { text: t("Use folders already shown in Obsidian's file list. Paths start inside this vault; omit the vault name. Keep emoji and spaces in actual folder names; decorative icons are not part of the name.") });
+  container.createEl("p", { text: t("On Windows too, use / between folder names, for example Work/Project. The full location below is a preview, not a value to paste into the field.") });
+  const examples = container.createEl("details", { cls: "cfs-folder-examples" });
+  examples.createEl("summary", { text: t("Folder examples and a different PC") });
+  examples.createEl("pre", { text: t("Vault\n└─ 📁 Work\n   ├─ Project          → source: 📁 Work/Project\n   └─ Confluence inbox → imports: 📁 Work/Confluence inbox") });
+  examples.createEl("p", { text: t("For a directory outside this vault, open that directory as an Obsidian vault first. On another PC, choose folders inside that PC's open vault. Source and import folders must be separate, including parent/child folders.") });
+  examples.createEl("p", { text: t("Even for downloading only, the source field currently needs an existing folder; an empty folder is fine. A new import folder is created only when downloading. Setup does not create or modify notes.") });
+}
+
+function renderTokenHelp(container, t) {
+  container.createEl("p", { text: t("In Add secret, ID is a name you choose, for example confluence-token. Secret is the actual Atlassian API token, not your account password. If a saved secret already exists on this PC, select it.") });
+  container.createEl("p", { text: t("A matching secret ID on another PC does not transfer the token. Register the token in that PC's Obsidian secret store. Atlassian shows a new token value only once; an existing token's value cannot be recovered from its website.") });
+  container.createEl("a", { text: t("Create or manage an Atlassian API token"),
+    attr: { href: "https://id.atlassian.com/manage-profile/security/api-tokens", target: "_blank", rel: "noopener noreferrer" } });
+}
+
 function setupDraft(settings) {
   return Object.fromEntries(SETUP_KEYS.map(key => [key, typeof settings[key] === "string" ? settings[key] : ""]));
 }
@@ -231,11 +303,13 @@ class SetupModal extends ConnectionScopedModal {
       new Setting(contentEl).setName(t("Confluence API token"))
         .addComponent(el => new SecretComponent(plugin.app, el).setValue(this.draft.secretId)
           .onChange(value => this.change("secretId", value ?? "")));
+      renderTokenHelp(contentEl, t);
       contentEl.createEl("p", { text: t("Manage token values in Obsidian SecretStorage. Secret edits there are saved separately, even if this wizard is cancelled.") });
     } else if (this.step === 2) {
-      text("Source vault folder", "source", "Project");
-      text("Import vault folder", "inbox", "Confluence inbox");
-      contentEl.createEl("p", { text: t("The source must exist. Imports use a separate folder; setup does not create folders or change notes.") });
+      renderVaultFolderHelp(contentEl, plugin.app, t);
+      for (const key of ["source", "inbox"]) {
+        renderVaultFolderField(contentEl, plugin.app, t, key, this.draft[key], value => this.change(key, value), this.busy);
+      }
     } else {
       for (const [label, key] of [["Confluence folder URL", "folderUrl"], ["Atlassian email", "email"],
         ["Source vault folder", "source"], ["Import vault folder", "inbox"]]) {

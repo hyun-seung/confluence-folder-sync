@@ -49,7 +49,9 @@ class SyncDashboard extends ConnectionScopedModal {
       .addButton(button("Review publication", command("publish")));
     new Setting(contentEl).setName(t("Download the full folder"))
       .setDesc(t("Save every current page as a new snapshot under the import folder."))
-      .addButton(button("Download snapshot", () => this.saveSnapshot()));
+      .addButton(button("Download snapshot", () => this.saveSnapshot()))
+      .addButton(button("Download text-only snapshot", () => this.saveSnapshot(undefined, "text-only")));
+    contentEl.createEl("p", { text: t("On restricted networks, choose text-only download. It saves Markdown without requesting attachment files. Full download includes attachments and needs access to the file server.") });
     new Setting(contentEl).setName(t("Page versions"))
       .addButton(button("Load pages", () => this.loadPages()));
     new Setting(contentEl).setName(t("Activity and backups"))
@@ -79,7 +81,8 @@ class SyncDashboard extends ConnectionScopedModal {
     new Setting(contentEl).setName(t("Selected page"))
       .addButton(button("Load versions", () => this.loadVersions(), !this.pageId))
       .addButton(button("Review local application", () => this.loadReview(), !this.pageId))
-      .addButton(button("Download latest copy", () => this.saveSnapshot(this.pageId), !this.pageId));
+      .addButton(button("Download latest copy", () => this.saveSnapshot(this.pageId), !this.pageId))
+      .addButton(button("Download text-only copy", () => this.saveSnapshot(this.pageId, "text-only"), !this.pageId));
     new Setting(contentEl).setName(t("Conflict resolution"))
       .addButton(button("Resolve text conflict", () => this.resolveConflict(), !this.pageId));
     if (this.versions.length > 1) {
@@ -270,24 +273,34 @@ class SyncDashboard extends ConnectionScopedModal {
     });
   }
 
-  saveSnapshot(id) {
-    return this.perform("Preparing the current Confluence snapshot…", async ({ client, folder }) => {
+  saveSnapshot(id, mode = "full") {
+    return this.perform(mode === "text-only" ? "Preparing a text-only Confluence snapshot…" : "Preparing the current Confluence snapshot…", async ({ client, folder }) => {
       const remote = await remotePages(client, await client.catalog());
       if (!this.opened) return;
       if (!id) {
         if (!remote.pages.size) throw new Error("The selected folder contains no pages.");
         const approved = await this.plugin.confirm(
-          this.t("Download Confluence snapshot"),
-          this.t("Save the current versions of {count} pages from {folder} in a new snapshot under {inbox}?",
+          this.t(mode === "text-only" ? "Download text-only snapshot" : "Download Confluence snapshot"),
+          this.t(mode === "text-only" ? "Save {count} pages from {folder} as text-only copies under {inbox}? Images and attachment files will not be downloaded; existing notes and page links are retained." :
+            "Save the current versions of {count} pages from {folder} in a new snapshot under {inbox}?",
             { count: remote.pages.size, folder: folder.title, inbox: client.config.inbox }),
-          this.t("Download snapshot"),
+          this.t(mode === "text-only" ? "Download text-only snapshot" : "Download snapshot"),
         );
         if (!approved || !this.opened) {
           this.status = this.t("Snapshot cancelled.");
           return;
         }
       }
-      const result = await downloadSnapshot(this.app.vault, client, remote, id);
+      const result = await downloadSnapshot(this.app.vault, client, remote, id, mode, () => {
+        this.checkConnection();
+        if (!this.opened) {
+          const error = new Error(this.t("Snapshot cancelled."));
+          error.name = "AbortError";
+          throw error;
+        }
+      });
+      if (!this.opened) return;
+      this.checkConnection();
       this.status = result.summary;
       await this.app.workspace.getLeaf("tab").openFile(result.file);
       if (this.opened) this.close();

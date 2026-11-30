@@ -165,7 +165,7 @@ function markdownText(text) {
     .replace(/([\\\x60*\[\]_|])/g, "\\$1");
 }
 
-function fromStorage(body, pageUrl, attachments = new Map()) {
+function fromStorage(body, pageUrl, attachments = new Map(), attachmentPageLinks = false) {
   const ac = "http://atlassian.com/content";
   const ri = "http://atlassian.com/resource/identifier";
   const entities = { nbsp: "&#160;", ndash: "&#8211;", mdash: "&#8212;", hellip: "&#8230;" };
@@ -266,7 +266,7 @@ function fromStorage(body, pageUrl, attachments = new Map()) {
       const pageId = targetPage?.getAttributeNS(ri, "content-id");
       const raw = node.getAttribute("href") || node.getAttribute("src") || imageUrl?.getAttributeNS(ri, "value") ||
         (pageId && /^\d+$/.test(pageId) ? new URL("/wiki/pages/viewpage.action?pageId=" + pageId, pageUrl).href :
-          !targetPage && anchor ? "#" + anchor : null);
+          !targetPage && anchor ? "#" + anchor : attachmentPageLinks && attachment ? pageUrl : null);
       const url = raw ? webLink(raw, pageUrl) : null;
       if (url) {
         const remote = new URL(url);

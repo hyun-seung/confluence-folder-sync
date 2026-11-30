@@ -22,11 +22,12 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const textOnlyScenario = readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8");
     const connectionsScenario = readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -108,7 +109,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -214,6 +215,31 @@ const puppeteer = require("puppeteer-core");
       if (!index?.includes("One -- 201") || !index.includes("Two -- 202") || index.includes("Outside")) {
         throw new Error("Wrong snapshot index");
       }
+      const oldAttachments = remote.attachments;
+      const oldDownload = remote.downloadAttachment;
+      remote.attachments = remote.downloadAttachment = async () => { throw new Error("Blocked on the synthetic internal network"); };
+      const textPanel = new lib.SyncDashboard(plugin);
+      textPanel.open();
+      confirm = false;
+      await click("Download text-only snapshot");
+      if (opened.length !== 2 || !textPanel.opened) throw new Error("Text-only cancellation failed");
+      confirm = true;
+      await click("Download text-only snapshot");
+      if (opened.length !== 3 || !files.get(opened.at(-1)).includes(plugin.t("{count} text-only copies saved", { count: 2 }))) throw new Error("Text-only button failed with blocked attachments");
+      opened.pop();
+      const singleTextPanel = new lib.SyncDashboard(plugin);
+      singleTextPanel.open();
+      await singleTextPanel.loadPages();
+      singleTextPanel.pageId = "202";
+      singleTextPanel.render();
+      await click("Download text-only copy");
+      if (opened.length !== 3 || !files.get(opened.at(-1)).includes("[doc.png](<" + remote.pageUrl("202") + ">)")) throw new Error("Selected text-only button failed");
+      opened.pop();
+      remote.attachments = oldAttachments;
+      remote.downloadAttachment = oldDownload;
+      const textModule = { exports: {} };
+      new Function("module", textOnlyScenario)(textModule);
+      const textOnlyVerified = await textModule.exports(lib, plugin, remote, profile);
       const report = await lib.incoming({ vault }, remote, catalog, profile, async () => {}, true);
       await lib.incoming({ vault }, remote, catalog, profile, async () => {}, true);
       if (!report.summary.includes(language === "ko" ? "가져옴 1개" : "1 imported") || Object.keys(profile.imports).join() !== "202") throw new Error("Import tracking");
@@ -376,6 +402,9 @@ const puppeteer = require("puppeteer-core");
 
       const setupFixture = loadFixtures().selectionFixture(lib);
       const setupApp = setupFixture.app;
+      setupApp.vault.getName = () => "Synthetic vault";
+      setupApp.vault.adapter = { getBasePath: () => "D:\\Notes\\Synthetic vault" };
+      setupApp.vault.getAllLoadedFiles = () => [{ path: "Docs", children: [] }, { path: "📁 업무/기존 문서", children: [] }, { path: ".private", children: [] }];
       setupApp.vault.getFolderByPath = path => path === "Docs" ? loadFixtures().fixtureFolder("Docs", setupFixture.files) : null;
       setupApp.vault.getAbstractFileByPath = path => setupApp.vault.getFolderByPath(path) ?? setupApp.vault.getFileByPath?.(path);
       setupApp.secretStorage = { getSecret: id => id === "fixture" ? "synthetic-setup-secret" : null, listSecrets: () => ["fixture"] };
@@ -419,8 +448,24 @@ const puppeteer = require("puppeteer-core");
       const setupPanel = new lib.SetupModal(setupPlugin);
       setupPanel.open();
       await setupClick(setupPanel, "Next");
+      if (!setupPanel.contentEl.textContent.includes("confluence-token") || !setupPanel.contentEl.querySelector('a[href="https://id.atlassian.com/manage-profile/security/api-tokens"]')) throw new Error("Token ID/secret help missing");
+      window.__cfsTokenPreview = setupPanel.contentEl.outerHTML;
       setupField(setupPanel, "Atlassian email", "wizard@example.com");
       await setupClick(setupPanel, "Next");
+      const sourcePicker = setupPanel.contentEl.querySelector('[aria-label="' + setupPlugin.t("Choose source folder") + '"]');
+      if (!sourcePicker || [...sourcePicker.options].some(option => option.value === ".private")) throw new Error("Folder picker missing or includes hidden paths");
+      sourcePicker.value = "📁 업무/기존 문서";
+      sourcePicker.dispatchEvent(new Event("change"));
+      if (setupPanel.draft.source !== "📁 업무/기존 문서" || !setupPanel.contentEl.textContent.includes("D:\\Notes\\Synthetic vault\\📁 업무\\기존 문서")) throw new Error("Existing-folder picker or Windows location preview failed");
+      const folderPreview = setupPanel.contentEl.cloneNode(true);
+      for (const [index, element] of [...folderPreview.querySelectorAll("input,select")].entries()) {
+        const original = setupPanel.contentEl.querySelectorAll("input,select")[index];
+        if (element.localName === "input") element.setAttribute("value", original.value);
+        else for (const option of element.options) option.toggleAttribute("selected", option.value === original.value);
+      }
+      folderPreview.querySelector("details").open = true;
+      window.__cfsFolderPreview = folderPreview.outerHTML;
+      setupField(setupPanel, "Source vault folder", "Docs");
       setupField(setupPanel, "Import vault folder", "Docs/Bad inbox");
       await setupClick(setupPanel, "Next");
       if (setupPanel.step !== 2 || setupPanel.issue !== "FOLDERS") throw new Error("Overlapping folders were accepted");
@@ -531,12 +576,16 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, connectionsScenario });
+    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
+      for (const [key, label] of [["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"]]) {
+        await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
+        await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
+      }
       await page.evaluate(() => document.body.replaceChildren());
     }
     console.log(language + " " + width + "px Chromium fixture passed: saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions and attachments.");

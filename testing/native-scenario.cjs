@@ -1,9 +1,9 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
-  const lib = new Function("require", "module", source + "\nreturn { DEFAULT_SETTINGS, setupTemplate, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, markdownLines, toStorage, fromStorage, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+  const lib = new Function("require", "module", source + "\nreturn { ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, markdownLines, toStorage, fromStorage, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name !== "obsidian") throw new Error("Unexpected dependency"); return api; }, { exports: {} });
   let plugin = app.plugins.plugins["confluence-folder-sync"];
   check(plugin instanceof api.Plugin, "Production plugin did not load as a real Obsidian Plugin");
@@ -59,6 +59,7 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     setup.open();
     setup.next(); // Actual SecretComponent is constructed in the account step.
     check(setup.step === 1 && setup.contentEl.querySelector(".setting-item"), "Native account step failed");
+    check(setup.contentEl.querySelector('a[href="https://id.atlassian.com/manage-profile/security/api-tokens"]'), "Native token creation link missing");
     setup.change("email", "setup-checked@example.com");
     setup.next(); setup.next();
     check(setup.step === 3, "Native folder validation failed");
@@ -102,9 +103,12 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     check(imported && await app.vault.read(app.vault.getFileByPath(imported.path)), "Native page import failed");
     const attachment = app.vault.getFiles().find(file => file.path.startsWith(config.inbox + "/") && file.path.endsWith("/Attachments/501-v1-doc.png"));
     check(attachment && new Uint8Array(await app.vault.readBinary(attachment))[1] === 37, "Native binary attachment bytes mismatch");
+    const textFixture = { exports: {} };
+    new Function("module", textOnlyScenario)(textFixture);
+    await textFixture.exports(lib, plugin, client, profile);
     check(Object.values(await connectionsFixture.exports(lib, plugin)).every(Boolean), "Native connection/template scenario failed");
     check(app.secretStorage.getSecret(secretId) === secretValue, "Connection management changed the stored secret");
-    results.push({ language, connectionsAndTemplates: true, setupWizard: true, redactedDiagnostics: true, ui: true, selectedApplication: true, backupRestoration: true, binaryImport: true });
+    results.push({ language, connectionsAndTemplates: true, setupWizard: true, redactedDiagnostics: true, ui: true, textOnlySnapshots: true, selectedApplication: true, backupRestoration: true, binaryImport: true });
   }
   const profile = Object.values(plugin.data.profiles).find(value => value.pages["file:Docs/One.md"]);
   await app.vault.rename(sourceFile, "Docs/Renamed.md");
