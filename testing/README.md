@@ -59,3 +59,5 @@ Version 0.9.2 adds 120 Node checks and shared browser/native Markdown fidelity f
 Version 0.10.0 adds 163 Node checks and shared browser/native connection/template scenarios. They verify CRUD, old dashboard buttons and settings consent, strict local templates, preserved secrets/maps, failed-save recovery, normalized cross-profile scope checks and connection-owned restoration backups. Optional maintainer captures: `CFS_UI_CAPTURE=/tmp/cfs-ui npm test --prefix testing`. Captures use synthetic data only.
 
 0.11.0 adds 172 Node checks and shared browser/native text-only snapshot fixtures. Synthetic attachment metadata and binary methods throw to prove zero calls in text-only mode; formatting, omission/source links, cancellation, full-mode behavior and unchanged notes/mappings are checked. Browser fixtures exercise both new buttons and existing emoji-folder selection with Windows location previews in English/Korean at 1280/390px. Local and CI tests use no real Confluence content.
+
+0.11.1 expands Node coverage to 181 and exercises the shared native/browser folder-tree picker, explicit creation, stale/closed guards, preserved settings and source notes.

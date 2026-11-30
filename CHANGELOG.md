@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1
+
+- Keep small examples visible below URL, email and folder inputs rather than relying on placeholders or a collapsed example box. Add the official token issuance route and required read scopes.
+- Add a vault folder hierarchy picker and explicit single-folder creation with emoji support, separate-folder validation, existing-name protection and stale/closed-operation guards. Creation does not write notes and remains after cancelling setup.
+- Add 9 Node checks and shared browser/native folder-tree, creation, cancellation and scope regression fixtures.
+- 입력란 아래 작은 예시·토큰 발급 순서와 폴더 트리 선택·새 폴더 만들기를 추가했습니다.
+
 ## 0.11.0
 
 - Add explicit full-folder and selected-page text-only snapshot buttons for restricted networks. Skip attachment metadata and binary requests, retain non-embedded source links and omission notices, and preserve existing notes and mapping/version baselines. Full downloads and imports retain attachment behavior.

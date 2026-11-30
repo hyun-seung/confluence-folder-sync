@@ -22,12 +22,13 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const folderPickerScenario = readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8");
     const textOnlyScenario = readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8");
     const connectionsScenario = readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -109,7 +110,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -119,6 +120,7 @@ const puppeteer = require("puppeteer-core");
       const folders = new Set(["Docs", "Incoming", "Incoming/Imported pages", "Incoming/Imported pages/One -- 201"]);
       const original = files.get("Docs/One.md");
       const vault = {
+        getAllLoadedFiles: () => [...folders].map(path => ({ path, children: [] })),
         getFolderByPath: path => folders.has(path),
         getAbstractFileByPath: path => files.has(path),
         createFolder: async path => folders.add(path),
@@ -240,6 +242,9 @@ const puppeteer = require("puppeteer-core");
       const textModule = { exports: {} };
       new Function("module", textOnlyScenario)(textModule);
       const textOnlyVerified = await textModule.exports(lib, plugin, remote, profile);
+      const folderModule = { exports: {} };
+      new Function("module", folderPickerScenario)(folderModule);
+      await folderModule.exports(lib, plugin, { onPreview: element => { window.__cfsFolderTreePreview = element.outerHTML; } });
       const report = await lib.incoming({ vault }, remote, catalog, profile, async () => {}, true);
       await lib.incoming({ vault }, remote, catalog, profile, async () => {}, true);
       if (!report.summary.includes(language === "ko" ? "가져옴 1개" : "1 imported") || Object.keys(profile.imports).join() !== "202") throw new Error("Import tracking");
@@ -463,7 +468,6 @@ const puppeteer = require("puppeteer-core");
         if (element.localName === "input") element.setAttribute("value", original.value);
         else for (const option of element.options) option.toggleAttribute("selected", option.value === original.value);
       }
-      folderPreview.querySelector("details").open = true;
       window.__cfsFolderPreview = folderPreview.outerHTML;
       setupField(setupPanel, "Source vault folder", "Docs");
       setupField(setupPanel, "Import vault folder", "Docs/Bad inbox");
@@ -576,13 +580,13 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario });
+    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"]]) {
+      for (const [key, label] of [["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

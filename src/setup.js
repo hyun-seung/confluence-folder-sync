@@ -44,7 +44,9 @@ function vaultFolderLocation(vault, value) {
   return base.replace(/[\\/]+$/, "") + separator + path.replace(/\//g, separator);
 }
 
-function renderVaultFolderField(container, app, t, key, value, onChange, disabled = false) {
+function renderVaultFolderField(container, plugin, t, key, value, onChange, disabled = false, settings = () => plugin.data.settings, parentCheck = () => {}) {
+  const app = plugin.app;
+  let current = value;
   const source = key === "source";
   const paths = visibleVaultFolders(app.vault, value);
   let field;
@@ -52,12 +54,14 @@ function renderVaultFolderField(container, app, t, key, value, onChange, disable
   const row = new Setting(container).setName(t(source ? "Source vault folder" : "Import vault folder"))
     .setDesc(t(source ? "Upload notes from this existing folder to Confluence. Downloading copies does not change these notes." :
       "Save downloaded copies inside this folder, under Snapshots or Imported pages. Choose an existing folder or enter a new name."));
+  container.createEl("p", { cls: "cfs-field-hint", text: t(source ? "Example: 📁 Work/Project — omit the vault name; keep emoji and spaces from the actual folder name." : "Example: 📥 Confluence — downloaded copies are saved in this folder under Snapshots or Imported pages.") });
   const preview = container.createEl("p", { cls: "cfs-folder-location", attr: { "aria-live": "polite" } });
   const show = next => {
     try { preview.textContent = t("Folder location on this PC: {path}", { path: vaultFolderLocation(app.vault, next) }); }
     catch { preview.textContent = t("Enter a folder path inside the current vault, for example 📁 Work/Project. Do not enter a drive letter or an absolute path."); }
   };
   const change = next => {
+    current = next;
     field?.setValue(next);
     picker?.setValue(paths.includes(next) ? next : "");
     show(next);
@@ -76,6 +80,24 @@ function renderVaultFolderField(container, app, t, key, value, onChange, disable
     input.setValue(value).setPlaceholder(source ? "📁 Work/Project" : "Confluence inbox").setDisabled(disabled)
       .onChange(change);
   });
+  row.addButton(button => button.setButtonText(t("Browse or create folder")).setDisabled(disabled).onClick(() => {
+    try {
+      parentCheck();
+      const fingerprint = setupFingerprint(settings());
+      const ownerCheck = () => {
+        parentCheck();
+        if (setupFingerprint(settings()) !== fingerprint) throw new SyncError(CONNECTION_STALE);
+      };
+      new VaultFolderPicker(plugin, current, path => {
+        vaultPath(path);
+        const candidate = { ...settings(), [key]: path };
+        let otherValid = true;
+        try { vaultPath(candidate[key === "source" ? "inbox" : "source"]); } catch { otherValid = false; }
+        if (otherValid) configuredFolders(candidate.source, candidate.inbox);
+        checkConnectionScopes(plugin.data, candidate);
+      }, change, ownerCheck).open();
+    } catch (error) { new Notice(localizedError(error, plugin.language)); }
+  }));
   show(value);
 }
 
@@ -83,16 +105,21 @@ function renderVaultFolderHelp(container, app, t) {
   container.createEl("p", { text: t("Current vault: {name}", { name: app.vault.getName?.() || "Vault" }) });
   container.createEl("p", { text: t("Use folders already shown in Obsidian's file list. Paths start inside this vault; omit the vault name. Keep emoji and spaces in actual folder names; decorative icons are not part of the name.") });
   container.createEl("p", { text: t("On Windows too, use / between folder names, for example Work/Project. The full location below is a preview, not a value to paste into the field.") });
-  const examples = container.createEl("details", { cls: "cfs-folder-examples" });
-  examples.createEl("summary", { text: t("Folder examples and a different PC") });
-  examples.createEl("pre", { text: t("Vault\n└─ 📁 Work\n   ├─ Project          → source: 📁 Work/Project\n   └─ Confluence inbox → imports: 📁 Work/Confluence inbox") });
-  examples.createEl("p", { text: t("For a directory outside this vault, open that directory as an Obsidian vault first. On another PC, choose folders inside that PC's open vault. Source and import folders must be separate, including parent/child folders.") });
-  examples.createEl("p", { text: t("Even for downloading only, the source field currently needs an existing folder; an empty folder is fine. A new import folder is created only when downloading. Setup does not create or modify notes.") });
+  container.createEl("p", { cls: "cfs-field-hint", text: t("For a directory outside this vault, open that directory as an Obsidian vault first. On another PC, choose folders inside that PC's open vault. Source and import folders must be separate, including parent/child folders.") });
+  container.createEl("p", { cls: "cfs-field-hint", text: t("Use Browse or create folder to choose the existing hierarchy or create an empty source folder. Folder creation is explicit and remains if setup is cancelled; other setup checks do not create folders or notes.") });
+}
+
+function renderSetupExample(container, t, key) {
+  const example = key === "folderUrl" ? "Example: https://example.atlassian.net/wiki/spaces/DOC/folder/1234 — copy a folder URL from the Confluence sidebar." :
+    "Example: name@example.com — use the Atlassian account that issued this token.";
+  container.createEl("p", { cls: "cfs-field-hint", text: t(example) });
 }
 
 function renderTokenHelp(container, t) {
   container.createEl("p", { text: t("In Add secret, ID is a name you choose, for example confluence-token. Secret is the actual Atlassian API token, not your account password. If a saved secret already exists on this PC, select it.") });
   container.createEl("p", { text: t("A matching secret ID on another PC does not transfer the token. Register the token in that PC's Obsidian secret store. Atlassian shows a new token value only once; an existing token's value cannot be recovered from its website.") });
+  container.createEl("p", { cls: "cfs-field-hint", text: t("Token route: Atlassian account → Security → Create and manage API tokens → Create API token with scopes → Confluence. Choose a name and expiry, select scopes, then copy the new token into Secret.") });
+  container.createEl("p", { cls: "cfs-field-hint", text: t("For preview and download, select read:folder:confluence, read:hierarchical-content:confluence, read:page:confluence and read:attachment:confluence. Publication additionally needs the write scopes listed in the usage guide.") });
   container.createEl("a", { text: t("Create or manage an Atlassian API token"),
     attr: { href: "https://id.atlassian.com/manage-profile/security/api-tokens", target: "_blank", rel: "noopener noreferrer" } });
 }
@@ -292,9 +319,12 @@ class SetupModal extends ConnectionScopedModal {
     const titles = ["Confluence target", "Account and token", "Local folders", "Verify and save"];
     contentEl.createEl("p", { text: t("Step {step} of 4: {title}", { step: this.step + 1, title: t(titles[this.step]) }), attr: { "aria-live": "polite" } });
     contentEl.createEl("p", { text: t("Inputs stay in this draft until Save connection. Existing page links are retained.") });
-    const text = (name, key, placeholder) => new Setting(contentEl).setName(t(name)).addText(field =>
-      field.setValue(this.draft[key]).setPlaceholder(placeholder).setDisabled(this.busy)
-        .onChange(value => this.change(key, value)));
+    const text = (name, key, placeholder) => {
+      new Setting(contentEl).setName(t(name)).addText(field =>
+        field.setValue(this.draft[key]).setPlaceholder(placeholder).setDisabled(this.busy)
+          .onChange(value => this.change(key, value)));
+      renderSetupExample(contentEl, t, key);
+    };
     if (this.step === 0) {
       text("Confluence folder URL", "folderUrl", "https://example.atlassian.net/wiki/spaces/DOC/folder/1234");
       contentEl.createEl("p", { text: t("Use a Confluence folder URL, not a page URL. No remote content is created by setup.") });
@@ -308,7 +338,8 @@ class SetupModal extends ConnectionScopedModal {
     } else if (this.step === 2) {
       renderVaultFolderHelp(contentEl, plugin.app, t);
       for (const key of ["source", "inbox"]) {
-        renderVaultFolderField(contentEl, plugin.app, t, key, this.draft[key], value => this.change(key, value), this.busy);
+        renderVaultFolderField(contentEl, plugin, t, key, this.draft[key], value => this.change(key, value), this.busy,
+          () => this.draft, () => this.guard(setupFingerprint(this.draft)));
       }
     } else {
       for (const [label, key] of [["Confluence folder URL", "folderUrl"], ["Atlassian email", "email"],

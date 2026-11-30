@@ -91,3 +91,11 @@
 .cfs-setup select, .cfs-settings select { max-width: 100%; }
 .cfs-settings .setting-item-control { flex-wrap: wrap; }
 .cfs-settings p, .cfs-dashboard p { overflow-wrap: anywhere; }
+
+.cfs-field-hint { font-size: var(--font-ui-small, 12px); color: var(--text-muted, #777); margin: 4px 0 12px; overflow-wrap: anywhere; }
+.cfs-folder-tree { max-height: 36vh; overflow: auto; border: 1px solid var(--background-modifier-border); padding: var(--size-4-2); }
+.cfs-folder-tree ul { padding-left: 1.2em; list-style: none; }
+.cfs-folder-tree button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.cfs-folder-tree button[aria-pressed=true] { background: var(--interactive-accent); color: var(--text-on-accent); }
+.cfs-folder-picker p { overflow-wrap: anywhere; }
+.cfs-folder-picker .setting-item-control { flex-wrap: wrap; }

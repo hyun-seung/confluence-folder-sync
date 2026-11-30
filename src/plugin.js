@@ -78,6 +78,7 @@ class SyncSettings extends PluginSettingTab {
       new Setting(containerEl).setName(t(name)).setDesc(t(description)).addText(field => {
         field.setValue(settings[property]).setPlaceholder(placeholder).onChange(value => configure(property, value));
       });
+      renderSetupExample(containerEl, t, property);
     };
     text("Confluence folder URL", "Copy the URL of a folder from the Confluence sidebar.", "folderUrl", "https://example.atlassian.net/wiki/spaces/DOC/folder/1234");
     text("Atlassian email", "Use the account that issued the Confluence Cloud token.", "email", "name@example.com");
@@ -87,7 +88,8 @@ class SyncSettings extends PluginSettingTab {
     renderTokenHelp(containerEl, t);
     renderVaultFolderHelp(containerEl, plugin.app, t);
     for (const key of ["source", "inbox"]) {
-      renderVaultFolderField(containerEl, plugin.app, t, key, settings[key], value => configure(key, value));
+      renderVaultFolderField(containerEl, plugin, t, key, settings[key], value => configure(key, value), false,
+        () => plugin.data.settings, () => assertConnection(plugin, context));
     }
     new Setting(containerEl).setName(t("Mermaid publication"))
       .setDesc(t("Render diagrams locally as PNG and keep their source. Image mode requires manual review; no external renderer is used."))

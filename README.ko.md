@@ -9,7 +9,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스을 엽니다.
-2. [confluence-folder-sync-0.11.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.11.0/confluence-folder-sync-0.11.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.11.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.11.1/confluence-folder-sync-0.11.1.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
@@ -21,7 +21,7 @@ GitHub가 자동 생성한 **Source code (zip)**은 개발용 소스 압축파�
 
 1. **Confluence 대상**: 사이드바에서 복사한 HTTPS 폴더 URL을 입력합니다. 일반 페이지 주소는 사용할 수 없습니다.
 2. **계정·토큰**: 토큰을 발급한 Atlassian 이메일을 입력하고 Obsidian 비밀 저장소에서 토큰을 선택합니다. 토큰 발급은 [Atlassian API 토큰 설정](https://id.atlassian.com/manage-profile/security/api-tokens)에서 합니다. 토큰 값은 플러그인 연결 설정에 저장하지 않습니다.
-3. **로컬 폴더**: 이미 있는 보이는 원본 폴더와 별도의 가져오기 폴더를 상대 경로로 지정합니다. 문서 본문을 읽지 않고 보이는 Markdown 항목 수를 확인하며, 폴더나 문서를 만들지 않습니다. 없는 가져오기 폴더는 실제 가져오기 때만 만듭니다.
+3. **로컬 폴더**: 이미 있는 보이는 원본 폴더와 별도의 가져오기 폴더를 상대 경로로 지정합니다. 문서 본문을 읽지 않고 보이는 Markdown 항목 수를 확인하며, 입력·검사만으로 폴더나 문서를 만들지 않으며, 새 폴더는 선택창의 생성 버튼으로 직접 만들 수 있습니다. 없는 가져오기 폴더는 실제 가져오기 때만 만듭니다.
 4. **확인·저장**: 입력을 검토하고 **읽기 전용 검사 실행**을 누릅니다. 계정·폴더 접근 및 최대 1개 항목의 하위 목록 응답을 검사하며 추가 페이지네이션을 따라가지 않습니다. 테스트 페이지나 첨부파일은 만들지 않고, 발행 권한이 있다고 보장하지 않습니다. **연결 저장 (읽기 전용)**을 누르면 연결 5개 항목만 저장하고 기존 연결·이력을 유지하며 발행·자동 확인·자동 발행은 모두 끕니다.
 
 입력 변경·선택한 비밀 변경·5분 경과 시 다시 검사해야 합니다. 다른 창에서 저장된 설정이 바뀌면 마법사를 다시 여세요. 취소하면 연결 초안을 채택하지 않습니다. 저장 도중 창을 닫으면 진행 중인 로컬 I/O가 끝난 뒤 이전 설정을 복원하며, 복원 실패는 별도로 안내합니다. Obsidian 비밀 관리자에서 편집한 비밀 항목은 별도 저장되므로 마법사를 취소해도 되돌리지 않습니다. 기존 개별 설정과 **연결 테스트**도 계속 사용할 수 있습니다.
@@ -38,9 +38,11 @@ GitHub가 자동 생성한 **Source code (zip)**은 개발용 소스 압축파�
 
 ## 폴더와 토큰을 쉽게 지정하기
 
+URL·이메일·폴더 입력란 바로 아래에 작은 예시가 항상 남아 있어 보면서 작성할 수 있습니다. **폴더 찾아보기·만들기**에서 현재 보관함의 계층 구조를 보고 기존 폴더를 고른 뒤 **선택한 폴더 사용**을 누르세요. 새 폴더는 상위 위치(보관함 최상위 포함)를 고르고 이름 하나를 입력한 뒤 **여기에 새 폴더 만들기**를 누릅니다. 폴더 생성은 명시적 동작이며 발행·가져오기 범위 겹침을 확인하고 문서는 만들지 않습니다. 직접 만든 폴더는 선택창이나 설정을 취소해도 남습니다. 폴더를 고르거나 만드는 것만으로 연결 설정이 저장되지는 않습니다. 토큰 발급 경로와 선택할 읽기 권한도 화면에서 안내합니다.
+
 설정 마법사와 플러그인 설정의 **기존 폴더에서 선택…**으로 이미 만들어 둔 폴더를 고르세요. 직접 입력도 가능하며 화면에 현재 보관함 이름과 이 PC에서의 폴더 위치를 표시합니다. 이 로컬 위치 표시는 진단 보고서나 공유 템플릿에 넣지 않습니다. 파일 목록이 `내 보관함 → 📁 업무 → 프로젝트`라면 `📁 업무/프로젝트`를 입력합니다. 보관함 이름은 빼고 실제 이름의 이모지·띄어쓰기는 포함하세요. Windows에서도 폴더 사이는 `/`로 구분하며 드라이브 문자나 절대 경로는 넣지 않습니다. 꾸밈 아이콘은 이름에 포함하지 않습니다. 보관함 밖의 디렉터리를 쓰려면 먼저 그 디렉터리를 Obsidian 보관함으로 여세요.
 
-**발행할 보관함 폴더**는 올릴 원본 문서가 있는 기존 폴더입니다. 가져오기만 할 때도 현재는 기존 폴더가 필요하며 빈 폴더도 됩니다. **가져오기 보관함 폴더**는 사본 저장용 별도 폴더입니다. 기존 폴더를 써도 되며 없는 폴더는 다운로드할 때 만듭니다. 두 폴더는 서로 같거나 상하위로 겹치면 안 됩니다. 다른 PC에서는 그 PC에 열린 보관함의 폴더를 선택합니다.
+**발행할 보관함 폴더**는 올릴 원본 문서가 있는 기존 폴더입니다. 가져오기만 할 때도 확인 단계에서는 기존 폴더가 필요하며 빈 폴더도 됩니다. 선택창에서 직접 만들 수 있습니다. **가져오기 보관함 폴더**는 사본 저장용 별도 폴더입니다. 기존 폴더를 써도 되며 없는 폴더는 다운로드할 때 만듭니다. 두 폴더는 서로 같거나 상하위로 겹치면 안 됩니다. 다른 PC에서는 그 PC에 열린 보관함의 폴더를 선택합니다.
 
 **비밀 추가**의 **ID**에는 `confluence-token`처럼 직접 정한 이름을, **비밀**에는 계정 비밀번호 대신 Atlassian의 실제 API 토큰을 입력합니다. 기존 비밀이 있으면 해당 항목을 선택하세요. 다른 PC에서 같은 ID를 입력해도 토큰 값은 복사되지 않으므로 그 PC의 Obsidian 비밀 저장소에 등록해야 합니다. 설정 화면에 공식 토큰 발급 페이지 링크를 제공합니다. Atlassian은 새 토큰 값을 한 번만 보여주므로 보관하지 않았다면 새로 발급해야 합니다.
 
@@ -202,7 +204,7 @@ CI는 설치 스크립트를 끄고 고정한 빌드 의존성을 설치하며 L
 
 새 버전은 manifest·package·lockfile·versions·변경 이력과 설치 링크를 갱신하고 빌드·커밋한 뒤 정확한 `x.y.z` 태그를 푸시합니다. 릴리스 워크플로가 CI를 기다린 뒤 실행 파일 3개·두 언어의 안내·변경 이력·MIT 라이선스·번들 의존성 고지를 패키징하고 배포 파일에 빌드 출처 증명을 붙입니다. 초안을 만든 뒤 내려받은 파일·ZIP 허용 목록·서명 워크플로·원본 태그·커밋을 검증하고 공개합니다. 기존 릴리스 파일은 덮어쓰지 않습니다. 실패한 초안은 동일 커밋과 기존 파일이 모두 일치할 때 누락 파일만 추가하고 출처를 재검증해 재개합니다. 변경된 태그나 일치하지 않는 초안은 거절합니다. 일반 CI와 PR은 읽기 전용 권한이며 태그 릴리스 작업만 배포·출처 증명 권한을 사용합니다.
 
-로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.11.0 --output /tmp/confluence-folder-sync-0.11.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.11.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
+로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.11.1 --output /tmp/confluence-folder-sync-0.11.1`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.11.1`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
 
 공개 자료에는 합성 예시를 사용합니다. 개인 설정, 보관함 문서, 토큰, 동기화 상태와 사내 경로는 로컬에 유지하세요.
 

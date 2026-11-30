@@ -98,7 +98,8 @@ const root = resolve(__dirname, "..");
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       markdownScenario: readFileSync(join(__dirname, "markdown-scenario.cjs"), "utf8"),
       connectionsScenario: readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8"),
-      textOnlyScenario: readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8") });
+      textOnlyScenario: readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8"),
+      folderPickerScenario: readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8") });
     console.log(JSON.stringify(result));
     if (!result.passed) throw new Error("Native scenario did not pass.");
   } finally {

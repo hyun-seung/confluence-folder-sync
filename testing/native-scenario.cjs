@@ -1,9 +1,9 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
-  const lib = new Function("require", "module", source + "\nreturn { ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, markdownLines, toStorage, fromStorage, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+  const lib = new Function("require", "module", source + "\nreturn { VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, markdownLines, toStorage, fromStorage, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name !== "obsidian") throw new Error("Unexpected dependency"); return api; }, { exports: {} });
   let plugin = app.plugins.plugins["confluence-folder-sync"];
   check(plugin instanceof api.Plugin, "Production plugin did not load as a real Obsidian Plugin");
@@ -106,9 +106,12 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     const textFixture = { exports: {} };
     new Function("module", textOnlyScenario)(textFixture);
     await textFixture.exports(lib, plugin, client, profile);
+    const folderFixture = { exports: {} };
+    new Function("module", folderPickerScenario)(folderFixture);
+    await folderFixture.exports(lib, plugin);
     check(Object.values(await connectionsFixture.exports(lib, plugin)).every(Boolean), "Native connection/template scenario failed");
     check(app.secretStorage.getSecret(secretId) === secretValue, "Connection management changed the stored secret");
-    results.push({ language, connectionsAndTemplates: true, setupWizard: true, redactedDiagnostics: true, ui: true, textOnlySnapshots: true, selectedApplication: true, backupRestoration: true, binaryImport: true });
+    results.push({ language, connectionsAndTemplates: true, setupWizard: true, redactedDiagnostics: true, ui: true, textOnlySnapshots: true, folderPickerAndCreation: true, selectedApplication: true, backupRestoration: true, binaryImport: true });
   }
   const profile = Object.values(plugin.data.profiles).find(value => value.pages["file:Docs/One.md"]);
   await app.vault.rename(sourceFile, "Docs/Renamed.md");
