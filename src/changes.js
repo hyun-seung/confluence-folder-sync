@@ -1,0 +1,260 @@
+const SYNC_GROUPS = ["Incoming", "Outgoing", "Conflict", "Unchanged"];
+const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download", "Formatting update"];
+
+// Keep the original reviews intact: each direction is applied by its existing guarded writer.
+function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
+  if (incoming.target !== publication.target || (incoming.context ?? null) !== (publication.connectionContext ?? null)) {
+    throw new SyncError(CONNECTION_STALE);
+  }
+  const groups = [];
+  for (const [direction, rows] of [["incoming", incoming.rows], ["outgoing", publication.rows]]) {
+    for (const row of rows) {
+      const matches = groups.filter(group => group.some(item =>
+        row.id && item.row.id && String(row.id) === String(item.row.id) || row.path && row.path === item.row.path));
+      const group = matches[0] ?? [];
+      if (!matches.length) groups.push(group);
+      for (const extra of matches.slice(1)) { group.push(...extra); groups.splice(groups.indexOf(extra), 1); }
+      group.push({ direction, row });
+    }
+  }
+  const rows = groups.map((items, index) => {
+    const ins = items.filter(item => item.direction === "incoming").map(item => item.row);
+    const outs = items.filter(item => item.direction === "outgoing").map(item => item.row);
+    const input = ins[0], output = outs[0];
+    const ids = new Set(items.map(item => item.row.id).filter(Boolean).map(String));
+    const paths = new Set(items.map(item => item.row.path).filter(Boolean));
+    const row = { key: "sync-" + index, id: input?.id ?? output?.id ?? null,
+      title: output?.title ?? input?.title ?? "", path: output?.path ?? input?.path ?? "",
+      group: "Conflict", incoming: input, outgoing: output, localInputState: localInputs.get(input?.path ?? output?.path) ?? "Unknown" };
+    row.key = ids.size === 1 ? "page:" + [...ids][0] : paths.size === 1 ? "file:" + [...paths][0] : "conflict:" + index;
+    if (ins.length > 1 || outs.length > 1 || ids.size > 1 || paths.size > 1) {
+      row.reason = "The document has ambiguous page links. Review its connection before syncing.";
+    } else if (input && output && (output.version != null && input.version !== output.version || output.parent != null && input.parent !== output.parent)) {
+      row.reason = "The page changed during review. Check changes again.";
+    } else if (output?.recovery === "create" && output.status === "Changed" && input?.status === "Conflict" &&
+        ["occupied-local-path", "both-changed"].includes(input.blocker) && input.path === output.path &&
+        String(input.id) === String(output.id) && input.title === output.title) {
+      row.group = "Outgoing"; row.reason = output.reason ?? output.status;
+    } else if (input?.publishPending && output && ["New", "Changed"].includes(output.status)) {
+      row.group = "Outgoing"; row.reason = output.reason ?? output.status;
+    } else if (input && INCOMING_STATUSES.includes(input.status)) {
+      if (output?.status === "Conflict" && !(input.status === "Resume download" && output.blocker === "working-import") &&
+          !["remote-version", "remote-attachments"].includes(output.blocker)) {
+        row.reason = output.reason ?? "The document has no eligible sync action. Check changes again.";
+      } else if (["Remote changes", "Formatting update"].includes(input.status) && row.localInputState !== "Unchanged") {
+        row.reason = "Local files or attachments also changed, or their baseline is unavailable. Review before importing.";
+      } else if (output && ["New", "Changed"].includes(output.status)) {
+        row.reason = "Both directions need attention. Review the conflict before syncing.";
+      } else { row.group = "Incoming"; row.reason = input.status; }
+    } else if (input && !["Unchanged", "Local changes"].includes(input.status)) {
+      row.reason = input.reason ?? input.status;
+    } else if (output?.status === "Conflict") {
+      row.reason = output.reason ?? output.status;
+    } else if (output && ["New", "Changed"].includes(output.status)) {
+      row.group = "Outgoing"; row.reason = output.reason ?? output.status;
+    } else if (output?.status === "Unchanged" || input?.status === "Unchanged") {
+      row.group = "Unchanged";
+    } else {
+      row.reason = "The document has no eligible sync action. Check changes again.";
+    }
+    return row;
+  });
+  rows.sort((left, right) => SYNC_GROUPS.indexOf(left.group) - SYNC_GROUPS.indexOf(right.group) ||
+    (left.path || left.title).localeCompare(right.path || right.title));
+  return { target: incoming.target, context: incoming.context ?? null, rows, incoming, publication };
+}
+
+async function prepareSyncChanges(app, client, profile, check = () => {}) {
+  const previous = client.check;
+  client.check = async () => { await previous?.(); await check(); };
+  try {
+    await client.check();
+    const reads = new ReviewReads(client);
+    const incoming = await reviewWorkingFolder(app, reads, profile);
+    const tree = await preparedNotes(app, client.config, () => client.check?.());
+    const publication = await publicationReview(app, reads, profile, tree, await reads.catalog());
+    const localInputs = new Map(tree.notes.map(note => {
+      const entry = profile.pages["file:" + note.path];
+      const baseline = entry?.migratedInputHash ?? entry?.inputHash;
+      return [note.path, note.problem || !baseline ? "Unknown" : note.inputHash === baseline ? "Unchanged" : "Changed"];
+    }));
+    return mergeSyncReviews(incoming, publication, localInputs);
+  } finally { client.check = previous; }
+}
+
+function visibleSyncRows(review, group, query) {
+  const search = normalized(query ?? "").trim().toLowerCase();
+  return review.rows.filter(row => (group === "All" || row.group === group) &&
+    normalized(row.title + "\n" + row.path).toLowerCase().includes(search));
+}
+
+function checkedSyncSelection(review, current, direction, keys) {
+  if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
+  if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
+  const revision = row => JSON.stringify([row.group, row.id, row.path, row.localInputState,
+    row.incoming?.fingerprint ?? null, row.outgoing?.fingerprint ?? null]);
+  return [...new Set(keys)].map(key => {
+    const prior = review.rows.find(row => row.key === key), row = current.rows.find(row => row.key === key);
+    if (!prior || !row || row.group !== direction || prior.group !== direction || revision(row) !== revision(prior)) {
+      throw new Error("The page changed during review. Check changes again.");
+    }
+    return row;
+  });
+}
+
+async function applySyncChanges(app, client, profile, save, review, direction, keys, recordBackup, control = {}) {
+  await control.check?.();
+  const fresh = await prepareSyncChanges(app, client, profile, control.check);
+  const rows = checkedSyncSelection(review, fresh, direction, keys);
+  await control.check?.();
+  return direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
+    rows.map(row => row.incoming.id), recordBackup, control.check, control.progress) :
+    publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), control);
+}
+
+class SyncChangesModal extends WorkingFolderModal {
+  constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; }
+  onOpen() { this.opened = true; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
+  onClose() { this.cancelled = true; this.review = null; this.selected.clear(); super.onClose(); }
+  guard() {
+    super.guard();
+    if (this.cancelled || this.plugin.unloaded) {
+      const error = new Error("The operation was cancelled. Completed changes are preserved.");
+      error.name = "AbortError";
+      throw error;
+    }
+  }
+  render() {
+    const { contentEl, t } = this;
+    contentEl.empty();
+    contentEl.createEl("h2", { text: t("Sync changes") });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working folder: {path}", { path: this.plugin.data.settings.source }) });
+    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
+      .onClick(() => this.load()));
+    if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
+      .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
+    this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
+    this.statusEl.hidden = !this.status;
+    if (!this.review) return;
+    this.countsEl = contentEl.createDiv({ cls: "cfs-sync-counts", attr: { role: "status" } });
+    this.countsEl.textContent = SYNC_GROUPS.map(group => t(group) + " " + this.review.rows.filter(row => row.group === group).length).join(" · ");
+    const filters = new Setting(contentEl).setName(t("Show documents"));
+    filters.addDropdown(dropdown => {
+      dropdown.selectEl.setAttribute("aria-label", t("Sync direction"));
+      for (const group of ["All", ...SYNC_GROUPS]) dropdown.addOption(group, t(group));
+      dropdown.setValue(this.group).setDisabled(this.busy).onChange(value => { this.group = value; this.renderRows(); });
+    }).addText(input => {
+      input.inputEl.setAttribute("aria-label", t("Search documents"));
+      input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
+        .onChange(value => { this.query = value; this.renderRows(); });
+    });
+    new Setting(contentEl).addButton(button => button.setButtonText(t("Select visible changes")).setDisabled(this.busy).onClick(() => {
+      for (const row of this.visibleRows()) if (this.eligible(row)) this.selected.add(row.key);
+      this.renderRows();
+    })).addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
+      .onClick(() => { this.selected.clear(); this.renderRows(); }));
+    this.rowsEl = contentEl.createDiv({ cls: "cfs-sync-rows" });
+    const actions = new Setting(contentEl);
+    actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
+    actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
+    this.selectionEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
+    if (!this.canPublish()) contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Enable publishing in the plugin settings first.") });
+    renderHelp(contentEl, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
+    this.renderRows();
+  }
+  canPublish() {
+    return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only");
+  }
+  eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" && this.canPublish(); }
+  visibleRows() { return visibleSyncRows(this.review, this.group, this.query); }
+  selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
+  renderRows() {
+    if (!this.rowsEl || !this.review) return;
+    const { t } = this;
+    this.rowsEl.empty();
+    const rows = this.visibleRows();
+    if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
+    for (const row of rows) {
+      const item = this.rowsEl.createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
+      const setting = new Setting(item).setName(row.title).setDesc(row.path);
+      setting.addToggle(toggle => {
+        toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
+        toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
+          if (value) this.selected.add(row.key); else this.selected.delete(row.key);
+          this.updateActions();
+        });
+      });
+      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
+        (row.reason ? " · " + t(row.reason) : "") });
+      const input = row.incoming;
+      if (row.group === "Conflict" && ["Conflict", "Remote changes", "Formatting update"].includes(input?.status) && input.path && input.original !== undefined && input.body) {
+        new Setting(item).addButton(button => button.setButtonText(t("Resolve text conflict")).setDisabled(this.busy)
+          .onClick(() => this.resolve(row.id)));
+      }
+      if (input?.interrupted) new Setting(item).addButton(button => button.setButtonText(t("Recover working-copy link"))
+        .setDisabled(this.busy).onClick(() => this.recover(row.id)));
+      if (input && ["Remote changes", "Conflict", "Formatting update"].includes(input.status) && typeof input.remote === "string") {
+        const details = item.createEl("details");
+        details.createEl("summary", { text: t("Version differences") });
+        details.createEl("pre", { cls: "cfs-diff", text: lineChange(input.original ?? "", input.remote, this.plugin.language) });
+      }
+    }
+    this.updateActions();
+  }
+  updateActions() {
+    const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
+    this.incomingButton.setButtonText(this.t("Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
+    this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
+    const visible = new Set(this.visibleRows());
+    const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
+    this.selectionEl.textContent = this.t("Selected: {count} · hidden by filters: {hidden}", { count: this.selected.size, hidden });
+  }
+  async load() {
+    if (this.busy) return;
+    this.busy = true; this.cancelled = false; this.review = null; this.selected.clear();
+    this.status = this.t("Checking both directions…"); this.render();
+    try {
+      this.guard();
+      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard()));
+      this.guard(); this.review = review; this.status = "";
+    } catch (error) { this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+  async applyDirection(direction) {
+    if (this.busy || !this.review || !["Incoming", "Outgoing"].includes(direction)) return;
+    const rows = this.selectedRows(direction);
+    if (!rows.length) return;
+    const review = this.review;
+    this.busy = true; this.cancelled = false; this.render();
+    let started = false, completed = 0;
+    try {
+      this.guard();
+      const incoming = direction === "Incoming";
+      const title = this.t(incoming ? "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
+      const message = incoming ? "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution." :
+        "Publish {count} selected notes to {destination}?";
+      if (!await this.plugin.confirm(title, this.t(message, { count: rows.length, destination: review.publication.destination }), this.t("Apply changes"))) return;
+      this.guard();
+      started = true;
+      const progress = (done, total) => {
+        completed = done; this.status = this.t("Syncing {done}/{total}", { done, total });
+        if (this.opened) { this.statusEl.hidden = false; this.statusEl.textContent = this.status; }
+      };
+      const count = await this.plugin.operation(incoming ? "Import selected changes" : "Upload selected changes", async ({ client, profile, save }) => {
+        if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
+        if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
+        return applySyncChanges(this.app, client, profile, save, review, direction, rows.map(row => row.key),
+          receipt => this.plugin.recordBackup(receipt), {
+            check: () => { this.guard(); if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first."); }, progress,
+          });
+      });
+      this.guard();
+      this.review = null; this.selected.clear();
+      this.status = this.t(incoming ? "Imported {count} documents. Check changes again to refresh the list." :
+        "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
+    } catch (error) {
+      this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
+      this.review = null; this.selected.clear();
+    } finally { this.busy = false; if (this.opened) this.render(); }
+  }
+}

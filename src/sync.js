@@ -192,7 +192,9 @@ function validateVersion(remote, entry) {
   const version = remote.version.number;
   if (version === entry.version) return false;
   if (entry.pending && version === entry.version + 1 && remote.version.message === entry.pending.message) return true;
-  throw new SyncError("Confluence page has an independent edit: {title}. Run Preview Confluence changes.", { title: remote.title });
+  const error = new SyncError("Confluence page has an independent edit: {title}. Run Preview Confluence changes.", { title: remote.title });
+  error.publicationBlocker = "remote-version";
+  throw error;
 }
 
 async function confirmedPublicationHash(client, id, version, message, parent, title) {
@@ -221,7 +223,11 @@ class Publisher {
   async inspect(kind, entries, key, title, parent, catalog) {
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
-    if (recorded?.workingImport) throw new SyncError("Finish or recover the working-folder download before publishing this note.");
+    if (recorded?.workingImport) {
+      const error = new SyncError("Finish or recover the working-folder download before publishing this note.");
+      error.publicationBlocker = "working-import";
+      throw error;
+    }
     if (kind === "page" && recorded?.id) {
       const alias = Object.values(this.profile.folders).find(entry => entry.remoteKind === "page" && entry.id === recorded.id);
       if (alias && (title !== alias.title || parent !== alias.parent)) {

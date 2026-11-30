@@ -110,3 +110,19 @@
 .cfs-settings .setting-item:has(.cfs-connection-text) .setting-item-control, .cfs-setup .setting-item:has(.cfs-connection-text) .setting-item-control { width: 100%; margin-top: 8px; }
 .cfs-working .setting-item-control { flex-wrap: wrap; }
 .cfs-working .setting-item-description, .cfs-working p, .cfs-working pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.modal.cfs-changes-modal { width: min(1000px, 92vw); max-width: 92vw; }
+.cfs-changes .setting-item { flex-wrap: wrap; gap: var(--size-4-2); }
+.cfs-changes .setting-item-control { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.cfs-changes .setting-item-name, .cfs-changes .setting-item-description, .cfs-changes p { overflow-wrap: anywhere; }
+.cfs-changes input[type=text], .cfs-changes select { max-width: 100%; }
+.cfs-sync-counts { margin: 8px 0; font-size: var(--font-ui-small); color: var(--text-muted); }
+.cfs-sync-rows { max-height: 46vh; overflow-y: auto; }
+.cfs-sync-row { border-bottom: 1px solid var(--background-modifier-border); padding: 8px 0; }
+.cfs-sync-row .setting-item { border: 0; padding: 4px 0; }
+.cfs-sync-direction { margin: 4px 0; color: var(--text-muted); font-size: var(--font-ui-small); }
+.cfs-sync-row[data-direction=Conflict] .cfs-sync-direction { color: var(--text-warning); }
+.cfs-changes .cfs-diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24vh; overflow: auto; }
+.cfs-changes summary, .cfs-advanced > summary { cursor: pointer; }
+.cfs-advanced > summary { padding: 12px 0; color: var(--text-muted); }
+.cfs-advanced > summary:focus-visible, .cfs-changes summary:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 3px; }

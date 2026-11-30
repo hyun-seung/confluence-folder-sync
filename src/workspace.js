@@ -32,7 +32,9 @@ async function reviewWorkingFolder(app, client, profile) {
         throw new Error("The destination note already has a mapping.");
       }
       const [key, entry] = owners[0] ?? [];
+      row.path = key?.startsWith("file:" + source + "/") ? key.slice(5) : undefined;
       row.interrupted = Boolean(entry?.workingImport);
+      row.publishPending = Boolean(row.path && !entry?.workingImport && (entry.pending || entry.creating || entry.renamedFrom));
       if (entry && (!key.startsWith("file:" + source + "/") || entry.pending || entry.creating || entry.renamedFrom)) {
         throw new Error("The link has an unfinished publish. Resolve it before reviewing edits.");
       }
@@ -69,7 +71,10 @@ async function reviewWorkingFolder(app, client, profile) {
       plannedPaths.set(folded, id);
       titles.set(normalized(page.title).toLowerCase(), row.path);
       const file = app.vault.getFileByPath(row.path);
-      if (!entry && app.vault.getAbstractFileByPath(row.path)) throw new Error("A file or folder already uses that name.");
+      if (!entry && app.vault.getAbstractFileByPath(row.path)) {
+        row.blocker = "occupied-local-path";
+        throw new Error("A file or folder already uses that name.");
+      }
       if (entry && !file && !entry.workingImport) throw new Error("The linked local Markdown file is unavailable.");
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
@@ -100,7 +105,10 @@ async function reviewWorkingFolder(app, client, profile) {
         if (!localChanged && !remoteChanged && entry.workingCopy && (entry.importFormatRevision ?? 0) < IMPORT_FORMAT_REVISION && row.remote !== comparable) {
           row.status = "Formatting update";
         }
-        if (row.status === "Conflict") row.reason = "Both the local note and the Confluence page changed.";
+        if (row.status === "Conflict") {
+          row.blocker = "both-changed";
+          row.reason = "Both the local note and the Confluence page changed.";
+        }
       }
     } catch (error) {
       if (error.name === "AbortError") throw error;
@@ -113,14 +121,14 @@ async function reviewWorkingFolder(app, client, profile) {
   return { target: publicationTarget(client.config), context: client.config.connectionContext ?? null, rows };
 }
 
-async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}) {
+async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}) {
   const previous = client.check;
   client.check = async () => { await previous?.(); await check(); };
-  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup); }
+  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress); }
   finally { client.check = previous; }
 }
 
-async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup) {
+async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress) {
   const guard = async () => { await client.check?.(); };
   await guard();
   const current = await reviewWorkingFolder(app, client, profile);
@@ -134,6 +142,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     return row;
   });
   let completed = 0;
+  await progress(0, rows.length);
   for (const row of rows) {
     await guard();
     for (const folder of row.folders) {
@@ -196,6 +205,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
     completed++;
+    await progress(completed, rows.length);
     await guard();
   }
   return completed;

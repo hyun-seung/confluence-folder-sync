@@ -1,9 +1,9 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
-  const lib = new Function("require", "module", source + "\nreturn { PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+  const lib = new Function("require", "module", source + "\nreturn { SyncChangesModal, prepareSyncChanges, applySyncChanges, PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name !== "obsidian") throw new Error("Unexpected dependency"); return api; }, { exports: {} });
   let plugin = app.plugins.plugins["confluence-folder-sync"];
   check(plugin instanceof api.Plugin, "Production plugin did not load as a real Obsidian Plugin");
@@ -82,6 +82,7 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     await new Promise(resolve => setTimeout(resolve, 100));
     check(dashboard instanceof api.Modal && dashboard.modalEl.isConnected, "Native modal did not open");
     check([...dashboard.contentEl.querySelectorAll("button")].some(button => button.textContent === plugin.t("Load pages")), "Localized native controls missing");
+    await window.__cfsCaptureUI?.("dashboard-" + language);
     await dashboard.loadPages();
     check(dashboard.pages.length === 2, "Native dashboard page list failed");
     const hostSelection = dashboard.selection;
@@ -110,6 +111,15 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     const textFixture = { exports: {} };
     new Function("module", textOnlyScenario)(textFixture);
     await textFixture.exports(lib, plugin, client, profile);
+    const unifiedFixture = { exports: {} };
+    new Function("module", changesScenario)(unifiedFixture);
+    await unifiedFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },
+      onFooter: async element => {
+        const button = [...element.querySelectorAll("button")].find(node => node.textContent === plugin.t("Import selected ({count})", { count: 1 }));
+        check(button && !button.disabled, "Native footer target is not enabled");
+        button.setAttribute("data-cfs-footer-target", "true");
+        await window.__cfsFooterCheck?.(language);
+      } });
     const workingFixture = { exports: {} };
     new Function("module", workspaceScenario)(workingFixture);
     await workingFixture.exports(lib, plugin);

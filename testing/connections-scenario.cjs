@@ -73,15 +73,12 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     check(secondId !== originalId && plugin.data.settings.connectionMode === 'read-only', 'New connection inherited publishing access');
     check(!plugin.data.settings.allowPublish && !plugin.data.settings.autoCheck && !plugin.data.settings.autoPublish, 'New connection enabled automation');
     check(plugin.data.settings.email === '' && plugin.data.settings.secretId === '', 'New connection inherited credentials');
-    const originalRun = plugin.run;
-    let commands = 0;
-    plugin.run = () => { commands++; };
-    try {
-      const importButton = [...stale.contentEl.querySelectorAll('button')].find(node => node.textContent === t('Import new pages'));
-      check(importButton, 'Stale import command missing');
-      importButton.click(); await tick();
-    } finally { plugin.run = originalRun; }
-    check(commands === 0, 'Stale dashboard command used the new connection');
+    const syncButton = [...stale.contentEl.querySelectorAll('button')].find(node => node.textContent === t('Open working-folder sync'));
+    check(syncButton, 'Stale sync command missing');
+    const modalCount = document.querySelectorAll('.cfs-changes').length;
+    syncButton.click(); await tick();
+    check(document.querySelectorAll('.cfs-changes').length === modalCount &&
+      stale.status === t('The active connection changed. Reopen this window and review again.'), 'Stale dashboard opened a sync window for the new connection');
     let operations = 0;
     const originalOperation = plugin.operation;
     plugin.operation = async () => { operations++; };

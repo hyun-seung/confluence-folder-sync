@@ -2,16 +2,15 @@
 
 English · [한국어](ROADMAP.ko.md) · [Usage guide](README.md)
 
-Current release: **0.12.2** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
+Current release: **0.13.0** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
 
 ## Recommended order
 
 | Priority | Work | Current limit | Completion criteria |
 | --- | --- | --- | --- |
-| 1 | Unified change review | Downloads and publication use separate review lists. | One searchable list with incoming/outgoing/conflict filters and progress. |
-| 2 | Richer comparison and preview | Line differences and plain three-way text are available. | Word-level emphasis, conflict navigation and rendered publication previews. |
+| 1 | Richer comparison and preview | Line differences and plain three-way text are available. | Word-level emphasis, conflict navigation and rendered publication previews. |
 
-Public UI fixtures and native synthetic platform checks completed on 2026-11-26: local macOS Obsidian 1.14.5 plus official Windows/Linux desktop builds. All [nine CI jobs](https://github.com/hyun-seung/confluence-folder-sync/actions/runs/45769956255) passed. The [test guide](testing/README.md) records scope and limits. Version 0.7.0 adds large-folder read efficiency and rate-limit handling. A 1,000-note/110-folder automatic check reduces calls from 3,162 to 1,162; see the [benchmark scope and reproduction guide](testing/PERFORMANCE.md). Version 0.8.0 adds connection setup and diagnostics UI. Version 0.9.2 adds Markdown fidelity and optional offline Mermaid PNG/source publishing. Version 0.10.0 adds named local configurations and private setup templates. Next is an **incoming review queue**. Cross-PC publisher ownership coordination remains future work. Mapping/recovery management shipped in 0.6.0; CI and tag-based attested packaging shipped in 0.6.2. Richer word-level differences, conflict navigation and an incoming-review queue can follow after these foundations.
+Public UI fixtures and native synthetic platform checks completed on 2026-11-26: local macOS Obsidian 1.14.5 plus official Windows/Linux desktop builds. All [nine CI jobs](https://github.com/hyun-seung/confluence-folder-sync/actions/runs/45769956255) passed. The [test guide](testing/README.md) records scope and limits. Version 0.7.0 adds large-folder read efficiency and rate-limit handling. A 1,000-note/110-folder automatic check reduces calls from 3,162 to 1,162; see the [benchmark scope and reproduction guide](testing/PERFORMANCE.md). Version 0.8.0 adds connection setup and diagnostics UI. Version 0.9.2 adds Markdown fidelity and optional offline Mermaid PNG/source publishing. Version 0.10.0 adds named local configurations and private setup templates. Version 0.13.0 unifies change review, search, directional filters, selection and progress; secondary dashboard actions move into Advanced tools. Next is **richer comparison and preview**. Cross-PC publisher ownership coordination remains future work. Mapping/recovery management shipped in 0.6.0; CI and tag-based attested packaging shipped in 0.6.2. Word-level differences and conflict navigation remain future work.
 
 ## Community directory status
 

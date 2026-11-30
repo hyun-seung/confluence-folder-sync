@@ -1,0 +1,153 @@
+module.exports = async function changesScenario(lib, plugin, options = {}) {
+  const check = (value, message) => { if (!value) throw new Error(message); };
+  const source = 'Docs/🔄 Unified-' + plugin.language;
+  const app = Object.create(plugin.app);
+  app.metadataCache={getFirstLinkpathDest:target=>{
+    if(target!=='asset.png')return null;
+    const file=plugin.app.vault.getFileByPath(source+'/asset.png');
+    return file?{...file,name:'asset.png',extension:'png',stat:file.stat??{size:2}}:null;
+  }};
+  await app.vault.createFolder(source);
+  const config = {...plugin.data.settings,origin:'https://example.atlassian.net',folderId:'100',source,inbox:'Unified backups',
+    allowPublish:true,connectionMode:'publisher',mermaidMode:'code',language:plugin.language};
+  const records = new Map();
+  for(const [id,title] of [['501','01. 📄 Local changes'],['502','02. Remote changes'],['503','03. Both changed'],['504','04. New remote']]) {
+    records.set(id,{id,title,type:'page',status:'current',spaceId:'300',parentId:'100',version:{number:1},body:{storage:{value:'<p>Original '+id+'</p>'}}});
+  }
+  let writes=0,binaries=0,uploads=0,accept=true,remoteReads=0;
+  const assets=new Map();
+  const client={config,spaceId:'300',catalog:async()=>new Map(records),
+    currentPages:async ids=>{remoteReads++;return new Map(ids.map(id=>[id,structuredClone(records.get(id))]));},
+    page:async id=>{remoteReads++;return structuredClone(records.get(id));},pageUrl:id=>config.origin+'/wiki/pages/viewpage.action?pageId='+id,
+    pageTitles:async title=>[...records.values()].filter(row=>row.title===title),attachments:async id=>structuredClone(assets.get(id)??[]),
+    create:async()=>{throw new Error('Unified sync created a duplicate');},downloadAttachment:async()=>{binaries++;throw new Error('No binary download permitted');},
+    upload:async(id,asset)=>{uploads++;const files=assets.get(id)??[];files.push({id:'att'+(900+uploads),title:asset.name,comment:asset.hash,fileSize:asset.data.byteLength,version:{number:1}});assets.set(id,files);},
+    update:async(page,body,message)=>{writes++;const row=records.get(page.id);row.version={number:row.version.number+1,message};row.body.storage.value=body;return structuredClone(row);},
+  };
+  const profile={pages:{},folders:{},imports:{}};
+  const save=async()=>{};
+  await lib.applyWorkingFolder(app,client,profile,save,await lib.reviewWorkingFolder(app,client,profile),['501','502','503'],()=>{});
+  const paths=id=>Object.entries(profile.pages).find(([,entry])=>entry.id===id)[0].slice(5);
+  const file=id=>app.vault.getFileByPath(paths(id));
+  await app.vault.process(file('501'),text=>text+'\nLocal edit\n');
+  await app.vault.process(file('503'),text=>text+'\nLocal conflict\n');
+  for(const id of ['502','503']){records.get(id).version.number++;records.get(id).body.storage.value='<p>Remote edit '+id+'</p>';}
+  const uiPlugin=Object.create(plugin);
+  uiPlugin.app=app;uiPlugin.data={...plugin.data,settings:config};
+  uiPlugin.withConnection=async task=>task({client,config,profile,save});
+  uiPlugin.operation=async(_action,task)=>task({client,config,profile,save});
+  uiPlugin.confirm=async()=>accept;uiPlugin.recordBackup=async()=>{};
+  const panel=new lib.SyncChangesModal(uiPlugin);panel.open();await panel.load();
+  check(panel.review?.rows.length===4,'Unified review did not merge page IDs into four rows: '+panel.status);
+  check(panel.review.rows.filter(row=>row.group==='Incoming').length===2 && panel.review.rows.some(row=>row.group==='Outgoing') && panel.review.rows.some(row=>row.group==='Conflict'),'Mixed directions were misclassified');
+  await options.onLoaded?.(panel.contentEl);
+  const hostSelection=panel.selection;
+  const toggle=panel.contentEl.querySelector('[data-direction=Outgoing] input[type=checkbox], [data-direction=Outgoing] .checkbox-container');
+  check(toggle,'Outgoing selection control missing');toggle.click();
+  check(panel.selected.has('page:501') && panel.selection===hostSelection,'Unified selection overwrote host selection');
+  panel.selected.add('page:504');
+  const direction=panel.contentEl.querySelector('[aria-label="'+plugin.t('Sync direction')+'"]');
+  direction.value='Outgoing';direction.dispatchEvent(new Event('change',{bubbles:true}));
+  check(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1 && panel.selectionEl.textContent.includes('1'),'Hidden selection or filter count missing');
+  const search=panel.contentEl.querySelector('[aria-label="'+plugin.t('Search documents')+'"]');
+  search.value='📄';search.dispatchEvent(new Event('input',{bubbles:true}));
+  check(panel.visibleRows().length===1,'Emoji search failed');
+  await options.onFooter?.(panel.contentEl);
+  accept=false;await panel.applyDirection('Outgoing');check(writes===0 && panel.review && panel.selected.size===2,'Declining confirmation changed documents or dropped the review');
+  accept=true;await app.vault.process(file('501'),text=>text+'\nLate local edit\n');
+  await panel.applyDirection('Outgoing');
+  check(writes===0 && !panel.review && panel.selected.size===0,'Stale outgoing review wrote or retained old selections');
+  panel.group='All';panel.query='';await panel.load();
+  panel.selected.add('page:501');panel.selected.add('page:504');
+  const local=await app.vault.read(file('501'));await panel.applyDirection('Incoming');
+  check(writes===0 && profile.pages['file:'+source+'/04. New remote.md'] && await app.vault.read(file('501'))===local,'Incoming action applied the opposite direction');
+  check(!panel.review && !panel.selected.size,'Applied review was not invalidated');
+  await panel.load();panel.selected.add('page:501');await panel.applyDirection('Outgoing');
+  check(writes===1 && records.get('501').body.storage.value.includes('Late local edit'),'Unified outgoing did not use the existing same-ID writer');
+  await app.vault.createBinary(source+'/asset.png',new Uint8Array([1,2]).buffer);
+  await app.vault.process(file('501'),text=>text+'\n![[asset.png]]\n');
+  await panel.load();panel.selected.add('page:501');await panel.applyDirection('Outgoing');
+  check(writes===2 && uploads===1,'Attachment fixture publication failed: '+panel.status);
+  records.get('501').version.number++;records.get('501').body.storage.value='<p>Remote attachment review</p>';
+  const beforeAttachment=await lib.prepareSyncChanges(app,client,profile);
+  check(beforeAttachment.rows.find(row=>row.id==='501').group==='Incoming','Unchanged attachment baseline blocked a remote-only edit');
+  const asset=app.vault.getFileByPath(source+'/asset.png');
+  if(app.vault.modifyBinary)await app.vault.modifyBinary(asset,new Uint8Array([3,4]).buffer);
+  else await app.vault.process(asset,()=>new Uint8Array([3,4]).buffer);
+  const afterAttachment=await lib.prepareSyncChanges(app,client,profile);
+  check(afterAttachment.rows.find(row=>row.id==='501').group==='Conflict','Binary-only local change was not classified as a conflict');
+  let rejected=false;const sourceBefore=await app.vault.read(file('501'));
+  try{await lib.applySyncChanges(app,client,profile,save,beforeAttachment,'Incoming',['page:501'],()=>{});}catch{rejected=true;}
+  check(rejected && await app.vault.read(file('501'))===sourceBefore && writes===2,'Late binary change allowed an incoming overwrite');
+  // Cancel after the first actual PUT: keep its journal, discard both selections, and resume without another PUT.
+  await panel.load();panel.selected.add('page:502');await panel.applyDirection('Incoming');
+  await app.vault.process(file('502'),text=>text+'\nNext local edit\n');
+  await app.vault.process(file('504'),text=>text+'\nUnselected-after-cancel edit\n');
+  await panel.load();panel.selected.add('page:502');panel.selected.add('page:504');
+  const baseUpdate=client.update;
+  client.update=async(...args)=>{const result=await baseUpdate(...args);panel.cancelled=true;return result;};
+  await panel.applyDirection('Outgoing');client.update=baseUpdate;
+  check(writes===3 && profile.pages['file:'+paths('502')].pending && records.get('504').version.number===1 && !panel.review && !panel.selected.size,
+    'Partial cancellation lost the journal or continued the other selection');
+  await panel.load();
+  check(panel.review.rows.find(row=>row.id==='502').group==='Outgoing','Interrupted publication cannot resume in unified review');
+  panel.selected.add('page:502');await panel.applyDirection('Outgoing');
+  check(writes===3 && !profile.pages['file:'+paths('502')].pending,'Resuming a confirmed PUT sent a duplicate update');
+  config.allowPublish=false;await panel.load();
+  const blocked=panel.review.rows.find(row=>row.id==='504');
+  check(blocked.group==='Outgoing' && !panel.eligible(blocked),'Publishing-disabled connection allowed outgoing selection');
+  panel.selected.add(blocked.key);await panel.applyDirection('Outgoing');
+  check(writes===3,'Publishing-disabled outgoing action wrote a page');
+  panel.close();
+  for(const close of [true,false]) {
+    const pending=new lib.SyncChangesModal(uiPlugin);pending.open();
+    const baseCatalog=client.catalog;let release;
+    client.catalog=()=>new Promise(resolve=>{release=()=>resolve(new Map(records));});
+    const beforeReads=remoteReads,previousCheck=client.check;
+    const loading=pending.load();while(!release)await Promise.resolve();
+    if(close)pending.close();else pending.cancelled=true;
+    release();await loading;client.catalog=baseCatalog;
+    check(!pending.review && remoteReads===beforeReads && client.check===previousCheck && writes===3 && binaries===0,
+      'Cancelled scan continued reads or failed to restore its guard');
+    if(!close)pending.close();
+  }
+  for(const mode of ['unknown-id','known-id']) {
+    const recoverySource='Docs/🔄 Recovery-'+mode+'-'+plugin.language;
+    await app.vault.createFolder(recoverySource);
+    const recoveryPath=recoverySource+'/Recoverable.md';
+    await app.vault.create(recoveryPath,'# Recoverable\nOriginal local content\n');
+    const recoveryProfile={pages:{},folders:{},imports:{}};
+    const recoveryConfig={...config,source:recoverySource,allowPublish:true};
+    const remote=new Map();let creates=0,updates=0,fail=true;
+    const recoveryClient={config:recoveryConfig,spaceId:'300',catalog:async()=>new Map(remote),
+      currentPages:async ids=>new Map(ids.map(id=>[id,structuredClone(remote.get(id))])),
+      page:async id=>structuredClone(remote.get(id)),attachments:async()=>[],pageUrl:id=>config.origin+'/wiki/pages/viewpage.action?pageId='+id,
+      pageTitles:async title=>[...remote.values()].filter(row=>row.title===title),
+      create:async(_kind,title,parentId,value)=>{
+        creates++;const row={id:'601',title,parentId,type:'page',spaceId:'300',status:'current',version:{number:1},body:{storage:{value}}};
+        remote.set('601',row);if(mode==='unknown-id'&&fail){fail=false;throw new Error('Synthetic lost create response');}return structuredClone(row);
+      },
+      update:async(page,value,message)=>{updates++;const row=remote.get(page.id);row.version={number:row.version.number+1,message};row.body.storage.value=value;return structuredClone(row);},
+    };
+    const recoverySave=async()=>{
+      const entry=recoveryProfile.pages['file:'+recoveryPath];
+      if(mode==='known-id'&&fail&&entry?.id&&!entry.bodyHash&&!entry.pending){fail=false;throw new Error('Synthetic interruption after ID save');}
+    };
+    const initialPublication=await lib.publicationReview(app,recoveryClient,recoveryProfile,await lib.preparedNotes(app,recoveryConfig),await recoveryClient.catalog());
+    let interrupted=false;
+    try{await lib.publishSelection(app,recoveryClient,recoveryProfile,recoverySave,initialPublication,[recoveryPath]);}catch{interrupted=true;}
+    check(interrupted&&creates===1&&updates===0,'Create interruption fixture was not reached');
+    const ownPlaceholder=remote.get('601').body.storage.value;
+    remote.get('601').body.storage.value='<p>Independent placeholder replacement</p>';
+    const blocked=await lib.prepareSyncChanges(app,recoveryClient,recoveryProfile);
+    check(blocked.rows.find(row=>row.path===recoveryPath)?.group==='Conflict','Unproven missing-baseline page bypassed conflict checks');
+    remote.get('601').body.storage.value=ownPlaceholder;
+    const review=await lib.prepareSyncChanges(app,recoveryClient,recoveryProfile);
+    const row=review.rows.find(row=>row.path===recoveryPath);
+    check(row?.group==='Outgoing'&&row.outgoing.recovery==='create','Owned interrupted create cannot resume: '+mode+' '+JSON.stringify(row));
+    await lib.applySyncChanges(app,recoveryClient,recoveryProfile,recoverySave,review,'Outgoing',[row.key],()=>{});
+    check(creates===1&&updates===1&&recoveryProfile.pages['file:'+recoveryPath].id==='601'&&
+      await app.vault.read(app.vault.getFileByPath(recoveryPath))==='# Recoverable\nOriginal local content\n','Create recovery duplicated a page or changed the source');
+  }
+  return {mixedDirections:true,selectionIsolation:true,staleReview:true,binaryConflict:true,closedScan:true,cancelStopsReads:true,initialCreateRecovery:true,partialCancellation:true,pendingResume:true,binaryDownloads:0};
+};

@@ -155,7 +155,7 @@ class ConfluenceFolderSync extends Plugin {
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
-      { id: "workspace", name: "Working folder sync", callback: () => new WorkingFolderModal(this).open() },
+      { id: "workspace", name: "Working folder sync", callback: () => new SyncChangesModal(this).open() },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => new SetupModal(this).open() },
       { id: "saved-connections", name: "Saved connections and templates", callback: () => new ConnectionsModal(this).open() },
       { id: "connections", name: "Connections and recovery", callback: () => new MappingModal(this).open() },

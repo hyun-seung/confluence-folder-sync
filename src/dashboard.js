@@ -32,11 +32,7 @@ class SyncDashboard extends ConnectionScopedModal {
     new Setting(contentEl).setName(t("Working folder sync"))
       .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
       .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
-        this.close(); new WorkingFolderModal(this.plugin).open();
-      })));
-    new Setting(contentEl).setName(t("Saved connections and templates"))
-      .addButton(button => button.setButtonText(t("Manage saved connections")).onClick(action(() => {
-        this.close(); new ConnectionsModal(this.plugin).open();
+        this.close(); new SyncChangesModal(this.plugin).open();
       })));
     new Setting(contentEl).setName(t("Connection setup and diagnostics"))
       .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); new SetupModal(this.plugin).open(); })));
@@ -44,33 +40,34 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
-    const command = action => () => {
-      this.close();
-      void this.plugin.run(action);
-    };
-    new Setting(contentEl).setName(t("Check and sync"))
-      .addButton(button("Preview changes", command("preview")))
-      .addButton(button("Import new pages", command("import")))
-      .addButton(button("Review publication", command("publish")));
-    new Setting(contentEl).setName(t("Backup copies"))
+    const advanced = contentEl.createEl("details", { cls: "cfs-advanced" });
+    advanced.open = Boolean(this.advancedOpen);
+    advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
+    advanced.createEl("summary", { text: t("Advanced tools") });
+    const toolsEl = advanced.createDiv();
+    new Setting(toolsEl).setName(t("Saved connections and templates"))
+      .addButton(button => button.setButtonText(t("Manage saved connections")).onClick(action(() => {
+        this.close(); new ConnectionsModal(this.plugin).open();
+      })));
+    new Setting(toolsEl).setName(t("Backup copies"))
       .setDesc(t("Copy destination: {path}/Snapshots", { path: this.plugin.data.settings.inbox }))
       .addButton(button("Download snapshot", () => this.saveSnapshot()))
       .addButton(button("Download text-only snapshot", () => this.saveSnapshot(undefined, "text-only")));
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Backup copies do not update working notes or page links.") });
-    renderHelp(contentEl, t, "Attachments and formatting", [
+    toolsEl.createEl("p", { cls: "cfs-field-hint", text: t("Backup copies do not update working notes or page links.") });
+    renderHelp(toolsEl, t, "Attachments and formatting", [
       "Use working-folder sync to download editable notes. Snapshots keep separate copies; including attachments saves files locally, while body and links only keeps source links.",
       "If attachment downloads are restricted, use body and links only.",
     ]);
-    new Setting(contentEl).setName(t("Page versions"))
+    new Setting(toolsEl).setName(t("Page versions"))
       .addButton(button("Load pages", () => this.loadPages()));
-    new Setting(contentEl).setName(t("Activity and backups"))
+    new Setting(toolsEl).setName(t("Activity and backups"))
       .addButton(button("Open history", () => { this.close(); new HistoryModal(this.plugin).open(); }));
 
-    new Setting(contentEl).setName(t("Connections and recovery"))
+    new Setting(toolsEl).setName(t("Connections and recovery"))
       .addButton(button("Manage connections", () => { this.close(); new MappingModal(this.plugin).open(); }));
 
     if (!this.pages.length) return;
-    const selectPage = new Setting(contentEl).setName(t("Confluence page"));
+    const selectPage = new Setting(toolsEl).setName(t("Confluence page"));
     selectPage.addDropdown(dropdown => {
       this.pageDropdown = dropdown;
       dropdown.setDisabled(this.busy);
@@ -84,16 +81,16 @@ class SyncDashboard extends ConnectionScopedModal {
         this.render();
       });
     });
-    new Setting(contentEl).setName(t("Filter pages"))
+    new Setting(toolsEl).setName(t("Filter pages"))
       .addText(input => input.setValue(this.filter ?? "").setPlaceholder(t("Title or folder"))
         .setDisabled(this.busy).onChange(value => this.filterPages(value)));
-    new Setting(contentEl).setName(t("Selected page"))
+    new Setting(toolsEl).setName(t("Selected page"))
       .setDesc(t("Copy destination: {path}/Snapshots", { path: this.plugin.data.settings.inbox }))
       .addButton(button("Load versions", () => this.loadVersions(), !this.pageId))
       .addButton(button("Review local application", () => this.loadReview(), !this.pageId))
       .addButton(button("Download latest copy", () => this.saveSnapshot(this.pageId), !this.pageId))
       .addButton(button("Download text-only copy", () => this.saveSnapshot(this.pageId, "text-only"), !this.pageId));
-    new Setting(contentEl).setName(t("Conflict resolution"))
+    new Setting(toolsEl).setName(t("Conflict resolution"))
       .addButton(button("Resolve text conflict", () => this.resolveConflict(), !this.pageId));
     if (this.versions.length > 1) {
       const version = (field, name) => dropdown => {
@@ -105,22 +102,22 @@ class SyncDashboard extends ConnectionScopedModal {
         }
         dropdown.setValue(String(this[field])).onChange(value => { this[field] = Number(value); });
       };
-      new Setting(contentEl).setName(t("Compare versions"))
+      new Setting(toolsEl).setName(t("Compare versions"))
         .addDropdown(version("before", t("Base version")))
         .addDropdown(version("after", t("Comparison version")))
         .addButton(button("Compare", () => this.compareVersions()));
     }
     if (this.difference) {
-      contentEl.createEl("h3", { text: this.difference.title });
-      this.renderDiff(contentEl, this.difference.text.split("\n"), t("Version differences"));
+      toolsEl.createEl("h3", { text: this.difference.title });
+      this.renderDiff(toolsEl, this.difference.text.split("\n"), t("Version differences"));
     }
     if (this.review?.hunks.length) {
       const { path, baseVersion, version, hunks } = this.review;
-      contentEl.createEl("h3", { text: t("Apply selected changes to {path}", { path }) });
-      contentEl.createEl("p", { text: "Confluence v" + baseVersion + " → v" + version });
+      toolsEl.createEl("h3", { text: t("Apply selected changes to {path}", { path }) });
+      toolsEl.createEl("p", { text: "Confluence v" + baseVersion + " → v" + version });
       for (const [index, hunk] of hunks.entries()) {
         const label = t("Change {number}", { number: index + 1 });
-        new Setting(contentEl).setName(label).setDesc(hunk.at === null ?
+        new Setting(toolsEl).setName(label).setDesc(hunk.at === null ?
           t("The local context is missing or ambiguous.") : t("Local line {number}", { number: hunk.at + 1 }))
           .addToggle(toggle => toggle.setDisabled(this.busy || hunk.at === null)
             .setValue(this.changeSelection.has(index)).onChange(enabled => {
@@ -128,17 +125,17 @@ class SyncDashboard extends ConnectionScopedModal {
               else this.changeSelection.delete(index);
               this.applyButton?.setDisabled(this.changeSelection.size === 0);
             }));
-        this.renderDiff(contentEl, [
+        this.renderDiff(toolsEl, [
           ...hunk.remove.map(line => "-" + line), ...hunk.insert.map(line => "+" + line),
         ], label);
       }
-      new Setting(contentEl).addButton(component => {
+      new Setting(toolsEl).addButton(component => {
         this.applyButton = component;
         button("Apply selected changes", () => this.applyReview(), !this.changeSelection.size)(component);
       });
     }
     if (this.backup) {
-      new Setting(contentEl).setName(t("Backup saved"))
+      new Setting(toolsEl).setName(t("Backup saved"))
         .addButton(button("Open backup", async () => {
           const file = this.app.vault.getFileByPath(this.backup);
           if (file) await this.app.workspace.getLeaf("tab").openFile(file);

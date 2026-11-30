@@ -22,6 +22,7 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const changesScenario = readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8");
     const workspaceScenario = readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8");
     const folderPickerScenario = readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8");
     const textOnlyScenario = readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8");
@@ -29,7 +30,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -83,7 +84,7 @@ const puppeteer = require("puppeteer-core");
         addToggle(builder) {
           const el = make("input", this.el);
           el.type = "checkbox";
-          const api = {
+          const api = { toggleEl: el,
             setValue(value) { el.checked = value; return api; },
             setDisabled(flag) { el.disabled = Boolean(flag); return api; },
             onChange(fn) { el.addEventListener("change", () => fn(el.checked)); return api; },
@@ -101,7 +102,7 @@ const puppeteer = require("puppeteer-core");
         }
         addText(builder) {
           const el = make("input", this.el);
-          const api = {
+          const api = { inputEl: el,
             setValue(value) { el.value = value; return api; },
             setPlaceholder(value) { el.placeholder = value; return api; },
             setDisabled(flag) { el.disabled = Boolean(flag); return api; },
@@ -120,7 +121,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -195,8 +196,10 @@ const puppeteer = require("puppeteer-core");
         confirm: async () => confirm, run: async () => {} };
       const panel = new lib.SyncDashboard(plugin);
       panel.open();
-      if (!panel.contentEl.innerText.includes("Docs") || !panel.contentEl.innerText.includes("Incoming/Snapshots")) throw new Error("Download destinations are not visible before choosing an action");
+      if (!panel.contentEl.innerText.includes("Docs") || panel.contentEl.querySelector('.cfs-advanced').open) throw new Error("Basic dashboard did not keep the folder visible and advanced tools collapsed");
       window.__cfsDashboardPreview = panel.contentEl.outerHTML;
+      panel.advancedOpen = true; panel.render();
+      if (!panel.contentEl.innerText.includes("Incoming/Snapshots")) throw new Error("Advanced copy destination is missing");
       const button = label => {
         const el = Array.from(document.querySelectorAll("button")).find(el => el.textContent === plugin.t(label));
         if (!el) throw new Error("Missing button " + label);
@@ -204,7 +207,7 @@ const puppeteer = require("puppeteer-core");
       };
       const click = async label => { const el = button(label); el.click(); await el.pending; };
       const change = (el, value) => { el.value = value; el.dispatchEvent(new Event("change")); };
-      if (button("Review publication").disabled) throw new Error("Read-only publication review should be available");
+      if (panel.contentEl.querySelectorAll('.cfs-advanced').length !== 1) throw new Error("Advanced tools disclosure missing");
       await click("Load pages");
       if (document.body.innerText.includes("Outside")) throw new Error("Outside folder scope");
       change(document.querySelector("select"), "201");
@@ -269,6 +272,9 @@ const puppeteer = require("puppeteer-core");
         onPreview: element => { window.__cfsWorkingPreview = element.outerHTML; },
         onLoaded: element => { window.__cfsIncomingPreview = element.outerHTML; },
       });
+      const changesModule = { exports: {} };
+      new Function("module", changesScenario)(changesModule);
+      await changesModule.exports(lib, plugin, { onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
       const folderModule = { exports: {} };
       new Function("module", folderPickerScenario)(folderModule);
       await folderModule.exports(lib, plugin, { onPreview: element => { window.__cfsFolderTreePreview = element.outerHTML; } });
@@ -613,13 +619,13 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario });
+    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
+      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

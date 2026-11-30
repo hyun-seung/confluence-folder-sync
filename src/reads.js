@@ -51,6 +51,7 @@ class ReviewReads {
     return new Map(pages);
   }
 
+  catalog() { return this.read("catalog", []); }
   get(path, params = {}) { return this.read("get", [path, params]); }
   pageTitles(title) { return this.read("pageTitles", [title]); }
   attachments(id) { return this.read("attachments", [id]); }

@@ -94,12 +94,53 @@ const root = resolve(__dirname, "..");
         enabled: [...app.plugins.enabledPlugins], text: document.body.innerText.slice(0, 2500) })));
       throw error;
     }
+    if (process.env.CFS_NATIVE_CAPTURE) {
+      mkdirSync(process.env.CFS_NATIVE_CAPTURE, { recursive: true });
+      await page.exposeFunction("__cfsFooterCheck", async language => {
+        if (!["en", "ko"].includes(language)) throw new Error("Unexpected footer language");
+        let owner;
+        for (const candidate of await browser.pages()) {
+          if (await candidate.$('[data-cfs-footer-target="true"]')) { owner = candidate; break; }
+        }
+        if (!owner) throw new Error("Footer owner missing");
+        await owner.focus(".cfs-changes button");
+        let reached = false;
+        for (let step = 0; step < 40; step++) {
+          await owner.keyboard.press("Tab");
+          reached = await owner.evaluate(() => document.activeElement?.getAttribute("data-cfs-footer-target") === "true");
+          if (reached) break;
+        }
+        const visible = reached && await owner.evaluate(() => {
+          const box = document.activeElement.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+        });
+        if (!visible) throw new Error("Footer cannot be reached visibly by keyboard: " + language);
+        console.log("Native footer keyboard reachable: " + language);
+        await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
+      });
+      await page.exposeFunction("__cfsCaptureUI", async label => {
+        if (!/^(unified|dashboard)-(en|ko)$/.test(label)) throw new Error("Unexpected capture label");
+        // Obsidian may host a modal in a separate window. Capture the visible owner.
+        const selector = label.startsWith("unified-") ? ".cfs-changes" : ".cfs-dashboard";
+        let owner;
+        for (const candidate of await browser.pages()) {
+          if (await candidate.evaluate(selector => [...document.querySelectorAll(selector)]
+            .some(node => node.isConnected && node.getBoundingClientRect().width > 100), selector).catch(() => false)) {
+            owner = candidate; break;
+          }
+        }
+        if (!owner) throw new Error("Visible capture owner not found: " + label);
+        await owner.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, label + ".png") });
+      });
+    }
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       markdownScenario: readFileSync(join(__dirname, "markdown-scenario.cjs"), "utf8"),
       connectionsScenario: readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8"),
       textOnlyScenario: readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8"),
       folderPickerScenario: readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8"),
+      changesScenario: readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8"),
       workspaceScenario: readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8") });
     console.log(JSON.stringify(result));
     if (!result.passed) throw new Error("Native scenario did not pass.");

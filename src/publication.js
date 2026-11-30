@@ -60,12 +60,22 @@ async function publicationReview(app, client, profile, tree, catalog) {
       if (parent?.error) throw parent.error;
       const page = await publisher.inspect("page", profile.pages, "file:" + note.path,
         note.title, parent?.id ?? null, catalog);
+      if (page && entry?.ticket && !entry.bodyHash && !entry.sourceHash && !entry.pending &&
+          !entry.workingImport && !entry.workingCopy && (entry.creating || entry.id && entry.version === 1) && page.version.number === 1) {
+        const stored = await client.page(page.id, undefined, true);
+        confirmParent("page", stored, { id: numericId(page.id) }, parent?.id, note.title, client.spaceId);
+        if (stored.version.number === 1 && stored.body?.storage?.value?.trim() === placeholder(entry)) {
+          row.id = numericId(page.id);
+          row.recovery = "create";
+        }
+      }
       row.version = page?.version.number ?? null;
       row.parent = page ? String(page.parentId) : null;
       if (page && entry.remoteAttachments) {
         const files = await client.attachments(page.id);
         row.inventoryHash = await digest(JSON.stringify(attachmentInventory(files)));
         if (attachmentsConflict(entry, note, files)) {
+          row.blocker = "remote-attachments";
           throw new Error("Confluence attachments changed. Review the conflict before publishing.");
         }
       }
@@ -81,6 +91,7 @@ async function publicationReview(app, client, profile, tree, catalog) {
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = "Conflict";
+      row.blocker = error.publicationBlocker ?? row.blocker ?? "other";
       row.reason = localizedError(error, config.language);
     }
     return row;

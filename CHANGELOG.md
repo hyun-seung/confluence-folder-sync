@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+- Combine incoming/outgoing/conflict/unchanged documents in one searchable review with directional filters, explicit selection counts and progress.
+- Revalidate both directions and complete local inputs before applying a selection. Keep publication recovery, backups, ownership checks and directional confirmation; invalidate both selections after an operation.
+- Keep primary sync/setup actions on the dashboard and move exports, saved connections, versions, history and mapping recovery into Advanced tools. Existing commands remain available.
+- 가져오기·올리기 변경 목록을 통합하고 기본 화면을 정리했습니다. 이미지 파일만 바뀐 충돌도 확인하며, 선택한 방향만 실행합니다.
+
 ## 0.12.5
 
 - Identify attachment uploads as the desktop app so Confluence's browser XSRF checks do not reject authenticated file uploads.
