@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const lib = new Function("require", "module", readFileSync(join(__dirname, "../main.js"), "utf8") +
-  "\nreturn { HistoryModal, digest, publicationTarget, DEFAULT_SETTINGS, loadConnections, changeConnection, connectionContext, assertConnection, setupTemplate, parseSetupTemplate, checkConnectionScopes, verifySetup, ConfluenceFolderSync, ConfluenceCloud, Publisher, validatedConfig, publicationReview, publishSelection, preparedNotes }; ")(
+  "\nreturn { translate, HistoryModal, digest, publicationTarget, DEFAULT_SETTINGS, loadConnections, changeConnection, connectionContext, assertConnection, setupTemplate, parseSetupTemplate, checkConnectionScopes, verifySetup, ConfluenceFolderSync, ConfluenceCloud, Publisher, validatedConfig, publicationReview, publishSelection, preparedNotes }; ")(
   () => ({ Plugin: class {}, Modal: class {}, Notice: class {}, PluginSettingTab: class {} }), { exports: {} });
 const { fixtureConfig, selectionFixture, fixtureFolder } = require("./fixtures.cjs");
 
@@ -359,7 +359,7 @@ test("history restoration checks all connection scopes before touching any note 
   const panel = { plugin: f.plugin, app: f.plugin.app, t: f.plugin.t, render() {},
     checkConnection: () => lib.assertConnection(f.plugin, expected) };
   await lib.HistoryModal.prototype.restore.call(panel, {});
-  assert.match(panel.status, /Import folders/);
+  assert.equal(panel.status, lib.translate(f.plugin.language, "Import folders must not overlap any saved connection's source folder."));
 });
 
 test("restoring from a nondefault connection records its safety backup under the same connection", async () => {

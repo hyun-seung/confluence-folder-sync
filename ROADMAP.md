@@ -2,7 +2,7 @@
 
 English · [한국어](ROADMAP.ko.md) · [Usage guide](README.md)
 
-Current release: **0.12.1** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
+Current release: **0.12.2** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
 
 ## Recommended order
 

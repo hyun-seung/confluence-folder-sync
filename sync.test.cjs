@@ -6,7 +6,7 @@ const fromBundle = new Function("require", "module",
   readFileSync("main.js", "utf8") + "\nreturn { validatedConfig, vaultPath, markdownLines, toStorage, " +
   "ConfluenceCloud, Publisher, preparedNotes, pageTrails, digest, lineChange, fromStorage, " +
   "attachmentInventory, attachmentDiff, reviewHunks, matchHunk, mergeSelected, applyLocalReview, " +
-  "KOREAN, syncLanguage, translate, localizedError, SyncError, ApiError, publicationReview, publishSelection, " +
+  "KOREAN, ENGLISH_DISPLAY, syncLanguage, translate, localizedError, SyncError, ApiError, publicationReview, publishSelection, " +
   "resolveConflict, publicationTarget, rekeySource, saveNoteBackup, restoreNoteBackup, automaticCandidates, AutomaticSync, mappingInventory, prepareMappingChange, applyMappingChange, sourceMarkdownFiles };");
 const fakeModule = { exports: {} };
 const lib = fromBundle(() => ({ Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class {} }), fakeModule);
@@ -19,18 +19,25 @@ test("language follows Obsidian with explicit overrides and preserves interpolat
   assert.equal(lib.syncLanguage("auto", "de"), "en");
   assert.equal(lib.syncLanguage("en", "ko"), "en");
   assert.equal(lib.syncLanguage("ko", "en"), "ko");
-  assert.equal(lib.translate("ko", "Download snapshot"), "사본 보관 · 첨부 포함");
-  assert.equal(lib.translate("en", "Download snapshot"), "Backup copy · with files");
+  assert.equal(lib.translate("ko", "Download snapshot"), "전체 저장 · 첨부 포함");
+  assert.equal(lib.translate("en", "Download snapshot"), "Save all · with attachments");
   const path = "Docs/{count}/<Example>.md";
-  assert.equal(lib.translate("ko", "Apply selected changes to {path}", { path }), path + "에 선택한 변경 반영");
+  assert.equal(lib.translate("ko", "Apply selected changes to {path}", { path }), "선택한 내용을 " + path + "에 적용");
   assert.equal(lib.translate("ko", "Untranslated diagnostic"), "Untranslated diagnostic");
   assert.equal(lib.localizedError(new Error("Choose two different versions."), "ko"), "서로 다른 버전 두 개를 선택하세요.");
   const error = new lib.SyncError("Duplicate page title in the source folder: {title}", { title: "Test" });
   assert.match(error.message, /Duplicate page title/);
   assert.match(lib.localizedError(error, "ko"), /중복된 페이지 제목.*Test/);
   assert.match(lib.localizedError(new lib.ApiError("GET", 403), "ko"), /GET.*403/);
-  for (const [key, value] of Object.entries(lib.KOREAN)) {
-    assert.deepEqual((key.match(/\{[a-z]+\}/gi) ?? []).sort(), (value.match(/\{[a-z]+\}/gi) ?? []).sort(), key);
+  const diagnosticKey = "Confluence page has an independent edit: {title}. Run Preview Confluence changes.";
+  const renamedAction = new lib.SyncError(diagnosticKey, { title: "Docs/{count}/Example" });
+  assert.equal(renamedAction.message, "Confluence page has an independent edit: Docs/{count}/Example. Run Preview Confluence changes.");
+  assert.match(lib.localizedError(renamedAction, "en"), /Create Confluence change report/);
+  assert.match(lib.localizedError(renamedAction, "en"), /Docs\/\{count\}\/Example/);
+  for (const messages of [lib.KOREAN, lib.ENGLISH_DISPLAY]) {
+    for (const [key, value] of Object.entries(messages)) {
+      assert.deepEqual((key.match(/\{[a-z]+\}/gi) ?? []).sort(), (value.match(/\{[a-z]+\}/gi) ?? []).sort(), key);
+    }
   }
 });
 

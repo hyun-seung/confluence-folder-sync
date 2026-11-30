@@ -265,7 +265,10 @@ const puppeteer = require("puppeteer-core");
       const textOnlyVerified = await textModule.exports(lib, plugin, remote, profile);
       const workingModule = { exports: {} };
       new Function("module", workspaceScenario)(workingModule);
-      await workingModule.exports(lib, plugin);
+      await workingModule.exports(lib, plugin, {
+        onPreview: element => { window.__cfsWorkingPreview = element.outerHTML; },
+        onLoaded: element => { window.__cfsIncomingPreview = element.outerHTML; },
+      });
       const folderModule = { exports: {} };
       new Function("module", folderPickerScenario)(folderModule);
       await folderModule.exports(lib, plugin, { onPreview: element => { window.__cfsFolderTreePreview = element.outerHTML; } });
@@ -304,6 +307,7 @@ const puppeteer = require("puppeteer-core");
         exclusive: async task => task(), recordOperation: async (_action, task) => task() };
       const publication = new lib.PublicationModal(publisherPlugin, await fixture.review());
       publication.open();
+      window.__cfsPublicationPreview = publication.contentEl.outerHTML;
       const control = (panel, label) => {
         const element = Array.from(panel.contentEl.querySelectorAll("button")).find(node => node.textContent === publisherPlugin.t(label));
         if (!element) throw new Error("Missing new control " + label);
@@ -334,6 +338,7 @@ const puppeteer = require("puppeteer-core");
       if (columns.length !== (window.innerWidth <= 700 ? 1 : 3)) throw new Error("Responsive conflict columns changed");
       if (conflictPanel.contentEl.querySelectorAll(".cfs-conflict-columns pre").length !== 3) throw new Error("Three-way comparison missing");
       const editor = conflictPanel.contentEl.querySelector("textarea");
+      window.__cfsConflictPreview = conflictPanel.contentEl.outerHTML;
       editor.value = "# One\nMerged text\n"; editor.dispatchEvent(new Event("input"));
       const remoteUpdates = fixture.remote.stats.updates;
       await perform(conflictPanel, "Save resolution locally");
@@ -571,6 +576,7 @@ const puppeteer = require("puppeteer-core");
       const settingsPanel = new lib.SyncSettings(connectionPlugin);
       settingsPanel.containerEl = make("div", document.body);
       settingsPanel.display();
+      window.__cfsSettingsPreview = settingsPanel.containerEl.outerHTML;
       connectionPlugin.running = true;
       const originalEmail = connectionPlugin.data.settings.email;
       const emailRow = () => [...settingsPanel.containerEl.querySelectorAll('.setting-item')].find(row => row.textContent.startsWith(connectionPlugin.t("Atlassian email")));
@@ -613,7 +619,7 @@ const puppeteer = require("puppeteer-core");
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"]]) {
+      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

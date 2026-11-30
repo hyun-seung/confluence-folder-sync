@@ -1,4 +1,4 @@
-module.exports = async function workspaceScenario(lib, plugin) {
+module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   const app = plugin.app;
   const source = "Docs/📁 Workspace-" + plugin.language;
@@ -42,7 +42,9 @@ module.exports = async function workspaceScenario(lib, plugin) {
   uiPlugin.operation = async (_title, task) => task({ client, config, profile, save });
   const panel = new lib.WorkingFolderModal(uiPlugin);
   panel.open();
+  options.onPreview?.(panel.contentEl);
   await panel.load();
+  options.onLoaded?.(panel.contentEl);
   panel.selected.add("304");
   panel.render();
   await panel.apply();

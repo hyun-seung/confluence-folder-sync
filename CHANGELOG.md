@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.2
+
+- Rewrite Korean and English action labels around importing documents, uploading edits and saving separate copies. Separate list checks from confirmed writes and document-link repair from saved account connections.
+- Use consistent folder, status, comparison and recovery terms. Keep destination, backup, attachment, privacy and automation consent details while shortening repeated explanations.
+- Update bilingual usage instructions to match the on-screen labels. Stable command IDs, synchronization status keys, saved data and sync behavior remain unchanged.
+- 가져올 문서 확인·올릴 문서 확인을 중심으로 버튼과 설정 문구를 쉽게 다듬었습니다. 사본 저장·문서 연결 복구·오류 안내도 정리하고 사용 설명을 맞췄습니다.
+
 ## 0.12.1
 
 - Shorten setup and settings copy in English and Korean. Keep examples and key warnings visible; fold token steps and folder-path details into optional help.
