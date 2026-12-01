@@ -469,13 +469,16 @@ class Publisher {
     const ids = new Map(Object.entries(this.profile.pages)
       .filter(([key, entry]) => key.startsWith("file:" + this.client.config.source + "/") && entry.id && catalog.has(entry.id))
       .map(([key, entry]) => [key.slice(5), entry.id]));
+    let linked = 0;
     for (const path of tree.folders) {
+      control.stage?.({ phase: "preparingPublication", current: path, done: linked++, total: tree.folders.length + tree.notes.length });
       await control.check?.();
       const entry = await this.claim("folder", this.profile.folders, "dir:" + path,
         normalized(path.split("/").at(-1)), folders.get(parentPath(path)), catalog, () => control.check?.());
       folders.set(path, entry.id);
     }
     for (const note of tree.notes) {
+      control.stage?.({ phase: "preparingPublication", current: note.path, done: linked++, total: tree.folders.length + tree.notes.length });
       await control.check?.(note);
       const entry = await this.claim("page", this.profile.pages, "file:" + note.file.path, note.title,
         folders.get(parentPath(note.file.path)), catalog, () => control.check?.(note));
@@ -483,6 +486,7 @@ class Publisher {
     }
     let changed = 0;
     for (const [index, note] of tree.notes.entries()) {
+      control.stage?.({ phase: "updates", done: index, total: tree.notes.length, current: note.path });
       await control.progress?.(index, tree.notes.length, note.path);
       await control.check?.(note);
       const entry = this.profile.pages["file:" + note.file.path];
@@ -524,11 +528,11 @@ class Publisher {
       }
       const relocation = page.title !== note.title || String(page.parentId) !== parent;
       const preserveMigrated = preservePublishedBody(entry, note);
-      if (preservePublishedBody(entry, note) && !relocation && !entry.pending && !entry.uploadIntents) continue;
+      if (preservePublishedBody(entry, note) && !relocation && !entry.pending && !entry.uploadIntents && !this.forcePaths?.has(note.path)) continue;
       const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page, undefined, pageTrails(catalog, this.client.config.folderId).get(String(page.id))) :
         resolvedStorage(note, this.app, this.client, ids);
       const bodyHash = await digest(body);
-      if (bodyHash === (entry.outputHash ?? entry.bodyHash) && !relocation) {
+      if (bodyHash === (entry.outputHash ?? entry.bodyHash) && !relocation && !this.forcePaths?.has(note.path)) {
         const unfinished = Boolean(entry.pending || entry.uploadIntents);
         if (unfinished) {
           const files = await this.client.attachments(entry.id);
@@ -567,6 +571,7 @@ class Publisher {
             entry.uploadIntents[asset.name] = { hash: asset.hash, size: asset.data.byteLength };
             await this.save();
             await control.check?.(note);
+            control.stage?.({ phase: "attachments", total: null, current: note.path, detail: "Uploading an attachment" });
             await this.client.upload(entry.id, asset);
           }
           else if (found.comment !== asset.hash || found.fileSize !== asset.data.byteLength) {
@@ -591,6 +596,7 @@ class Publisher {
         catch (error) { entry.pending.requestState = "not-started"; await this.save(); throw error; }
       }
       let result;
+      control.stage?.({ phase: "updates", done: index, total: tree.notes.length, current: note.path, detail: "Updating the Confluence page" });
       try { result = await this.client.update(page, body, message, relocation ? { title: note.title, parent } : undefined); }
       catch (error) {
         if (this.authoritative && entry.authoritative && error instanceof ApiError && [400, 401, 403, 404, 409, 413, 429].includes(error.status)) {
@@ -603,6 +609,7 @@ class Publisher {
         throw new Error("Confluence did not confirm the expected update.");
       }
       await control.check?.(note);
+      control.stage?.({ phase: "finalChecks", total: null, current: note.path, detail: "Verifying the saved page" });
       const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, result.version.number,
         message, parent, note.title);
       if (this.authoritative && entry.authoritative) { entry.pending.confirmedBodyHash = storedBodyHash; await this.save(); }
@@ -640,6 +647,7 @@ class Publisher {
       await this.save();
       changed++;
     }
+    control.stage?.({ phase: "finalChecks", done: tree.notes.length, total: tree.notes.length, current: "", detail: "" });
     await control.progress?.(tree.notes.length, tree.notes.length, "");
     return changed;
   }

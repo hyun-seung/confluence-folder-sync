@@ -91,18 +91,19 @@ class SyncSettings extends PluginSettingTab {
       .setDesc(t("Excluded rules: {count}", {count: syncExclusionRules(settings).length}))
       .addButton(button => button.setButtonText(t("Choose exclusions")).onClick(action(() => new SyncExclusionsModal(plugin, () => this.display()).open())));
     new Setting(containerEl).setName(t("Mermaid publication"))
-      .setDesc(t("Render PNG locally with source retained. Image mode needs manual review."))
+      .setDesc(t(settings.mermaidMode === "image" ? "Render PNG locally with source retained. Image mode needs manual review." :
+        "Publish Mermaid source code without rendering images."))
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
         .addOption("image", t("Local image and source")).setValue(settings.mermaidMode)
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
-    new Setting(containerEl).setName(t("Confluence access mode"))
-      .setDesc(t("Read-only allows downloads. Publishing also requires Enable publish."))
-      .addDropdown(dropdown => dropdown.addOption("read-only", t("Read-only in Confluence"))
-        .addOption("publisher", t("Publisher")).setValue(settings.connectionMode)
-        .onChange(async value => { await configure("connectionMode", value); this.display(); }));
-    new Setting(containerEl).setName(t("Enable publish")).setDesc(t("Allow explicit, confirmed uploads from this vault."))
-      .addToggle(toggle => toggle.setValue(settings.allowPublish).setDisabled(settings.connectionMode === "read-only")
-        .onChange(value => configure("allowPublish", value)));
+    new Setting(containerEl).setName(t("Manual sync access"))
+      .setDesc(t("Uploads require your confirmation. Automatic publication is a separate opt-in below."))
+      .addDropdown(dropdown => {
+        dropdown.selectEl.setAttribute("aria-label", t("Manual sync access"));
+        dropdown.addOption("read-only", t("Import only")).addOption("publisher", t("Import and upload"))
+          .setValue(settings.allowPublish && settings.connectionMode !== "read-only" ? "publisher" : "read-only")
+          .onChange(async value => { await plugin.configureManualPublication(value, context); this.display(); });
+      });
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
     new Setting(containerEl).setName(t("Automatic checks"))
@@ -275,6 +276,29 @@ class ConfluenceFolderSync extends Plugin {
     }
   }
 
+  async configureManualPublication(mode, expected = connectionContext(this)) {
+    if (!["publisher", "read-only"].includes(mode)) return false;
+    const check = () => {
+      assertConnection(this, expected);
+      if (this.setupSaving || this.connectionSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
+    };
+    try {
+      check();
+      if (mode === "publisher") {
+        const config = validatedConfig(this.data.settings);
+        if (!await this.confirm(this.t("Allow manual uploads?"), this.t("Allow confirmed uploads from {source} to {destination}? Automatic publication stays off.",
+          { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }), this.t("Import and upload"))) return false;
+      }
+      check();
+      const previous = { ...this.data.settings };
+      Object.assign(this.data.settings, { connectionMode: mode, allowPublish: mode === "publisher", autoPublish: false });
+      this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
+      try { await this.persist(); } catch (error) { Object.assign(this.data.settings, previous); throw error; }
+      this.automatic?.configure();
+      return true;
+    } catch (error) { new Notice(localizedError(error, this.language)); return false; }
+  }
+
   configureNoteMermaid(path, mode, expected = connectionContext(this), confirmedCode = false, check = () => {}, expectedId) {
     return saveNoteMermaidPreference(this, path, mode, expected, confirmedCode, check, expectedId);
   }
@@ -333,6 +357,7 @@ class ConfluenceFolderSync extends Plugin {
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const client = new ConfluenceCloud(config, token, requestUrl, {
+        requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),
         check: () => {

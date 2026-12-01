@@ -19,9 +19,9 @@ module.exports = async function authoritativeScenario(lib, plugin, options = {})
   const tree=await lib.preparedNotes(app,config,undefined,undefined,profile),normal=await lib.publicationReview(app,client,profile,tree,await client.catalog());
   await lib.publishSelection(app,client,profile,save,normal,normal.rows.map(row=>row.path));
   for(const name of names.slice(0,3)){const p=records.get(profile.pages['file:'+source+'/'+name+'.md'].id);p.version.number++;p.body.storage.value='<p>Synthetic remote edit '+name+'</p>';}
-  await app.vault.create(source+'/New.md','New local document');await app.vault.delete(app.vault.getFileByPath(source+'/Removed.md'));
+  await app.vault.createFolder(source+'/Sub');await app.vault.create(source+'/Sub/New.md','New local document');await app.vault.delete(app.vault.getFileByPath(source+'/Removed.md'));
   await app.vault.process(app.vault.getFileByPath(source+'/Diagram.md'),()=> '```mermaid\nflowchart LR\n A[Review] --> B[Backup] --> C[Publish]\n```');config.mermaidMode='image';
-  const originals=new Map();for(const name of ['Overview','Architecture','Diagram','New'])originals.set(source+'/'+name+'.md',await app.vault.read(app.vault.getFileByPath(source+'/'+name+'.md')));
+  const originals=new Map();for(const name of ['Overview','Architecture','Diagram','Sub/New'])originals.set(source+'/'+name+'.md',await app.vault.read(app.vault.getFileByPath(source+'/'+name+'.md')));
   writes=saves=0;
   const ui=Object.create(plugin);ui.data={...plugin.data,settings:config,profiles:{[lib.publicationTarget(config)]:profile}};
   ui.withConnection=async task=>task({client,profile,save});ui.operation=async(_title,task)=>task({client,profile,save});ui.confirm=async()=>accepted;
@@ -29,6 +29,25 @@ module.exports = async function authoritativeScenario(lib, plugin, options = {})
   check(panel.review&&panel.selected.size===4&&!panel.cleanupEnabled&&panel.cleanupSelected.size===0,'Whole-folder review or default-off cleanup failed: '+panel.status);
   check(panel.review.cleanup.length===1&&panel.review.cleanup[0].path===source+'/Removed.md','Removed note not separately reviewed');
   check(writes===0&&saves===0,'Read-only preview wrote mappings or remote');
+  const rowToggle=[...panel.rowsEl.querySelectorAll('[aria-label]')].find(node=>node.getAttribute('aria-label')===source+'/Architecture.md');
+  check(rowToggle&&rowToggle.tabIndex>=0,'Whole-folder row toggle is not in keyboard tab order: '+rowToggle?.outerHTML);rowToggle.focus();
+  const focusBefore=rowToggle.ownerDocument.activeElement;
+  check(rowToggle===focusBefore||rowToggle.contains(focusBefore),'Whole-folder toggle is not keyboard focusable: '+JSON.stringify({control:rowToggle.outerHTML,active:focusBefore?.outerHTML}));
+  const scrollBody=panel.contentEl.querySelector('.cfs-advanced-body'),scroll=scrollBody.scrollTop;
+  rowToggle.setAttribute('data-cfs-keyboard-toggle','true');const selectedBefore=panel.selected.has(source+'/Architecture.md');
+  if(window.__cfsKeyboardToggle)await window.__cfsKeyboardToggle();else rowToggle.click();
+  check(panel.selected.has(source+'/Architecture.md')!==selectedBefore,'Keyboard activation did not change selection');
+  check((rowToggle.ownerDocument.activeElement===rowToggle||rowToggle.contains(rowToggle.ownerDocument.activeElement))&&rowToggle.isConnected&&scrollBody.scrollTop===scroll,'Row selection lost keyboard focus or scroll: '+JSON.stringify({control:rowToggle.outerHTML,focusBefore:focusBefore?.outerHTML,active:rowToggle.ownerDocument.activeElement?.outerHTML,connected:rowToggle.isConnected,before:scroll,after:scrollBody.scrollTop}));
+  if(window.__cfsKeyboardToggle)await window.__cfsKeyboardToggle();else rowToggle.click();rowToggle.removeAttribute('data-cfs-keyboard-toggle');
+  const search=panel.contentEl.querySelector('[aria-label="'+plugin.t('Search documents')+'"]');
+  search.value='Architecture';search.dispatchEvent(new Event('input',{bubbles:true}));check(panel.visibleRows().length===1,'Whole-folder search omitted exact match');
+  search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));
+  const folder=panel.contentEl.querySelector('[aria-label="'+plugin.t('Filter by folder')+'"]');
+  folder.value=source+'/Sub';folder.dispatchEvent(new Event('change',{bubbles:true}));check(panel.visibleRows().length===1,'Whole-folder folder filter failed');
+  const clickLabel=label=>{const button=[...panel.contentEl.querySelectorAll('button')].find(node=>node.textContent===plugin.t(label));check(button&&!button.disabled,'Missing whole-folder bulk control');button.click();};
+  clickLabel('Clear visible selection');check(panel.selected.size===3&&!panel.selected.has(source+'/Sub/New.md'),'Clear visible removed hidden selections');
+  clickLabel('Select visible changes');check(panel.selected.size===4&&panel.selectionEl.textContent===plugin.t('Visible {visible}/{total} · Selected {selected}',{visible:1,total:4,selected:4}),'Visible/selected counts are misleading');
+  folder.value='';folder.dispatchEvent(new Event('change',{bubbles:true}));
   await options.onLoaded?.(panel.contentEl);
   const before=JSON.stringify(profile);await panel.publish();check(JSON.stringify(profile)===before&&writes===0,'Declined confirmation changed remote/mappings');
   accepted=true;panel.cleanupEnabled=true;panel.cleanupSelected.add('file:'+source+'/Removed.md');panel.render();await panel.publish();
@@ -38,6 +57,12 @@ module.exports = async function authoritativeScenario(lib, plugin, options = {})
   for(const[path,text]of originals)check(await app.vault.read(app.vault.getFileByPath(path))===text,'Original source note modified by whole-folder publish');
   check(downloads===0,'Body replacement required restricted binary downloads');
   panel.close();
+  const forcePanel=new lib.AuthoritativeModal(ui);forcePanel.open();await forcePanel.load();
+  const forceToggle=[...forcePanel.contentEl.querySelectorAll('[aria-label]')].find(node=>node.getAttribute('aria-label')===plugin.t('Force republish unchanged documents'));
+  check(forceToggle,'Explicit force control missing');const forceWrites=writes;forceToggle.click();
+  for(let turn=0;forcePanel.busy&&turn<400;turn++)await new Promise(resolve=>setTimeout(resolve,10));
+  check(forcePanel.review?.forceRepublish&&forcePanel.review.rows.every(row=>row.forceRepublish)&&writes===forceWrites,'Force option did not require a fresh read-only review');
+  await options.onForce?.(forcePanel.contentEl);accepted=false;await forcePanel.publish();check(writes===forceWrites,'Declined force option wrote remotely');accepted=true;forcePanel.close();
   // R1: both recoveries run through the actual new UI button after a simulated
   // restart from the last durable mapping. Recovery itself never writes remotely.
   const restart=()=>{const snapshot=structuredClone(durable);for(const key of Object.keys(profile))delete profile[key];Object.assign(profile,snapshot);};

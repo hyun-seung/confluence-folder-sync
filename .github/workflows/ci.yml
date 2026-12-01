@@ -7,13 +7,13 @@ on:
 permissions:
   contents: read
 jobs:
-  fixtures:
+  fixtures-and-browser:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,6 +23,8 @@ jobs:
           node-version: '26'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - run: npm ci --ignore-scripts --prefix testing --no-audit --no-fund
+      - run: npm test --prefix testing
       - name: Verify reproducible committed runtime
         run: git diff --exit-code -- main.js THIRD_PARTY_NOTICES.txt
   packaging:
@@ -43,24 +45,6 @@ jobs:
           set -euo pipefail
           version="$(node -p 'require("./manifest.json").version')"
           python3 tools/release.py --tag "$version" --output .release/assets
-  browser-ui:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26'
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm ci --ignore-scripts --prefix testing --no-audit --no-fund
-      - run: npm run build
-      - run: npm test --prefix testing
   native-desktop:
     strategy:
       fail-fast: false

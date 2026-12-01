@@ -94,6 +94,13 @@ const root = resolve(__dirname, "..");
         enabled: [...app.plugins.enabledPlugins], text: document.body.innerText.slice(0, 2500) })));
       throw error;
     }
+    await page.exposeFunction("__cfsKeyboardToggle", async () => {
+      let owner;
+      for (const candidate of await browser.pages()) if (await candidate.$('[data-cfs-keyboard-toggle="true"]')) { owner = candidate; break; }
+      if (!owner) throw new Error("Keyboard toggle owner missing");
+      await owner.focus('[data-cfs-keyboard-toggle="true"]');
+      await owner.keyboard.press("Space");
+    });
     if (process.env.CFS_NATIVE_CAPTURE) {
       mkdirSync(process.env.CFS_NATIVE_CAPTURE, { recursive: true });
       await page.exposeFunction("__cfsFooterCheck", async language => {
@@ -126,10 +133,10 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
       });
       await page.exposeFunction("__cfsCaptureUI", async label => {
-        if (!/^(?:(?:authoritative(?:-recovery)?|access(?:-denied)?|progress|unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?|exclusions)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
+        if (!/^(?:(?:authoritative(?:-recovery|-force)?|access(?:-denied)?|settings|progress|unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?|exclusions)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
         // Obsidian may host a modal in a separate window. Capture the visible owner.
         const selector = label === "spacing-source" ? ".markdown-source-view" : label === "spacing-preview" ? ".markdown-preview-view" :
-          label.startsWith("authoritative-") ? ".cfs-authoritative" : label.startsWith("access-") ? ".cfs-access" : label.startsWith("exclusions-") ? ".cfs-exclusions" : label.startsWith("conversion-") ? ".cfs-publication-preview" : label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
+          label.startsWith("settings-") ? ".cfs-settings" : label.startsWith("authoritative-") ? ".cfs-authoritative" : label.startsWith("access-") ? ".cfs-access" : label.startsWith("exclusions-") ? ".cfs-exclusions" : label.startsWith("conversion-") ? ".cfs-publication-preview" : label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
         let owner;
         for (const candidate of await browser.pages()) {
           if (await candidate.evaluate(selector => [...document.querySelectorAll(selector)]
@@ -155,6 +162,7 @@ const root = resolve(__dirname, "..");
     }
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
+      roundtripScenario: readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8"),
       authoritativeScenario: readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8"),
       accessScenario: readFileSync(join(__dirname, "access-scenario.cjs"), "utf8"),
       exclusionsScenario: readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8"),

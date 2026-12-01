@@ -16,6 +16,8 @@ python3 -m unittest discover -s tools -p 'test_*.py' -v
 
 Installing pinned root build and separate testing dependencies needs npm registry access. Lifecycle scripts are disabled. Run `npm run build` before standalone UI/native tests when the source changes.
 
+The shared `roundtrip-scenario.cjs` runs the real `prepareSyncChanges`/`applySyncChanges` route and DOM converter in both browser and native suites. One evolving synthetic fixture covers initial nested/emoji publication, stable same-ID/no-op repeats, exact-source remote import, folder/parent-page hierarchy, supported links/tables/code/entities/spacing, source+PNG Mermaid with restricted image downloads, missing-note restoration, local/remote binary conflicts, exclusions/unowned collisions, and restart after unknown PUT/upload outcomes. Review and publication assert original source-note bytes. It does not prove arbitrary rich macros, complex tables/layouts or every proxy behavior. Node tests separately exercise late-read cancellation/slot retention, confirmed storage normalization, explicit force republishing and manual consent.
+
 ## Browser fixtures
 
 Install Chrome/Chromium or set `CHROME_PATH` to its executable. `puppeteer-core` does not download a browser. The runner discovers standard macOS, Windows and Linux installations and fails if none exists. It creates a temporary Chrome profile, blocks external page requests, loads the committed runtime and CSS, then runs English and Korean at 1280px and 390px. The narrow viewport verifies responsive desktop dialogs; mobile Obsidian is not supported.
@@ -67,3 +69,7 @@ Version 0.10.0 adds 163 Node checks and shared browser/native connection/templat
 0.19.0 adds whole-folder authority and access safety tests plus shared browser/native dialogs in English/Korean. Synthetic cases cover source/remote/exclusion races, unknown ownership, backups, cancel, partial publication, trash401/unknown-result recovery, same-name secret replacement, zero mutation probes and Mermaid image/source. Generic independently fresh renderer caches must match; private diagrams are never fixtures. Optional captures include `authoritative-*`, `access-*`, and `access-denied-*`.
 
 R1 recovery regressions simulate restart plus changed source after staging, confirmed immutable Mermaid upload and completed PUT/final-save failure. Recovery must send zero mutations, retain normal/automatic blockers, preserve source bytes and need fresh approval; unknown/mismatched intents, foreign remote edits, rotated secrets and tampered backups stay blocked. Shared browser/native controls exercise the new action and avoid duplicate images/pages.
+
+CI runs fixtures and browser checks in the same job per OS to avoid duplicate runner allocation. Infrastructure launch/download failures remain failures; reproducible runtime, native desktop, packaging and attestation requirements are not bypassed.
+
+Supported internal-page links import as Confluence URLs with page IDs, not vault-relative links. Source notes are byte-preserved during review/publication; conversion is not a byte-perfect Markdown round trip or a guarantee of offline local-link navigation.

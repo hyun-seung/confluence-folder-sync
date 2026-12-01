@@ -21,7 +21,7 @@ async function simulate(owned) {
     workspace: { onLayoutReady: callback => callback() },
     plugins: { loadManifests: async () => { enabled = true; }, plugins: { "cfs-native-probe": {}, "confluence-folder-sync": {} } },
   };
-  const page = { evaluate: async (fn, ...args) => fn(...args), waitForFunction: async (fn, _options, ...args) => assert.ok(fn(...args)) };
+  const page = { exposeFunction: async (name, callback) => { assert.equal(name, "__cfsKeyboardToggle"); assert.equal(typeof callback, "function"); }, evaluate: async (fn, ...args) => fn(...args), waitForFunction: async (fn, _options, ...args) => assert.ok(fn(...args)) };
   const fakeFs = {
     mkdtempSync: () => temp, mkdirSync() {}, writeFileSync() {}, copyFileSync() {}, rmSync() {},
     readFileSync: () => "", existsSync: filename => filename === "synthetic-executable",

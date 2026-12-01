@@ -42,12 +42,15 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
           !["remote-version", "remote-attachments"].includes(output.blocker)) {
         row.reason = output.reason ?? "The document has no eligible sync action. Check changes again.";
       } else if (["Remote changes", "Formatting update"].includes(input.status) && row.localInputState !== "Unchanged") {
-        row.reason = "Local files or attachments also changed, or their baseline is unavailable. Review before importing.";
+        row.blocker = row.localInputState === "Unknown" ? "missing-baseline" : "local-assets";
+        row.reason = row.localInputState === "Unknown" ? "No comparison baseline. Check the working-copy link before importing." :
+          "Local attachments or conversion settings changed. Review those changes before importing.";
       } else if (output && ["New", "Changed"].includes(output.status)) {
         row.reason = "Both directions need attention. Review the conflict before syncing.";
       } else { row.group = "Incoming"; row.reason = input.status; }
     } else if (input && !["Unchanged", "Local changes"].includes(input.status)) {
-      row.reason = input.reason ?? input.status;
+      row.blocker = input.blocker;
+      row.reason = input.blocker === "both-changed" ? "Both note bodies changed. Resolve the text conflict before syncing." : input.reason ?? input.status;
     } else if (output?.status === "Conflict") {
       row.reason = output.reason ?? output.status;
     } else if (output && ["New", "Changed"].includes(output.status)) {
@@ -110,13 +113,18 @@ function checkedSyncSelection(review, current, direction, keys) {
 }
 
 async function applySyncChanges(app, client, profile, save, review, direction, keys, recordBackup, control = {}) {
-  await control.check?.();
-  const fresh = await prepareSyncChanges(app, client, profile, control.check);
-  const rows = checkedSyncSelection(review, fresh, direction, keys);
-  await control.check?.();
-  return direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
-    rows.map(row => row.incoming.id), recordBackup, control.check, control.progress) :
-    publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), control);
+  const previousProgress = client.reviewProgress;
+  if (control.stage) client.reviewProgress = control.stage;
+  try {
+    await control.check?.();
+    control.stage?.({ phase: "revalidation", total: null });
+    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage);
+    const rows = checkedSyncSelection(review, fresh, direction, keys);
+    await control.check?.();
+    return await (direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
+      rows.map(row => row.incoming.id), recordBackup, control.check, control.progress) :
+      publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), control));
+  } finally { client.reviewProgress = previousProgress; }
 }
 
 class SyncChangesModal extends WorkingFolderModal {
@@ -153,7 +161,7 @@ class SyncChangesModal extends WorkingFolderModal {
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { this.checkConnection(); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { this.checkConnection(); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
-      .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
+      .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
     mountReviewProgress(this, contentEl);
@@ -362,7 +370,7 @@ class SyncChangesModal extends WorkingFolderModal {
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
       if (!await this.plugin.confirm(title, confirmation, this.t("Apply changes"))) return;
       this.guard();
-      started = true;
+      started = true; startReviewProgress(this); this.render();
       const progress = (done, total) => {
         completed = done; this.status = this.t("Syncing {done}/{total}", { done, total });
         if (this.opened) { this.statusEl.hidden = false; this.statusEl.textContent = this.status; }
@@ -372,9 +380,9 @@ class SyncChangesModal extends WorkingFolderModal {
         if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
         return applySyncChanges(this.app, client, profile, save, review, direction, rows.map(row => row.key),
           receipt => this.plugin.recordBackup(receipt), {
-            check: () => { this.guard(); if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first."); }, progress,
+            check: () => { this.guard(); if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first."); }, progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
-      });
+      }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       this.review = null; this.selected.clear();
       this.status = this.t(incoming ? "Imported {count} documents. Check changes again to refresh the list." :
@@ -382,6 +390,6 @@ class SyncChangesModal extends WorkingFolderModal {
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();
-    } finally { this.busy = false; if (this.opened) this.render(); }
+    } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0
+
+- Recheck the original cancellation/context/deadline guard at read settlement before telemetry or failure evidence, including tenant discovery and responses arriving before the monitor poll. Preserve the original guard failure and ignore late metadata.
+- Clarify the GET-only read-response counter, visible eligible selection label and mode-specific Mermaid hint in English/Korean.
+- Bound pending GET waiting and stop cancelled reads promptly. Ignore late results while retaining actual network slots; requestUrl transport itself is not aborted. Keep uncertain write/upload/trash journals and never blindly replay mutations.
+- Preserve confirmed desired-output versus stored-body baselines in PC-authoritative review. Default to changed documents; add separately confirmed, freshly revalidated force republishing.
+- Replace the two manual access controls with one confirmed **Import only / Import and upload** choice, retaining legacy storage and independent automatic-publication consent. Explain body, binary/settings and missing-baseline blockers separately.
+- Add whole-folder search, folder filtering, select/clear visible eligible changes and honest counts. Preserve row focus/scroll and the persistent footer. Extend progress through revalidation, backups, attachments, updates and final checks.
+- Exercise the real unified route and DOM converter in a coherent synthetic round-trip matrix. Keep OS/native/reproducible-runtime/packaging/attestation gates while combining fixture/browser jobs per OS.
+- 읽기 대기·취소, 비교 기준선, 명시적 다시 올리기, 단일 수동 권한 선택과 전체 폴더 선택 UX를 보완했습니다. 통합 왕복 시험은 합성 자료로만 실행하며 실제 계정·복잡한 Confluence 콘텐츠 전체 호환을 주장하지 않습니다.
+
 ## 0.19.1
 
 - Show live, per-stage review counts and the current document/Markdown, attachment or Mermaid preparation step in change review and whole-folder review.

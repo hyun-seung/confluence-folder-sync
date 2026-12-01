@@ -2,7 +2,9 @@
 
 English · [한국어](ROADMAP.ko.md) · [Usage guide](README.md)
 
-Current release: **0.19.0** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
+Current release: **0.20.0** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
+
+Version 0.20.0 adds bounded/cancellable read waiting, separate confirmed storage/output baselines, explicit force republishing, a single confirmed manual access choice, whole-folder search/folder selection and apply-stage progress. Shared real-DOM unified round-trip fixtures cover supported Markdown and recovery; arbitrary Confluence rich-content parity and live proxy/account compatibility remain outside those synthetic checks. CI combines equivalent fixture/browser jobs while retaining every OS, native desktop, reproducible-runtime, packaging and attestation gate.
 
 ## Recommended order
 

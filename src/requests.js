@@ -37,10 +37,16 @@ class RetryWaitError extends SyncError {
   }
 }
 
+class ReadWaitError extends SyncError {
+  constructor() { super("Confluence request waiting timed out. Run the command again."); this.name = "AbortError"; }
+}
+
 class RequestQueue {
   constructor(timing = {}) {
     this.now = timing.now ?? Date.now;
     this.sleep = timing.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    this.setTimer = timing.setTimeout ?? ((callback, milliseconds) => setTimeout(callback, milliseconds));
+    this.clearTimer = timing.clearTimeout ?? (timer => clearTimeout(timer));
     this.active = 0;
     this.queue = [];
     this.blockedUntil = 0;
@@ -57,23 +63,57 @@ class RequestQueue {
     }
   }
 
-  async run(task, check, deadline) {
-    await new Promise(resolve => { this.queue.push(resolve); this.drain(); });
-    try {
-      for (;;) {
-        await check?.();
-        if (this.now() >= deadline) throw new SyncError("Confluence request waiting timed out. Run the command again.");
-        const remaining = this.blockedUntil - this.now();
-        if (remaining <= 0) break;
-        if (this.now() + remaining > deadline) throw new RetryWaitError(remaining);
-        // Poll cancellation during backoff; never shorten the server's requested delay.
-        await this.sleep(Math.min(250, remaining));
-      }
-      await check?.();
-      return await task();
-    } finally {
-      this.active--;
-      this.drain();
-    }
+  async watchRead(promise, check, deadline, abandon) {
+    // requestUrl cannot abort transport. Stop waiting/accepting results promptly,
+    // but the transport keeps its slot until it actually settles.
+    let timer, finished = false;
+    const stopped = new Promise((_, reject) => {
+      const poll = async () => {
+        try {
+          await check?.();
+          if (this.now() >= deadline) throw new ReadWaitError();
+        } catch (error) { if (!finished) { abandon(); reject(error); } return; }
+        if (!finished) timer = this.setTimer(poll, 100);
+      };
+      timer = this.setTimer(poll, 100);
+    });
+    try { return await Promise.race([promise, stopped]); }
+    finally { finished = true; if (timer !== undefined) this.clearTimer(timer); }
+  }
+
+  async run(task, check, deadline, { read = false } = {}) {
+    let started = false, abandoned = false, start;
+    const running = new Promise((resolve, reject) => {
+      start = async () => {
+        started = true;
+        try {
+          for (;;) {
+            await check?.();
+            if (abandoned) throw new SyncError("The operation was cancelled. Completed changes are preserved.");
+            if (this.now() >= deadline) throw new ReadWaitError();
+            const remaining = this.blockedUntil - this.now();
+            if (remaining <= 0) break;
+            if (this.now() + remaining > deadline) throw new RetryWaitError(remaining);
+            await this.sleep(Math.min(250, remaining));
+          }
+          await check?.();
+          if (abandoned) throw new SyncError("The operation was cancelled. Completed changes are preserved.");
+          if (this.now() >= deadline) throw new ReadWaitError();
+          const result = await task(() => !abandoned && this.now() < deadline);
+          if (read) {
+            await check?.();
+            if (abandoned || this.now() >= deadline) throw new ReadWaitError();
+          }
+          resolve(result);
+        } catch (error) { reject(error); }
+        finally { this.active--; this.drain(); }
+      };
+      this.queue.push(start); this.drain();
+    });
+    if (!read) return running;
+    return this.watchRead(running, check, deadline, () => {
+      abandoned = true;
+      if (!started) this.queue = this.queue.filter(item => item !== start);
+    });
   }
 }

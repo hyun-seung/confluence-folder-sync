@@ -35,6 +35,10 @@ const REVIEW_PHASES = {
   metadata: "Reading Confluence page details", incoming: "Checking Confluence documents",
   local: "Checking PC documents", folders: "Checking folder links", outgoing: "Checking documents to upload",
   cleanup: "Checking missing local links", merging: "Organizing the results",
+  preparingPublication: "Preparing publication links",
+  imports: "Saving imported documents",
+  revalidation: "Rechecking selected changes", backups: "Saving verified remote backups", attachments: "Uploading attachments",
+  updates: "Updating Confluence documents", finalChecks: "Checking saved results",
 };
 function startReviewProgress(modal) {
   stopReviewProgress(modal);
@@ -68,7 +72,7 @@ function updateReviewProgress(modal) {
   if (!elements || !tracker) return;
   const { t } = modal, state = tracker.snapshot();
   const set = (element, text) => { if (element.textContent !== text) element.textContent = text; };
-  const mode = modal.cancelled ? "Cancelling after the current request…" : state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Review in progress";
+  const mode = modal.cancelled ? "Stopping reads; waiting for any active write…" : state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Operation in progress";
   set(elements.state, t(mode, { seconds: state.retry }));
   set(elements.phase, t(REVIEW_PHASES[state.phase] ?? REVIEW_PHASES.connection) + (state.total === null ? "" : " · " + state.done + "/" + state.total));
   if (state.total !== null && state.total > 0) { elements.bar.max = state.total; elements.bar.value = Math.min(state.total, state.done); }
@@ -76,9 +80,9 @@ function updateReviewProgress(modal) {
   set(elements.current, state.current + (state.detail ? (state.current ? " · " : "") + t(state.detail) : ""));
   elements.current.hidden = !state.current && !state.detail;
   const elapsed = Math.floor(state.elapsed / 60) + ":" + String(state.elapsed % 60).padStart(2, "0");
-  set(elements.timing, t("Elapsed {time} · Server responses {count}", { time: elapsed, count: state.responses }) + " · " +
+  set(elements.timing, t("Elapsed {time} · Read responses {count}", { time: elapsed, count: state.responses }) + " · " +
     t(state.responseAge === null ? "No server response yet" : "Last response {seconds}s ago", { seconds: state.responseAge }));
-  set(elements.hint, state.slow && !modal.cancelled ? t(state.pending ? "This request is taking longer. You can cancel; it stops after the current request returns." :
+  set(elements.hint, state.slow && !modal.cancelled ? t(state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
     "This step is taking longer. Check the document or diagram shown above.") : "");
   elements.hint.hidden = !elements.hint.textContent;
   elements.box.setAttribute("data-waiting", String(state.waiting || state.retry > 0 || modal.cancelled));
@@ -86,6 +90,6 @@ function updateReviewProgress(modal) {
 function reportReview(client, event) { client.reviewProgress?.(event); }
 
 function uploadPermissionReason(settings) {
-  return settings.connectionMode === "read-only" ? "This connection allows imports only. Choose Import and upload in settings, then enable uploads." :
-    "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.";
+  return settings.connectionMode === "read-only" ? "This connection allows imports only. Choose Import and upload in settings." :
+    "Manual uploads are off. Choose Import and upload in settings to select upload documents.";
 }

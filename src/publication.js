@@ -188,7 +188,8 @@ async function publishSelection(app, client, profile, save, review, paths, contr
 
 async function publishReviewedSelection(app, client, profile, save, review, paths, control) {
   if (!client.config.allowPublish) throw new Error("Enable publishing in the plugin settings first.");
-  const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
+  control.stage?.({ phase: "revalidation", total: null });
+  const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
   const catalog = await client.catalog();
   const current = await publicationReview(app, client, profile, tree, catalog);
@@ -267,7 +268,7 @@ class PublicationModal extends ConnectionScopedModal {
       controls.addButton(button => button.setButtonText(t("Review all documents")).setDisabled(this.busy).onClick(() => this.openAll()));
     }
     if (this.busy) controls.addButton(button => button.setButtonText(t("Cancel"))
-      .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
+      .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     if (!this.scopePath) new Setting(contentEl).setName(t("Filter notes")).addText(input => input.setValue(this.filter ?? "")
       .setPlaceholder(t("Title or folder")).setDisabled(this.busy).onChange(value => {
         this.filter = value;

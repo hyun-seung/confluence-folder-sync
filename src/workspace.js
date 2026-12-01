@@ -239,6 +239,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         imageRecords: row.imageRecords, target: review.target, exclusionKey: review.exclusionKey ?? "",
         exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
           parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
+      reportReview(client, { phase: "backups", current: row.path, total: null });
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup);
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
@@ -307,9 +308,11 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard);
       await localGuard();
       let file = app.vault.getFileByPath(row.path);
+      reportReview(client, { phase: "imports", current: row.path, done: completed, total: rows.length });
       if (!file) file = await app.vault.create(row.path, text);
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await journalGuard();
+      reportReview(client, { phase: "finalChecks", current: row.path, total: null });
       const tree = await preparedNotes(app, client.config, journalGuard, new Set([row.path]), profile);
       const note = tree.notes.find(item => item.path === row.path);
       if (!note || note.problem || note.sourceHash !== sourceHash || !editorMatches(app, row.path, text)) throw new Error("The local note changed after review. Review it again.");

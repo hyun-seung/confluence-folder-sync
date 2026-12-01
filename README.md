@@ -8,12 +8,12 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.19.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.19.0/confluence-folder-sync-0.19.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.20.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.20.0/confluence-folder-sync-0.20.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connect step by step** from the plugin settings or dashboard. The command palette has the same setup command.
 3. Complete the four steps below, run the read-only check, then select **Connect with these settings**.
-4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or from the command palette. Use **Check documents to upload** to inspect all source notes. Enable **Allow uploads to Confluence**, select eligible notes, and verify the destination before uploading.
+4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or from the command palette. Use **Check documents to upload** to inspect all source notes. Choose **Manual sync access → Import and upload**, select eligible notes, and verify the destination before uploading.
 
 Use a new Confluence test folder on first setup. This plugin maintains its own ID map. Existing pages are reported as conflicts when titles match an unrelated page. Use **Check document links** to explicitly reconnect an exact matching page. Different formatter output still requires a separately verified baseline migration.
 
@@ -26,7 +26,7 @@ Open **Connect step by step** in plugin settings, or find **Connect to Confluenc
 3. **Folders on this PC**: choose a **Sync folder** and a separate **Backup and copy folder**. Empty folders work; use **Choose or create a folder** to make one.
 4. Select **Check connection**, then **Connect with these settings**. Checking never changes documents. Uploads and automation remain off after saving.
 
-For uploads, choose **What to do in Confluence → Import and upload** and turn on **Allow uploads to Confluence**. Select documents and confirm the destination before each manual upload.
+For uploads, choose **Manual sync access → Import and upload** and confirm the displayed source and destination. Select documents and confirm the destination before each manual upload.
 
 <details>
 <summary>What connection checks and saving do</summary>
@@ -47,7 +47,7 @@ Open **Saved connections and sharing** from the dashboard, plugin settings or co
 
 Existing installations keep their current settings as **Default connection**, preserving page IDs, comparison baselines, history and secrets. This in-memory upgrade does not immediately rewrite `data.json`. Older releases do not manage named connections; keep a private copy of `data.json` before downgrading. Templates are not synchronization-state backups. Connections using the same source folder and Confluence destination share their existing page links, even when the account changes. Import folders cannot overlap any saved connection's source folder. Removing an inactive saved connection removes its configuration only; its notes, Confluence pages, links, history, backups and stored secret remain. Switch away from it first. This feature does not coordinate distributed publisher ownership: continue to designate one publishing PC per Confluence folder.
 
-Fresh installations and newly created connections start **Import only**. They can preview and import copies; remote writes are blocked. For uploads, choose **What to do in Confluence → Import and upload**, configure and verify your account/folders, then separately enable **Allow uploads to Confluence**. The original account's Confluence permissions still apply. A template can select Publisher mode, but it never enables publishing or automation itself.
+Fresh installations and newly created connections start **Import only**. They can preview and import copies; remote writes are blocked. For uploads, configure and verify your account/folders, then choose **Manual sync access → Import and upload** and confirm. The original account's Confluence permissions still apply. A template can select Publisher mode, but it never enables publishing or automation itself.
 
 To share a template:
 
@@ -59,7 +59,7 @@ Import/export validation runs locally without fetching notes, credentials or Con
 
 ## Publish the whole folder from this PC
 
-Open **Sync documents → Advanced → Publish entire folder from this PC**, or the same action in plugin settings. Choose **What to do in Confluence → Import and upload** and enable **Allow uploads to Confluence** in settings first; the dialog also links there. **Review whole folder** reads the configured source and current target. Check the full paths, new/replacement/unchanged/blocked counts and selected notes, then confirm **Back up and publish**. Blocked or unchecked notes are omitted; unpublished linked dependencies must be included. Existing IDs are preserved, including deliberately replacing remote edits on owned mapped pages. PC source notes are never saved or rewritten by this action. Normal sync and automation keep their conservative conflict rules.
+Open **Sync documents → Advanced → Publish entire folder from this PC**, or the same action in plugin settings. Choose and confirm **Manual sync access → Import and upload** in settings first; the dialog also links there. **Review whole folder** reads the configured source and current target. Check the full paths, new/replacement/unchanged/blocked counts and selected notes, then confirm **Back up and publish**. Blocked or unchecked notes are omitted; unpublished linked dependencies must be included. Existing IDs are preserved, including deliberately replacing remote edits on owned mapped pages. PC source notes are never saved or rewritten by this action. Normal sync and automation keep their conservative conflict rules.
 
 **Also clean up linked notes deleted on this PC** defaults off for every review. It separately lists missing local mappings in this source and target. Confirming moves only selected, verified owned items to Confluence trash using the V2 page/folder DELETE APIs; it never permanently purges content. Excluded, unknown, outside, ambiguous and structural-parent pages stay protected. Folders must already be empty; after page cleanup, review again to include newly empty missing folders. No automatic cleanup is added.
 
@@ -75,6 +75,8 @@ Tokens are opaque. The plugin cannot list an issued token's actual scopes or exp
 
 Evidence is held in memory only, bound to the current connection, settings and opaque secret value; changing a secret under the same name clears prior badges. Token values, authorization headers, token fingerprints and private document bodies are excluded from access diagnostics, operation history and setup-template exports. Read checks do not prove write/trash access, and operation success does not enumerate token scopes.
 
+Whole-folder review defaults to changed documents. Confirmed server storage normalization keeps its stored-body and desired-output baselines separate, avoiding repeated uploads. **Force republish unchanged documents** deliberately starts a fresh review and still requires backup and final confirmation. Search by title/path or filter a folder; **Select visible eligible documents** and **Clear visible selection** affect eligible visible rows while hidden selections remain counted. Row selection keeps keyboard focus and scroll.
+
 ## Import and upload documents
 
 | Goal | Action | Destination |
@@ -88,7 +90,7 @@ Open **Sync documents → Check changes** for counted **To import / To upload / 
 
 Documents use paths such as `Working folder/01. Overview/Procedure.md`. Edit that same file and upload it to keep its existing Confluence page ID. Read-only connections can review and import; uploads still require publisher mode, publication permission and confirmation. Local input comparison includes referenced attachments and diagrams. A missing comparison baseline is treated conservatively rather than assumed to be remote-only.
 
-If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select available documents**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
+If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible eligible documents**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
 
 The dashboard's **Advanced tools** disclosure contains separate exports, saved connections, page versions, history/backups and mapping recovery. Existing command-palette entries remain available.
 
@@ -116,11 +118,11 @@ In **Add secret**, **ID** is an alias you choose, such as `confluence-token`. **
 
 ## Everyday workflow
 
-While checking changes, the review shows the current stage, document, completed items in that stage, elapsed time, and age of the last actual server response. The progress bar is per stage; unknown totals have no percentage. Slow responses and rate-limit waits are identified separately. Cancellation takes effect after the current request returns. If manual uploads are disabled, **Open upload settings** above the review explains which setting is required.
+While reviewing or applying changes, the dialog shows the current stage, document, completed items in that stage, elapsed time, and age of the last actual read response. **Read responses** counts GET replies only; write progress is shown by its stage. The progress bar is per stage; unknown totals have no percentage. Fresh revalidation, backups, publication links, attachments, page updates and final checks have separate stages. Slow responses and rate-limit waits are identified separately. Reads stop waiting promptly when cancelled or after a 60-second waiting budget. Obsidian’s request transport cannot be aborted: late read results are ignored and retain their network slot until they settle. An active write still waits for its response; an uncertain write keeps its recovery journal. If manual uploads are disabled, **Open upload settings** above the review explains which setting is required.
 
 | Goal | Recommended steps |
 | --- | --- |
-| Publish local edits | Enable **Allow uploads to Confluence**, then reopen the review. **Check changes → To upload → Select available documents → Upload selected**. Check the count and destination before confirming. |
+| Publish local edits | Choose **Manual sync access → Import and upload**, then reopen the review. **Check changes → To upload → Select visible eligible documents → Upload selected**. Check the count and destination before confirming. |
 | Bring in new remote pages | **Create change report → Save new-page copies**. Copies are saved in the separate import folder. |
 | Get a fresh current export | **Save all · with attachments**, or choose a page and **Save this page · with attachments**. Existing originals and prior copies remain available. |
 | Apply remote edits to a linked note | Load the page and use **Check changes to apply on this PC** for individual matching changes. Use **Compare both versions** when you need to choose the full resolution and accept a new remote baseline. |
@@ -137,7 +139,7 @@ The same document scope applies to publication, imports, automatic checks and sn
 
 References to excluded local attachments block upload rather than silently dropping images. Existing page links to excluded notes remain usable; an excluded unlinked note blocks publication. Full copies download attachments of allowed pages without guessing original PC paths. Explicit local backup restoration remains available. Preview reads names only and falls back to a labelled PC-only list when Confluence cannot be reached. The source picker is bounded to 10,000 metadata entries.
 
-**Select available documents** selects eligible rows in the current tab/search, including those below the scroll viewport. It skips upload candidates when uploads are disabled and skips conflicts/unchanged rows. The screen shows the eligible count and how many candidates need upload permission.
+**Select visible eligible documents** selects eligible rows in the current tab/search, including those below the scroll viewport. It skips upload candidates when uploads are disabled and skips conflicts/unchanged rows. The screen shows the eligible count and how many candidates need upload permission.
 
 ## Language
 
@@ -199,7 +201,7 @@ Restoration checks the source/destination, backup hash, current note and open ed
 
 **Automatic checks** is off by default. When enabled, changes under the source folder trigger a debounced check; periodic checks run every 5, 15 or 60 minutes while Obsidian is open. Checks compare page and tracked attachment versions and show notifications/history without creating report files, importing pages or deleting anything. Repeated source changes are throttled to at least one minute between checks.
 
-**Automatically upload edited documents** is a separate setting. It requires **Allow uploads to Confluence**, **Automatic checks** and an explicit destination confirmation. It uploads local edits only to established linked pages with a known baseline. New pages, moves, pending publishes, unresolved conflicts and conflict resolutions awaiting manual publication stay in the review workflow. Disabling publishing/checks or changing the account, secret, source or folder URL disables unattended uploads. The local installation starts with automatic options off.
+**Automatically upload edited documents** is a separate setting. It requires **Manual sync access → Import and upload**, **Automatic checks** and an explicit destination confirmation. It uploads local edits only to established linked pages with a known baseline. New pages, moves, pending publishes, unresolved conflicts and conflict resolutions awaiting manual publication stay in the review workflow. Disabling publishing/checks or changing the account, secret, source or folder URL disables unattended uploads. The local installation starts with automatic options off.
 
 ## Atlassian account and scopes
 
@@ -221,7 +223,7 @@ The token is retrieved from Obsidian SecretStorage. The plugin stores your setti
 
 | Symptom | What to check |
 | --- | --- |
-| No notes can be selected | **Unchanged** and **Needs attention** rows are disabled. Save open editor changes, refresh the review and inspect the row's explanation. Publishing also requires **Allow uploads to Confluence**. |
+| No notes can be selected | **Unchanged** and **Needs attention** rows are disabled. Save open editor changes, refresh the review and inspect the row's explanation. Publishing also requires **Manual sync access → Import and upload**. |
 | A selected note needs another note | Select its unpublished link targets too. Already mapped link targets do not need to be selected. |
 | A page or attachment changed remotely | Refresh the review. For a linked page's text conflict, use **Compare both versions** after checking the current version. Independent title/parent changes and unfinished publishes must be resolved before that text workflow is available. |
 | Publication was cancelled or interrupted | Completed changes stay recorded. Refresh and retry verifiable mapped notes. If a create result is unknown, inspect the destination and retain `data.json`; deleting the mapping can cause duplicates. Use **Check document links** for verified completed operations. Unproved outcomes remain blocked. |
@@ -229,7 +231,7 @@ The token is retrieved from Obsidian SecretStorage. The plugin stores your setti
 | Attachment upload reports an XSRF error | Update to 0.12.5 or later. Desktop uploads identify the plugin rather than using Obsidian's default browser User-Agent. |
 | Connection fails with HTTP 401 or 403 | Check the account email, token selection/validity, configured scopes and the account's access to the target folder. Do not include tokens in an issue or screenshot. |
 | An attachment fails to transfer | The current limit is 25 MiB per file. Transfers with an unexpected host or mismatched size are rejected; keep the original file and review the error. |
-| Automatic publication does nothing | Obsidian must be open. Enable **Allow uploads to Confluence**, **Automatic checks** and separately confirmed **Automatically upload edited documents**. New/moved notes, conflicts and pending operations remain manual. |
+| Automatic publication does nothing | Obsidian must be open. Choose **Manual sync access → Import and upload**, **Automatic checks** and separately confirmed **Automatically upload edited documents**. New/moved notes, conflicts and pending operations remain manual. |
 | Mermaid appears as code | Source code is the default. In plugin settings choose **Upload Mermaid diagrams → Image and source code**, then review and publish. Invalid or unsupported diagrams block that note before writes. |
 
 ## Coverage
@@ -260,7 +262,7 @@ An upgrade alone preserves linked notes whose source and attachment input hash m
 
 ## Build and review
 
-Read-only reviews batch linked page metadata and reuse page/attachment responses within that check. Every later review and all write preflight checks fetch fresh state. Connections allow up to four concurrent REST requests. GET retries respect server Retry-After delays and stop at a 60-second waiting deadline; POST/PUT and unknown writes are never replayed. See the [synthetic performance comparison](testing/PERFORMANCE.md) for limits and reproduction.
+Read-only reviews batch linked page metadata and reuse page/attachment responses within that check. Every later review and all write preflight checks fetch fresh state. Commands in one plugin instance share a limit of four actual REST requests, including cancelled reads still in flight. GET waiting and retries respect server Retry-After delays and a 60-second budget; POST/PUT and unknown writes are never replayed. See the [synthetic performance comparison](testing/PERFORMANCE.md) for limits and reproduction.
 
 Run `npm ci --ignore-scripts --no-audit --no-fund` to install the pinned build dependencies, then `npm run build` to generate `main.js` deterministically. Run `npm test` to build and execute fixture tests. The Markdown parser and official prebundled Mermaid Tiny distribution are included into `main.js`; Node.js and npm registry access are only needed by maintainers for building and testing. Complete notices are embedded in `main.js` and listed in `THIRD_PARTY_NOTICES.txt`, including inline vendor notices and the matching Mermaid upstream dependency license inventory (some optional upstream features are omitted by Tiny). The full Mermaid build dependency supplies that license inventory; it is not shipped as a second renderer. The license inventory is not a runtime SBOM or a complete audit of the prebundled code; the explicitly identified DOMPurify and Lodash versions are pinned for notices. Plugin-owned source stays readable. The build refuses a runtime above 5,000,000 bytes for Obsidian Sync Standard compatibility.
 
@@ -268,7 +270,7 @@ The separate [UI and native test guide](testing/README.md) describes the public 
 
 For Community submission, the repository needs its usage guide, `LICENSE`, the manifest and a matching GitHub release. Submit through [Obsidian Community](https://community.obsidian.md/) after checking the official requirements. Native synthetic desktop checks cover macOS, Windows and Linux; their scope and limitations are documented in the test guide. Include `main.js`, `manifest.json`, and `styles.css` as release assets. The release tag matches `manifest.json` exactly, without a `v` prefix. `versions.json` records the minimum supported Obsidian version. The optional installation ZIP contains the plugin folder, the three assets, both language guides, changelog, `LICENSE` and `THIRD_PARTY_NOTICES.txt`. `SHA256SUMS.txt` verifies the downloads. A release must contain generated code from the exact tagged source. Confirm the public plugin ID is available before submitting. See the [official submission guide](https://docs.obsidian.md/plugins/releasing/submit-plugin).
 
-CI installs the pinned root build dependencies with scripts disabled, runs 163 Node checks and the bilingual Chromium fixtures on Linux, macOS and Windows, checks that the generated runtime matches committed `main.js`, and validates release metadata and packaging. Separate jobs download checksum-pinned official Obsidian builds and run native Windows/Linux tests in disposable synthetic vaults. Build and test dependency installation needs npm registry access; installed plugin operation does not. All remote Confluence responses in these tests are synthetic. Maintainers use Node.js 26 and Python 3 for the packaging tools; users need neither runtime.
+CI installs the pinned root build dependencies with scripts disabled, runs Node checks and bilingual Chromium fixtures together in one job per operating system on Linux, macOS and Windows, checks that the generated runtime matches committed `main.js`, and validates release metadata and packaging. Separate jobs download checksum-pinned official Obsidian builds and run native Windows/Linux tests in disposable synthetic vaults. Build and test dependency installation needs npm registry access; installed plugin operation does not. The shared real-DOM round-trip matrix exercises the actual unified review/apply route, same-ID publishing, exact-source imports, nested folder/parent-page structures, supported Markdown, source+PNG Mermaid recovery, binary conflicts and interrupted writes. All remote Confluence responses are synthetic; this does not establish parity with arbitrary Confluence macros, complex layouts or proxies. Maintainers use Node.js 26 and Python 3 for the packaging tools; users need neither runtime.
 
 To publish a new version, update `manifest.json`, `package.json`, `package-lock.json`, `versions.json`, `CHANGELOG.md` and installation links, build and commit the result, then push an exact `x.y.z` tag. The release workflow waits for CI, packages only the three runtime assets, both guides, changelog, MIT license and bundled dependency notices, and attests all downloadable assets. It creates a draft, downloads and verifies its bytes, ZIP whitelist, signing workflow, source tag and commit, then publishes. Existing release assets are never replaced; a retry can resume an existing draft bound to the same commit after verifying every existing asset, uploading only missing assets and verifying provenance. A changed tag or mismatched draft is refused. Ordinary CI and pull requests have read-only permissions; only the tag release job can publish and request provenance certificates.
 
@@ -277,3 +279,5 @@ Local packaging checks: `python3 -m unittest discover -s tools -p 'test_*.py' -v
 Use synthetic notes and test identifiers in public materials. Keep personal configuration, vault content, account tokens, synchronization state, and organizational paths in local storage.
 
 See [CHANGELOG.md](CHANGELOG.md) for released changes and verification coverage, and [ROADMAP.md](ROADMAP.md) for proposed development and submission preparation. Release binaries are built from their exact tagged source.
+
+Supported internal-page links import as Confluence URLs with page IDs, not vault-relative links. Source notes are byte-preserved during review/publication; conversion is not a byte-perfect Markdown round trip or a guarantee of offline local-link navigation.

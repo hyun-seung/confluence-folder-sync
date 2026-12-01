@@ -27,6 +27,7 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const roundtripScenario = readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8");
     const authoritativeScenario = readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8");
     const accessScenario = readFileSync(join(__dirname, "access-scenario.cjs"), "utf8");
     const exclusionsScenario = readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8");
@@ -41,6 +42,7 @@ const puppeteer = require("puppeteer-core");
     const folderPickerScenario = readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8");
     const textOnlyScenario = readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8");
     const connectionsScenario = readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8");
+    await page.exposeFunction("__cfsKeyboardToggle", async () => { await page.focus('[data-cfs-keyboard-toggle="true"]'); await page.keyboard.press("Space"); });
     await page.exposeFunction("__cfsCaptureConversion", async (language,width,media=false) => {
       if (!process.env.CFS_UI_CAPTURE) return;
       mkdirSync(process.env.CFS_UI_CAPTURE,{recursive:true});
@@ -84,7 +86,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -656,6 +658,7 @@ const puppeteer = require("puppeteer-core");
         automatic: { clearTimers() {}, configure() {} }, confirm: async () => true };
       connectionPlugin.persist = () => lib.ConfluenceFolderSync.prototype.persist.call(connectionPlugin);
       connectionPlugin.exclusive = task => lib.ConfluenceFolderSync.prototype.exclusive.call(connectionPlugin, task);
+      connectionPlugin.configureManualPublication = (...args) => lib.ConfluenceFolderSync.prototype.configureManualPublication.call(connectionPlugin, ...args);
       connectionPlugin.configure = (...args) => lib.ConfluenceFolderSync.prototype.configure.call(connectionPlugin, ...args);
       const connectionModule = { exports: {} };
       new Function("module", connectionsScenario)(connectionModule);
@@ -684,8 +687,10 @@ const puppeteer = require("puppeteer-core");
       const rendererModule={exports:{}};new Function('module',rendererScenario)(rendererModule);
       await rendererModule.exports(lib);
 
+      const roundtripModule={exports:{}};new Function("module",roundtripScenario)(roundtripModule);
+      const roundtrip=await roundtripModule.exports(lib,plugin);if(!Object.values(roundtrip).every(Boolean))throw Error("Real DOM round trip failed");console.log(JSON.stringify({roundtrip,language}));
       const authorityModule={exports:{}};new Function('module',authoritativeScenario)(authorityModule);
-      await authorityModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureAdvanced('authoritative',language,innerWidth),onRecovery:async()=>await window.__cfsCaptureAdvanced('authoritative-recovery',language,innerWidth)});
+      await authorityModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureAdvanced('authoritative',language,innerWidth),onRecovery:async()=>await window.__cfsCaptureAdvanced('authoritative-recovery',language,innerWidth),onForce:async()=>await window.__cfsCaptureAdvanced('authoritative-force',language,innerWidth)});
       const accessModule={exports:{}};new Function('module',accessScenario)(accessModule);
       await accessModule.exports(lib,plugin,{onNormal:async()=>await window.__cfsCaptureAdvanced('access',language,innerWidth),onDenied:async()=>await window.__cfsCaptureAdvanced('access-denied',language,innerWidth)});
 
@@ -727,6 +732,7 @@ const puppeteer = require("puppeteer-core");
       settingsPanel.containerEl.remove();
 
       return {
+        roundtripVerified: Object.values(roundtrip).every(Boolean),
         newFeaturesVerified: true,
         diffVerified,
         originalProtected: files.get("Docs/One.md") === original.replace("old A", "new A") &&
@@ -734,8 +740,8 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario });
-    assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
+    }, { source: bundle, language, fixtures, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario });
+    assert.deepEqual(result, { roundtripVerified: true, newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
@@ -746,7 +752,7 @@ const puppeteer = require("puppeteer-core");
       }
       await page.evaluate(() => document.body.replaceChildren());
     }
-    console.log(language + " " + width + "px Chromium fixture passed: saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery and access evidence.");
+    console.log(language + " " + width + "px Chromium fixture passed: saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery, real-DOM unified round trips and access evidence.");
     }
     }
     assert.deepEqual(errors, [], "Browser page errors");

@@ -141,6 +141,25 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     check(!panel.importPreview && panel.status === t('The setup template is invalid or unsupported.'), 'Invalid template did not fail closed');
     check(!panel.status.includes('private-fixture-value'), 'Template validation leaked private input');
     check(JSON.stringify([plugin.data.profiles, plugin.data.history, plugin.data.backups]) === before, 'Connection management altered documents links/history/backups');
-    return { namedConnections: true, templatePrivacy: true, templateImport: true, staleContextBlocked: true, mappingsPreserved: true };
+    // Exercise the actual main Settings choice, including declined consent, in
+    // both the browser shim and real Obsidian controls. Legacy keys stay internal.
+    panel.close();
+    const settings=new lib.SyncSettings(plugin);settings.containerEl=stale.contentEl;settings.display();
+    const mermaid=()=>[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Mermaid publication')));
+    const originalMode=plugin.data.settings.mermaidMode;
+    const setMermaid=async mode=>{const field=mermaid().querySelector('select');field.value=mode;field.dispatchEvent(new Event('change',{bubbles:true}));await tick();await tick();};
+    await setMermaid('code');check(mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.'))&&!mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.')),'Source-only Mermaid hint promises image rendering');
+    await setMermaid('image');check(mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.'))&&!mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.')),'Image+source Mermaid hint is inaccurate');
+    await setMermaid(originalMode);
+    const access=()=>[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Manual sync access')));
+    check(access()?.querySelector('select')?.options.length===2,'Manual access is not one two-choice control');
+    check(![...settings.containerEl.querySelectorAll('.setting-item')].some(row=>row.textContent.startsWith(t('Enable publish'))),'Legacy publish toggle remains in main settings');
+    const setAccess=async value=>{const field=access().querySelector('select');field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));await tick();await tick();};
+    await setAccess('read-only');check(!plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode==='read-only','Import-only choice did not gate writes');
+    plugin.confirm=async()=>false;await setAccess('publisher');check(!plugin.data.settings.allowPublish&&access().querySelector('select').value==='read-only','Declined manual consent changed permission');
+    plugin.confirm=async()=>true;await setAccess('publisher');check(plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode==='publisher'&&!plugin.data.settings.autoPublish,'Manual approval activated automation or lost legacy compatibility');
+    access().scrollIntoView?.({block:'center'});await options.onManual?.(settings.containerEl);
+    await setAccess('read-only');
+    return { namedConnections: true, templatePrivacy: true, templateImport: true, staleContextBlocked: true, mappingsPreserved: true, manualConsentControls: true };
   } finally { panel.close(); stale.close(); plugin.confirm = originalConfirm; }
 };

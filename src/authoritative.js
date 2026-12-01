@@ -41,13 +41,13 @@ async function authoritySnapshot(client, profile, key, catalog, kind = 'page') {
   return { id: entry.id, title: remote.title, parent: String(remote.parentId), kind, version: remote.version.number,
     bodyHash: await digest(body), inventory, mappingHash: await digest(JSON.stringify(entry)) };
 }
-async function authoritativeReview(app, client, profile, progress) {
+async function authoritativeReview(app, client, profile, progress, options = {}) {
   const previous = client.reviewProgress;
   if (progress) client.reviewProgress = progress;
-  try { return await buildAuthoritativeReview(app, client, profile); }
+  try { return await buildAuthoritativeReview(app, client, profile, options); }
   finally { client.reviewProgress = previous; }
 }
-async function buildAuthoritativeReview(app, client, profile) {
+async function buildAuthoritativeReview(app, client, profile, options = {}) {
   await client.check?.();
   const config = client.config, tree = await preparedNotes(app, config, () => client.check?.(), undefined, profile, undefined, event => reportReview(client, event));
   reportReview(client, { phase: 'catalog', done: 0, total: null });
@@ -68,8 +68,15 @@ async function buildAuthoritativeReview(app, client, profile) {
       const baseline = copy.pages[key]; delete baseline.authoritative;
       if (!entry.authoritative || entry.authoritative.readyForReview) {
         delete baseline.pending; delete baseline.uploadIntents;
-        Object.assign(baseline, { version: snapshot.version, bodyHash: snapshot.bodyHash, outputHash: snapshot.bodyHash, remoteAttachments: snapshot.inventory });
-        delete baseline.migratedInputHash; delete baseline.inputHash; baseline.formatRevision = MARKDOWN_FORMAT_REVISION;
+        // A confirmed server representation can differ from our desired output.
+        // Preserve both baselines only while the actual stored body/inventory still
+        // match. Independent remote edits must still be deliberately replaced.
+        const confirmed = entry.bodyHash === snapshot.bodyHash && entry.version === snapshot.version &&
+          JSON.stringify(entry.remoteAttachments) === JSON.stringify(snapshot.inventory);
+        if (!confirmed || entry.authoritative?.readyForReview) {
+          Object.assign(baseline, { version: snapshot.version, bodyHash: snapshot.bodyHash, outputHash: snapshot.bodyHash, remoteAttachments: snapshot.inventory });
+          delete baseline.migratedInputHash; delete baseline.inputHash; baseline.formatRevision = MARKDOWN_FORMAT_REVISION;
+        }
       } else if (entry.authoritative.inputHash !== note.inputHash) throw new SyncError(AUTHORITY_STALE);
     } catch (error) { if (error.name === 'AbortError') throw error; failures.set(note.path, error); }
     reportReview(client, { phase: 'incoming', done: ++checked, total: linkedCount });
@@ -81,6 +88,7 @@ async function buildAuthoritativeReview(app, client, profile) {
     if (snapshots.has(row.path)) row.remote = snapshots.get(row.path);
     if (entry?.authoritative && !failure && row.status !== 'Conflict') { row.status = 'Changed'; row.recovery = entry.authoritative.readyForReview ? 'authoritative-reapproval' : 'authoritative'; }
     if (entry?.authoritative && !entry.authoritative.readyForReview) { row.previousPublication = true; row.previousMappingHash = await digest(JSON.stringify(entry)); }
+    if (options.forceRepublish && row.status === 'Unchanged') { row.status = 'Changed'; row.forceRepublish = true; }
     row.fingerprint = await digest(JSON.stringify(row));
   }
   const cleanup = [];
@@ -112,11 +120,11 @@ async function buildAuthoritativeReview(app, client, profile) {
     row.fingerprint = await digest(JSON.stringify(row)); cleanup.push(row);
   }
   await client.check?.(); assertSyncExclusionKey(config, tree.exclusionKey ?? '');
-  return { ...publication, cleanup, inputKey: await digest(JSON.stringify([tree.notes.map(note => [note.path, note.inputHash]), tree.folders,
+  return { ...publication, cleanup, forceRepublish: options.forceRepublish === true, inputKey: await digest(JSON.stringify([tree.notes.map(note => [note.path, note.inputHash]), tree.folders,
     profile.folders, profile.retiredFolders ?? {}])), target: publicationTarget(config) };
 }
 function authoritySelected(review, current, paths, cleanupKeys) {
-  if (review.target !== current.target || review.connectionContext !== current.connectionContext || review.exclusionKey !== current.exclusionKey || review.inputKey !== current.inputKey) throw new SyncError(AUTHORITY_STALE);
+  if (review.target !== current.target || review.connectionContext !== current.connectionContext || review.exclusionKey !== current.exclusionKey || review.inputKey !== current.inputKey || review.forceRepublish !== current.forceRepublish) throw new SyncError(AUTHORITY_STALE);
   const choose = (before, after, keys, field, eligible) => {
     if (new Set(keys).size !== keys.length) throw new SyncError(AUTHORITY_STALE);
     return keys.map(key => {
@@ -215,16 +223,21 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
   try {
     if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
     await check();
-    const current = await authoritativeReview(app, client, profile), chosen = authoritySelected(review, current, paths, cleanupKeys);
+    control.stage?.({ phase: 'revalidation', total: null });
+    const current = await authoritativeReview(app, client, profile, control.stage, { forceRepublish: review.forceRepublish }), chosen = authoritySelected(review, current, paths, cleanupKeys);
     const backups = new Map(), batchRoot = client.config.inbox + '/Remote backups/' + new Date().toISOString().replace(/[:.]/g, '-') + ' ' + crypto.randomUUID();
     // Complete every required backup before the first mutation or mapping change.
-    for (const row of [...chosen.notes.filter(row => row.remote), ...chosen.cleanup]) {
+    const backupRows = [...chosen.notes.filter(row => row.remote), ...chosen.cleanup];
+    let backupDone = 0;
+    for (const row of backupRows) {
+      control.stage?.({ phase: 'backups', current: row.path, done: backupDone, total: backupRows.length });
       const entry = profile.pages['file:' + row.path];
       const receipt = row.kind !== 'folder' && entry?.authoritative?.backup && !entry.authoritative.readyForReview ? entry.authoritative.backup : await saveRemoteBackup(app, client, profile, row, check, batchRoot);
       await verifyRemoteBackup(app, client.config, receipt); backups.set(row.path, receipt); result.backupPaths.push(receipt.path);
+      control.stage?.({ phase: 'backups', current: row.path, done: ++backupDone, total: backupRows.length });
     }
     await check();
-    const refreshed = await authoritativeReview(app, client, profile);
+    const refreshed = await authoritativeReview(app, client, profile, control.stage, { forceRepublish: review.forceRepublish });
     authoritySelected(review, refreshed, paths, cleanupKeys);
     const tree = await preparedNotes(app, client.config, check, undefined, profile), subset = selectionTree(tree, paths);
     if (await digest(JSON.stringify([tree.notes.map(note => [note.path, note.inputHash]), tree.folders, profile.folders, profile.retiredFolders ?? {}])) !== current.inputKey) throw new SyncError(AUTHORITY_STALE);
@@ -241,6 +254,7 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
       }
     }
     const publisher = new Publisher(client, app, profile, save, true);
+    publisher.forcePaths = new Set(chosen.notes.filter(row => row.forceRepublish).map(row => row.path));
     if (subset.notes.length) {
       const catalog = await client.catalog();
       await publisher.plan(subset, catalog);

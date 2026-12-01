@@ -167,7 +167,7 @@ class ConfluenceCloud {
   constructor(config, token, request = requestUrl, timing = {}) {
     this.config = config;
     this.request = request;
-    this.requests = new RequestQueue(timing);
+    this.requests = timing.requests ?? new RequestQueue(timing);
     this.random = timing.random ?? Math.random;
     this.check = timing.check;
     this.onWait = timing.onWait;
@@ -177,9 +177,10 @@ class ConfluenceCloud {
   }
 
   async connect() {
-    const response = await this.requests.run(() => this.observedRequest({
+    const check = this.check?.bind(this);
+    const response = await this.requests.run(isCurrent => this.observedRequest({
       url: this.config.origin + "/_edge/tenant_info", method: "GET", throw: false,
-    }), () => this.check?.(), this.requests.now() + RETRY_WAIT_BUDGET);
+    }, isCurrent, check), check, this.requests.now() + RETRY_WAIT_BUDGET, { read: true });
     if (response.status !== 200) throw new ApiError("tenant lookup", response.status);
     const id = confluenceJson(response).cloudId;
     if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
@@ -194,12 +195,29 @@ class ConfluenceCloud {
     return this.folder;
   }
 
-  async observedRequest(params) {
+  async observedRequest(params, isCurrent = () => true, check, transportFailure) {
+    // Settlement must check the original read guard, not just the monitor's
+    // 100 ms abandonment flag. Do this before telemetry or failure evidence.
+    const read = params.method === "GET";
+    const settled = async () => {
+      if (!read) return;
+      await check?.();
+      if (!isCurrent()) throw new ReadWaitError();
+    };
     // Never expose URLs, headers, tokens or response bodies to progress observers.
-    const notify = type => { if (params.method === "GET") { try { this.activity?.({ type }); } catch { /* Telemetry cannot affect a request. */ } } };
+    const notify = type => { if (read && isCurrent()) { try { this.activity?.({ type }); } catch { /* Telemetry cannot affect a request. */ } } };
     notify("start");
-    try { const result = await this.request(params); notify("response"); return result; }
-    catch (error) { notify("error"); throw error; }
+    let result;
+    try { result = await this.request(params); }
+    catch (error) {
+      await settled();
+      notify("error");
+      if (transportFailure) return transportFailure();
+      throw error;
+    }
+    await settled();
+    notify("response");
+    return result;
   }
 
   async call(method, path, options = {}) {
@@ -215,12 +233,18 @@ class ConfluenceCloud {
     }
     let response;
     const deadline = this.requests.now() + RETRY_WAIT_BUDGET;
+    const check = this.check?.bind(this);
     for (let attempt = 0; attempt < 4; attempt++) {
       let retry = false;
-      response = await this.requests.run(async () => {
-        let result;
-        try { result = await this.observedRequest({ url: this.gateway + path, method, headers, body, throw: false }); }
-        catch { this.evidence?.(accessOperation(method, path), null); throw new SyncError("The Confluence request failed. Its result may be unknown; review before retrying a mutation."); }
+      response = await this.requests.run(async isCurrent => {
+        const result = await this.observedRequest({ url: this.gateway + path, method, headers, body, throw: false }, isCurrent, check, () => {
+          this.evidence?.(accessOperation(method, path), null);
+          throw new SyncError("The Confluence request failed. Its result may be unknown; review before retrying a mutation.");
+        });
+        if (method === "GET") {
+          await check?.();
+          if (!isCurrent()) throw new ReadWaitError();
+        }
         const retryAfter = retryAfterMilliseconds(result.headers, this.requests.now());
         if (result.status === 429 || result.status === 503 && retryAfter !== null) {
           const backoff = Math.min(30_000, 1000 * 2 ** attempt);
@@ -234,7 +258,7 @@ class ConfluenceCloud {
           }
         }
         return result;
-      }, () => this.check?.(), deadline);
+      }, check, deadline, { read: method === "GET" });
       if (!retry) break;
     }
     const operation = accessOperation(method, path);
