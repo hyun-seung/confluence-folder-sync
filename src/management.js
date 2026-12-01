@@ -14,6 +14,7 @@ function mappingInterrupted(entry) {
 async function mappingInventory(app, client, profile) {
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
   const catalog = await client.catalog();
+  assertSyncExclusionKey(client.config, tree.exclusionKey ?? "");
   const visible = pageTrails(catalog, client.config.folderId);
   const paths = new Set(tree.notes.map(note => note.path));
   for (const key of Object.keys(profile.pages)) {
@@ -25,11 +26,11 @@ async function mappingInventory(app, client, profile) {
     const local = tree.notes.some(note => note.path === path);
     const conflict = profile.renameConflicts?.some(item => pathIn(path, item.from) || pathIn(path, item.to)) ||
       (entry?.id && ids.filter(id => id === entry.id).length > 1);
-    const status = conflict ? "Mapping conflict" : !local ? "Local file missing" : !entry ? "Unlinked" :
+    const status = isSyncExcluded(client.config, path) ? "Excluded" : conflict ? "Mapping conflict" : !local ? "Local file missing" : !entry ? "Unlinked" :
       mappingInterrupted(entry) ? "Interrupted publication" : !visible.has(entry.id) ? "Unavailable" : "Linked";
     return { path, id: entry?.id ?? "", status };
   });
-  return { rows, pages: Array.from(visible, ([id, trail]) => ({ id,
+  return { rows, pages: Array.from(visible).filter(([id, trail]) => !remoteSyncExcluded(client.config, id, trail, profile)).map(([id, trail]) => ({ id,
     label: trail.map(item => item.title).join(" / ") })).sort((a, b) => a.label.localeCompare(b.label)) };
 }
 
@@ -64,6 +65,10 @@ function mappingPreparationProfile(data, config, request, profile) {
 
 async function prepareMappingChange(app, client, data, request) {
   const config = client.config;
+  const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
+  scope();
+  for (const path of [request.path, request.from].filter(Boolean)) assertSyncIncluded(config, path);
+  if (request.action === "migrate" && exclusionKey) throw new SyncError("Remove sync exclusions before migrating the source folder.");
   const target = publicationTarget(config);
   const profile = data.profiles[target];
   if (!profile) throw new Error("Refresh the connection management screen.");
@@ -78,6 +83,7 @@ async function prepareMappingChange(app, client, data, request) {
   const remotes = [];
   const changes = [];
   const noteAt = path => {
+    scope(); assertSyncIncluded(config, path);
     const note = tree.notes.find(item => item.path === path);
     if (!note || note.problem || !editorMatches(app, path, note.original)) {
       throw new Error("Save a valid note inside the active source folder before reconnecting.");
@@ -90,7 +96,9 @@ async function prepareMappingChange(app, client, data, request) {
     id = numericId(id);
     const listed = catalog.get(id);
     if (!trails.has(id) || !listed) throw new Error("The selected page is unavailable in this folder.");
+    scope(); assertRemoteSyncIncluded(config, id, trails.get(id), profile);
     const page = await client.page(id, undefined, true);
+    scope();
     confirmParent("page", page, { id }, String(listed.parentId), normalized(listed.title), client.spaceId);
     const body = page.body?.storage?.value;
     if (typeof body !== "string") throw new Error("Confluence did not return the page's storage body.");
@@ -272,16 +280,19 @@ async function prepareMappingChange(app, client, data, request) {
     }
   }
   if (state !== await digest(JSON.stringify(data.profiles))) throw new Error("The mapping changed. Preview it again.");
-  const plan = { target, request: structuredClone(request), state, locals, remotes, changes, next };
+  scope();
+  const plan = { target, exclusionKey, request: structuredClone(request), state, locals, remotes, changes, next };
   plan.fingerprint = await digest(JSON.stringify(plan));
   return plan;
 }
 
 async function applyMappingChange(app, client, data, save, review, check = () => {}) {
-  check();
+  const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "");
+  scope(); check();
   const fresh = await prepareMappingChange(app, client, data, review.request);
   if (fresh.fingerprint !== review.fingerprint) throw new Error("The mapping changed. Preview it again.");
   check();
+  scope();
   const profiles = data.profiles;
   const backups = data.mappingBackups ?? [];
   const receipt = { id: crypto.randomUUID(), time: new Date().toISOString(), target: review.target,

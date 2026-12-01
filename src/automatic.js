@@ -1,10 +1,11 @@
-function automaticCandidates(review, profile, tree) {
+function automaticCandidates(review, profile, tree, config) {
+  config ??= review.source ? { source: review.source, excludedPaths: review.exclusionKey ?? "" } : undefined;
   const notes = new Map(tree.notes.map(note => [note.path, note]));
   return review.rows.filter(row => {
     const entry = profile.pages["file:" + row.path];
     const note = notes.get(row.path);
     const baseline = entry?.inputHash ?? entry?.migratedInputHash;
-    return row.status === "Changed" && !row.formatReviewRequired && row.id && entry && note && !entry.renamedFrom &&
+    return (!config || !isSyncExcluded(config, row.path)) && row.status === "Changed" && !row.formatReviewRequired && row.id && entry && note && !entry.renamedFrom &&
       entry.bodyHash && entry.sourceHash && !entry.requiresReview && !entry.pending && !entry.creating && !entry.workingImport && !row.dependencies.length &&
       (baseline ? baseline !== note.inputHash : entry.sourceHash !== note.sourceHash);
   }).map(row => row.path);
@@ -27,7 +28,7 @@ class AutomaticSync {
 
   changed(file, oldPath) {
     const source = this.plugin.data.settings.source + "/";
-    if (file.path.startsWith(source) || oldPath?.startsWith(source)) this.schedule();
+    if ((!isSyncExcluded(this.plugin.data.settings, file.path) && file.path.startsWith(source)) || oldPath?.startsWith(source) && !isSyncExcluded(this.plugin.data.settings, oldPath)) this.schedule();
   }
 
   schedule(delay = 5000) {
@@ -54,7 +55,7 @@ class AutomaticSync {
         const catalog = await client.catalog();
         const reads = new ReviewReads(client);
         const review = await publicationReview(plugin.app, reads, profile, tree, catalog);
-        const remote = await remotePages(reads, catalog);
+        const remote = await remotePages(reads, catalog, profile);
         const linked = new Map(Object.values(profile.pages).map(entry => [entry.id, entry]));
         const remoteChanges = new Set();
         const tracked = [];
@@ -70,13 +71,13 @@ class AutomaticSync {
         });
         let published = 0;
         if (plugin.data.settings.autoPublish && plugin.data.settings.allowPublish) {
-          const paths = automaticCandidates(review, profile, tree);
+          const paths = automaticCandidates(review, profile, tree, client.config);
           if (paths.length) {
             published = await plugin.recordOperation("Automatic publish", () =>
               publishSelection(plugin.app, client, profile, save, review, paths, {
                 check: () => {
                   if (this.disposed || !plugin.data.settings.autoCheck || !plugin.data.settings.autoPublish ||
-                      !plugin.data.settings.allowPublish || publicationTarget(validatedConfig(plugin.data.settings)) !== review.target) {
+                      !plugin.data.settings.allowPublish || publicationTarget(validatedConfig(plugin.data.settings)) !== review.target || syncExclusionKey(plugin.data.settings) !== (review.exclusionKey ?? "")) {
                     const error = new Error("The operation was cancelled. Completed changes are preserved.");
                     error.name = "AbortError";
                     throw error;

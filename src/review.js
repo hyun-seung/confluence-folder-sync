@@ -94,22 +94,27 @@ function mappedSource(profile, id, source) {
 }
 
 async function prepareLocalReview(app, client, profile, page) {
+  const reads = client instanceof ReviewReads ? client : new ReviewReads(client);
+  const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   const id = numericId(page.id);
   const { path, entry } = mappedSource(profile, id, client.config.source);
+  scope(); assertSyncIncluded(client.config, path);
   if (entry.pending || entry.creating || !entry.bodyHash) {
     throw new Error("The link has an unfinished publish. Resolve it before reviewing edits.");
   }
   const file = app.vault.getFileByPath(path);
   if (!file || file.extension !== "md") throw new SyncError("The linked local Markdown file is unavailable: {path}", { path });
   const original = await app.vault.read(file);
-  const latest = await checkedBody(client, page);
-  const prior = page.version.number === entry.version ? latest : await checkedBody(client, page, entry.version);
+  scope(); assertSyncIncluded(client.config, path);
+  const latest = await checkedBody(reads, page);
+  const prior = page.version.number === entry.version ? latest : await checkedBody(reads, page, entry.version);
   const url = client.pageUrl(id);
   const imageRecords = conversionImageRecords(await client.attachments(id));
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
   const hunks = reviewHunks(await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
     await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords));
-  return { id, path, original, baseVersion: entry.version, version: page.version.number,
+  scope(); assertSyncIncluded(client.config, path);
+  return { id, path, exclusionKey, original, baseVersion: entry.version, version: page.version.number,
     bodyHash: await digest(latest), origin: client.config.origin, folderId: client.config.folderId,
     imageRecords, hunks: hunks.map(hunk => ({ ...hunk, at: matchHunk(textLines(original), hunk) })) };
 }
@@ -121,6 +126,7 @@ function editorMatches(app, path, original) {
 }
 
 async function applyLocalReview(app, client, profile, page, review, selection, recordBackup) {
+  const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (client.config.origin !== review.origin || client.config.folderId !== review.folderId ||
       String(page.id) !== review.id || page.version.number !== review.version) {
     throw new Error("The Confluence page or destination changed. Review the latest version again.");
@@ -142,6 +148,7 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
     throw new Error("The local note changed after review. Review it again.");
   }
 
+  scope();
   const { backup } = await saveNoteBackup(app, client.config, path, review.original, changed, recordBackup);
 
   // Recheck after creating the backup and let Vault.process guard against a newer local edit.
@@ -152,7 +159,9 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
       review.imageRecords && JSON.stringify(conversionImageRecords(await client.attachments(review.id))) !== JSON.stringify(review.imageRecords)) {
     throw new Error("The Confluence page changed while preparing the backup. No local change was applied.");
   }
+  scope();
   await app.vault.process(file, current => {
+    scope();
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
     }

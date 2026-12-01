@@ -72,7 +72,7 @@ function validatedConfig(settings) {
   if (settings.connectionMode !== undefined && !["publisher", "read-only"].includes(settings.connectionMode)) {
     throw new SyncError("Choose a valid Confluence access mode.");
   }
-  return { ...settings, ...confluenceTarget(settings.folderUrl), ...configuredFolders(settings.source, settings.inbox),
+  return { ...settings, excludedPaths: canonicalSyncExclusions(settings.excludedPaths ?? ""), ...confluenceTarget(settings.folderUrl), ...configuredFolders(settings.source, settings.inbox),
     ...atlassianAccount(settings.email, settings.secretId), allowPublish: settings.connectionMode !== "read-only" && settings.allowPublish === true };
 }
 

@@ -183,3 +183,26 @@
 .cfs-preview-paper > iframe { display: block; width: 100%; height: 100%; border: 0; }
 .cfs-publication-preview > .setting-item { flex: 0 0 auto; padding: 4px 0 0; border: 0; }
 .cfs-publication .setting-item-control { flex-wrap: wrap; }
+
+.cfs-exclusions-modal { width: min(820px, 94vw); max-height: 90vh; }
+.cfs-exclusions { display: flex; flex-direction: column; gap: 8px; height: min(730px, 80vh); min-height: 300px; overflow: hidden; }
+.cfs-exclusions > h2, .cfs-exclusions > p { margin: 0; flex: 0 0 auto; }
+.cfs-exclusions-scroll { flex: 1 1 auto; min-height: 100px; overflow: auto; overscroll-behavior: contain; padding-inline-end: 6px; }
+.cfs-exclusions .setting-item { flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+.cfs-exclusions .setting-item-info { min-width: 0; overflow-wrap: anywhere; }
+.cfs-exclusions .setting-item-control { flex-wrap: wrap; min-width: 0; }
+.cfs-exclusions input, .cfs-exclusions select, .cfs-exclusions textarea { max-width: 100%; min-width: 0; }
+.cfs-exclusions textarea { width: min(420px, 68vw); resize: vertical; }
+.cfs-exclusion-path { overflow-wrap: anywhere; }
+.cfs-exclusions select { width: min(420px, 68vw); }
+.cfs-exclusions .cfs-field-hint { margin: 6px 0; }
+.cfs-exclusions h3 { font-size: var(--font-ui-medium); margin: 12px 0 6px; }
+.cfs-exclusion-manual > summary { cursor: pointer; padding: 8px 0; color: var(--text-muted); }
+.cfs-exclusion-rules .setting-item-name, .cfs-exclusion-preview li { overflow-wrap: anywhere; }
+.cfs-exclusion-preview { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); padding: 10px 12px; margin-top: 10px; }
+.cfs-exclusion-preview h3 { margin-top: 0; }
+.cfs-exclusion-preview ul { margin-bottom: 0; padding-inline-start: 20px; }
+.cfs-exclusions-footer { flex: 0 0 auto; border-top: 1px solid var(--background-modifier-border); padding-top: 8px; }
+.cfs-exclusions-footer .setting-item { border: 0; padding: 0; }
+.cfs-exclusion-manual > summary:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+@media(max-width:600px) { .cfs-exclusions .setting-item-control { width: 100%; justify-content: flex-start; } .cfs-exclusions .setting-item-control input { flex: 1 1 auto; } .cfs-exclusions-footer .setting-item-control { justify-content: flex-end; } }

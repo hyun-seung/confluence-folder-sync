@@ -8,7 +8,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.17.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.17.0/confluence-folder-sync-0.17.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.18.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.18.0/confluence-folder-sync-0.18.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connect step by step** from the plugin settings or dashboard. The command palette has the same setup command.
@@ -70,7 +70,7 @@ Open **Sync documents → Check changes** for counted **To import / To upload / 
 
 Documents use paths such as `Working folder/01. Overview/Procedure.md`. Edit that same file and upload it to keep its existing Confluence page ID. Read-only connections can review and import; uploads still require publisher mode, publication permission and confirmation. Local input comparison includes referenced attachments and diagrams. A missing comparison baseline is treated conservatively rather than assumed to be remote-only.
 
-If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible changes**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
+If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select available documents**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
 
 The dashboard's **Advanced tools** disclosure contains separate exports, saved connections, page versions, history/backups and mapping recovery. Existing command-palette entries remain available.
 
@@ -100,7 +100,7 @@ In **Add secret**, **ID** is an alias you choose, such as `confluence-token`. **
 
 | Goal | Recommended steps |
 | --- | --- |
-| Publish local edits | **Check documents to upload → select eligible notes → Upload selected documents**. Choose Publisher mode and enable publishing in settings first; check the destination in the confirmation. |
+| Publish local edits | Enable **Allow uploads to Confluence**, then reopen the review. **Check changes → To upload → Select available documents → Upload selected**. Check the count and destination before confirming. |
 | Bring in new remote pages | **Create change report → Save new-page copies**. Copies are saved in the separate import folder. |
 | Get a fresh current export | **Save all · with attachments**, or choose a page and **Save this page · with attachments**. Existing originals and prior copies remain available. |
 | Apply remote edits to a linked note | Load the page and use **Check changes to apply on this PC** for individual matching changes. Use **Compare both versions** when you need to choose the full resolution and accept a new remote baseline. |
@@ -108,6 +108,16 @@ In **Add secret**, **ID** is an alias you choose, such as `confluence-token`. **
 | Recover a local change | **View history and backups → Open backup**. Use **Restore this backup** only when the current note still matches the recorded result. |
 
 Start with manual review. Automatic checking and automatic publication are independent options and default to off. Neither automatic mode imports remote edits into existing local notes.
+
+## Exclude files and folders
+
+Open **Settings → Sync exclusions → Choose exclusions**, or **Sync exclusions** in the main change review. Choose existing source items or enter working-folder-relative paths, then **Preview exclusions → Save exclusion rules**. `Personal/` includes its children; `Draft.md` matches just that file. Up to 100 exact paths support Unicode and spaces and compare without case sensitivity. Absolute, hidden, parent and wildcard paths are rejected.
+
+The same document scope applies to publication, imports, automatic checks and snapshots. Remote pages are checked against both their projected working path and retained local mappings. Exclusion keeps existing files, pages, mappings and interrupted journals; removing a rule makes them reviewable again. Saving turns automatic uploads off and invalidates prior reviews. Rules belong to each local saved connection and are omitted from shared setup templates.
+
+References to excluded local attachments block upload rather than silently dropping images. Existing page links to excluded notes remain usable; an excluded unlinked note blocks publication. Full copies download attachments of allowed pages without guessing original PC paths. Explicit local backup restoration remains available. Preview reads names only and falls back to a labelled PC-only list when Confluence cannot be reached. The source picker is bounded to 10,000 metadata entries.
+
+**Select available documents** selects eligible rows in the current tab/search, including those below the scroll viewport. It skips upload candidates when uploads are disabled and skips conflicts/unchanged rows. The screen shows the eligible count and how many candidates need upload permission.
 
 ## Language
 
@@ -242,7 +252,7 @@ CI installs the pinned root build dependencies with scripts disabled, runs 163 N
 
 To publish a new version, update `manifest.json`, `package.json`, `package-lock.json`, `versions.json`, `CHANGELOG.md` and installation links, build and commit the result, then push an exact `x.y.z` tag. The release workflow waits for CI, packages only the three runtime assets, both guides, changelog, MIT license and bundled dependency notices, and attests all downloadable assets. It creates a draft, downloads and verifies its bytes, ZIP whitelist, signing workflow, source tag and commit, then publishes. Existing release assets are never replaced; a retry can resume an existing draft bound to the same commit after verifying every existing asset, uploading only missing assets and verifying provenance. A changed tag or mismatched draft is refused. Ordinary CI and pull requests have read-only permissions; only the tag release job can publish and request provenance certificates.
 
-Local packaging checks: `python3 -m unittest discover -s tools -p 'test_*.py' -v`. Build a fresh package with `python3 tools/release.py --tag 0.17.0 --output /tmp/confluence-folder-sync-0.17.0`. Download the standard assets, optional ZIP and checksums from the same release. Verify checksums, then use `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.17.0`; repeat for each other asset. Add `--source-digest <full-tag-commit>` to enforce an exact commit. See [GitHub's provenance documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
+Local packaging checks: `python3 -m unittest discover -s tools -p 'test_*.py' -v`. Build a fresh package with `python3 tools/release.py --tag 0.18.0 --output /tmp/confluence-folder-sync-0.18.0`. Download the standard assets, optional ZIP and checksums from the same release. Verify checksums, then use `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.18.0`; repeat for each other asset. Add `--source-digest <full-tag-commit>` to enforce an exact commit. See [GitHub's provenance documentation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations).
 
 Use synthetic notes and test identifiers in public materials. Keep personal configuration, vault content, account tokens, synchronization state, and organizational paths in local storage.
 

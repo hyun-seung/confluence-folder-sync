@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0
+
+- Add connection-scoped exact file/folder exclusions with a source-only picker, manual relative paths, local and remote metadata preview, reviewed save and rollback. Keep files, pages, links and interrupted journals; disable automatic uploads when rules change.
+- Apply document scope before content/binary reads across upload, working-folder imports, snapshots, automatic checks and individual sync actions. Block references to excluded local attachments or unlinked excluded notes; retain existing page links. Fresh rule guards stop stale work before subsequent writes.
+- Clarify bulk selection with eligible counts and upload-permission reasons. Select available documents applies to the current tab/search, including below the viewport; it never enables publishing.
+- **동기화 제외**에서 파일·폴더를 골라 미리 확인한 뒤 저장할 수 있습니다. 기존 파일·페이지·연결은 유지합니다. 일괄 선택에는 현재 선택 가능한 개수와 올리기 허용이 필요한 개수를 표시합니다.
+
 ## 0.17.0
 
 - Add per-note **Preview conversion** to the main upload tab and publication review, including focused post-save reviews. Prepare only the selected note with the real publication converter and freshly validate its reviewed local/remote inputs. Selection and publication consent stay separate.

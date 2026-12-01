@@ -5,7 +5,8 @@ const PUBLICATION_PREVIEW_CHANGED = "The document or page changed. Check changes
 // reads validate the review; no Publisher writer or remote binary reader is used.
 async function preparePublicationPreview(app, client, profile, review, path, check = () => {}) {
   const previous = client.check;
-  client.check = async () => { await previous?.(); client.config.checkPreparation?.(); check(); };
+  const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", path);
+  client.check = async () => { scope(); await previous?.(); client.config.checkPreparation?.(); check(); scope(); };
   try {
     await client.check();
     return await preparePublicationPreviewCandidate(app, client, profile, review, path, check);
@@ -15,7 +16,8 @@ async function preparePublicationPreview(app, client, profile, review, path, che
 async function preparePublicationPreviewCandidate(app, client, profile, review, path, check) {
   const config = client.config;
   const changed = () => { throw new SyncError(PUBLICATION_PREVIEW_CHANGED); };
-  const guard = () => { config.checkPreparation?.(); check(); };
+  const scope = syncExclusionGuard(config, review.exclusionKey ?? "", path);
+  const guard = () => { scope(); config.checkPreparation?.(); check(); scope(); };
   guard();
   if (review.target !== publicationTarget(config) || (review.connectionContext ?? null) !== (config.connectionContext ?? null)) {
     throw new SyncError(CONNECTION_STALE);
@@ -31,7 +33,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
   const note = tree.notes[0];
   if (tree.notes.length !== 1 || note.file !== file || initialStamp !== stamp(file)) changed();
   // Duplicate titles are a folder-wide publication rule, even for a one-note preview.
-  const sourceFiles = sourceMarkdownFiles(app.vault.getFolderByPath(config.source), config.source);
+  const sourceFiles = sourceMarkdownFiles(app.vault.getFolderByPath(config.source), config.source, config);
   if (sourceFiles.filter(item => normalized(item.basename).toLowerCase() === note.title.toLowerCase()).length !== 1) changed();
   const inputs = [file, ...Array.from(note.assets.values(), asset => asset.file)];
   const paths = inputs.map(input => input.path), revisions = inputs.map(stamp);
@@ -64,7 +66,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
     if (String(page.id) !== String(fresh.rows[0].id) || page.version.number !== fresh.rows[0].version ||
         String(page.parentId) !== fresh.rows[0].parent || page.title !== entry.title) changed();
     await client.check?.();
-    storage = await checkedBody(client, page);
+    storage = await checkedBody(client, page, undefined, pageTrails(catalog, config.folderId).get(String(page.id)));
     verifyLocal();
     if (await digest(storage) !== entry.bodyHash) changed();
   }

@@ -27,6 +27,9 @@ function selectionTree(tree, paths) {
 }
 
 async function publicationReview(app, client, profile, tree, catalog) {
+  const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
+  assertSyncExclusionKey(client.config, tree.exclusionKey ?? "");
+  for (const note of tree.notes) assertSyncIncluded(client.config, note.path);
   client = client instanceof ReviewReads ? client : new ReviewReads(client);
   await client.preloadPages(tree.notes.map(note => profile.pages["file:" + note.path]?.id)
     .filter(id => id && catalog.has(id)));
@@ -48,7 +51,7 @@ async function publicationReview(app, client, profile, tree, catalog) {
     }
   }
   const rows = await mapConcurrent(tree.notes, async note => {
-    await client.check();
+    await client.check(); scope(); assertSyncIncluded(config, note.path);
     const entry = profile.pages["file:" + note.path];
     const parent = folders.get(parentPath(note.path));
     const row = { path: note.path, inputHash: note.inputHash, title: note.title, id: entry?.id ?? null,
@@ -102,12 +105,14 @@ async function publicationReview(app, client, profile, tree, catalog) {
     }
     return row;
   });
+  scope();
   for (const row of rows) row.fingerprint = await digest(JSON.stringify(row));
-  return { target: publicationTarget(config), connectionContext: config.connectionContext ?? null, rows, source: config.source,
+  return { target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, source: config.source,
     destination: new URL(config.origin).hostname + " / " + config.folderId };
 }
 
 function checkedSelection(review, current, paths) {
+  if ((review.exclusionKey ?? "") !== (current.exclusionKey ?? "")) throw new SyncError(SYNC_EXCLUSIONS_STALE);
   if (review.target !== current.target) throw new Error("The publication destination changed. Refresh the review.");
   if ((review.connectionContext ?? null) !== (current.connectionContext ?? null)) throw new SyncError(CONNECTION_STALE);
   const selected = new Set(paths);
@@ -128,6 +133,8 @@ function checkedSelection(review, current, paths) {
 }
 
 async function checkPublicationInput(app, note, source, config, profile) {
+  const scope = config ? syncExclusionGuard(config, note.exclusionKey ?? "", note.path) : () => {};
+  scope();
   if (config) checkNoteMermaidMode(note, config, profile);
   const changed = () => { throw new Error("A selected note or page changed. Refresh the publication review."); };
   if (!unchangedSourcePaths(note, source)) changed();
@@ -135,11 +142,15 @@ async function checkPublicationInput(app, note, source, config, profile) {
   const stamp = file => JSON.stringify([file.stat?.ctime, file.stat?.mtime, file.stat?.size]);
   const revisions = inputs.map(stamp);
   const text = await app.vault.read(note.file);
+  scope();
   const sourceHash = await digest(text);
+  scope();
   if (!unchangedSourcePaths(note, source) || sourceHash !== note.sourceHash || !editorMatches(app, note.path, note.original)) changed();
   for (const [path, asset] of note.assets) {
     if (asset.file.path !== path || !visibleSourcePath(path, source)) changed();
+    scope(); if (config) assertSyncIncluded(config, path);
     const data = await app.vault.readBinary(asset.file);
+    scope(); if (config) assertSyncIncluded(config, path);
     if (data.byteLength > MAX_ATTACHMENT_BYTES) changed();
     const hash = await digest(data);
     if (!unchangedSourcePaths(note, source) || hash !== asset.hash) changed();
@@ -147,14 +158,17 @@ async function checkPublicationInput(app, note, source, config, profile) {
   for (const asset of note.diagrams?.values() ?? []) {
     if (await digest(asset.data) !== asset.hash) changed();
   }
+  scope();
   const finalHash = await digest(await app.vault.read(note.file));
+  scope();
   if (!unchangedSourcePaths(note, source) || finalHash !== note.sourceHash ||
       !editorMatches(app, note.path, note.original) || inputs.some((file, index) => stamp(file) !== revisions[index])) changed();
 }
 
 async function publishSelection(app, client, profile, save, review, paths, control = {}) {
   const previousCheck = client.check;
-  client.check = async () => { await previousCheck?.(); await control.check?.(); };
+  const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "");
+  client.check = async () => { scope(); await previousCheck?.(); await control.check?.(); scope(); };
   try {
     await client.check();
     return await publishReviewedSelection(app, client, profile, save, review, paths, control);

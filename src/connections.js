@@ -1,4 +1,4 @@
-const CONNECTION_KEYS = ["folderUrl", "source", "inbox", "email", "secretId", "allowPublish", "autoCheck", "autoPublish", "autoMinutes", "mermaidMode", "connectionMode"];
+const CONNECTION_KEYS = ["folderUrl", "source", "inbox", "email", "secretId", "allowPublish", "autoCheck", "autoPublish", "autoMinutes", "mermaidMode", "connectionMode", "excludedPaths"];
 const TEMPLATE_SCHEMA = "confluence-folder-sync/setup-template";
 const CONNECTION_STALE = "The active connection changed. Reopen this window and review again.";
 
@@ -42,6 +42,7 @@ function loadConnections(stored) {
   if (stored.settings !== undefined && !plainRecord(stored.settings)) invalid();
   const settings = { ...DEFAULT_SETTINGS, ...stored.settings };
   if (!["publisher", "read-only"].includes(settings.connectionMode)) invalid();
+  try { canonicalSyncExclusions(settings.excludedPaths); } catch { invalid(); }
   if (stored.connections === undefined) {
     if (stored.connectionSchema !== undefined || stored.activeConnectionId !== undefined) invalid();
     if (stored.settings === undefined) settings.connectionMode = "read-only";
@@ -64,6 +65,7 @@ function loadConnections(stored) {
       if (value !== undefined && typeof value !== typeof DEFAULT_SETTINGS[key]) invalid();
     }
     if (!["publisher", "read-only"].includes(entry.settings.connectionMode)) invalid();
+    try { canonicalSyncExclusions(entry.settings.excludedPaths ?? ""); } catch { invalid(); }
     connections[id] = { name, settings: connectionSettings(entry.settings) };
   }
   return { connectionSchema: 1, connections, activeConnectionId: stored.activeConnectionId,

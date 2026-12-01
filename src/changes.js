@@ -3,7 +3,7 @@ const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download
 
 // Keep the original reviews intact: each direction is applied by its existing guarded writer.
 function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
-  if (incoming.target !== publication.target || (incoming.context ?? null) !== (publication.connectionContext ?? null)) {
+  if ((incoming.exclusionKey ?? "") !== (publication.exclusionKey ?? "") || incoming.target !== publication.target || (incoming.context ?? null) !== (publication.connectionContext ?? null)) {
     throw new SyncError(CONNECTION_STALE);
   }
   const groups = [];
@@ -61,7 +61,7 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   });
   rows.sort((left, right) => SYNC_GROUPS.indexOf(left.group) - SYNC_GROUPS.indexOf(right.group) ||
     (left.path || left.title).localeCompare(right.path || right.title));
-  return { target: incoming.target, context: incoming.context ?? null, rows, incoming, publication };
+  return { target: incoming.target, context: incoming.context ?? null, exclusionKey: incoming.exclusionKey ?? "", rows, incoming, publication };
 }
 
 async function prepareSyncChanges(app, client, profile, check = () => {}) {
@@ -74,7 +74,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}) {
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
-    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), undefined, profile) : { notes: [], folders: [] };
+    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), undefined, profile) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
     const publication = await publicationReview(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
@@ -93,7 +93,7 @@ function visibleSyncRows(review, group, query) {
 }
 
 function checkedSyncSelection(review, current, direction, keys) {
-  if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
+  if (current.target !== review.target || current.context !== review.context || (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
   const revision = row => JSON.stringify([row.group, row.id, row.path, row.localInputState,
     row.incoming?.fingerprint ?? null, row.outgoing?.fingerprint ?? null]);
@@ -134,7 +134,17 @@ class SyncChangesModal extends WorkingFolderModal {
     contentEl.createEl("h2", { text: t("Sync changes") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working folder: {path}", { path: this.plugin.data.settings.source }) });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
-      .onClick(() => this.load()));
+      .onClick(() => this.load()))
+      .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
+        try {
+          this.checkConnection();
+          this.exclusionsPanel = new SyncExclusionsModal(this.plugin, () => {
+            this.connectionContext = connectionContext(this.plugin); this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
+            this.status = t("Exclusion rules saved. Check changes again."); this.render();
+          });
+          this.exclusionsPanel.open();
+        } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
+      }));
     if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
@@ -169,11 +179,12 @@ class SyncChangesModal extends WorkingFolderModal {
       input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
     });
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Select visible changes")).setDisabled(this.busy).onClick(() => {
+    new Setting(contentEl).addButton(button => { this.selectVisibleButton = button; button.setButtonText(t("Select visible changes")).setDisabled(this.busy).onClick(() => {
       for (const row of this.visibleRows()) if (this.eligible(row)) this.selected.add(row.key);
       this.renderRows();
-    })).addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
+    }); }).addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
       .onClick(() => { this.selected.clear(); this.renderRows(); }));
+    this.eligibilityEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: {role:"status", "aria-live":"polite"} });
     this.rowsEl = contentEl.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
     const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
     const actions = new Setting(footer);
@@ -290,7 +301,13 @@ class SyncChangesModal extends WorkingFolderModal {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t("Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
     this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
-    const visible = new Set(this.visibleRows());
+    const visibleRows = this.visibleRows();
+    const available = visibleRows.filter(row => this.eligible(row)).length;
+    const blocked = visibleRows.filter(row => row.group === "Outgoing" && !this.canPublish()).length;
+    this.selectVisibleButton?.setDisabled(this.busy || !available);
+    if (this.eligibilityEl) this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
+      (blocked ? " · " + this.t("Enable uploads to select {count} upload candidates.", {count:blocked}) : "");
+    const visible = new Set(visibleRows);
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
     this.selectionEl.textContent = this.t("Selected: {count} · hidden by filters: {hidden}", { count: this.selected.size, hidden });
   }

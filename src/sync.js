@@ -34,7 +34,7 @@ function vaultReference(reference, file, app, source) {
 }
 
 // Walk only the selected branch; never enumerate the vault-wide file registry.
-function sourceMarkdownFiles(folder, source) {
+function sourceMarkdownFiles(folder, source, config) {
   if (folder.path !== source || !Array.isArray(folder.children)) {
     throw new Error("The source folder hierarchy changed. Reload the review.");
   }
@@ -49,11 +49,11 @@ function sourceMarkdownFiles(folder, source) {
         throw new Error("The source folder hierarchy changed. Reload the review.");
       }
       const name = path.slice(current.path.length + 1);
-      if (name.startsWith(".")) continue;
+      if (name.startsWith(".") || config && isSyncExcluded(config, path + "/")) continue;
       if (!name || seen.has(path)) throw new Error("The source folder hierarchy changed. Reload the review.");
       seen.add(path);
       if (Array.isArray(child.children)) stack.push(child);
-      else if (typeof child.extension === "string" && child.extension.toLowerCase() === "md") files.push(child);
+      else if ((!config || !isSyncExcluded(config, path)) && typeof child.extension === "string" && child.extension.toLowerCase() === "md") files.push(child);
     }
   }
   return files;
@@ -91,6 +91,7 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
     check();
     if (!["inherit", "image", "code"].includes(mode)) throw new SyncError("Choose a supported Mermaid publication mode.");
     const config = validatedConfig(plugin.data.settings);
+    assertSyncIncluded(config, path);
     const target = publicationTarget(config);
     const profile = plugin.data.profiles[target];
     const entry = profile?.pages?.["file:" + path];
@@ -132,7 +133,8 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
 }
 
 async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
-  const guard = async () => { config.checkPreparation?.(); await check?.(); };
+  const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
+  const guard = async () => { scope(); config.checkPreparation?.(); await check?.(); scope(); };
   await guard();
   let renderer;
   const folder = app.vault.getFolderByPath(config.source);
@@ -142,11 +144,12 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
   const titles = new Map();
   const binaries = new Map();
   let binaryBytes = 0;
-  const files = sourceMarkdownFiles(folder, config.source).filter(file => !onlyPaths || onlyPaths.has(file.path));
+  const files = sourceMarkdownFiles(folder, config.source, config).filter(file => !onlyPaths || onlyPaths.has(file.path));
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
     for (const path of ancestors(file.path, config.source)) folders.add(path);
     const path = file.path;
+    assertSyncIncluded(config, path);
     if (!visibleSourcePath(path, config.source)) throw new Error("The source folder hierarchy changed. Reload the review.");
     const title = normalized(file.basename);
     titles.set(title.toLowerCase(), (titles.get(title.toLowerCase()) ?? 0) + 1);
@@ -188,7 +191,14 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
     }
     for (const reference of references) {
       const target = vaultReference(reference, file, app, config.source);
-      if (!target || target.file.extension?.toLowerCase() === "md") continue;
+      if (!target) continue;
+      if (isSyncExcluded(config, target.file.path)) {
+        if (target.file.extension?.toLowerCase() !== "md" || !profile?.pages?.["file:" + target.file.path]?.id) {
+          problem ??= new SyncError("A referenced file is excluded from sync: {path}", { path: target.file.path });
+        }
+        continue;
+      }
+      if (target.file.extension?.toLowerCase() === "md") continue;
       const assetPath = target.file.path;
       let asset = binaries.get(assetPath);
       if (!asset) {
@@ -200,7 +210,9 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
           continue;
         }
         let data;
+        await guard(); assertSyncIncluded(config, assetPath);
         try { data = await app.vault.readBinary(target.file); } catch (error) { problem = error; continue; }
+        await guard(); assertSyncIncluded(config, assetPath);
         if (limits && binaryBytes + data.byteLength > limits.maxAssetBytes) throw new SyncError("This document's attachments exceed the preview limit.");
         if (target.file.path !== assetPath || !visibleSourcePath(assetPath, config.source)) {
           throw new Error("The source folder hierarchy changed. Reload the review.");
@@ -222,8 +234,8 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
       .sort(([left], [right]) => left.localeCompare(right));
     const inputHash = await publicationInputHash(sourceHash, assetHashes, diagrams);
     const dependencies = references.map(reference => vaultReference(reference, file, app, config.source))
-      .filter(target => target?.file.extension?.toLowerCase() === "md").map(target => target.file.path);
-    notes.push({ file, path, title, original: source, units, assets, diagrams, sourceHash, inputHash, dependencies, problem, mermaidMode, mermaidCount, mermaidIssue });
+      .filter(target => target?.file.extension?.toLowerCase() === "md" && !isSyncExcluded(config, target.file.path)).map(target => target.file.path);
+    notes.push({ file, path, title, original: source, units, assets, diagrams, sourceHash, inputHash, dependencies, problem, mermaidMode, mermaidCount, mermaidIssue, exclusionKey });
   }
   for (const note of notes) {
     if (!unchangedSourcePaths(note, config.source)) throw new Error("The source folder hierarchy changed. Reload the review.");
@@ -231,10 +243,12 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
       note.problem = new SyncError("Duplicate page title in the source folder: {title}", { title: note.title });
     }
   }
-  return { notes, folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
+  await guard();
+  return { notes, exclusionKey, folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
 }
 
 function resolvedStorage(note, app, client, ids) {
+  assertSyncExclusionKey(client.config, note.exclusionKey ?? ""); assertSyncIncluded(client.config, note.path);
   return toStorage(note.units, reference => {
     const target = vaultReference(reference, note.file, app, client.config.source);
     const label = reference.labelHtml ?? textMarkup(reference.label);
@@ -244,6 +258,7 @@ function resolvedStorage(note, app, client, ids) {
         const url = client.pageUrl(page) + (target.anchor ? "#" + encodeURIComponent(localSlug(target.anchor)) : "");
         return '<a href="' + xml(url) + '">' + label + "</a>";
       }
+      assertSyncIncluded(client.config, target.file.path);
       const asset = note.assets.get(target.file.path);
       if (asset) {
         const attachment = '<ri:attachment ri:filename="' + asset.name + '" />';
@@ -299,12 +314,15 @@ class Publisher {
     this.client = client;
     this.app = app;
     this.profile = profile;
-    this.save = save;
+    this.exclusionKey = syncExclusionKey(client.config);
+    this.save = async () => { assertSyncExclusionKey(client.config, this.exclusionKey); await save(); assertSyncExclusionKey(client.config, this.exclusionKey); };
   }
 
   async inspect(kind, entries, key, title, parent, catalog) {
+    assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : ""));
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
+    if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
     if (recorded?.workingImport) {
       const error = new SyncError("Finish or recover the working-folder download before publishing this note.");
       error.publicationBlocker = "working-import";
@@ -362,7 +380,10 @@ class Publisher {
 
   async plan(tree, catalog) {
     if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
+    assertSyncExclusionKey(this.client.config, tree.exclusionKey ?? "");
     for (const note of tree.notes) {
+      assertSyncIncluded(this.client.config, note.path);
+      for (const path of note.assets.keys()) assertSyncIncluded(this.client.config, path);
       if (note.problem) throw note.problem;
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
@@ -379,7 +400,10 @@ class Publisher {
   }
 
   async claim(kind, entries, key, title, parent, catalog, check) {
+    const originalCheck = check;
+    check = async () => { assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : "")); await originalCheck?.(); assertSyncExclusionKey(this.client.config, this.exclusionKey); };
     let remote = await this.inspect(kind, entries, key, title, parent, catalog);
+    await check();
     const retired = kind === "folder" ? this.profile.retiredFolders?.[key] : null;
     const restoring = retired && !entries[key];
     const entry = entries[key] ??= retired ? structuredClone(retired) : { ticket: crypto.randomUUID() };
@@ -420,8 +444,17 @@ class Publisher {
   }
 
   async publish(tree, catalog, control = {}) {
+    const originalCheck = control.check;
+    control = { ...control, check: async note => {
+      assertSyncExclusionKey(this.client.config, this.exclusionKey);
+      for (const item of note ? [note] : tree.notes) { assertSyncIncluded(this.client.config, item.path); for (const path of item.assets.keys()) assertSyncIncluded(this.client.config, path); }
+      await originalCheck?.(note); assertSyncExclusionKey(this.client.config, this.exclusionKey);
+    } };
     if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
+    assertSyncExclusionKey(this.client.config, tree.exclusionKey ?? "");
     for (const note of tree.notes) {
+      assertSyncIncluded(this.client.config, note.path);
+      for (const path of note.assets.keys()) assertSyncIncluded(this.client.config, path);
       if (note.problem) throw note.problem;
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
@@ -485,7 +518,7 @@ class Publisher {
       const relocation = page.title !== note.title || String(page.parentId) !== parent;
       const preserveMigrated = preservePublishedBody(entry, note);
       if (preservePublishedBody(entry, note) && !relocation && !entry.pending && !entry.uploadIntents) continue;
-      const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page) :
+      const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page, undefined, pageTrails(catalog, this.client.config.folderId).get(String(page.id))) :
         resolvedStorage(note, this.app, this.client, ids);
       const bodyHash = await digest(body);
       if (bodyHash === (entry.outputHash ?? entry.bodyHash) && !relocation) {
@@ -495,6 +528,7 @@ class Publisher {
           if (attachmentsConflict(entry, note, files)) {
             throw new Error("Confluence attachments changed. Review the conflict before publishing.");
           }
+          await control.check?.(note);
           const managed = new Set(Object.keys(entry.uploadIntents ?? {}));
           const inventory = attachmentInventory(files);
           const merged = new Map((entry.remoteAttachments ?? []).map(asset => [asset.id, asset]));
@@ -518,6 +552,7 @@ class Publisher {
       if (assets.length) {
         const existing = new Map(remoteFiles.map(asset => [asset.title, asset]));
         for (const asset of assets) {
+          await control.check?.(note);
           const found = existing.get(asset.name);
           if (!found) {
             entry.uploadIntents ??= {};
@@ -610,13 +645,29 @@ function pageTrails(catalog, root) {
   return trails;
 }
 
-async function checkedBody(client, item, version) {
+async function checkedBody(client, item, version, suppliedTrail) {
+  const scope = syncExclusionGuard(client.config); scope(); assertRemoteSyncIncluded(client.config, item.id, String(item.parentId) === client.config.folderId ? [item] : undefined);
+  let trail = suppliedTrail;
+  if (syncExclusionKey(client.config)) {
+    if (suppliedTrail === undefined && typeof client.catalog !== "function") throw new SyncError("Review the current Confluence hierarchy before reading this page.");
+    trail ??= pageTrails(await client.catalog(), client.config.folderId).get(String(item.id));
+    scope();
+    if (!trail) throw new Error("The selected page is unavailable in this folder.");
+    assertRemoteSyncIncluded(client.config, item.id, trail);
+  }
+  if (trail) {
+    const listed = trail.at(-1);
+    if (!listed || String(listed.id) !== String(item.id) || listed.title !== item.title || String(listed.parentId) !== String(item.parentId)) {
+      throw new Error("A page changed during this run. Run the command again.");
+    }
+  }
   const page = await client.page(item.id, version, true);
   if (String(page.id) !== String(item.id) || String(page.spaceId) !== client.spaceId ||
       page.version.number !== (version ?? item.version.number) ||
-      (version === undefined && (String(page.parentId) !== String(item.parentId) || page.status !== "current"))) {
+      (version === undefined && (page.title !== item.title || String(page.parentId) !== String(item.parentId) || page.status !== "current"))) {
     throw new Error("A page changed during this run. Run the command again.");
   }
+  scope(); assertRemoteSyncIncluded(client.config, item.id, String(item.parentId) === client.config.folderId ? [item] : undefined);
   const value = page.body?.storage?.value;
   if (typeof value !== "string") throw new Error("Confluence did not return the page's storage body.");
   return value;
@@ -652,6 +703,9 @@ function attachmentName(entry) {
 
 async function copyRemotePage(vault, client, page, trail, body, destination, mode = "full", check = () => client.check?.(), namedTrail) {
   if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
+  const exclusionKey = syncExclusionKey(client.config), originalCheck = check;
+  check = async () => { assertSyncExclusionKey(client.config, exclusionKey); assertRemoteSyncIncluded(client.config, page.id, trail); await originalCheck?.(); assertSyncExclusionKey(client.config, exclusionKey); };
+  await check();
   const textOnly = mode === "text-only";
   const directory = namedTrail ? [destination, ...namedTrail.slice(0, -1)].join("/") : destination + "/" + trail.map(readableComponent).join("/");
   const id = numericId(page.id);
@@ -674,9 +728,11 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
     seen.add(entry.title);
     const name = attachmentName(entry);
     const path = assetDirectory + "/" + name;
+    await check();
     const data = await client.downloadAttachment(id, attachment);
     await check();
     const prior = vault.getFileByPath(path);
+    await check();
     if (!prior) await vault.createBinary(path, data);
     else if (await digest(await vault.readBinary(prior)) !== await digest(data)) {
       throw new SyncError("An existing local attachment has different content: {name}", { name });
@@ -694,19 +750,26 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
   if (existing && await vault.read(existing) !== markdown) {
     throw new SyncError("An existing local file has different contents: {path}", { path });
   }
+  await check();
   const file = existing ?? await vault.create(path, markdown);
   return { file, inventory };
 }
 
-async function remotePages(client, catalog) {
-  const trails = pageTrails(catalog, client.config.folderId);
+async function remotePages(client, catalog, profile) {
+  const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
+  guard();
+  const allTrails = pageTrails(catalog, client.config.folderId);
+  const excludedIds = new Set([...allTrails].filter(([id, trail]) => remoteSyncExcluded(client.config, id, trail, profile)).map(([id]) => id));
+  const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const pages = await client.currentPages(Array.from(trails.keys()));
+  guard();
   for (const [id, page] of pages) {
-    if (String(page.parentId) !== String(trails.get(id).at(-1).parentId)) {
+    const listed = trails.get(id)?.at(-1);
+    if (!listed || String(page.id) !== String(id) || page.title !== listed.title || String(page.parentId) !== String(listed.parentId)) {
       throw new Error("A page moved during this run. Run the command again.");
     }
   }
-  return { trails, pages };
+  return { trails, pages, exclusionKey, excludedIds };
 }
 
 function snapshotNames(items) {
@@ -735,13 +798,16 @@ function snapshotNames(items) {
 
 async function downloadSnapshot(vault, client, remote, selectedId, mode = "full", check = () => {}) {
   if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
-  const guard = async () => { await client.check?.(); await check(); };
+  const exclusionKey = syncExclusionKey(client.config);
+  assertSyncExclusionKey(client.config, remote.exclusionKey ?? "");
+  const guard = async () => { assertSyncExclusionKey(client.config, exclusionKey); await client.check?.(); await check(); assertSyncExclusionKey(client.config, exclusionKey); };
   const language = client.config.language ?? "en";
   const t = (message, values) => translate(language, message, values);
   const copies = [];
   const items = new Map([...(remote.trails?.values() ?? [])].flat().map(item => [String(item.id), item]));
   const names = snapshotNames(items);
   const selection = selectedId ? [[selectedId, remote.pages.get(selectedId)]] : Array.from(remote.pages);
+  for (const [id] of selection) assertRemoteSyncIncluded(client.config, id, remote.trails.get(id));
   if (selection.some(([, page]) => !page)) throw new Error("The selected page is unavailable in this folder.");
   if (!selection.length) throw new Error("The selected folder contains no pages.");
   const date = new Date().toISOString().replace(/[:.]/g, "-");
@@ -749,8 +815,8 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
   try {
     for (const [id, page] of selection) {
       await guard();
-      const body = await checkedBody(client, page);
       const trail = remote.trails.get(id);
+      const body = await checkedBody(client, page, undefined, trail);
       const copy = await copyRemotePage(vault, client, page, trail, body, destination, mode, guard, trail.map(item => names.get(String(item.id))));
       copies.push(copy.file);
       await guard();
@@ -777,7 +843,8 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
 async function incoming(app, client, catalog, profile, save, importNew) {
   const language = client.config.language ?? "en";
   const t = (message, values) => translate(language, message, values);
-  const { trails, pages } = await remotePages(client, catalog);
+  const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
+  const { trails, pages, excludedIds } = await remotePages(client, catalog, profile);
   const linked = new Map(Object.entries(profile.pages).filter(([key, entry]) =>
     key.startsWith("file:" + client.config.source + "/") && entry.id).map(([key, entry]) =>
     [entry.id, { ...entry, path: key.slice(5) }]));
@@ -794,12 +861,13 @@ async function incoming(app, client, catalog, profile, save, importNew) {
     });
   }
   for (const [id, page] of pages) {
+    guard(); assertRemoteSyncIncluded(client.config, id, trails.get(id), profile);
     const local = linked.get(id) ?? profile.imports[id];
     const label = "[" + markdownText(page.title) + "](" + client.pageUrl(id) + ")";
     if (!local) {
       newCount++;
       if (importNew) {
-        const body = await checkedBody(client, page);
+        const body = await checkedBody(client, page, undefined, trails.get(id));
         const copy = await copyRemotePage(app.vault, client, page, trails.get(id), body,
           client.config.inbox + "/Imported pages");
         profile.imports[id] = { path: copy.file.path, version: page.version.number, title: page.title,
@@ -815,6 +883,7 @@ async function incoming(app, client, catalog, profile, save, importNew) {
     const renamed = page.title !== local.title;
     const inventory = remoteAttachments.get(id);
     let fileChanges = [];
+    guard();
     if (inventory) {
       if (local.remoteAttachments) {
         fileChanges = attachmentDiff(local.remoteAttachments, inventory);
@@ -830,8 +899,11 @@ async function incoming(app, client, catalog, profile, save, importNew) {
     const details = ["### " + label, "- " + t("Confluence version {before} → {after}", { before: local.version, after: version }),
       "- " + t("Local path: {path}", { path: markdownText(local.path) })];
     const file = app.vault.getFileByPath(local.path);
+    if (linked.has(id)) assertSyncIncluded(client.config, local.path);
     const localText = file ? await app.vault.read(file) : null;
+    guard();
     const both = linked.has(id) && localText !== null && local.sourceHash && await digest(localText) !== local.sourceHash;
+    guard();
     if (both) details.push("- " + t("Both the local note and the Confluence page changed."));
     if (moved) details.push("- " + t("The Confluence parent changed."));
     if (renamed) details.push("- " + t("The Confluence title changed."));
@@ -841,9 +913,9 @@ async function incoming(app, client, catalog, profile, save, importNew) {
     }
     if (version !== local.version) {
       const url = client.pageUrl(id);
-      const latest = await fromStorage(await checkedBody(client, page), url);
+      const latest = await fromStorage(await checkedBody(client, page, undefined, trails.get(id)), url);
       try {
-        details.push(lineChange(await fromStorage(await checkedBody(client, page, local.version), url), latest, language));
+        details.push(lineChange(await fromStorage(await checkedBody(client, page, local.version, trails.get(id)), url), latest, language));
       } catch (error) {
         if (!(error instanceof ApiError) || ![403, 404].includes(error.status)) throw error;
         details.push(t("The previous version cannot be read."), codeFence(latest, "markdown"));
@@ -855,6 +927,7 @@ async function incoming(app, client, catalog, profile, save, importNew) {
 
   const missing = new Set([...linked.keys(), ...Object.keys(profile.imports)]);
   for (const id of pages.keys()) missing.delete(id);
+  for (const id of [...missing]) if (excludedIds.has(id) || remoteSyncExcluded(client.config, id, undefined, profile)) missing.delete(id);
   for (const id of missing) changes.push("- " + t("Outside the selected hierarchy or unavailable") + " · " + client.pageUrl(id));
   const summary = t("{new} new · {changed} changed · {imported} imported · {missing} unavailable",
     { new: newCount, changed: changedCount, imported: importedCount, missing: missing.size });
@@ -865,10 +938,12 @@ async function incoming(app, client, catalog, profile, save, importNew) {
     "New pages and their attachments are saved under Imported pages." :
     "Review the differences and copy the changes you want to incorporate into the original note.";
   if (baselines) {
-    await save();
+    guard(); await save();
     changes.unshift(t("Recorded current attachment versions for {count} previously tracked pages.", { count: baselines }));
   }
-  await makeVaultFolders(app.vault, client.config.inbox, client.config.inbox);
+  guard();
+  await makeVaultFolders(app.vault, client.config.inbox, client.config.inbox, guard);
+  guard();
   const file = await app.vault.create(path, "# " + t(title) + "\n\n" + summary + "\n\n" + t(instructions) +
     (changes.length ? "\n\n" + changes.join("\n\n") : "") + "\n");
   return { file, summary };

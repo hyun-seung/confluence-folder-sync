@@ -3,7 +3,7 @@ const DEFAULT_SETTINGS = {
   email: "", secretId: "", allowPublish: false, language: "auto",
   autoCheck: false, autoPublish: false, autoMinutes: 5,
   mermaidMode: "code",
-  connectionMode: "publisher",
+  connectionMode: "publisher", excludedPaths: "",
 };
 
 class Confirmation extends Modal {
@@ -85,6 +85,9 @@ class SyncSettings extends PluginSettingTab {
     renderTokenHelp(containerEl, t);
     renderWorkspaceFolders(containerEl, plugin, t, () => plugin.data.settings, configure, false,
       () => assertConnection(plugin, context));
+    new Setting(containerEl).setName(t("Sync exclusions"))
+      .setDesc(t("Excluded rules: {count}", {count: syncExclusionRules(settings).length}))
+      .addButton(button => button.setButtonText(t("Choose exclusions")).onClick(action(() => new SyncExclusionsModal(plugin, () => this.display()).open())));
     new Setting(containerEl).setName(t("Mermaid publication"))
       .setDesc(t("Render PNG locally with source retained. Image mode needs manual review."))
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
@@ -247,6 +250,7 @@ class ConfluenceFolderSync extends Plugin {
       return false;
     }
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
+    if (key === "excludedPaths") return false; // Changes require their own reviewed save.
     if ((!CONNECTION_KEYS.includes(key) && key !== "language") || typeof value !== typeof DEFAULT_SETTINGS[key]) return false;
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
         (["allowPublish", "autoPublish"].includes(key) && value && this.data.settings.connectionMode === "read-only") ||
@@ -339,8 +343,11 @@ class ConfluenceFolderSync extends Plugin {
       });
       const folder = await client.connect();
       const key = publicationTarget(config);
-      const profile = this.data.profiles[key] ??= { folders: {}, pages: {}, imports: {} };
+      const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
+      if (!options.ephemeralProfile) this.data.profiles[key] = profile;
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
+      config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
+        key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");
       return task({ client, folder, config, profile, save: () => this.persist() });
     });
@@ -382,6 +389,21 @@ class ConfluenceFolderSync extends Plugin {
       const tree = await preparedNotes(this.app, client.config, () => client.check?.(), undefined, profile);
       return publicationReview(this.app, client, profile, tree, await client.catalog());
     });
+  }
+
+  previewSyncExclusions(text, expected = connectionContext(this), check = () => {}) {
+    return this.withConnection(async ({client, profile}) => {
+      assertConnection(this, expected); check();
+      const previous = client.check;
+      client.check = async () => { await previous?.(); assertConnection(this, expected); check(); };
+      try {
+        const config = { ...client.config, excludedPaths: canonicalSyncExclusions(text) };
+        const trails = pageTrails(await client.catalog(), config.folderId);
+        await client.check();
+        return [...trails].filter(([id, trail]) => remoteSyncExcluded(config, id, trail, profile)).map(([id, trail]) =>
+          ({id, path: trail.map(item => item.title).join(" / ")}));
+      } finally { client.check = previous; }
+    }, {ephemeralProfile:true});
   }
 
   preparePublicationPreview(review, path, check) {

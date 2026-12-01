@@ -27,6 +27,7 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const exclusionsScenario = readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8");
     const previewScenario = readFileSync(join(__dirname, "preview-scenario.cjs"), "utf8");
     const rendererScenario = readFileSync(join(__dirname, "preview-renderer-scenario.cjs"), "utf8");
     const missingScenario = readFileSync(join(__dirname, "missing-local-scenario.cjs"), "utf8");
@@ -52,10 +53,23 @@ const puppeteer = require("puppeteer-core");
       await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'conversion'+(media?'-media':'')+'-'+language+'-'+width+'.png'),fullPage:true});
       await page.evaluate(()=>{document.getElementById('cfs-capture-style')?.remove();document.querySelector('[data-cfs-preview-capture]')?.removeAttribute('data-cfs-preview-capture');});
     });
+    await page.exposeFunction("__cfsCaptureExclusions", async(language,width)=>{
+      if(!process.env.CFS_UI_CAPTURE)return;
+      mkdirSync(process.env.CFS_UI_CAPTURE,{recursive:true});
+      await page.evaluate(()=>{
+        const modal=document.querySelector('.cfs-exclusions')?.closest('.modal');if(!modal)throw new Error('Exclusion capture owner missing');
+        modal.setAttribute('data-cfs-exclusion-capture','true');
+        const style=document.createElement('style');style.id='cfs-exclusion-capture-style';
+        style.textContent='body{margin:0;background:#f3f4f5;font:14px system-ui;color:#20242b}body> :not([data-cfs-exclusion-capture]){display:none!important}[data-cfs-exclusion-capture]{box-sizing:border-box;margin:20px auto;padding:18px;background:white;border:1px solid #d5d8de;border-radius:8px;width:min(820px,94vw)}.setting-item{display:flex;gap:8px;align-items:center;justify-content:space-between}.cfs-field-hint{font-size:13px;color:#65707c}button,input,select{font:inherit;padding:6px 9px}h3{font-size:15px}input,select{box-sizing:border-box}';
+        document.head.append(style);
+      });
+      await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'exclusions-'+language+'-'+width+'.png'),fullPage:true});
+      await page.evaluate(()=>{document.getElementById('cfs-exclusion-capture-style')?.remove();document.querySelector('[data-cfs-exclusion-capture]')?.removeAttribute('data-cfs-exclusion-capture');});
+    });
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -146,7 +160,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -649,6 +663,9 @@ const puppeteer = require("puppeteer-core");
       const previewModule={exports:{}};new Function('module',previewScenario)(previewModule);
       const previewResults=await previewModule.exports(lib,plugin,{onPreview:async()=>await window.__cfsCaptureConversion(language,innerWidth),onMedia:async()=>await window.__cfsCaptureConversion(language,innerWidth,true)});
       if(!Object.values(previewResults).every(Boolean))throw new Error('Preview UI scenario failed');
+      const exclusionModule={exports:{}};new Function('module',exclusionsScenario)(exclusionModule);
+      const exclusionResults=await exclusionModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureExclusions(language,innerWidth)});
+      if(!Object.values(exclusionResults).every(Boolean))throw new Error('Exclusion UI scenario failed');
       const rendererModule={exports:{}};new Function('module',rendererScenario)(rendererModule);
       await rendererModule.exports(lib);
 
@@ -697,7 +714,7 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario });
+    }, { source: bundle, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });

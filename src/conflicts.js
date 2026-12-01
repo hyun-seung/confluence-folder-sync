@@ -1,5 +1,8 @@
 async function prepareConflict(app, client, profile, page) {
+  const reads = client instanceof ReviewReads ? client : new ReviewReads(client);
+  const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   const { path, entry } = mappedSource(profile, numericId(page.id), client.config.source);
+  scope(); assertSyncIncluded(client.config, path);
   if (entry.pending || entry.creating || !entry.bodyHash) {
     throw new Error("The link has an unfinished publish. Resolve it before reviewing edits.");
   }
@@ -9,13 +12,15 @@ async function prepareConflict(app, client, profile, page) {
   const file = app.vault.getFileByPath(path);
   if (!file) throw new SyncError("The linked local Markdown file is unavailable: {path}", { path });
   const original = await app.vault.read(file);
-  const latest = await checkedBody(client, page);
-  const prior = await checkedBody(client, page, entry.version);
+  scope(); assertSyncIncluded(client.config, path);
+  const latest = await checkedBody(reads, page);
+  const prior = await checkedBody(reads, page, entry.version);
   const url = client.pageUrl(page.id);
   const files = await client.attachments(page.id);
   const imageRecords = conversionImageRecords(files);
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
-  return { id: String(page.id), path, original, local: original, base: await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+  scope(); assertSyncIncluded(client.config, path);
+  return { id: String(page.id), exclusionKey, path, original, local: original, base: await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
     remote: await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords), version: page.version.number, baseVersion: entry.version,
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
     inventory: attachmentInventory(files), imageRecords,
@@ -23,6 +28,7 @@ async function prepareConflict(app, client, profile, page) {
 }
 
 async function resolveConflict(app, client, profile, save, review, text, recordBackup) {
+  const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (review.target !== publicationTarget(client.config) || typeof text !== "string") {
     throw new Error("The Confluence page or destination changed. Review the latest version again.");
   }
@@ -34,9 +40,21 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   if (!file || await app.vault.read(file) !== review.original || !editorMatches(app, path, review.original)) {
     throw new Error("The local note changed after review. Review it again.");
   }
+  let exclusionTrail = review.exclusionTrail;
   const checkRemote = async () => {
+    scope();
+    if (syncExclusionKey(client.config)) {
+      if (!exclusionTrail) {
+        exclusionTrail = pageTrails(await client.catalog(), client.config.folderId).get(review.id);
+        scope();
+        if (!exclusionTrail) throw new Error("The selected page is unavailable in this folder.");
+      }
+      assertRemoteSyncIncluded(client.config, review.id, exclusionTrail, profile);
+    }
     const page = await client.page(review.id, undefined, true);
+    scope();
     const files = await client.attachments(review.id);
+    scope();
     if (String(page.id) !== review.id || page.status !== "current" || String(page.spaceId) !== client.spaceId || page.title !== review.title ||
         String(page.parentId) !== review.parent || page.version.number !== review.version ||
         await digest(page.body?.storage?.value ?? "") !== review.bodyHash ||
@@ -47,10 +65,13 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   };
   await checkRemote();
   await client.check?.();
+  scope();
   const { backup } = await saveNoteBackup(app, client.config, path, review.original, text, recordBackup);
   await checkRemote();
   await client.check?.();
+  scope();
   await app.vault.process(file, current => {
+    scope();
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
     }
@@ -78,7 +99,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
       if (entry.workingCopy) entry.importFormatRevision = IMPORT_FORMAT_REVISION;
     }
     await client.check?.();
-    await save();
+    scope(); await save();
   } catch (error) {
     for (const key of Object.keys(entry)) delete entry[key];
     Object.assign(entry, priorEntry);
@@ -90,7 +111,9 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
 // A successful local save and its later upload review are separate operations.
 // Recheck the saved file and connection on both sides of the fresh remote read.
 async function prepareResolutionPublication(plugin, conflict, saved, expectedContext, check = () => {}) {
+  const exclusionKey = syncExclusionKey(plugin.data.settings);
   const guard = () => {
+    assertSyncExclusionKey(plugin.data.settings, exclusionKey); assertSyncIncluded(plugin.data.settings, conflict.path);
     check(); assertConnection(plugin, expectedContext);
     if (!plugin.data.settings.allowPublish || plugin.data.settings.connectionMode === "read-only") {
       throw new Error("Enable publishing in the plugin settings first.");

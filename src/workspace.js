@@ -61,18 +61,20 @@ function workingRestorationCount(rows) {
 }
 
 async function reviewWorkingFolder(app, client, profile) {
+  const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
+  scope();
   const catalog = await client.catalog();
-  const remote = await remotePages(client, catalog);
-  await client.check?.();
+  const remote = await remotePages(client, catalog, profile);
+  await client.check?.(); scope();
   const source = client.config.source;
   const root = workingDestination(app.vault, source, true);
-  const localFiles = root ? sourceMarkdownFiles(root, source) : [];
+  const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
   const localPaths = new Map(localFiles.map(file => [normalized(file.path).toLowerCase(), file.path]));
   const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
   const plannedPaths = new Map();
   const rows = [];
   for (const [id, page] of remote.pages) {
-    await client.check?.();
+    await client.check?.(); scope();
     const row = { id, title: page.title, version: page.version.number, parent: String(page.parentId), status: "Conflict" };
     try {
       const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
@@ -109,6 +111,7 @@ async function reviewWorkingFolder(app, client, profile) {
       const newPath = directory + "/" + workingComponent(page.title) + ".md";
       row.path = key ? key.slice(5) : newPath;
       if (!visibleSourcePath(row.path, source) || !/\.md$/i.test(row.path)) throw new Error("The linked local Markdown file is unavailable.");
+      assertSyncIncluded(client.config, row.path);
       guardMappedPath(profile, row.path);
       if (entry && (entry.title !== page.title || entry.parent !== row.parent)) {
         throw new Error("Resolve page moves or title changes before resolving text.");
@@ -130,7 +133,9 @@ async function reviewWorkingFolder(app, client, profile) {
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
-      row.body = await checkedBody(client, page);
+      scope(); assertSyncIncluded(client.config, row.path);
+      row.body = await checkedBody(client, page, undefined, trail);
+      scope(); assertSyncIncluded(client.config, row.path);
       row.bodyHash = await digest(row.body);
       const files = await client.attachments(id);
       row.inventory = attachmentInventory(files);
@@ -174,12 +179,14 @@ async function reviewWorkingFolder(app, client, profile) {
     row.fingerprint = await digest(JSON.stringify(row));
     rows.push(row);
   }
-  return { target: publicationTarget(client.config), context: client.config.connectionContext ?? null, rows, sourceMissing: !root };
+  scope();
+  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, sourceMissing: !root };
 }
 
 async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}) {
   const previous = client.check;
-  client.check = async () => { await previous?.(); await check(); };
+  const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "");
+  client.check = async () => { scope(); await previous?.(); await check(); scope(); };
   try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress); }
   finally { client.check = previous; }
 }
@@ -205,7 +212,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   let completed = 0;
   await progress(0, rows.length);
   for (const row of rows) {
-    await guard();
+    await guard(); assertSyncIncluded(client.config, row.path);
     for (const folder of row.folders) {
       const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
       confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
@@ -224,7 +231,9 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     if (row.status === "Remote changes" || row.status === "Formatting update") {
       const conflict = { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
         baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
-        imageRecords: row.imageRecords, target: review.target };
+        imageRecords: row.imageRecords, target: review.target, exclusionKey: review.exclusionKey ?? "",
+        exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
+          parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup);
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
@@ -279,7 +288,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         await save(); // Confirm an interrupted journal is durable before any retry write.
       }
       const journalGuard = async () => {
-        await guard();
+        await guard(); assertSyncIncluded(client.config, row.path);
         workingOwnersCheck(client, profile, row.id, row.path);
         if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new Error("The Confluence page or its link changed. Review the latest version again.");
       };
@@ -320,7 +329,8 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
 }
 
 async function recoverWorkingImport(app, client, profile, save, id, check = () => {}) {
-  const guard = async () => { await client.check?.(); await check(); };
+  const scope = syncExclusionGuard(client.config);
+  const guard = async () => { scope(); await client.check?.(); await check(); scope(); };
   await guard();
   const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
   if ((client.config.workingOwners?.(id) ?? []).some(owner => owner.target !== publicationTarget(client.config))) throw new Error("The destination note already has a mapping.");
@@ -328,15 +338,16 @@ async function recoverWorkingImport(app, client, profile, save, id, check = () =
   const [key, entry] = owners[0];
   const intent = entry.workingImport;
   const path = key.slice(5);
+  assertSyncIncluded(client.config, path);
   if (!intent || intent.target !== publicationTarget(client.config) || !visibleSourcePath(path, client.config.source)) throw new SyncError(CONNECTION_STALE);
   if (intent.restoreMissing && (!/^[a-f0-9-]{36}$/.test(intent.ticket) || intent.path !== path || intent.id !== id)) {
     throw new Error("The missing-note recovery ticket is invalid. Keep any existing file and review its connection.");
   }
   workingOwnersCheck(client, profile, id, path);
   const fingerprint = JSON.stringify(entry);
-  const remote = await remotePages(client, await client.catalog());
+  const remote = await remotePages(client, await client.catalog(), profile);
   if (!remote.pages.has(id)) throw new Error("The selected page is unavailable in this folder.");
-  const originalBody = await checkedBody(client, remote.pages.get(id), intent.version ?? entry.version);
+  const originalBody = await checkedBody(client, remote.pages.get(id), intent.version ?? entry.version, remote.trails.get(id));
   if (await digest(originalBody) !== intent.bodyHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
   const file = app.vault.getFileByPath(path);
   const text = file ? await app.vault.read(file) : null;
@@ -422,7 +433,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
     try {
       this.guard();
       const review = await this.plugin.withConnection(async ({ client, profile }) => {
-        const remote = await remotePages(client, await client.catalog());
+        const remote = await remotePages(client, await client.catalog(), profile);
         if (!remote.pages.has(id)) throw new Error("The selected page is unavailable in this folder.");
         return prepareConflict(this.app, client, profile, remote.pages.get(id));
       });
