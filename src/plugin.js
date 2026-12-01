@@ -384,6 +384,10 @@ class ConfluenceFolderSync extends Plugin {
     });
   }
 
+  preparePublicationPreview(review, path, check) {
+    return this.withConnection(({ client, profile }) => preparePublicationPreview(this.app, client, profile, review, path, check));
+  }
+
   async run(action) {
     const progress = new Notice(this.t("Connecting to Confluence…"), 0);
     try {

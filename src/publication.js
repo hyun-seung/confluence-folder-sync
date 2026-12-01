@@ -268,8 +268,10 @@ class PublicationModal extends ConnectionScopedModal {
     for (const row of this.scopedRows().filter(item => normalized(item.path).toLowerCase().includes(query))) {
       const description = row.reason ?? (row.renamedFrom ? t("Linked page moved from {path}", { path: row.renamedFrom }) : row.dependencies.length ?
         t("Also required: {paths}", { paths: row.dependencies.join(", ") }) : row.id ? "Confluence " + row.id + " · v" + row.version : "");
-      new Setting(rowsEl).setName(t(row.status) + " · " + row.path).setDesc(description)
-        .addToggle(toggle => toggle.setValue(this.noteSelection.has(row.path))
+      const setting = new Setting(rowsEl).setName(t(row.status) + " · " + row.path).setDesc(description);
+      if (["New", "Changed"].includes(row.status)) setting.addButton(button => button.setButtonText(t("Preview conversion"))
+        .setDisabled(this.busy).onClick(() => openPublicationPreview(this, this.review, row.path)));
+      setting.addToggle(toggle => toggle.setValue(this.noteSelection.has(row.path))
           .setDisabled(this.busy || !this.eligible(row)).onChange(enabled => {
             if (enabled) this.noteSelection.add(row.path);
             else this.noteSelection.delete(row.path);

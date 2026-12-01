@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- Add per-note **Preview conversion** to the main upload tab and publication review, including focused post-save reviews. Prepare only the selected note with the real publication converter and freshly validate its reviewed local/remote inputs. Selection and publication consent stay separate.
+- Render headings, tables, lists, callouts, literal code, local raster images and Mermaid PNG/source in a bounded, scriptless preview. External files, unsupported images and macros use labelled placeholders; links cannot navigate and no remote binaries are downloaded.
+- Preview works in read-only connections, rejects stale notes/pages and cleans up image URLs when closed. Rename/move previews use the preserved server body when the writer keeps it; closing preparation stops subsequent reads. The view approximates conversion rather than the Confluence theme; oversized documents retain the existing upload workflow.
+- **변환 미리보기**에서 올리기 전에 표·코드·PC 이미지·Mermaid 결과를 확인할 수 있습니다. 원본·문서 연결·선택을 바꾸거나 자동 발행하지 않으며, 외부 파일은 내려받지 않습니다.
+
 ## 0.16.0
 
 - Choose PC or Confluence content per Markdown section, preserving complete paragraphs, tables, lists, frontmatter and fenced code/Mermaid with exact raw whitespace and line endings. Large/unsupported comparisons keep the full-text editor.

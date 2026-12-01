@@ -131,7 +131,7 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
   });
 }
 
-async function preparedNotes(app, config, check, onlyPaths, profile) {
+async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
   const guard = async () => { config.checkPreparation?.(); await check?.(); };
   await guard();
   let renderer;
@@ -141,6 +141,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile) {
   const folders = new Set();
   const titles = new Map();
   const binaries = new Map();
+  let binaryBytes = 0;
   const files = sourceMarkdownFiles(folder, config.source).filter(file => !onlyPaths || onlyPaths.has(file.path));
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
@@ -151,15 +152,18 @@ async function preparedNotes(app, config, check, onlyPaths, profile) {
     titles.set(title.toLowerCase(), (titles.get(title.toLowerCase()) ?? 0) + 1);
     let problem = title.length > 255 ? new SyncError("A source title exceeds the Confluence maximum: {title}", { title: title.slice(0, 100) }) : null;
     let source;
+    if (limits && file.stat?.size > limits.maxSourceBytes) throw new SyncError("This document is too large for conversion preview.");
     try { source = await app.vault.read(file); } catch (error) { problem = error; source = ""; }
     await guard();
     if (file.path !== path) throw new Error("The source folder hierarchy changed. Reload the review.");
+    if (limits && source.length > limits.maxSourceChars) throw new SyncError("This document is too large for conversion preview.");
     const assets = new Map();
     const diagrams = new Map();
     const references = [];
     const units = markdownLines(source, reference => references.push(reference));
     const mermaidMode = noteMermaidMode(config, profile, path);
     const mermaidCount = units.filter(token => token.type === "fence" && token.info.trim().split(/\s+/)[0].toLowerCase() === "mermaid").length;
+    if (limits && mermaidMode === "image" && mermaidCount > limits.maxDiagrams) throw new SyncError("This document's attachments exceed the preview limit.");
     let mermaidIssue = null;
     if (mermaidMode === "image") {
       for (const [index, token] of units.entries()) {
@@ -169,6 +173,8 @@ async function preparedNotes(app, config, check, onlyPaths, profile) {
           renderer ??= localMermaid(app);
           const asset = await renderer.render(token.content.replace(/\n$/, ""));
           await guard();
+          if (limits && binaryBytes + asset.data.byteLength > limits.maxAssetBytes) throw new SyncError("This document's attachments exceed the preview limit.");
+          binaryBytes += asset.data.byteLength;
           token.cfsDiagram = { ...asset, sourceHash: await digest(token.content.replace(/\n$/, "")) };
           diagrams.set(index, asset);
         } catch (error) {
@@ -186,12 +192,16 @@ async function preparedNotes(app, config, check, onlyPaths, profile) {
       const assetPath = target.file.path;
       let asset = binaries.get(assetPath);
       if (!asset) {
+        if (limits && (binaries.size >= limits.maxAssets || binaryBytes + target.file.stat.size > limits.maxAssetBytes)) {
+          throw new SyncError("This document's attachments exceed the preview limit.");
+        }
         if (target.file.stat.size > MAX_ATTACHMENT_BYTES) {
           problem = new SyncError("An attachment exceeds this plugin's 25 MiB limit: {name}", { name: target.file.name });
           continue;
         }
         let data;
         try { data = await app.vault.readBinary(target.file); } catch (error) { problem = error; continue; }
+        if (limits && binaryBytes + data.byteLength > limits.maxAssetBytes) throw new SyncError("This document's attachments exceed the preview limit.");
         if (target.file.path !== assetPath || !visibleSourcePath(assetPath, config.source)) {
           throw new Error("The source folder hierarchy changed. Reload the review.");
         }
@@ -203,6 +213,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile) {
         const safeName = target.file.name.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-100);
         asset = { data, hash, file: target.file, name: "cfs-" + hash.slice(0, 24) + "-" + safeName };
         binaries.set(assetPath, asset);
+        binaryBytes += data.byteLength;
       }
       assets.set(assetPath, asset);
     }

@@ -126,10 +126,10 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
       });
       await page.exposeFunction("__cfsCaptureUI", async label => {
-        if (!/^(?:(?:unified|dashboard|preferences|missing|conflict|merge|merge-upload)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
+        if (!/^(?:(?:unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
         // Obsidian may host a modal in a separate window. Capture the visible owner.
         const selector = label === "spacing-source" ? ".markdown-source-view" : label === "spacing-preview" ? ".markdown-preview-view" :
-          label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
+          label.startsWith("conversion-") ? ".cfs-publication-preview" : label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
         let owner;
         for (const candidate of await browser.pages()) {
           if (await candidate.evaluate(selector => [...document.querySelectorAll(selector)]
@@ -147,6 +147,8 @@ const root = resolve(__dirname, "..");
     }
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
+      previewScenario: readFileSync(join(__dirname, "preview-scenario.cjs"), "utf8"),
+      rendererScenario: readFileSync(join(__dirname, "preview-renderer-scenario.cjs"), "utf8"),
       markdownScenario: readFileSync(join(__dirname, "markdown-scenario.cjs"), "utf8"),
       diffScenario: readFileSync(join(__dirname, "diff-scenario.cjs"), "utf8"),
       mergeScenario: readFileSync(join(__dirname, "merge-scenario.cjs"), "utf8"),

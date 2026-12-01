@@ -205,6 +205,10 @@ class SyncChangesModal extends WorkingFolderModal {
     for (const row of rows) {
       const item = this.rowsEl.createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
       const setting = new Setting(item).setName(row.title).setDesc(row.path);
+      if (row.group === "Outgoing" && ["New", "Changed"].includes(row.outgoing?.status)) {
+        setting.addButton(button => button.setButtonText(t("Preview conversion")).setDisabled(this.busy)
+          .onClick(() => openPublicationPreview(this, this.review.publication, row.path)));
+      }
       setting.addToggle(toggle => {
         toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
         toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
