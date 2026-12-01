@@ -136,6 +136,14 @@ module.exports = async function nativeScenario({ expectedVault, source, markdown
     check(app.secretStorage.getSecret(secretId) === secretValue, "Connection management changed the stored secret");
     results.push({ language, connectionsAndTemplates: true, setupWizard: true, redactedDiagnostics: true, ui: true, textOnlySnapshots: true, folderPickerAndCreation: true, selectedApplication: true, backupRestoration: true, binaryImport: true });
   }
+  // Inspect the imported text in real editor and reading views, using synthetic content only.
+  const spacingText = await lib.fromStorage('<p><strong>관련 문서</strong></p><ul><li>문서 A — 시작 안내</li><li>문서 B — 상세 흐름</li><li>문서 C — 모듈 목록</li></ul><p>다음 문단</p>', 'https://example.test/page');
+  const spacingFile = await app.vault.create('Spacing preview.md', spacingText);
+  const spacingLeaf = app.workspace.getLeaf(false);
+  await spacingLeaf.setViewState({ type: 'markdown', state: { file: spacingFile.path, mode: 'source', source: false }, active: true });
+  await window.__cfsCaptureUI?.('spacing-source');
+  await spacingLeaf.setViewState({ type: 'markdown', state: { file: spacingFile.path, mode: 'preview' }, active: true });
+  await window.__cfsCaptureUI?.('spacing-preview');
   const profile = Object.values(plugin.data.profiles).find(value => value.pages["file:Docs/One.md"]);
   await app.vault.rename(sourceFile, "Docs/Renamed.md");
   await plugin.applyRenames();

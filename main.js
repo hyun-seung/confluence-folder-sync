@@ -4586,7 +4586,7 @@ function storageCode(text, language) {
 }
 
 const MARKDOWN_FORMAT_REVISION = 3;
-const IMPORT_FORMAT_REVISION = 2;
+const IMPORT_FORMAT_REVISION = 3;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
 function textMarkup(value) { return xml(value); }
 const markdownParser = new CfsMarkdown.MarkdownIt({ html: false, xhtmlOut: true, breaks: true, linkify: false, typographer: false });
@@ -4807,7 +4807,23 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
         (!image.firstElementChild.hasAttributeNS(ri, "version-at-save") || image.firstElementChild.getAttributeNS(ri, "version-at-save") === "1") &&
         record?.version === 1 && record.comment === binding[2] && await digest(source.text) === binding[1]) hiddenImages.add(image);
   }
-  const contents = node => Array.from(node.childNodes).map(render).join("");
+  const contents = node => {
+    let text = "";
+    for (const child of node.childNodes) {
+      const fragment = render(child);
+      // Merge only a new block's leading separator with the previous block's
+      // trailing separator/XML whitespace. Literal code is rendered from its
+      // original textContent and is never normalized internally.
+      if (fragment.startsWith("\n\n")) {
+        let end = text.length;
+        while (end > 0 && [9, 10, 13, 32].includes(text.charCodeAt(end - 1))) end--;
+        const newline = text.indexOf("\n", end);
+        if (newline !== -1) text = text.slice(0, newline);
+      }
+      text += fragment;
+    }
+    return text;
+  };
   const block = text => "\n\n" + text.trim() + "\n\n";
   const headingAnchors = new Map();
   const headingCounts = new Map();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.2
+
+- Merge duplicate paragraph/list/heading separators during import while preserving literal code, Mermaid and explicit intra-paragraph line breaks.
+- Offer reviewed formatting refreshes for unchanged older working imports, with a local backup and no Confluence write.
+- 가져온 문서의 문단 사이에 빈 줄이 과도하게 늘어나는 문제를 수정했습니다. 기존 작업 문서는 양식 개선으로 검토·백업 후 적용할 수 있습니다.
+
 ## 0.14.1
 
 - Restore missing linked notes and deleted sync folders through the existing incoming review and explicit import confirmation. Preserve page IDs and per-note preferences.

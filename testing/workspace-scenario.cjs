@@ -206,6 +206,44 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   check(backupProofRejected && await app.vault.read(diagramNote) === beforeBackupText, 'Image proof changed during backup but the local file was replaced');
   imageFile.comment = pngHash;
 
+  // Version-2 imports had duplicated block separators. Repair only reviewed,
+  // unchanged working copies and keep a complete pre-change local backup.
+  records.set('313', page('313', 'Working spaced content', '100'));
+  records.get('313').body.storage.value = '<p><strong>관련 문서</strong></p><ul><li>문서 A</li><li>문서 B</li></ul><p>다음 문단</p>';
+  await lib.applyWorkingFolder(app, client, profile, save, await lib.reviewWorkingFolder(app, client, profile), ['313'], () => {});
+  const spacedFile = app.vault.getFileByPath(source + '/Working spaced content.md');
+  const normalizedSpacing = await app.vault.read(spacedFile);
+  const oldSpacing = normalizedSpacing.replace('**관련 문서**\n\n-', '**관련 문서**\n\n\n\n-');
+  check(oldSpacing !== normalizedSpacing, 'Spacing regression fixture has no block boundary');
+  await app.vault.process(spacedFile, () => oldSpacing);
+  const spacedEntry = profile.pages['file:' + spacedFile.path];
+  spacedEntry.importFormatRevision = 2;
+  spacedEntry.sourceHash = await lib.digest(oldSpacing);
+  spacedEntry.migratedInputHash = (await lib.preparedNotes(app, config, undefined, new Set([spacedFile.path]), profile)).notes[0].inputHash;
+  spacedEntry.workingCopy = false;
+  check((await lib.reviewWorkingFolder(app, client, profile)).rows.find(row => row.id === '313')?.status === 'Unchanged', 'Spacing refresh touched a published original');
+  spacedEntry.workingCopy = true;
+  let spacingBackup;
+  const previousBackupHandler = uiPlugin.recordBackup;
+  uiPlugin.recordBackup = async receipt => { check(!spacingBackup, 'Spacing refresh made duplicate backups'); spacingBackup = receipt; };
+  const spacingPanel = new lib.SyncChangesModal(uiPlugin); spacingPanel.open(); await spacingPanel.load();
+  const spacingRow = spacingPanel.review?.rows.find(row => row.id === '313');
+  check(spacingRow?.group === 'Incoming' && spacingRow.incoming.status === 'Formatting update', 'Old imported spacing was not offered for reviewed repair');
+  const writesBeforeSpacing = writes;
+  spacingPanel.selected.add(spacingRow.key); await spacingPanel.applyDirection('Incoming'); spacingPanel.close();
+  check(spacingBackup && await app.vault.read(app.vault.getFileByPath(spacingBackup.backup)) === oldSpacing, 'Spacing repair backup did not preserve the old note');
+  const repairedSpacing = await app.vault.read(spacedFile);
+  check(repairedSpacing.includes('**관련 문서**\n\n- 문서 A') && !repairedSpacing.includes('**관련 문서**\n\n\n'), 'Spacing repair retained excessive blank lines');
+  check(writes === writesBeforeSpacing && (await lib.prepareSyncChanges(app, client, profile)).rows.find(row => row.id === '313')?.group === 'Unchanged', 'Spacing repair wrote Confluence or remained eligible for repair');
+  spacedEntry.importFormatRevision = 2;
+  await app.vault.process(spacedFile, text => text + '\nKeep this spacing edit\n');
+  const editedSpacing = await lib.reviewWorkingFolder(app, client, profile);
+  check(editedSpacing.rows.find(row => row.id === '313')?.status === 'Local changes', 'Spacing refresh ignored a local edit');
+  let spacingEditRejected = false;
+  try { await lib.applyWorkingFolder(app, client, profile, save, editedSpacing, ['313'], () => {}); } catch { spacingEditRejected = true; }
+  check(spacingEditRejected && (await app.vault.read(spacedFile)).includes('Keep this spacing edit'), 'Spacing refresh replaced a locally edited note');
+  uiPlugin.recordBackup = previousBackupHandler;
+
   // Older imported formatting can be refreshed explicitly, with a backup and no remote write.
   records.set('312', page('312', 'Working old formatting', '100'));
   records.get('312').body.storage.value = '<p>Remote &middot; body</p>';

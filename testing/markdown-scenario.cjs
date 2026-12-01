@@ -2,6 +2,36 @@
 module.exports = async function markdownScenario(lib) {
   const check = (condition, label) => { if (!condition) throw new Error(label); };
   const refs = [];
+  const spacingBody = '<p><strong>관련 문서</strong></p><ul><li>문서 A</li><li>문서 B</li><li>문서 C</li></ul><p>다음 문단</p>';
+  const expectedSpacing = '**관련 문서**\n\n- 문서 A\n- 문서 B\n- 문서 C\n\n다음 문단\n';
+  for (const body of [spacingBody, spacingBody.replace(/></g, '>\n  <'), '<div>' + spacingBody + '</div>']) {
+    check(await lib.fromStorage(body, 'https://example.test/page') === expectedSpacing, 'Adjacent paragraph/list separators gained duplicate blank lines');
+  }
+  check(await lib.fromStorage('<h2>Heading</h2>\n<p>First</p><p></p><p>Second</p><hr /><p>End</p>', 'https://example.test/page') ===
+    '## Heading\n\nFirst\n\nSecond\n\n---\n\nEnd\n', 'Headings/empty paragraphs/rules gained extra gaps');
+  check(await lib.fromStorage('<p>First<br /><br /><br />Fourth</p><p>Next</p>', 'https://example.test/page') ===
+    'First\n\n\nFourth\n\nNext\n', 'Explicit line breaks inside a paragraph were collapsed');
+  const literal = '  first\n\n\n\n\tlast\n  \n';
+  const codeBodies = [
+    '<pre>' + literal + '</pre>',
+    '<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">text</ac:parameter><ac:plain-text-body><![CDATA[' + literal + ']]></ac:plain-text-body></ac:structured-macro>',
+    '<ac:structured-macro ac:name="noformat"><ac:plain-text-body><![CDATA[' + literal + ']]></ac:plain-text-body></ac:structured-macro>',
+  ];
+  for (const body of codeBodies) {
+    const converted = await lib.fromStorage('<p>Before</p>' + body + '<p>After</p>', 'https://example.test/page');
+    const fence = lib.markdownLines(converted).find(token => token.type === 'fence');
+    check(fence?.content === literal + '\n', 'Block joining changed literal code whitespace');
+    check(converted.startsWith('Before\n\n```') && converted.endsWith('```\n\nAfter\n'), 'Code block separators were duplicated');
+  }
+  const longLiteral = 'Start\n' + '\n'.repeat(200_000) + 'End\n';
+  const longConverted = await lib.fromStorage('<pre>' + longLiteral + '</pre><p>After long code</p>', 'https://example.test/page');
+  check(lib.markdownLines(longConverted).find(token => token.type === 'fence')?.content === longLiteral + '\n', 'Long literal code was changed by block joining');
+  const mermaidWhitespace = 'flowchart LR\n\n\n A-->B\n\n %% comment stays\n';
+  const mermaidBody = '<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">mermaid</ac:parameter><ac:plain-text-body><![CDATA[' + mermaidWhitespace + ']]></ac:plain-text-body></ac:structured-macro>';
+  const mermaidImport = await lib.fromStorage('<p>Diagram</p>' + mermaidBody + '<p>After</p>', 'https://example.test/page');
+  check(lib.markdownLines(mermaidImport).find(token => token.type === 'fence')?.content === mermaidWhitespace + '\n', 'Mermaid internal blank lines were collapsed');
+  const inlineLiteral = await lib.fromStorage('<p><code>A\n\n\nB</code></p><p>Next</p>', 'https://example.test/page');
+  check(inlineLiteral === '`A\n\n\nB`\n\nNext\n', 'Inline code whitespace was normalized');
   const source = ["---", "private_fixture: keep_frontmatter_local", "---", "# Header **One**", "",
     "[Jump](#Header%20One)", "", "| Left | Right |", "| :--- | ---: |", "| a\\|b | [[Other|Alias]] |", "",
     "3. **First**", "   - Nested", "     - Deeper", "4. Second", "", "- [ ] Todo", "- [x] Done", "",
@@ -133,5 +163,5 @@ module.exports = async function markdownScenario(lib) {
   try { await timedOut; } catch { timeoutSafely = true; }
   check(timeoutSafely && timeoutRenderer.jobs.size === 0 && !document.querySelector('iframe[sandbox]'), "Renderer timeout leaked resources");
   renderer.dispose(); another.dispose(); timeoutRenderer.dispose();
-  return { fidelity: true, offlinePng: true, deterministic: true, sandboxNativeCapabilities: 'blocked', imageAndSource: true };
+  return { fidelity: true, blockSpacing: true, literalWhitespace: true, offlinePng: true, deterministic: true, sandboxNativeCapabilities: 'blocked', imageAndSource: true };
 };
