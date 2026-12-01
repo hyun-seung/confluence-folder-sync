@@ -189,13 +189,20 @@ async function publishReviewedSelection(app, client, profile, save, review, path
 }
 
 class PublicationModal extends ConnectionScopedModal {
-  constructor(plugin, review) {
+  constructor(plugin, review, options = {}) {
     super(plugin);
     this.plugin = plugin;
     this.review = review;
-    this.noteSelection = new Set();
+    this.scopePath = options.scopePath ?? null;
+    this.scopeId = options.scopeId ?? null;
+    this.noteSelection = new Set((options.selectedPaths ?? []).filter(path =>
+      this.scopedRows().some(row => row.path === path && this.eligible(row))));
     this.t = (message, values) => plugin.t(message, values);
   }
+
+  scopedRows() { return this.scopePath ? this.review.rows.filter(row => row.path === this.scopePath && (!this.scopeId || String(row.id) === this.scopeId)) : this.review.rows; }
+  eligible(row) { return ["New", "Changed"].includes(row.status) && (!this.scopePath || !row.dependencies.length); }
+  canPublish() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
 
   onOpen() {
     this.opened = true;
@@ -215,22 +222,30 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.createEl("h2", { text: t("Review publication") });
     contentEl.createEl("p", { text: review.source + " → " + review.destination });
     const counts = ["New", "Changed", "Unchanged", "Conflict"].map(status =>
-      t(status) + " " + review.rows.filter(row => row.status === status).length);
+      t(status) + " " + this.scopedRows().filter(row => row.status === status).length);
     contentEl.createEl("p", { text: counts.join(" · "), attr: { role: "status", "aria-live": "polite" } });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
-    if (!this.plugin.data.settings.allowPublish) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
+    if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
+    if (this.scopePath) {
+      contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Reviewing only the document you saved.") });
+      if (!this.scopedRows().length) contentEl.createEl("p", { text: t("The saved note link changed. Check changes again.") });
+      if (this.scopedRows().some(row => row.dependencies.length)) contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Linked documents also need publication. Review all documents to select them together.") });
+    }
     const controls = new Setting(contentEl);
-    controls.addButton(button => button.setButtonText(t("Select eligible notes")).setDisabled(this.busy)
+    if (!this.scopePath) controls.addButton(button => button.setButtonText(t("Select eligible notes")).setDisabled(this.busy)
       .onClick(() => {
-        this.noteSelection = new Set(review.rows.filter(row => ["New", "Changed"].includes(row.status)).map(row => row.path));
+        this.noteSelection = new Set(this.scopedRows().filter(row => this.eligible(row)).map(row => row.path));
         this.render();
       }));
-    controls.addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
+    if (!this.scopePath) controls.addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
       .onClick(() => { this.noteSelection.clear(); this.render(); }));
     controls.addButton(button => button.setButtonText(t("Refresh review")).setDisabled(this.busy).onClick(() => this.refresh()));
+    if (this.scopePath && (!this.scopedRows().length || this.scopedRows().some(row => row.dependencies.length))) {
+      controls.addButton(button => button.setButtonText(t("Review all documents")).setDisabled(this.busy).onClick(() => this.openAll()));
+    }
     if (this.busy) controls.addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
-    new Setting(contentEl).setName(t("Filter notes")).addText(input => input.setValue(this.filter ?? "")
+    if (!this.scopePath) new Setting(contentEl).setName(t("Filter notes")).addText(input => input.setValue(this.filter ?? "")
       .setPlaceholder(t("Title or folder")).setDisabled(this.busy).onChange(value => {
         this.filter = value;
         this.renderRows();
@@ -241,7 +256,7 @@ class PublicationModal extends ConnectionScopedModal {
       .addButton(button => {
         this.publishButton = button;
         button.setButtonText(t("Publish selected")).setCta()
-          .setDisabled(this.busy || !this.noteSelection.size || !this.plugin.data.settings.allowPublish)
+          .setDisabled(this.busy || !this.noteSelection.size || !this.canPublish())
           .onClick(() => this.publish());
       });
   }
@@ -250,17 +265,31 @@ class PublicationModal extends ConnectionScopedModal {
     const { rowsEl, t } = this;
     rowsEl.empty();
     const query = normalized(this.filter ?? "").trim().toLowerCase();
-    for (const row of this.review.rows.filter(item => normalized(item.path).toLowerCase().includes(query))) {
+    for (const row of this.scopedRows().filter(item => normalized(item.path).toLowerCase().includes(query))) {
       const description = row.reason ?? (row.renamedFrom ? t("Linked page moved from {path}", { path: row.renamedFrom }) : row.dependencies.length ?
         t("Also required: {paths}", { paths: row.dependencies.join(", ") }) : row.id ? "Confluence " + row.id + " · v" + row.version : "");
       new Setting(rowsEl).setName(t(row.status) + " · " + row.path).setDesc(description)
         .addToggle(toggle => toggle.setValue(this.noteSelection.has(row.path))
-          .setDisabled(this.busy || !["New", "Changed"].includes(row.status)).onChange(enabled => {
+          .setDisabled(this.busy || !this.eligible(row)).onChange(enabled => {
             if (enabled) this.noteSelection.add(row.path);
             else this.noteSelection.delete(row.path);
             this.render();
           }));
     }
+  }
+
+  async openAll() {
+    if (this.busy || !this.opened) return;
+    this.busy = true; this.render();
+    try {
+      this.checkConnection();
+      const review = await this.plugin.preparePublication();
+      this.checkConnection();
+      if (!this.opened) return;
+      const panel = new PublicationModal(this.plugin, review);
+      this.close(); panel.open();
+    } catch (error) { this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
   }
 
   async refresh() {
@@ -287,6 +316,10 @@ class PublicationModal extends ConnectionScopedModal {
     this.render();
     try {
       this.checkConnection();
+      if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
+      if (this.scopePath && paths.some(path => !this.scopedRows().some(row => row.path === path && this.eligible(row)))) {
+        throw new Error("Select at least one eligible note.");
+      }
       if (!await this.plugin.confirm(this.t("Publish selected"),
         this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }),
         this.t("Publish")) || !this.opened) return;
@@ -300,7 +333,7 @@ class PublicationModal extends ConnectionScopedModal {
               error.name = "AbortError";
               throw error;
             }
-            if (!this.plugin.data.settings.allowPublish) throw new Error("Enable publishing in the plugin settings first.");
+            if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
             if (publicationTarget(validatedConfig(this.plugin.data.settings)) !== this.review.target) {
               throw new Error("The publication destination changed. Refresh the review.");
             }

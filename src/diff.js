@@ -33,7 +33,11 @@ function textDiffOperations(left, right) {
 }
 
 function textDiffWordParts(left, right, budget) {
-  const whole = () => ({ left: [{ text: left, changed: true }], right: [{ text: right, changed: true }], limited: true });
+  const whole = () => {
+    if (budget.parts < 2) return { left: null, right: null, limited: true };
+    budget.parts -= 2;
+    return { left: [{ text: left, changed: true }], right: [{ text: right, changed: true }], limited: true };
+  };
   if (left.length > TEXT_DIFF_LIMITS.wordCharacters || right.length > TEXT_DIFF_LIMITS.wordCharacters) return whole();
   // Word segmentation preserves emoji sequences and combining characters. The
   // fallback still iterates Unicode code points rather than splitting surrogates.
@@ -60,8 +64,14 @@ function textDiffWordParts(left, right, budget) {
   return { ...parts, limited: false };
 }
 
-function textDiffModel(left, right) {
+function textDiffModel(left, right, wordBudget) {
   if (typeof left !== "string" || typeof right !== "string") throw new TypeError("Text comparison requires two strings.");
+  const budget = wordBudget ?? { cells: TEXT_DIFF_LIMITS.totalWordCells, parts: TEXT_DIFF_LIMITS.wordParts };
+  if (!budget || !Number.isInteger(budget.cells) || budget.cells < 0 || !Number.isInteger(budget.parts) || budget.parts < 0) {
+    throw new TypeError("Word comparison budget is invalid.");
+  }
+  budget.cells = Math.min(budget.cells, TEXT_DIFF_LIMITS.totalWordCells);
+  budget.parts = Math.min(budget.parts, TEXT_DIFF_LIMITS.wordParts);
   const limited = reason => ({ limited: true, reason, leftPreview: textDiffPreview(left), rightPreview: textDiffPreview(right), blocks: [] });
   if (left.length > TEXT_DIFF_LIMITS.characters || right.length > TEXT_DIFF_LIMITS.characters) return limited("characters");
   const a = left.split(/\r\n|\n|\r/), b = right.split(/\r\n|\n|\r/);
@@ -88,7 +98,6 @@ function textDiffModel(left, right) {
     changedRows += Math.max(block.left.length, block.right.length);
   }
   if (changedRows > TEXT_DIFF_LIMITS.changedRows) return limited("changes");
-  const budget = { cells: TEXT_DIFF_LIMITS.totalWordCells, parts: TEXT_DIFF_LIMITS.wordParts };
   let wordLimited = false;
   for (const block of blocks) if (block.type === "change") {
     for (let index = 0; index < Math.max(block.left.length, block.right.length); index++) {
@@ -102,19 +111,23 @@ function textDiffModel(left, right) {
   return { limited: false, blocks, changes, wordLimited, lineEndingsOnly: !changes && left !== right };
 }
 
-function renderTextDiff(parent, left, right, t) {
-  const model = textDiffModel(left, right);
-  const root = parent.createDiv({ cls: "cfs-text-diff" });
-  const toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
-  const previous = toolbar.createEl("button", { text: t("Previous difference"), attr: { type: "button" } });
-  const position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
-  const next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
-  const headers = root.createDiv({ cls: "cfs-diff-columns" });
-  for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+function renderTextDiff(parent, left, right, t, options = {}) {
+  const compact = Boolean(options.compact);
+  const model = textDiffModel(left, right, options.wordBudget);
+  const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
+  let previous, position, next;
+  if (!compact) {
+    const toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
+    previous = toolbar.createEl("button", { text: t("Previous difference"), attr: { type: "button" } });
+    position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
+    next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
+    const headers = root.createDiv({ cls: "cfs-diff-columns" });
+    for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+  }
   const regions = root.createDiv({ cls: "cfs-diff-regions" });
   if (model.limited) {
     root.addClass("cfs-diff-limited");
-    position.textContent = t("Detailed comparison unavailable"); previous.disabled = true; next.disabled = true;
+    if (!compact) { position.textContent = t("Detailed comparison unavailable"); previous.disabled = true; next.disabled = true; }
     regions.createEl("p", { cls: "cfs-field-hint", text: t("Detailed highlighting is limited. Compare complete versions in the conflict editor or original documents.") });
     const columns = regions.createDiv({ cls: "cfs-diff-columns cfs-diff-fallback" });
     for (const [label, text] of [["PC note", model.leftPreview], ["Confluence", model.rightPreview]]) {
@@ -122,7 +135,7 @@ function renderTextDiff(parent, left, right, t) {
     }
     return { element: root, model };
   }
-  if (!model.changes) regions.createEl("p", { cls: "cfs-field-hint", text: t(model.lineEndingsOnly ?
+  if (!compact && !model.changes) regions.createEl("p", { cls: "cfs-field-hint", text: t(model.lineEndingsOnly ?
     "Line endings differ; the selected text is kept exactly." : "No text differences.") });
   if (model.wordLimited) regions.createEl("p", { cls: "cfs-field-hint", text: t("Word highlights are simplified for long lines.") });
   const changed = [];
@@ -147,39 +160,50 @@ function renderTextDiff(parent, left, right, t) {
   let openedContext = null;
   for (const block of model.blocks) {
     if (block.type === "change") {
-      const region = regions.createDiv({ cls: "cfs-diff-region", attr: { tabindex: "-1", role: "group",
+      const region = regions.createDiv({ cls: "cfs-diff-region", attr: compact ? {} : { tabindex: "-1", role: "group",
         "aria-label": t("Difference {index} of {count}", { index: block.index + 1, count: model.changes }) } });
       changed.push(region);
       for (let index = 0; index < Math.max(block.left.length, block.right.length); index++) lineRow(region, block.left[index], block.right[index], true);
       continue;
     }
     const element = regions.createDiv({ cls: "cfs-diff-context" });
+    const button = element.createEl("button", { attr: { type: "button" } });
+    const contents = element.createDiv({ cls: "cfs-diff-context-content" });
     const context = { element, block, page: 0 };
+    const total = block.left.length;
+    let controls, counter, back, forward;
+    if (total > TEXT_DIFF_LIMITS.contextPage) {
+      controls = element.createDiv({ cls: "cfs-diff-context-pages" });
+      counter = controls.createEl("span");
+      back = controls.createEl("button", { text: t("Previous unchanged lines"), attr: { type: "button" } });
+      forward = controls.createEl("button", { text: t("Next unchanged lines"), attr: { type: "button" } });
+    }
     const paint = focus => {
-      element.empty();
-      const open = openedContext === context, total = block.left.length;
-      const button = element.createEl("button", { text: t(open ? "Hide unchanged lines" : "Show {count} unchanged lines", { count: total }),
-        attr: { type: "button", "aria-expanded": String(open) } });
-      button.addEventListener("click", () => {
-        const prior = openedContext;
-        openedContext = open ? null : context; context.page = 0;
-        if (prior && prior !== context) prior.paint(false);
-        paint(true);
-      });
+      contents.empty();
+      const open = openedContext === context;
+      button.textContent = t(open ? "Hide unchanged lines" : "Show {count} unchanged lines", { count: total });
+      button.setAttribute("aria-expanded", String(open));
+      if (controls) controls.hidden = !open;
       if (open) {
         const start = context.page * TEXT_DIFF_LIMITS.contextPage, end = Math.min(total, start + TEXT_DIFF_LIMITS.contextPage);
-        for (let index = start; index < end; index++) lineRow(element, block.left[index], block.right[index], false);
-        if (total > TEXT_DIFF_LIMITS.contextPage) {
-          const controls = element.createDiv({ cls: "cfs-diff-context-pages" });
-          controls.createEl("span", { text: t("Unchanged lines {start}–{end} of {count}", { start: start + 1, end, count: total }) });
-          for (const [label, step, disabled] of [["Previous unchanged lines", -1, !start], ["Next unchanged lines", 1, end === total]]) {
-            const control = controls.createEl("button", { text: t(label), attr: { type: "button" } }); control.disabled = disabled;
-            control.addEventListener("click", () => { context.page += step; paint(true); });
-          }
+        for (let index = start; index < end; index++) lineRow(contents, block.left[index], block.right[index], false);
+        if (controls) {
+          counter.textContent = t("Unchanged lines {start}–{end} of {count}", { start: start + 1, end, count: total });
+          back.disabled = !start; forward.disabled = end === total;
         }
       }
-      if (focus) button.focus({ preventScroll: true });
+      if (focus && !compact) button.focus({ preventScroll: true });
     };
+    button.addEventListener("click", () => {
+      const prior = openedContext;
+      openedContext = openedContext === context ? null : context; context.page = 0;
+      if (prior && prior !== context) prior.paint(false);
+      paint(true);
+    });
+    back?.addEventListener("click", () => { if (context.page > 0) { context.page--; paint(true); } });
+    forward?.addEventListener("click", () => {
+      if ((context.page + 1) * TEXT_DIFF_LIMITS.contextPage < total) { context.page++; paint(true); }
+    });
     context.paint = paint; paint(false);
   }
   let active = 0;
@@ -190,7 +214,9 @@ function renderTextDiff(parent, left, right, t) {
     previous.disabled = !changed.length || active === 0; next.disabled = !changed.length || active === changed.length - 1;
     if (focus && changed[active]) { changed[active].focus({ preventScroll: true }); changed[active].scrollIntoView?.({ block: "nearest" }); }
   };
-  previous.addEventListener("click", () => navigate(-1, true)); next.addEventListener("click", () => navigate(1, true));
-  navigate(0, false);
+  if (!compact) {
+    previous.addEventListener("click", () => navigate(-1, true)); next.addEventListener("click", () => navigate(1, true));
+    navigate(0, false);
+  }
   return { element: root, model };
 }

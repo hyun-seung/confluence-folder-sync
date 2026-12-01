@@ -24,6 +24,7 @@ const puppeteer = require("puppeteer-core");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
     const missingScenario = readFileSync(join(__dirname, "missing-local-scenario.cjs"), "utf8");
     const preferenceScenario = readFileSync(join(__dirname, "mermaid-preferences-scenario.cjs"), "utf8");
+    const mergeScenario = readFileSync(join(__dirname, "merge-scenario.cjs"), "utf8");
     const diffScenario = readFileSync(join(__dirname, "diff-scenario.cjs"), "utf8");
     const changesScenario = readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8");
     const workspaceScenario = readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8");
@@ -33,7 +34,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -124,7 +125,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -141,6 +142,7 @@ const puppeteer = require("puppeteer-core");
         ["Incoming/Imported pages/One -- 201/v2.md", "previous import"]]);
       const folders = new Set(["Docs", "Incoming", "Incoming/Imported pages", "Incoming/Imported pages/One -- 201"]);
       const original = files.get("Docs/One.md");
+      const fileObjects = new Map();
       const vault = {
         getAllLoadedFiles: () => [...folders].map(path => ({ path, children: [] })),
         getRoot: () => ({ path: "", children: [...folders].filter(path => !path.includes("/")).map(path => vault.getFolderByPath(path)) }),
@@ -156,7 +158,11 @@ const puppeteer = require("puppeteer-core");
           for (const path of [...files.keys()]) if (path === file.path || path.startsWith(file.path + "/")) files.delete(path);
           for (const path of [...folders]) if (path === file.path || path.startsWith(file.path + "/")) folders.delete(path);
         },
-        getFileByPath: path => files.has(path) ? { path, extension: path.split(".").at(-1) } : null,
+        getFileByPath: path => {
+          if (!files.has(path)) { fileObjects.delete(path); return null; }
+          if (!fileObjects.has(path)) fileObjects.set(path, { path, extension: path.split(".").at(-1) });
+          return fileObjects.get(path);
+        },
         read: async file => files.get(file.path),
         readBinary: async file => files.get(file.path),
         createBinary: async (path, data) => {
@@ -285,6 +291,15 @@ const puppeteer = require("puppeteer-core");
         onPreview: element => { window.__cfsWorkingPreview = element.outerHTML; },
         onLoaded: element => { window.__cfsIncomingPreview = element.outerHTML; },
       });
+      const mergeModule = { exports: {} };
+      new Function("module", mergeScenario)(mergeModule);
+      const snapshotEditor = element => {
+        const copy = element.cloneNode(true);
+        for (const [index, editor] of [...element.querySelectorAll('textarea')].entries()) copy.querySelectorAll('textarea')[index].textContent = editor.value;
+        return copy.outerHTML;
+      };
+      await mergeModule.exports(lib, plugin, { onMerge: element => { window.__cfsMergePreview = snapshotEditor(element); },
+        onUpload: element => { window.__cfsMergeUploadPreview = snapshotEditor(element); } });
       const diffModule = { exports: {} };
       new Function("module", diffScenario)(diffModule);
       await diffModule.exports(lib, plugin, { createHost: () => make("div", document.body) });
@@ -655,13 +670,13 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario });
+    }, { source: bundle, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsMermaidPreferencePreview", "mermaid-preference"], ["__cfsMissingPreview", "missing"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
+      for (const [key, label] of [["__cfsMergePreview", "merge"], ["__cfsMergeUploadPreview", "merge-upload"], ["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsMermaidPreferencePreview", "mermaid-preference"], ["__cfsMissingPreview", "missing"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

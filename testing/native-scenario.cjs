@@ -1,9 +1,9 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
-  const lib = new Function("require", "module", source + "\nreturn { ConflictModal, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+  const lib = new Function("require", "module", source + "\nreturn { markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, ConflictModal, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, setupTemplate, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name !== "obsidian") throw new Error("Unexpected dependency"); return api; }, { exports: {} });
   let plugin = app.plugins.plugins["confluence-folder-sync"];
   check(plugin instanceof api.Plugin, "Production plugin did not load as a real Obsidian Plugin");
@@ -111,6 +111,10 @@ module.exports = async function nativeScenario({ expectedVault, source, diffScen
     const textFixture = { exports: {} };
     new Function("module", textOnlyScenario)(textFixture);
     await textFixture.exports(lib, plugin, client, profile);
+    const mergeFixture = { exports: {} };
+    new Function("module", mergeScenario)(mergeFixture);
+    await mergeFixture.exports(lib, plugin, { onMerge: async () => { await window.__cfsCaptureUI?.("merge-" + language); },
+      onUpload: async () => { await window.__cfsCaptureUI?.("merge-upload-" + language); } });
     const diffFixture = { exports: {} };
     new Function("module", diffScenario)(diffFixture);
     await diffFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("conflict-" + language); } });

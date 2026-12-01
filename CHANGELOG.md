@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+- Choose PC or Confluence content per Markdown section, preserving complete paragraphs, tables, lists, frontmatter and fenced code/Mermaid with exact raw whitespace and line endings. Large/unsupported comparisons keep the full-text editor.
+- Protect manually edited drafts by disabling section choices until a whole version is chosen again. Keep compact differences, folded context and muted theme colors in the existing comparison screen.
+- Add **Save and review upload**: use the existing guarded backup/local save, then freshly review the same mapped document with no unrelated selections. Publication remains separately confirmed. Failed handoff retries never repeat the local save; post-save edits, changed connections and read-only permissions are rechecked.
+- 구간별로 양쪽 내용을 합치고 **저장 후 올리기 검토**로 이어갈 수 있습니다. 직접 편집한 초안과 최신 문서·연결을 보호하며, 저장한 문서 하나만 선택해 검토합니다. 자동 병합이나 원격 삭제는 추가하지 않았습니다.
+
 ## 0.15.0
 
 - Separate reviewed documents into counted **To import**, **To upload** and **Needs attention** tabs. Keep search, hidden-selection counts and import/upload actions visible while the document list scrolls.

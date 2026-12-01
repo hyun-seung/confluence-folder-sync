@@ -155,6 +155,15 @@
 .cfs-diff-context { display: block; width: 100%; min-height: 30px; margin: 4px 0; color: var(--text-muted); font-size: var(--font-ui-small); }
 .cfs-diff-context > button { width: 100%; height: auto; min-height: 30px; white-space: normal; }
 .cfs-diff-context-pages { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; }
+.cfs-merge-region { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); margin: 8px 0; padding: 6px; }
+.cfs-merge-active { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.cfs-merge-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.cfs-merge-choices > span { margin-inline-end: auto; color: var(--text-muted); font-size: var(--font-ui-small); }
+.cfs-merge-choices > button { height: auto; min-height: 30px; white-space: normal; }
+.cfs-merge-choices > button[aria-pressed=true] { background: var(--interactive-accent); color: var(--text-on-accent); }
+.cfs-merge-choices > button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.cfs-merge-review > .cfs-field-hint { margin: 4px 0 8px; }
+.cfs-merge-region .cfs-text-diff { margin: 0; }
 @media (max-width: 600px) {
   .cfs-diff-cell { padding: 4px; gap: 4px; }
   .cfs-diff-row { grid-template-columns: 1fr; }

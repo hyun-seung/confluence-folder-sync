@@ -1,0 +1,126 @@
+// Shared real-DOM behavior; all files and remote rows are synthetic.
+module.exports = async function mergeScenario(lib, plugin, options = {}) {
+  const check = (value, message) => { if (!value) throw new Error(message); };
+  const t = (message, values) => plugin.t(message, values);
+  const button = (panel, label) => [...panel.contentEl.querySelectorAll('button')].find(node => node.textContent === t(label));
+  const source = 'MergeUI-' + plugin.language, path = source + '/Comparison.md';
+  await plugin.app.vault.createFolder(source);
+  const left = '# Shared title\r\n\r\nPC paragraph.\r\n\r\n## Diagram\r\n\r\n```mermaid\r\nflowchart LR\r\nA-->B\r\n```\r\n\r\n## Table\r\n\r\n| Item | Value |\r\n| --- | --- |\r\n| A | old |\r\n';
+  const right = left.replace('PC paragraph.', 'Confluence paragraph.').replace('A-->B', 'A-->C').replace('| A | old |', '| A | new |');
+  const file = await plugin.app.vault.create(path, left);
+  const config = { ...plugin.data.settings, source, inbox: 'Merge backups', origin: 'https://example.atlassian.net', folderId: '100',
+    allowPublish: true, connectionMode: 'publisher', autoCheck: false, autoPublish: false };
+  const ui = Object.create(plugin); ui.app = plugin.app;
+  ui.data = { ...plugin.data, settings: config };
+  const context = () => JSON.stringify([ui.data.activeConnectionId ?? 'legacy', ui.connectionEpoch ?? 0]);
+  const review = { path, original: left, local: left, remote: right, base: left, baseVersion: 1, version: 2, id: '951', target: lib.publicationTarget(config) };
+  const publication = status => ({ target: review.target, connectionContext: context(), source, destination: 'example.atlassian.net / 100',
+    rows: [{ path, id: '951', status, dependencies: [], title: 'Comparison', version: 2 },
+      { path: source + '/Other.md', id: '952', status: 'Changed', dependencies: [], title: 'Other', version: 1 }] });
+  let saves = 0, reads = 0, remoteOperations = 0, accept = true, currentPanel;
+  ui.confirm = async () => accept;
+  ui.recordBackup = async () => {};
+  ui.operation = async action => {
+    if (action !== 'Resolve text conflict') { remoteOperations++; throw new Error('Unexpected remote write'); }
+    saves++;
+    const text = currentPanel.text;
+    await plugin.app.vault.process(file, () => text);
+    return { path, backup: 'synthetic-backup', afterHash: await lib.digest(text) };
+  };
+  ui.preparePublication = async () => { reads++; return publication('Changed'); };
+  const open = () => { const panel = new lib.ConflictModal(ui, review); currentPanel = panel; panel.open(); return panel; };
+  const reset = async () => {
+    await plugin.app.vault.process(file, () => left);
+    saves = reads = remoteOperations = 0; accept = true;
+    ui.data.settings.allowPublish = true; ui.data.settings.connectionMode = 'publisher';
+    ui.preparePublication = async () => { reads++; return publication('Changed'); };
+  };
+
+  let panel = open();
+  check(panel.mergeModel.supported && panel.mergeModel.changes === 3, 'Paragraph, Mermaid and table did not become three atomic choices');
+  const cloud = index => panel.contentEl.querySelector('[data-merge-section="' + index + '"] [data-merge-side=remote]');
+  cloud(1).click(); cloud(2).click();
+  const mixed = left.replace('A-->B', 'A-->C').replace('| A | old |', '| A | new |');
+  check(panel.text === mixed && panel.editor.value === mixed.replace(/\r\n/g, '\n') && saves === 0, 'Section selection did not preserve exact raw text or wrote implicitly');
+  check(cloud(1).getAttribute('aria-pressed') === 'true' && cloud(0).getAttribute('aria-pressed') === 'false', 'Section choice state was not exposed');
+  const manual = mixed.replace(/\r\n/g, '\n') + '\nManual 👩‍💻 draft.\n';
+  panel.editor.value = manual; panel.editor.dispatchEvent(new Event('input', { bubbles: true }));
+  check(panel.manualDraft && [...panel.contentEl.querySelectorAll('[data-merge-side]')].every(node => node.disabled), 'Manual draft left destructive section controls enabled');
+  panel.chooseSection(0, 'remote');
+  check(panel.text === manual, 'Programmatic section choice overwrote a manual draft');
+  button(panel, 'Next difference').click();
+  check(panel.text === manual && panel.editor.value === manual, 'Region navigation overwrote the manual draft');
+  button(panel, 'Use local text').click();
+  check(panel.text === left && !panel.manualDraft && !cloud(0).disabled, 'Whole-PC choice did not reset section mode exactly');
+  button(panel, 'Use Confluence text').click();
+  check(panel.text === right && [...panel.contentEl.querySelectorAll('[data-merge-side=remote]')].every(node => node.getAttribute('aria-pressed') === 'true'), 'Whole-Confluence selection did not restore exact remote text');
+  button(panel, 'Use local text').click(); cloud(1).click(); cloud(2).click();
+  await options.onMerge?.(panel.contentEl);
+  accept = false; await panel.apply(true);
+  check(saves === 0 && reads === 0 && panel.opened && panel.text === mixed, 'Declining local save wrote or fetched an upload review');
+  accept = true; await panel.apply(true);
+  check(saves === 1 && reads === 1 && !panel.opened && remoteOperations === 0 && await plugin.app.vault.read(file) === mixed,
+    'Save-and-review did not perform exactly one local save and a separate fresh read');
+  let upload = panel.uploadPanel;
+  check(upload?.opened && upload.scopePath === path && upload.scopedRows().length === 1 &&
+    upload.noteSelection.size === 1 && upload.noteSelection.has(path), 'Fresh upload review broadened the scope or selected unrelated notes');
+  check(!upload.contentEl.textContent.includes('/Other.md') && !button(upload, 'Select eligible notes'), 'Scoped review exposed unrelated bulk controls');
+  await options.onUpload?.(upload.contentEl);
+  accept = false; await upload.publish();
+  check(remoteOperations === 0 && upload.opened, 'Declining upload still invoked a remote operation');
+  await upload.refresh();
+  check(upload.scopePath === path && upload.scopedRows().length === 1 && !upload.noteSelection.size, 'Refresh widened the review or reused old consent');
+  upload.noteSelection.add(source + '/Other.md'); accept = true; await upload.publish();
+  check(remoteOperations === 0 && upload.status, 'Injected unrelated selection escaped the scoped writer guard');
+  upload.close();
+
+  await reset(); panel = open();
+  ui.preparePublication = async () => { reads++; throw new Error('Synthetic read unavailable'); };
+  await panel.apply(true);
+  check(saves === 1 && panel.opened && panel.savedResult && !panel.contentEl.querySelector('textarea') &&
+    panel.status.includes(t('Saved locally. Could not open upload review.')), 'Failed handoff hid a completed save or left stale text editable');
+  ui.preparePublication = async () => { reads++; return publication('Changed'); };
+  await panel.apply(true);
+  check(saves === 1 && reads === 2 && panel.uploadPanel?.opened && remoteOperations === 0, 'Retry saved twice or uploaded implicitly');
+  panel.uploadPanel.close();
+
+  await reset(); panel = open();
+  ui.preparePublication = async () => { reads++; await plugin.app.vault.process(file, () => 'New concurrent edit'); return publication('Changed'); };
+  await panel.apply(true);
+  check(saves === 1 && panel.opened && panel.savedResult && !panel.uploadPanel && await plugin.app.vault.read(file) === 'New concurrent edit',
+    'A file edited after saving was selected for upload or overwritten');
+  await panel.apply(true); check(saves === 1 && reads === 1, 'Stale saved-note retry resaved or reread before checking the local file'); panel.close();
+
+  await reset(); ui.data.settings.connectionMode = 'read-only'; panel = open();
+  check(button(panel, 'Save and review upload').disabled, 'Read-only connection exposed an active upload-review action');
+  await panel.apply(true); check(saves === 0 && reads === 0, 'Programmatic read-only handoff wrote or fetched'); panel.close();
+
+  await reset(); panel = open();
+  ui.preparePublication = async () => { reads++; ui.data.settings.allowPublish = false; return publication('Changed'); };
+  await panel.apply(true);
+  check(saves === 1 && panel.opened && panel.savedResult && !panel.uploadPanel && remoteOperations === 0, 'Revoked permission continued into upload review'); panel.close();
+
+  await reset(); panel = open();
+  let release, reached;
+  const pending = new Promise(resolve => { reached = resolve; });
+  ui.preparePublication = () => { reads++; reached(); return new Promise(resolve => { release = resolve; }); };
+  const applying = panel.apply(true); await pending; panel.close(); release(publication('Changed')); await applying;
+  check(saves === 1 && !panel.uploadPanel && remoteOperations === 0, 'Closing during preparation opened a later upload modal');
+
+  await reset(); panel = open(); ui.preparePublication = async () => { reads++; return publication('Unchanged'); };
+  await panel.apply(true);
+  check(saves === 1 && !panel.opened && !panel.uploadPanel && remoteOperations === 0, 'Unchanged saved note offered an unnecessary upload');
+
+  await reset(); panel = open();
+  ui.preparePublication = async () => { reads++; const value = publication('Conflict'); value.rows[0].reason = 'Synthetic later remote edit'; return value; };
+  await panel.apply(true); upload = panel.uploadPanel;
+  check(upload?.opened && !upload.noteSelection.size && button(upload, 'Publish selected').disabled, 'A fresh remote conflict was automatically selected'); upload.close();
+
+  await reset(); panel = open();
+  ui.preparePublication = async () => { reads++; const value = publication('Changed'); value.rows[0].dependencies = [source + '/Other.md']; return value; };
+  await panel.apply(true); upload = panel.uploadPanel;
+  check(upload?.opened && !upload.noteSelection.size && button(upload, 'Review all documents') && button(upload, 'Publish selected').disabled,
+    'Required linked notes were silently selected or allowed in a one-document upload'); upload.close();
+  return { atomicChoices: true, exactMixedDraft: true, manualDraftProtected: true, freshScopedUpload: true, noImplicitRemoteWrite: true,
+    singleSaveOnRetry: true, postSaveEditsProtected: true, permissionsRechecked: true, closeDuringPreparation: true, dependenciesExplicit: true };
+};

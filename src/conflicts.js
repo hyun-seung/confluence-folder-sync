@@ -87,12 +87,58 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   return { backup, path, afterHash: await digest(text) };
 }
 
+// A successful local save and its later upload review are separate operations.
+// Recheck the saved file and connection on both sides of the fresh remote read.
+async function prepareResolutionPublication(plugin, conflict, saved, expectedContext, check = () => {}) {
+  const guard = () => {
+    check(); assertConnection(plugin, expectedContext);
+    if (!plugin.data.settings.allowPublish || plugin.data.settings.connectionMode === "read-only") {
+      throw new Error("Enable publishing in the plugin settings first.");
+    }
+  };
+  const unchanged = async () => {
+    guard();
+    const file = plugin.app.vault.getFileByPath(conflict.path);
+    const stale = () => { throw new Error("The saved note changed. Check changes again before uploading."); };
+    if (saved.path !== conflict.path || !file || file.path !== conflict.path) stale();
+    const revision = () => JSON.stringify([file.stat?.mtime ?? null, file.stat?.ctime ?? null, file.stat?.size ?? null]);
+    const stamp = revision();
+    const stable = () => {
+      guard();
+      if (plugin.app.vault.getFileByPath(conflict.path) !== file || file.path !== conflict.path || revision() !== stamp) stale();
+    };
+    const text = await plugin.app.vault.read(file); stable();
+    const hash = await digest(text); stable();
+    if (hash !== saved.afterHash || !editorMatches(plugin.app, conflict.path, text)) stale();
+    // Re-read after the asynchronous hash, including adapters whose revision
+    // metadata has not caught up with an external file edit yet.
+    const latest = await plugin.app.vault.read(file); stable();
+    if (latest !== text || !editorMatches(plugin.app, conflict.path, latest)) stale();
+    return () => { stable(); if (!editorMatches(plugin.app, conflict.path, text)) stale(); };
+  };
+  (await unchanged())();
+  const review = await plugin.preparePublication();
+  guard();
+  const checkSaved = await unchanged();
+  checkSaved();
+  if (review.target !== conflict.target || (review.connectionContext ?? null) !== expectedContext) {
+    throw new Error("The publication destination changed. Refresh the review.");
+  }
+  const rows = review.rows.filter(row => row.path === saved.path);
+  if (rows.length !== 1 || String(rows[0].id) !== conflict.id || rows[0].recovery) {
+    throw new Error("The Confluence page or its link changed. Review the latest version again.");
+  }
+  return { review, row: rows[0], checkSaved };
+}
+
 class ConflictModal extends ConnectionScopedModal {
   constructor(plugin, review) {
     super(plugin);
     this.plugin = plugin;
     this.review = review;
     this.text = review.original;
+    this.mergeModel = markdownMergeModel(review.local, review.remote);
+    this.mergeChoices = new Map();
     this.t = (message, values) => plugin.t(message, values);
   }
 
@@ -115,7 +161,21 @@ class ConflictModal extends ConnectionScopedModal {
     contentEl.createEl("h2", { text: t("Compare both versions") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: review.path + " · Confluence v" + review.baseVersion + " → v" + review.version });
     const middle = contentEl.createDiv({ cls: "cfs-conflict-scroll" });
-    renderTextDiff(middle, review.local, review.remote, t);
+    if (this.savedResult) {
+      middle.createEl("p", { text: t("Saved on this PC. Open the upload review when ready.") });
+      if (this.status) middle.createEl("p", { text: this.status, attr: { role: "status" } });
+      const actions = new Setting(contentEl);
+      actions.settingEl.addClass("cfs-conflict-actions");
+      actions.addButton(button => button.setButtonText(t("Open upload review")).setCta()
+        .setDisabled(this.busy || !this.canUpload()).onClick(() => this.apply(true)));
+      return;
+    }
+    this.mergeButtons = [];
+    if (this.mergeModel.supported && this.mergeModel.changes) this.renderMerge(middle);
+    else {
+      renderTextDiff(middle, review.local, review.remote, t);
+      if (!this.mergeModel.supported) middle.createEl("p", { cls: "cfs-field-hint", text: t("Section selection is unavailable for this document. Choose a whole version or edit the draft.") });
+    }
     const baseline = middle.createEl("details", { cls: "cfs-conflict-baseline" });
     baseline.createEl("summary", { text: t("Previous baseline") });
     let baselineLoaded = false;
@@ -129,43 +189,126 @@ class ConflictModal extends ConnectionScopedModal {
         baseline.createEl("p", { cls: "cfs-field-hint", text: t("Large baseline: showing a limited preview.") });
       }
     });
-    let editor;
-    const chooseText = text => { this.text = text; editor.value = text; };
+    this.manualHint = middle.createEl("p", { cls: "cfs-field-hint", text: t("You are editing the draft directly. Fill with a whole version to use section selection again.") });
     new Setting(middle).setName(t("Resolution text"))
       .addButton(button => button.setButtonText(t("Use local text")).setDisabled(this.busy)
-        .onClick(() => chooseText(review.local)))
+        .onClick(() => this.chooseWhole("local")))
       .addButton(button => button.setButtonText(t("Use Confluence text")).setDisabled(this.busy)
-        .onClick(() => chooseText(review.remote)));
-    editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
+        .onClick(() => this.chooseWhole("remote")));
+    const editor = this.editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
     editor.value = this.text;
     editor.disabled = Boolean(this.busy);
-    editor.addEventListener("input", () => { this.text = editor.value; });
+    editor.addEventListener("input", () => {
+      this.text = editor.value;
+      this.manualDraft = this.mergeModel.supported && this.text !== composeMarkdownMerge(this.mergeModel, this.mergeChoices);
+      this.updateMergeControls();
+    });
     if (this.status) middle.createEl("p", { text: this.status, attr: { role: "status" } });
     const actions = new Setting(contentEl);
     actions.settingEl.addClass("cfs-conflict-actions");
-    actions.setDesc(t("Existing notes are backed up. Upload separately to update Confluence."))
+    actions.setDesc(t("Existing notes are backed up. Upload review checks the latest version again."))
       .addButton(button => button.setButtonText(t("Save resolution locally")).setCta()
-        .setDisabled(this.busy).onClick(() => this.apply()));
+        .setDisabled(this.busy).onClick(() => this.apply()))
+      .addButton(button => button.setButtonText(t("Save and review upload"))
+        .setDisabled(this.busy || !this.canUpload()).onClick(() => this.apply(true)));
+    this.updateMergeControls();
   }
 
-  async apply() {
-    if (this.busy) return;
+  canUpload() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
+
+  chooseWhole(side) {
+    if (this.busy || this.savedResult) return;
+    this.mergeChoices = new Map(this.mergeModel.segments.filter(segment => segment.type === "change").map(segment => [segment.index, side]));
+    this.text = this.review[side]; this.manualDraft = false;
+    this.editor.value = this.text; this.updateMergeControls();
+  }
+
+  chooseSection(index, side) {
+    if (this.busy || this.savedResult || this.manualDraft || !this.mergeModel.supported) return;
+    this.mergeChoices.set(index, side);
+    this.text = composeMarkdownMerge(this.mergeModel, this.mergeChoices);
+    this.editor.value = this.text; this.updateMergeControls();
+  }
+
+  updateMergeControls() {
+    for (const { button, index, side } of this.mergeButtons ?? []) {
+      button.disabled = Boolean(this.busy || this.savedResult || this.manualDraft);
+      button.setAttribute("aria-pressed", String((this.mergeChoices.get(index) ?? "local") === side));
+    }
+    if (this.manualHint) this.manualHint.hidden = !this.manualDraft;
+  }
+
+  renderMerge(parent) {
+    const { t } = this;
+    const root = parent.createDiv({ cls: "cfs-merge-review" });
+    const toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
+    const previous = toolbar.createEl("button", { text: t("Previous difference"), attr: { type: "button" } });
+    const position = toolbar.createSpan({ cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
+    const next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
+    root.createEl("p", { cls: "cfs-field-hint", text: t("Sections keep paragraphs, tables and code blocks together.") });
+    const headers = root.createDiv({ cls: "cfs-diff-columns" });
+    for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+    const regions = [], wordBudget = { cells: TEXT_DIFF_LIMITS.totalWordCells, parts: TEXT_DIFF_LIMITS.wordParts };
+    for (const segment of this.mergeModel.segments) {
+      if (segment.type === "context") { renderTextDiff(root, segment.local, segment.remote, t, { compact: true, wordBudget }); continue; }
+      const region = root.createDiv({ cls: "cfs-merge-region", attr: { tabindex: "-1", role: "group", "data-merge-section": String(segment.index),
+        "aria-label": t("Section {index} of {count}", { index: segment.index + 1, count: this.mergeModel.changes }) } });
+      regions.push(region);
+      const choices = region.createDiv({ cls: "cfs-merge-choices" });
+      choices.createSpan({ text: t("Section {index}", { index: segment.index + 1 }) });
+      for (const [side, label] of [["local", "Use PC section"], ["remote", "Use Confluence section"]]) {
+        const button = choices.createEl("button", { text: t(label), attr: { type: "button", "data-merge-side": side,
+          "aria-label": t("{side} for section {index}", { side: t(side === "local" ? "PC note" : "Confluence"), index: segment.index + 1 }) } });
+        button.addEventListener("click", () => this.chooseSection(segment.index, side));
+        this.mergeButtons.push({ button, index: segment.index, side });
+      }
+      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget });
+    }
+    const navigate = (step, focus) => {
+      this.mergeActive = Math.max(0, Math.min(regions.length - 1, (this.mergeActive ?? 0) + step));
+      regions.forEach((region, index) => region.classList.toggle("cfs-merge-active", index === this.mergeActive));
+      position.textContent = t("Section {index} of {count}", { index: this.mergeActive + 1, count: regions.length });
+      previous.disabled = this.mergeActive === 0; next.disabled = this.mergeActive === regions.length - 1;
+      if (focus) { regions[this.mergeActive].focus({ preventScroll: true }); regions[this.mergeActive].scrollIntoView?.({ block: "nearest" }); }
+    };
+    previous.addEventListener("click", () => navigate(-1, true)); next.addEventListener("click", () => navigate(1, true));
+    navigate(0, false);
+  }
+
+  async apply(reviewUpload = false) {
+    if (this.busy || !this.opened) return;
+    if (reviewUpload && !this.canUpload()) { this.status = this.t("Enable publishing in the plugin settings first."); this.render(); return; }
     this.busy = true;
     this.render();
     try {
       this.checkConnection();
-      if (!await this.plugin.confirm(this.t("Save resolution locally"),
+      if ((!this.savedResult && !await this.plugin.confirm(this.t("Save resolution locally"),
         this.t("Back up {path}, save the reviewed text, and accept Confluence v{version} as the new baseline?",
-          { path: this.review.path, version: this.review.version }), this.t("Apply changes")) || !this.opened) return;
+          { path: this.review.path, version: this.review.version }), this.t("Apply changes"))) || !this.opened) return;
       this.checkConnection();
-      const result = await this.plugin.operation("Resolve text conflict", ({ client, profile, save }) =>
+      const result = this.savedResult ??= await this.plugin.operation("Resolve text conflict", ({ client, profile, save }) =>
         resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt)));
+      if (reviewUpload) {
+        const prepared = await prepareResolutionPublication(this.plugin, this.review, result, this.connectionContext, () => {
+          if (!this.opened) { const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error; }
+        });
+        if (!this.opened) return result;
+        this.checkConnection();
+        if (!this.canUpload()) throw new Error("Enable publishing in the plugin settings first.");
+        prepared.checkSaved();
+        if (prepared.row.status === "Unchanged") {
+          this.close(); new Notice(this.t("Saved on this PC. Confluence already matches; no upload is needed.")); return result;
+        }
+        const panel = this.uploadPanel = new PublicationModal(this.plugin, prepared.review, { scopePath: this.review.path, scopeId: this.review.id,
+          selectedPaths: prepared.row.status === "Changed" && !prepared.row.dependencies.length ? [this.review.path] : [] });
+        this.close(); panel.open(); return result;
+      }
       this.status = this.t("Resolution saved. Review publication to upload your chosen text.");
       this.close();
       new Notice(this.status);
       return result;
     } catch (error) {
-      this.status = localizedError(error, this.plugin.language);
+      this.status = (this.savedResult ? this.t("Saved locally. Could not open upload review.") + " " : "") + localizedError(error, this.plugin.language);
     } finally {
       this.busy = false;
       if (this.opened) this.render();
