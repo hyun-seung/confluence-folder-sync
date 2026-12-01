@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0
+
+- Separate reviewed documents into counted **To import**, **To upload** and **Needs attention** tabs. Keep search, hidden-selection counts and import/upload actions visible while the document list scrolls.
+- Compare PC and Confluence text side by side with word emphasis, folded unchanged lines and previous/next changed-region navigation. Keep the previously synced text available on demand.
+- Resolution still saves locally with a backup; publication remains a separate reviewed action. Large comparisons use a bounded, labelled fallback. No automatic merge or remote deletion is introduced.
+- 가져올 문서·올릴 문서·확인 필요 탭과 고정 실행 영역을 추가했습니다. 양쪽 내용은 달라진 단어와 구간을 중심으로 비교하며, 선택·편집한 내용은 백업 후 PC에 저장합니다. Confluence 반영은 문서 올리기에서 진행합니다.
+
 ## 0.14.2
 
 - Merge duplicate paragraph/list/heading separators during import while preserving literal code, Mermaid and explicit intra-paragraph line breaks.

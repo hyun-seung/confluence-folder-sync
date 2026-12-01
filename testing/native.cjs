@@ -103,6 +103,13 @@ const root = resolve(__dirname, "..");
           if (await candidate.$('[data-cfs-footer-target="true"]')) { owner = candidate; break; }
         }
         if (!owner) throw new Error("Footer owner missing");
+        const persistent = await owner.evaluate(() => {
+          const rows = document.querySelector(".cfs-sync-rows");
+          rows.scrollTop = rows.scrollHeight;
+          const box = document.querySelector('[data-cfs-footer-target="true"]').getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+        });
+        if (!persistent) throw new Error("Footer left the viewport while scrolling documents: " + language);
         await owner.focus(".cfs-changes button");
         let reached = false;
         for (let step = 0; step < 40; step++) {
@@ -119,10 +126,10 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
       });
       await page.exposeFunction("__cfsCaptureUI", async label => {
-        if (!/^(?:(?:unified|dashboard|preferences|missing)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
+        if (!/^(?:(?:unified|dashboard|preferences|missing|conflict)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
         // Obsidian may host a modal in a separate window. Capture the visible owner.
         const selector = label === "spacing-source" ? ".markdown-source-view" : label === "spacing-preview" ? ".markdown-preview-view" :
-          label.startsWith("dashboard-") ? ".cfs-dashboard" : ".cfs-changes";
+          label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("conflict-") ? ".cfs-conflict" : ".cfs-changes";
         let owner;
         for (const candidate of await browser.pages()) {
           if (await candidate.evaluate(selector => [...document.querySelectorAll(selector)]
@@ -131,6 +138,9 @@ const root = resolve(__dirname, "..");
           }
         }
         if (!owner) throw new Error("Visible capture owner not found: " + label);
+        // Prior synthetic operations leave unrelated success toasts over the next
+        // modal. Capture its normal state after dismissing only those test toasts.
+        await owner.evaluate(() => document.querySelectorAll(".notice-container .notice").forEach(notice => notice.remove()));
         await owner.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, label + ".png") });
       });
@@ -138,6 +148,7 @@ const root = resolve(__dirname, "..");
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       markdownScenario: readFileSync(join(__dirname, "markdown-scenario.cjs"), "utf8"),
+      diffScenario: readFileSync(join(__dirname, "diff-scenario.cjs"), "utf8"),
       connectionsScenario: readFileSync(join(__dirname, "connections-scenario.cjs"), "utf8"),
       textOnlyScenario: readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8"),
       folderPickerScenario: readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8"),

@@ -46,8 +46,13 @@ module.exports = async function changesScenario(lib, plugin, options = {}) {
   check(toggle,'Outgoing selection control missing');toggle.click();
   check(panel.selected.has('page:501') && panel.selection===hostSelection,'Unified selection overwrote host selection');
   panel.selected.add('page:504');
-  const direction=panel.contentEl.querySelector('[aria-label="'+plugin.t('Sync direction')+'"]');
-  direction.value='Outgoing';direction.dispatchEvent(new Event('change',{bubbles:true}));
+  const direction=panel.contentEl.querySelector('[role=tab][data-group=Outgoing]');
+  check(direction && direction.textContent.includes('1'),'Directional tab/count missing');
+  direction.click();
+  check(direction.getAttribute('aria-selected')==='true' && direction.tabIndex===0,'Selected tab state missing');
+  direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  check(panel.group==='Conflict' && panel.visibleRows().every(row=>row.group==='Conflict'),'Keyboard direction navigation failed');
+  direction.click();
   check(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1 && panel.selectionEl.textContent.includes('1'),'Hidden selection or filter count missing');
   const search=panel.contentEl.querySelector('[aria-label="'+plugin.t('Search documents')+'"]');
   search.value='📄';search.dispatchEvent(new Event('input',{bubbles:true}));

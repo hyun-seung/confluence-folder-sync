@@ -112,27 +112,40 @@ class ConflictModal extends ConnectionScopedModal {
   render() {
     const { contentEl, t, review } = this;
     contentEl.empty();
-    contentEl.createEl("h2", { text: t("Resolve text conflict") });
-    contentEl.createEl("p", { text: review.path + " · Confluence v" + review.baseVersion + " → v" + review.version });
-    contentEl.createEl("p", { text: t("Review converted text. Attachments stay in Confluence. Publishing the resolution is a separate action.") });
-    const columns = contentEl.createDiv({ cls: "cfs-conflict-columns" });
-    for (const [label, text] of [["Previous baseline", review.base], ["Current local note", review.local], ["Current Confluence page", review.remote]]) {
-      const column = columns.createDiv();
-      column.createEl("h3", { text: t(label) });
-      column.createEl("pre", { text, attr: { tabindex: "0", "aria-label": t(label) } });
-    }
-    new Setting(contentEl).setName(t("Resolution text"))
+    contentEl.createEl("h2", { text: t("Compare both versions") });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: review.path + " · Confluence v" + review.baseVersion + " → v" + review.version });
+    const middle = contentEl.createDiv({ cls: "cfs-conflict-scroll" });
+    renderTextDiff(middle, review.local, review.remote, t);
+    const baseline = middle.createEl("details", { cls: "cfs-conflict-baseline" });
+    baseline.createEl("summary", { text: t("Previous baseline") });
+    let baselineLoaded = false;
+    baseline.addEventListener("toggle", () => {
+      if (!baseline.open || baselineLoaded) return;
+      baselineLoaded = true;
+      baseline.createEl("pre", { text: textDiffPreview(review.base), attr: { tabindex: "0", "aria-label": t("Previous baseline") } });
+      const baselineLines = textDiffClip(review.base, TEXT_DIFF_LIMITS.previewCharacters).split(/\r\n|\n|\r/);
+      if (review.base.length > TEXT_DIFF_LIMITS.previewCharacters || baselineLines.length > TEXT_DIFF_LIMITS.previewLines ||
+          baselineLines.some(line => line.length > TEXT_DIFF_LIMITS.wordCharacters)) {
+        baseline.createEl("p", { cls: "cfs-field-hint", text: t("Large baseline: showing a limited preview.") });
+      }
+    });
+    let editor;
+    const chooseText = text => { this.text = text; editor.value = text; };
+    new Setting(middle).setName(t("Resolution text"))
       .addButton(button => button.setButtonText(t("Use local text")).setDisabled(this.busy)
-        .onClick(() => { this.text = review.local; this.render(); }))
+        .onClick(() => chooseText(review.local)))
       .addButton(button => button.setButtonText(t("Use Confluence text")).setDisabled(this.busy)
-        .onClick(() => { this.text = review.remote; this.render(); }));
-    const editor = contentEl.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
+        .onClick(() => chooseText(review.remote)));
+    editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
     editor.value = this.text;
     editor.disabled = Boolean(this.busy);
     editor.addEventListener("input", () => { this.text = editor.value; });
-    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Save resolution locally")).setCta()
-      .setDisabled(this.busy).onClick(() => this.apply()));
+    if (this.status) middle.createEl("p", { text: this.status, attr: { role: "status" } });
+    const actions = new Setting(contentEl);
+    actions.settingEl.addClass("cfs-conflict-actions");
+    actions.setDesc(t("Existing notes are backed up. Upload separately to update Confluence."))
+      .addButton(button => button.setButtonText(t("Save resolution locally")).setCta()
+        .setDisabled(this.busy).onClick(() => this.apply()));
   }
 
   async apply() {

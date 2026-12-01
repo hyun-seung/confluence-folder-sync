@@ -9,7 +9,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스를 엽니다.
-2. [confluence-folder-sync-0.14.2.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.14.2/confluence-folder-sync-0.14.2.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.15.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.15.0/confluence-folder-sync-0.15.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
@@ -50,7 +50,7 @@ GitHub가 자동 생성한 **Source code (zip)**은 개발용 소스 압축파�
 
 확인 버튼은 문서 목록을 보여줍니다. 실제 가져오기·올리기는 문서를 선택한 뒤 실행합니다. PC마다 동기화할 폴더를 설정하고 표시된 저장 위치를 확인하세요. 폴더 설정을 바꿔도 기존 사본은 이동하지 않습니다.
 
-**문서 동기화 → 변경사항 확인**을 누르면 가져오기·올리기·확인 필요·변경 없음이 한 목록에 표시됩니다. 제목·폴더로 검색하거나 종류별로 좁혀 문서를 선택하세요. **선택한 문서 가져오기**와 **선택한 문서 올리기**는 해당 방향만 실행합니다. 필터로 숨겨진 선택 개수도 표시합니다. 적용 후에는 목록을 다시 확인해야 하며, 반대 방향을 이어서 자동 실행하지 않습니다.
+**문서 동기화 → 변경사항 확인**에서 **가져올 문서 / 올릴 문서 / 확인 필요** 탭으로 나눠 볼 수 있습니다. 제목·폴더로 검색하고 문서를 선택하세요. 실행 버튼은 목록 하단에 계속 표시됩니다. **선택한 문서 가져오기**와 **선택한 문서 올리기**는 해당 방향만 실행합니다. 필터로 숨겨진 선택 개수도 표시합니다. 적용 후에는 목록을 다시 확인해야 하며, 반대 방향을 이어서 자동 실행하지 않습니다.
 
 문서는 `작업 폴더/01. 서비스 개요/메시지 처리 절차.md`처럼 저장됩니다. 같은 파일을 편집하고 올리면 기존 Confluence 페이지 ID를 유지합니다. 가져오기만 모드에서도 확인·내려받기가 가능합니다. 올리려면 가져오기·올리기 모드와 별도 허용·확인이 필요합니다. 본문이 같아도 참조 이미지나 다이어그램이 바뀌었다면 로컬 변경으로 검토하며, 비교 기준이 없으면 자동으로 원격만 바뀌었다고 판단하지 않습니다.
 
@@ -58,7 +58,7 @@ PC에서 연결된 문서나 동기화 폴더를 삭제했다면 **변경사항 
 
 시작 화면의 **고급 도구**에는 별도 사본 저장, 저장된 연결, 이전 버전 비교, 작업 기록·백업 복원과 문서 연결 복구가 있습니다. 기존 명령 팔레트 명령도 유지합니다.
 
-작업 문서는 본문을 Markdown으로 변환하고 이미지·파일 참조를 원본 링크로 남깁니다. 비교 기준 검증에 첨부 메타정보는 읽지만 첨부파일 자체는 요청하지 않습니다. 수정하지 않은 문서는 Confluence 원문 storage를 그대로 보존합니다. 편집 후 올릴 때는 Markdown으로 변환하므로 고급 양식·이미지 링크를 검토하세요. 표·코드 변환의 기존 지원 범위는 동일합니다. 원격만 수정됐으면 검토·백업 후 같은 파일에 반영하고, 양쪽 모두 수정됐으면 **두 내용 비교하기**에서 비교·선택합니다. 자동으로 덮어쓰지 않습니다.
+작업 문서는 본문을 Markdown으로 변환하고 이미지·파일 참조를 원본 링크로 남깁니다. 비교 기준 검증에 첨부 메타정보는 읽지만 첨부파일 자체는 요청하지 않습니다. 수정하지 않은 문서는 Confluence 원문 storage를 그대로 보존합니다. 편집 후 올릴 때는 Markdown으로 변환하므로 고급 양식·이미지 링크를 검토하세요. 표·코드 변환의 기존 지원 범위는 동일합니다. 원격만 수정됐으면 검토·백업 후 같은 파일에 반영하고, 양쪽 모두 수정됐으면 **두 내용 비교하기**에서 비교·선택합니다. 자동으로 덮어쓰지 않습니다. PC와 Confluence를 나란히 비교하고, **이전/다음 차이**로 달라진 구간을 확인하세요. 같은 부분은 펼쳐 볼 수 있고, 이전 동기화 내용도 확인할 수 있습니다. 선택하거나 직접 편집한 내용을 **PC에 저장**한 뒤 **올릴 문서**에서 별도로 반영합니다.
 
 **동기화할 폴더**가 내려받고 편집하고 올리는 문서 위치입니다. **백업·사본 저장 위치**는 백업·보고서·사본 전용이며 기존 설정을 유지합니다. 폴더 설정만 바꿔서는 기존 원본·연결·과거 사본을 옮기거나 다시 만들지 않습니다. 파일명·대소문자 충돌, 미지원 제목, 원격 이름·위치 변경과 다른 프로필의 소유권 충돌은 표시하고 중단합니다. 내려받기는 문서를 만들기 전에 고유 소유권 기록을 저장하며, 중단 시 정확한 사본과 원격 기준이 일치하는 경우만 재개합니다. 재개 전에 소유 문서나 원격 버전이 바뀌었다면 **가져오기 연결 복구**로 현재 본문을 유지한 채 기록된 비교 기준을 복구하고 충돌을 검토합니다. 복구에는 최초 소유 확인 정보와 기록된 Confluence 버전의 읽기 권한이 필요합니다. 파일명은 글자 수와 UTF-8 바이트 길이를 함께 검사합니다. 부모가 페이지인 구조도 `부모.md`와 `부모/하위.md`로 표현하고 기존 부모 페이지 ID를 유지합니다. 이 구조 링크의 로컬 이름·위치 변경 및 관련 매핑 이전은 현재 차단하며 올리기 전에 원래 경로를 복원해야 합니다.
 
@@ -247,7 +247,7 @@ CI는 설치 스크립트를 끄고 고정한 빌드 의존성을 설치하며 L
 
 새 버전은 manifest·package·lockfile·versions·변경 이력과 설치 링크를 갱신하고 빌드·커밋한 뒤 정확한 `x.y.z` 태그를 푸시합니다. 릴리스 워크플로가 CI를 기다린 뒤 실행 파일 3개·두 언어의 안내·변경 이력·MIT 라이선스·번들 의존성 고지를 패키징하고 배포 파일에 빌드 출처 증명을 붙입니다. 초안을 만든 뒤 내려받은 파일·ZIP 허용 목록·서명 워크플로·원본 태그·커밋을 검증하고 공개합니다. 기존 릴리스 파일은 덮어쓰지 않습니다. 실패한 초안은 동일 커밋과 기존 파일이 모두 일치할 때 누락 파일만 추가하고 출처를 재검증해 재개합니다. 변경된 태그나 일치하지 않는 초안은 거절합니다. 일반 CI와 PR은 읽기 전용 권한이며 태그 릴리스 작업만 배포·출처 증명 권한을 사용합니다.
 
-로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.14.2 --output /tmp/confluence-folder-sync-0.14.2`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.14.2`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
+로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.15.0 --output /tmp/confluence-folder-sync-0.15.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.15.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
 
 공개 자료에는 합성 예시를 사용합니다. 개인 설정, 보관함 문서, 토큰, 동기화 상태와 사내 경로는 로컬에 유지하세요.
 

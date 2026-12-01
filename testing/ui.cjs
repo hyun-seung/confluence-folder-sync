@@ -24,6 +24,7 @@ const puppeteer = require("puppeteer-core");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
     const missingScenario = readFileSync(join(__dirname, "missing-local-scenario.cjs"), "utf8");
     const preferenceScenario = readFileSync(join(__dirname, "mermaid-preferences-scenario.cjs"), "utf8");
+    const diffScenario = readFileSync(join(__dirname, "diff-scenario.cjs"), "utf8");
     const changesScenario = readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8");
     const workspaceScenario = readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8");
     const folderPickerScenario = readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8");
@@ -32,7 +33,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -56,7 +57,7 @@ const puppeteer = require("puppeteer-core");
         close() { this.onClose(); this.modalEl.remove(); }
       }
       class Setting {
-        constructor(parent) { this.el = make("div", parent, { cls: "setting-item" }); }
+        constructor(parent) { this.el = make("div", parent, { cls: "setting-item" }); this.settingEl = this.el; }
         setName(name) { make("span", this.el, { text: name }); return this; }
         setDesc(description) { make("span", this.el, { text: description }); return this; }
         addComponent(builder) { builder(this.el); return this; }
@@ -123,7 +124,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -284,6 +285,9 @@ const puppeteer = require("puppeteer-core");
         onPreview: element => { window.__cfsWorkingPreview = element.outerHTML; },
         onLoaded: element => { window.__cfsIncomingPreview = element.outerHTML; },
       });
+      const diffModule = { exports: {} };
+      new Function("module", diffScenario)(diffModule);
+      await diffModule.exports(lib, plugin, { createHost: () => make("div", document.body) });
       const changesModule = { exports: {} };
       new Function("module", changesScenario)(changesModule);
       await changesModule.exports(lib, plugin, { onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
@@ -372,9 +376,9 @@ const puppeteer = require("puppeteer-core");
       if (!conflictPanel.modalEl.classList.contains("cfs-conflict-modal")) throw new Error("Conflict modal class missing");
       const expectedWidth = Math.min(1100, window.innerWidth * 0.92);
       if (Math.abs(conflictPanel.modalEl.getBoundingClientRect().width - expectedWidth) > 1) throw new Error("Conflict modal width changed");
-      const columns = getComputedStyle(conflictPanel.contentEl.querySelector(".cfs-conflict-columns")).gridTemplateColumns.split(" ");
-      if (columns.length !== (window.innerWidth <= 700 ? 1 : 3)) throw new Error("Responsive conflict columns changed");
-      if (conflictPanel.contentEl.querySelectorAll(".cfs-conflict-columns pre").length !== 3) throw new Error("Three-way comparison missing");
+      if (!conflictPanel.contentEl.querySelector('.cfs-text-diff') ||
+          !conflictPanel.contentEl.querySelector('.cfs-conflict-baseline') ||
+          conflictPanel.contentEl.querySelector('.cfs-conflict-baseline').open) throw new Error("Two-way comparison or collapsed prior baseline missing");
       const editor = conflictPanel.contentEl.querySelector("textarea");
       window.__cfsConflictPreview = conflictPanel.contentEl.outerHTML;
       editor.value = "# One\nMerged text\n"; editor.dispatchEvent(new Event("input"));
@@ -651,7 +655,7 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario });
+    }, { source: bundle, language, fixtures, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });

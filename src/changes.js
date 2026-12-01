@@ -140,14 +140,31 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
     if (!this.review) return;
-    this.countsEl = contentEl.createDiv({ cls: "cfs-sync-counts", attr: { role: "status" } });
-    this.countsEl.textContent = SYNC_GROUPS.map(group => t(group) + " " + this.review.rows.filter(row => row.group === group).length).join(" · ");
-    const filters = new Setting(contentEl).setName(t("Show documents"));
-    filters.addDropdown(dropdown => {
-      dropdown.selectEl.setAttribute("aria-label", t("Sync direction"));
-      for (const group of ["All", ...SYNC_GROUPS]) dropdown.addOption(group, t(group));
-      dropdown.setValue(this.group).setDisabled(this.busy).onChange(value => { this.group = value; this.renderRows(); });
-    }).addText(input => {
+    this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
+    this.tabButtons = new Map();
+    const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const groups = ["Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
+    for (const group of groups) {
+      const count = group === "All" ? this.review.rows.length : this.review.rows.filter(row => row.group === group).length;
+      const tab = this.tabsEl.createEl("button", { cls: "cfs-sync-tab", attr: { type: "button", role: "tab", "data-group": group } });
+      tab.createSpan({ text: t(labels[group]) });
+      tab.createSpan({ cls: "cfs-tab-count", text: String(count) });
+      tab.disabled = Boolean(this.busy);
+      tab.addEventListener("click", () => { this.group = group; this.renderRows(); });
+      tab.addEventListener("keydown", event => {
+        let index = groups.indexOf(group);
+        if (event.key === "ArrowRight") index = (index + 1) % groups.length;
+        else if (event.key === "ArrowLeft") index = (index + groups.length - 1) % groups.length;
+        else if (event.key === "Home") index = 0;
+        else if (event.key === "End") index = groups.length - 1;
+        else return;
+        event.preventDefault();
+        this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
+      });
+      this.tabButtons.set(group, tab);
+    }
+    const filters = new Setting(contentEl);
+    filters.addText(input => {
       input.inputEl.setAttribute("aria-label", t("Search documents"));
       input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
@@ -157,13 +174,14 @@ class SyncChangesModal extends WorkingFolderModal {
       this.renderRows();
     })).addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
       .onClick(() => { this.selected.clear(); this.renderRows(); }));
-    this.rowsEl = contentEl.createDiv({ cls: "cfs-sync-rows" });
-    const actions = new Setting(contentEl);
+    this.rowsEl = contentEl.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
+    const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
+    const actions = new Setting(footer);
     actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
     actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
-    this.selectionEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
-    if (!this.canPublish()) contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Enable publishing in the plugin settings first.") });
-    renderHelp(contentEl, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
+    this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
+    if (!this.canPublish()) footer.createEl("p", { cls: "cfs-field-hint", text: t("Enable publishing in the plugin settings first.") });
+    renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
   }
   canPublish() {
@@ -176,6 +194,12 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
     this.rowsEl.empty();
+    for (const [group, tab] of this.tabButtons ?? []) {
+      tab.setAttribute("aria-selected", String(group === this.group));
+      tab.tabIndex = group === this.group ? 0 : -1;
+    }
+    const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
     const rows = this.visibleRows();
     if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
     for (const row of rows) {
@@ -201,7 +225,12 @@ class SyncChangesModal extends WorkingFolderModal {
       if (input && ["Remote changes", "Conflict", "Formatting update"].includes(input.status) && typeof input.remote === "string") {
         const details = item.createEl("details");
         details.createEl("summary", { text: t("Version differences") });
-        details.createEl("pre", { cls: "cfs-diff", text: lineChange(input.original ?? "", input.remote, this.plugin.language) });
+        let rendered = false;
+        details.addEventListener("toggle", () => {
+          if (!details.open || rendered) return;
+          rendered = true;
+          renderTextDiff(details, input.original ?? "", input.remote, t);
+        });
       }
     }
     this.updateActions();
