@@ -333,8 +333,10 @@ class ConfluenceFolderSync extends Plugin {
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const client = new ConfluenceCloud(config, token, requestUrl, {
+        activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),
         check: () => {
+          options.check?.();
           assertConnection(this, context);
           if (this.app.secretStorage.getSecret(config.secretId) !== token) { accessSession(this); throw new SyncError(CONNECTION_STALE); }
           if (this.unloaded) {
@@ -343,8 +345,10 @@ class ConfluenceFolderSync extends Plugin {
             throw error;
           }
         },
-        onWait: milliseconds => new Notice(this.t("Confluence is busy. Waiting {seconds} seconds before retrying a read.",
-          { seconds: Math.ceil(milliseconds / 1000) }), 5000),
+        onWait: milliseconds => {
+          options.onActivity?.({ type: "retry", milliseconds });
+          new Notice(this.t("Confluence is busy. Waiting {seconds} seconds before retrying a read.", { seconds: Math.ceil(milliseconds / 1000) }), 5000);
+        },
       });
       const folder = await client.connect();
       const key = publicationTarget(config);

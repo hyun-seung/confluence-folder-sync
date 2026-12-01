@@ -126,7 +126,7 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
       });
       await page.exposeFunction("__cfsCaptureUI", async label => {
-        if (!/^(?:(?:authoritative(?:-recovery)?|access(?:-denied)?|unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?|exclusions)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
+        if (!/^(?:(?:authoritative(?:-recovery)?|access(?:-denied)?|progress|unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?|exclusions)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
         // Obsidian may host a modal in a separate window. Capture the visible owner.
         const selector = label === "spacing-source" ? ".markdown-source-view" : label === "spacing-preview" ? ".markdown-preview-view" :
           label.startsWith("authoritative-") ? ".cfs-authoritative" : label.startsWith("access-") ? ".cfs-access" : label.startsWith("exclusions-") ? ".cfs-exclusions" : label.startsWith("conversion-") ? ".cfs-publication-preview" : label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
@@ -141,7 +141,15 @@ const root = resolve(__dirname, "..");
         // Prior synthetic operations leave unrelated success toasts over the next
         // modal. Capture its normal state after dismissing only those test toasts.
         await owner.evaluate(() => document.querySelectorAll(".notice-container .notice").forEach(notice => notice.remove()));
-        await owner.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await owner.evaluate(() => {
+          // A background pop-out may never deliver animation frames. Screenshots
+          // still render its current DOM; do not block the entire suite on visibility.
+          if (document.hidden) return;
+          return new Promise(resolve => {
+            const timeout = setTimeout(resolve, 1000);
+            requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timeout); resolve(); }));
+          });
+        });
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, label + ".png") });
       });
     }

@@ -37,10 +37,37 @@ module.exports = async function changesScenario(lib, plugin, options = {}) {
   uiPlugin.withConnection=async task=>task({client,config,profile,save});
   uiPlugin.operation=async(_action,task)=>task({client,config,profile,save});
   uiPlugin.confirm=async()=>accept;uiPlugin.recordBackup=async()=>{};
-  const panel=new lib.SyncChangesModal(uiPlugin);panel.open();await panel.load();
+  const panel=new lib.SyncChangesModal(uiPlugin);panel.open();
+  // Hold a synthetic connection response to observe the actual busy UI without real network access.
+  const regularConnection=uiPlugin.withConnection, readsBeforeWait=remoteReads;
+  let releaseConnection;const waiting=new Promise(resolve=>{releaseConnection=resolve;});
+  uiPlugin.withConnection=async(task,control={})=>{
+    control.onActivity?.({type:'start'});await waiting;control.onActivity?.({type:'response'});control.check?.();
+    return regularConnection(task);
+  };
+  const pendingReview=panel.load();
+  check(panel.busy && panel.scanProgress && panel.contentEl.querySelector('.cfs-scan-progress'),'Review has no live progress panel');
+  check(!panel.contentEl.querySelector('.cfs-scan-progress progress').hasAttribute('value'),'Unknown review total has a fabricated percentage');
+  panel.scanProgress.started-=32000;panel.scanProgress.advanced-=32000;panel.scanProgress.pendingSince-=32000;panel.render();
+  check(panel.contentEl.textContent.includes(plugin.t('Waiting for a server response')) && panel.contentEl.textContent.includes(plugin.t('No server response yet')),'A held request pretends that server progress was received');
+  await options.onProgress?.(panel.contentEl);
+  const cancel=[...panel.contentEl.querySelectorAll('button')].find(button=>button.textContent===plugin.t('Cancel'));
+  check(cancel,'Busy review has no cancel button');cancel.click();
+  check(panel.contentEl.textContent.includes(plugin.t('Cancelling after the current request…')),'Cancellation acknowledgement missing');
+  releaseConnection();await pendingReview;uiPlugin.withConnection=regularConnection;
+  check(!panel.busy && !panel.scanProgress && panel.scanTimer===undefined && !panel.contentEl.querySelector('.cfs-scan-progress') && remoteReads===readsBeforeWait,'Cancelled connection leaked a timer or continued document reads');
+  await panel.load();
   check(panel.review?.rows.length===4,'Unified review did not merge page IDs into four rows: '+panel.status);
   check(panel.review.rows.filter(row=>row.group==='Incoming').length===2 && panel.review.rows.some(row=>row.group==='Outgoing') && panel.review.rows.some(row=>row.group==='Conflict'),'Mixed directions were misclassified');
   await options.onLoaded?.(panel.contentEl);
+  config.allowPublish=false;panel.render();
+  check(panel.contentEl.querySelector('.cfs-upload-gate')?.textContent.includes(plugin.t('Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.')),'Disabled uploads have no specific explanation');
+  const disabledUpload=panel.rowsEl.querySelector('[data-direction=Outgoing] input[type=checkbox], [data-direction=Outgoing] .checkbox-container');
+  check(disabledUpload,'Outgoing selection control missing while publishing is off');disabledUpload.click();
+  const disabledButton=[...panel.contentEl.querySelectorAll('.cfs-sync-actions button')].find(button=>button.textContent===plugin.t('Upload selected ({count})',{count:0}));
+  check(panel.selected.size===0 && disabledButton?.disabled && writes===0,'Disabled uploads accepted a selection or enabled a write');
+  config.allowPublish=true;panel.render();
+  check(!panel.contentEl.querySelector('.cfs-upload-gate'),'Enabled publishing still displays an obsolete warning');
   const hostSelection=panel.selection;
   const toggle=panel.contentEl.querySelector('[data-direction=Outgoing] input[type=checkbox], [data-direction=Outgoing] .checkbox-container');
   check(toggle,'Outgoing selection control missing');toggle.click();

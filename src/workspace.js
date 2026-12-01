@@ -63,6 +63,7 @@ function workingRestorationCount(rows) {
 async function reviewWorkingFolder(app, client, profile) {
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   scope();
+  reportReview(client, { phase: "catalog", done: 0, total: null });
   const catalog = await client.catalog();
   const remote = await remotePages(client, catalog, profile);
   await client.check?.(); scope();
@@ -73,8 +74,10 @@ async function reviewWorkingFolder(app, client, profile) {
   const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
   const plannedPaths = new Map();
   const rows = [];
+  reportReview(client, { phase: "incoming", done: 0, total: remote.pages.size });
   for (const [id, page] of remote.pages) {
     await client.check?.(); scope();
+    reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "Reading page content" });
     const row = { id, title: page.title, version: page.version.number, parent: String(page.parentId), status: "Conflict" };
     try {
       const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
@@ -137,6 +140,7 @@ async function reviewWorkingFolder(app, client, profile) {
       row.body = await checkedBody(client, page, undefined, trail);
       scope(); assertSyncIncluded(client.config, row.path);
       row.bodyHash = await digest(row.body);
+      reportReview(client, { phase: "incoming", detail: "Reading attachment metadata" });
       const files = await client.attachments(id);
       row.inventory = attachmentInventory(files);
       row.imageRecords = conversionImageRecords(files);
@@ -178,6 +182,7 @@ async function reviewWorkingFolder(app, client, profile) {
     }
     row.fingerprint = await digest(JSON.stringify(row));
     rows.push(row);
+    reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "" });
   }
   scope();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, sourceMissing: !root };

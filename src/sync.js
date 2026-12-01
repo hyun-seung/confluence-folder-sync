@@ -132,7 +132,7 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
   });
 }
 
-async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
+async function preparedNotes(app, config, check, onlyPaths, profile, limits, progress = () => {}) {
   const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
   const guard = async () => { scope(); config.checkPreparation?.(); await check?.(); scope(); };
   await guard();
@@ -145,8 +145,10 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
   const binaries = new Map();
   let binaryBytes = 0;
   const files = sourceMarkdownFiles(folder, config.source, config).filter(file => !onlyPaths || onlyPaths.has(file.path));
+  progress({ phase: "local", done: 0, total: files.length });
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
+    progress({ phase: "local", done: notes.length, total: files.length, current: file.path, detail: "Reading Markdown" });
     for (const path of ancestors(file.path, config.source)) folders.add(path);
     const path = file.path;
     assertSyncIncluded(config, path);
@@ -173,6 +175,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
         if (token.type !== "fence" || token.info.trim().split(/\s+/)[0].toLowerCase() !== "mermaid") continue;
         await guard();
         try {
+          progress({ phase: "local", current: file.path, detail: "Rendering a Mermaid diagram" });
           renderer ??= localMermaid(app);
           const asset = await renderer.render(token.content.replace(/\n$/, ""));
           await guard();
@@ -210,6 +213,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
           continue;
         }
         let data;
+        progress({ phase: "local", current: assetPath, detail: "Reading a local attachment" });
         await guard(); assertSyncIncluded(config, assetPath);
         try { data = await app.vault.readBinary(target.file); } catch (error) { problem = error; continue; }
         await guard(); assertSyncIncluded(config, assetPath);
@@ -236,6 +240,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits) {
     const dependencies = references.map(reference => vaultReference(reference, file, app, config.source))
       .filter(target => target?.file.extension?.toLowerCase() === "md" && !isSyncExcluded(config, target.file.path)).map(target => target.file.path);
     notes.push({ file, path, title, original: source, units, assets, diagrams, sourceHash, inputHash, dependencies, problem, mermaidMode, mermaidCount, mermaidIssue, exclusionKey });
+    progress({ phase: "local", done: notes.length, total: files.length, current: path, detail: "" });
   }
   for (const note of notes) {
     if (!unchangedSourcePaths(note, config.source)) throw new Error("The source folder hierarchy changed. Reload the review.");

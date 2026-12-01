@@ -6,6 +6,7 @@ class ReviewReads {
     this.spaceId = client.spaceId;
     this.cache = new Map();
     this.metadata = new Map();
+    this.reviewProgress = client.reviewProgress;
   }
 
   async check() { await this.client.check?.(); }
@@ -21,6 +22,8 @@ class ReviewReads {
     const missing = [...new Set(ids)].filter(id => !this.metadata.has(id));
     if (typeof this.client.currentPages !== "function") return;
     const batches = [];
+    let completed = 0;
+    if (missing.length) reportReview(this, { phase: "metadata", done: 0, total: missing.length });
     for (let start = 0; start < missing.length; start += 25) batches.push(missing.slice(start, start + 25));
     await mapConcurrent(batches, async batch => {
       await this.check();
@@ -32,6 +35,8 @@ class ReviewReads {
         if (error.name === "AbortError") throw error;
         for (const id of batch) this.metadata.set(id, { error });
       }
+      completed += batch.length;
+      reportReview(this, { phase: "metadata", done: completed, total: missing.length });
     });
   }
 

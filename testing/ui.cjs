@@ -355,7 +355,7 @@ const puppeteer = require("puppeteer-core");
       await diffModule.exports(lib, plugin, { createHost: () => make("div", document.body) });
       const changesModule = { exports: {} };
       new Function("module", changesScenario)(changesModule);
-      await changesModule.exports(lib, plugin, { onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
+      await changesModule.exports(lib, plugin, { onProgress: element => { window.__cfsProgressPreview = element.outerHTML; }, onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
       const missingModule = { exports: {} };
       new Function("module", missingScenario)(missingModule);
       await missingModule.exports(lib, plugin, { onLoaded: element => {
@@ -740,7 +740,7 @@ const puppeteer = require("puppeteer-core");
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsMergePreview", "merge"], ["__cfsMergeUploadPreview", "merge-upload"], ["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsMermaidPreferencePreview", "mermaid-preference"], ["__cfsMissingPreview", "missing"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
+      for (const [key, label] of [["__cfsProgressPreview", "progress"], ["__cfsMergePreview", "merge"], ["__cfsMergeUploadPreview", "merge-upload"], ["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsMermaidPreferencePreview", "mermaid-preference"], ["__cfsMissingPreview", "missing"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

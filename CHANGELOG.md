@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.1
+
+- Show live, per-stage review counts and the current document/Markdown, attachment or Mermaid preparation step in change review and whole-folder review.
+- Display elapsed time, real server-response count/age, slow-response hints and retry countdowns without inventing an overall percentage or implying that a heartbeat proves remote progress.
+- Explain the separate manual-upload permission gate above the review and link to settings; preserve manual confirmation and conflict protection.
+- Stop review timers when finished, cancelled, closed or unloaded. Check cancellation during the initial connection as well as document reads.
+
 ## 0.19.0
 
 - Add **Publish entire folder from this PC** in Changes/Settings. Review all source notes, deliberately replace remote edits only on owned mappings after verified storage-body/attachment-inventory backups, and publish through the existing guarded Publisher without processing source notes.

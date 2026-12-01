@@ -120,7 +120,7 @@ module.exports = async function nativeScenario({ expectedVault, source, mergeSce
     await diffFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("conflict-" + language); } });
     const unifiedFixture = { exports: {} };
     new Function("module", changesScenario)(unifiedFixture);
-    await unifiedFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },
+    await unifiedFixture.exports(lib, plugin, { onProgress: async () => { await window.__cfsCaptureUI?.("progress-" + language); }, onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },
       onFooter: async element => {
         const button = [...element.querySelectorAll("button")].find(node => node.textContent === plugin.t("Import selected ({count})", { count: 1 }));
         check(button && !button.disabled, "Native footer target is not enabled");

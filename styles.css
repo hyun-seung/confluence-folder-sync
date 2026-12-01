@@ -233,3 +233,15 @@
   .cfs-authority-interrupted > span { flex: 1 1 100% !important; }
   .cfs-authority-interrupted > .setting-item-control { flex-basis: 100%; justify-content: flex-end; }
 }
+.cfs-scan-progress { padding: 12px; margin-block: 10px; border: 1px solid var(--background-modifier-border); border-radius: 8px; display: grid; gap: 7px; }
+.cfs-upload-gate { padding: 10px 12px; margin-block: 10px; border-inline-start: 3px solid var(--interactive-accent); background: var(--background-secondary); }
+.cfs-upload-gate p { margin: 0; overflow-wrap: anywhere; }
+.cfs-upload-gate .setting-item { border: 0; padding-bottom: 0; }
+.cfs-scan-heading { display: flex; align-items: center; gap: 8px; font-weight: var(--font-semibold, 600); }
+.cfs-scan-indicator { width: 12px; height: 12px; flex: 0 0 12px; border: 2px solid var(--background-modifier-border); border-top-color: var(--interactive-accent); border-radius: 50%; animation: cfs-scan-spin 1s linear infinite; }
+.cfs-scan-progress[data-waiting="true"] .cfs-scan-indicator { animation-duration: 2.5s; }
+.cfs-scan-progress progress { width: 100%; height: 7px; accent-color: var(--interactive-accent); }
+.cfs-scan-current, .cfs-scan-phase, .cfs-scan-progress .cfs-field-hint { overflow-wrap: anywhere; min-width: 0; }
+.cfs-scan-current { font-size: var(--font-ui-small); }
+@keyframes cfs-scan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cfs-scan-indicator { animation: none; } }

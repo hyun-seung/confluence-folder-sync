@@ -41,13 +41,25 @@ async function authoritySnapshot(client, profile, key, catalog, kind = 'page') {
   return { id: entry.id, title: remote.title, parent: String(remote.parentId), kind, version: remote.version.number,
     bodyHash: await digest(body), inventory, mappingHash: await digest(JSON.stringify(entry)) };
 }
-async function authoritativeReview(app, client, profile) {
+async function authoritativeReview(app, client, profile, progress) {
+  const previous = client.reviewProgress;
+  if (progress) client.reviewProgress = progress;
+  try { return await buildAuthoritativeReview(app, client, profile); }
+  finally { client.reviewProgress = previous; }
+}
+async function buildAuthoritativeReview(app, client, profile) {
   await client.check?.();
-  const config = client.config, tree = await preparedNotes(app, config, () => client.check?.(), undefined, profile), catalog = await client.catalog();
+  const config = client.config, tree = await preparedNotes(app, config, () => client.check?.(), undefined, profile, undefined, event => reportReview(client, event));
+  reportReview(client, { phase: 'catalog', done: 0, total: null });
+  const catalog = await client.catalog();
   const copy = structuredClone(profile), snapshots = new Map(), failures = new Map();
+  let checked = 0;
+  const linkedCount = tree.notes.filter(note => profile.pages['file:' + note.path]?.id).length;
+  reportReview(client, { phase: 'incoming', done: 0, total: linkedCount });
   for (const note of tree.notes) {
     const key = 'file:' + note.path, entry = profile.pages[key];
     if (!entry?.id) continue;
+    reportReview(client, { phase: 'incoming', current: note.path });
     try {
       const snapshot = await authoritySnapshot(client, profile, key, catalog);
       if (entry.title !== note.title) throw new SyncError('Finish or recover pending changes before whole-folder publication.');
@@ -60,6 +72,7 @@ async function authoritativeReview(app, client, profile) {
         delete baseline.migratedInputHash; delete baseline.inputHash; baseline.formatRevision = MARKDOWN_FORMAT_REVISION;
       } else if (entry.authoritative.inputHash !== note.inputHash) throw new SyncError(AUTHORITY_STALE);
     } catch (error) { if (error.name === 'AbortError') throw error; failures.set(note.path, error); }
+    reportReview(client, { phase: 'incoming', done: ++checked, total: linkedCount });
   }
   const publication = await publicationReview(app, client, copy, tree, catalog);
   for (const row of publication.rows) {
@@ -71,10 +84,12 @@ async function authoritativeReview(app, client, profile) {
     row.fingerprint = await digest(JSON.stringify(row));
   }
   const cleanup = [];
+  reportReview(client, { phase: 'cleanup', total: null });
   for (const [key, entry] of Object.entries(profile.pages)) {
     const path = key.slice(5);
     if (!key.startsWith('file:') || !visibleSourcePath(path, config.source) || isSyncExcluded(config, path) || app.vault.getAbstractFileByPath(path)) continue;
     const row = { key, path, kind: 'page', id: entry.id, status: 'Trash' };
+    reportReview(client, { phase: 'cleanup', current: path });
     try {
       if (Object.values(profile.folders).some(folder => folder.remoteKind === 'page' && folder.id === entry.id)) throw new SyncError('Pages used as structural parents are never cleanup targets.');
       row.remote = await authoritySnapshot(client, profile, key, catalog);
@@ -86,6 +101,7 @@ async function authoritativeReview(app, client, profile) {
     const path = key.slice(4);
     if (!key.startsWith('dir:') || !visibleSourcePath(path, config.source) || isSyncExcluded(config, path + '/') || app.vault.getAbstractFileByPath(path)) continue;
     const row = { key, path, kind: 'folder', id: entry.id, status: 'Trash' };
+    reportReview(client, { phase: 'cleanup', current: path });
     try {
       row.remote = await authoritySnapshot(client, profile, key, catalog, 'folder');
       const children = [...catalog.values()].filter(item => String(item.parentId) === entry.id);

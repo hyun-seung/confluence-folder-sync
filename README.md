@@ -116,6 +116,8 @@ In **Add secret**, **ID** is an alias you choose, such as `confluence-token`. **
 
 ## Everyday workflow
 
+While checking changes, the review shows the current stage, document, completed items in that stage, elapsed time, and age of the last actual server response. The progress bar is per stage; unknown totals have no percentage. Slow responses and rate-limit waits are identified separately. Cancellation takes effect after the current request returns. If manual uploads are disabled, **Open upload settings** above the review explains which setting is required.
+
 | Goal | Recommended steps |
 | --- | --- |
 | Publish local edits | Enable **Allow uploads to Confluence**, then reopen the review. **Check changes → To upload → Select available documents → Upload selected**. Check the count and destination before confirming. |

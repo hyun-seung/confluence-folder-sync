@@ -1,7 +1,7 @@
 class AuthoritativeModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); this.selected = new Set(); this.cleanupSelected = new Set(); this.cleanupEnabled = false; }
   onOpen() { this.opened = true; this.contentEl.addClass('cfs-authoritative'); this.render(); }
-  onClose() { this.opened = false; this.cancelled = true; this.contentEl.empty(); }
+  onClose() { this.opened = false; this.cancelled = true; stopReviewProgress(this); this.contentEl.empty(); }
   guard() {
     this.checkConnection();
     if (!this.opened || this.cancelled || this.plugin.unloaded) { const error = new SyncError('The operation was cancelled. Completed changes are preserved.'); error.name = 'AbortError'; throw error; }
@@ -14,6 +14,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
     body.createEl('p', { text: this.review ? this.review.source + ' → ' + this.review.destination : this.plugin.data.settings.source + ' → ' + this.plugin.data.settings.folderUrl });
     body.createEl('p', { cls: 'cfs-field-hint', text: t('Replace owned linked pages with the current PC content. Original local notes are never modified.') });
     if (this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+    mountReviewProgress(this, body);
     if (this.review) {
       body.createEl('p', { text: t('New {new} · Replace {replace} · Unchanged {same} · Blocked {blocked}', { new: this.review.rows.filter(row => row.status === 'New').length, replace: this.review.rows.filter(row => row.status === 'Changed').length, same: this.review.rows.filter(row => row.status === 'Unchanged').length, blocked: this.review.rows.filter(row => row.status === 'Conflict').length }) });
       body.createEl('p', { cls: 'cfs-field-hint', text: t('Blocked and unchecked items are omitted. Include required linked notes together.') });
@@ -51,10 +52,13 @@ class AuthoritativeModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Back up and publish')).setCta().setDisabled(this.busy || !this.review || !this.canPublish() || !(this.selected.size || this.cleanupEnabled && this.cleanupSelected.size)).onClick(() => this.publish()));
   }
   async load() {
-    if (this.busy) return; this.busy = true; this.cancelled = false; this.render();
-    try { this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => authoritativeReview(this.app, client, profile), { ephemeralProfile: true }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; }
+    if (this.busy) return; this.busy = true; this.cancelled = false; this.review = null; this.status = ''; startReviewProgress(this); this.render();
+    try { this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => authoritativeReview(this.app, client, profile,
+      event => { this.scanProgress?.report(event); updateReviewProgress(this); }), { ephemeralProfile: true,
+        check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
+      }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; }
     catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async publish() {
     if (this.busy || !this.review) return; this.busy = true; this.cancelled = false; this.render();

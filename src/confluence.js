@@ -172,11 +172,12 @@ class ConfluenceCloud {
     this.check = timing.check;
     this.onWait = timing.onWait;
     this.evidence = timing.evidence;
+    this.activity = timing.activity;
     this.auth = "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode(config.email + ":" + token)));
   }
 
   async connect() {
-    const response = await this.requests.run(() => this.request({
+    const response = await this.requests.run(() => this.observedRequest({
       url: this.config.origin + "/_edge/tenant_info", method: "GET", throw: false,
     }), () => this.check?.(), this.requests.now() + RETRY_WAIT_BUDGET);
     if (response.status !== 200) throw new ApiError("tenant lookup", response.status);
@@ -191,6 +192,14 @@ class ConfluenceCloud {
     }
     this.spaceId = numericId(this.folder.spaceId);
     return this.folder;
+  }
+
+  async observedRequest(params) {
+    // Never expose URLs, headers, tokens or response bodies to progress observers.
+    const notify = type => { if (params.method === "GET") { try { this.activity?.({ type }); } catch { /* Telemetry cannot affect a request. */ } } };
+    notify("start");
+    try { const result = await this.request(params); notify("response"); return result; }
+    catch (error) { notify("error"); throw error; }
   }
 
   async call(method, path, options = {}) {
@@ -210,7 +219,7 @@ class ConfluenceCloud {
       let retry = false;
       response = await this.requests.run(async () => {
         let result;
-        try { result = await this.request({ url: this.gateway + path, method, headers, body, throw: false }); }
+        try { result = await this.observedRequest({ url: this.gateway + path, method, headers, body, throw: false }); }
         catch { this.evidence?.(accessOperation(method, path), null); throw new SyncError("The Confluence request failed. Its result may be unknown; review before retrying a mutation."); }
         const retryAfter = retryAfterMilliseconds(result.headers, this.requests.now());
         if (result.status === 429 || result.status === 503 && retryAfter !== null) {

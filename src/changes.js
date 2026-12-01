@@ -64,8 +64,10 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   return { target: incoming.target, context: incoming.context ?? null, exclusionKey: incoming.exclusionKey ?? "", rows, incoming, publication };
 }
 
-async function prepareSyncChanges(app, client, profile, check = () => {}) {
+async function prepareSyncChanges(app, client, profile, check = () => {}, progress) {
   const previous = client.check;
+  const previousProgress = client.reviewProgress;
+  if (progress) client.reviewProgress = progress;
   client.check = async () => { await previous?.(); await check(); };
   try {
     await client.check();
@@ -74,7 +76,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}) {
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
-    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), undefined, profile) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
+    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
     const publication = await publicationReview(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
@@ -82,8 +84,9 @@ async function prepareSyncChanges(app, client, profile, check = () => {}) {
       const baseline = entry?.migratedInputHash ?? entry?.inputHash;
       return [note.path, note.problem || !baseline ? "Unknown" : note.inputHash === baseline ? "Unchanged" : "Changed"];
     }));
+    reportReview(client, { phase: "merging", total: null });
     return mergeSyncReviews(incoming, publication, localInputs);
-  } finally { client.check = previous; }
+  } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
 
 function visibleSyncRows(review, group, query) {
@@ -119,7 +122,7 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
   onOpen() { this.opened = true; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
-  onClose() { this.cancelled = true; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
+  onClose() { this.cancelled = true; stopReviewProgress(this); this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
     super.guard();
     if (this.cancelled || this.plugin.unloaded) {
@@ -153,6 +156,14 @@ class SyncChangesModal extends WorkingFolderModal {
       .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
+    mountReviewProgress(this, contentEl);
+    if (!this.canPublish()) {
+      const gate = contentEl.createDiv({ cls: "cfs-upload-gate", attr: { role: "status" } });
+      gate.createEl("p", { text: t(uploadPermissionReason(this.plugin.data.settings)) });
+      new Setting(gate).addButton(button => button.setButtonText(t("Open upload settings")).setDisabled(this.busy).onClick(() => {
+        this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id);
+      }));
+    }
     if (!this.review) return;
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
@@ -226,7 +237,9 @@ class SyncChangesModal extends WorkingFolderModal {
       }
       setting.addToggle(toggle => {
         toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
+        if (row.group === "Outgoing" && !this.canPublish()) toggle.toggleEl?.setAttribute("aria-description", t(uploadPermissionReason(this.plugin.data.settings)));
         toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
+          if (this.busy || !this.eligible(row)) return;
           if (value) this.selected.add(row.key); else this.selected.delete(row.key);
           this.updateActions();
         });
@@ -305,6 +318,8 @@ class SyncChangesModal extends WorkingFolderModal {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t("Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
     this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
+    if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = this.canPublish() ?
+      outgoing ? "" : this.t("Select documents in To upload first.") : this.t(uploadPermissionReason(this.plugin.data.settings));
     const visibleRows = this.visibleRows();
     const available = visibleRows.filter(row => this.eligible(row)).length;
     const blocked = visibleRows.filter(row => row.group === "Outgoing" && !this.canPublish()).length;
@@ -318,13 +333,16 @@ class SyncChangesModal extends WorkingFolderModal {
   async load() {
     if (this.busy) return;
     this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
-    this.status = this.t("Checking both directions…"); this.render();
+    startReviewProgress(this); this.status = ""; this.render();
     try {
       this.guard();
-      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard()));
+      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
+        event => { this.scanProgress?.report(event); updateReviewProgress(this); }), {
+          check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
+        });
       this.guard(); this.review = review; this.status = "";
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async applyDirection(direction) {
     if (this.busy || !this.review || !["Incoming", "Outgoing"].includes(direction)) return;

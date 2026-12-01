@@ -39,7 +39,10 @@ async function publicationReview(app, client, profile, tree, catalog) {
   const ids = new Map(Object.entries(profile.pages)
     .filter(([key, entry]) => key.startsWith("file:" + config.source + "/") && entry.id && catalog.has(entry.id))
     .map(([key, entry]) => [key.slice(5), entry.id]));
+  reportReview(client, { phase: "folders", done: 0, total: tree.folders.length });
+  let folderDone = 0;
   for (const path of tree.folders) {
+    reportReview(client, { phase: "folders", current: path });
     const parent = folders.get(parentPath(path));
     try {
       if (parent?.error) throw parent.error;
@@ -47,11 +50,16 @@ async function publicationReview(app, client, profile, tree, catalog) {
         normalized(path.split("/").at(-1)), parent?.id ?? null, catalog);
       folders.set(path, { id: remote?.id ?? null });
     } catch (error) {
+      if (error.name === "AbortError") throw error;
       folders.set(path, { error });
     }
+    reportReview(client, { phase: "folders", done: ++folderDone, total: tree.folders.length });
   }
+  let completed = 0;
+  reportReview(client, { phase: "outgoing", done: 0, total: tree.notes.length });
   const rows = await mapConcurrent(tree.notes, async note => {
     await client.check(); scope(); assertSyncIncluded(config, note.path);
+    reportReview(client, { phase: "outgoing", current: note.path });
     const entry = profile.pages["file:" + note.path];
     const parent = folders.get(parentPath(note.path));
     const row = { path: note.path, inputHash: note.inputHash, title: note.title, id: entry?.id ?? null,
@@ -103,6 +111,7 @@ async function publicationReview(app, client, profile, tree, catalog) {
       row.blocker = error.publicationBlocker ?? row.blocker ?? "other";
       row.reason = localizedError(error, config.language);
     }
+    reportReview(client, { phase: "outgoing", done: ++completed, total: tree.notes.length, current: note.path });
     return row;
   });
   scope();
