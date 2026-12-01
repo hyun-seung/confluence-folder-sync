@@ -145,6 +145,10 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
+    const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
+    advanced.createEl("summary", { text: t("Advanced") });
+    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { this.checkConnection(); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
+      .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { this.checkConnection(); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Cancelling after the current request…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });

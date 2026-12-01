@@ -63,3 +63,7 @@ Version 0.10.0 adds 163 Node checks and shared browser/native connection/templat
 0.11.1 expands Node coverage to 181 and exercises the shared native/browser folder-tree picker, explicit creation, stale/closed guards, preserved settings and source notes.
 
 0.12.0 adds 191 Node checks and shared browser/native working-folder round trips: same-ID update after local edit, no-op storage preservation, remote-only backup, two-sided conflict, page-as-directory parenting, journal-save failure and interrupted-create recovery. Long input wrapping and titled snapshots are covered with synthetic content.
+
+0.19.0 adds whole-folder authority and access safety tests plus shared browser/native dialogs in English/Korean. Synthetic cases cover source/remote/exclusion races, unknown ownership, backups, cancel, partial publication, trash401/unknown-result recovery, same-name secret replacement, zero mutation probes and Mermaid image/source. Generic independently fresh renderer caches must match; private diagrams are never fixtures. Optional captures include `authoritative-*`, `access-*`, and `access-denied-*`.
+
+R1 recovery regressions simulate restart plus changed source after staging, confirmed immutable Mermaid upload and completed PUT/final-save failure. Recovery must send zero mutations, retain normal/automatic blockers, preserve source bytes and need fresh approval; unknown/mismatched intents, foreign remote edits, rotated secrets and tampered backups stay blocked. Shared browser/native controls exercise the new action and avoid duplicate images/pages.

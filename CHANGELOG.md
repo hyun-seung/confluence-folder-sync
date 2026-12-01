@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+- Add **Publish entire folder from this PC** in Changes/Settings. Review all source notes, deliberately replace remote edits only on owned mappings after verified storage-body/attachment-inventory backups, and publish through the existing guarded Publisher without processing source notes.
+- Add default-off manual missing-note cleanup to Confluence trash, empty-folder review, durable mutation/recovery journals and separate partial-publication/cleanup results. Keep normal/automatic sync conservative; no permanent purge or automatic deletion. Backup batch paths remain in Activity history.
+- Add read-only **Check previous publication** for changed source after interrupted staging, confirmed upload or completed PUT/final-save failure. Retain uncertain journals and require fresh approval without source rollback or normal/automatic authorization bypass.
+- Add **Connection and access** with stored-secret/account context, read-only checks, required scope groups and transient per-operation evidence. Same-name secret replacement invalidates badges. Opaque tokens do not expose issued scopes/expiry; link official Atlassian management and explain401/403 without guessing the cause.
+- **내 PC 기준으로 전체 올리기**와 선택적 휴지통 정리, **연결·권한 확인**을 추가했습니다. 원본은 유지하며 백업 후 기존 게시 경로를 사용합니다. 게시 성공·정리 거절·결과 불명을 구분하고 실제 토큰 권한은 공식 관리 화면에서 확인합니다.
+
 ## 0.18.0
 
 - Add connection-scoped exact file/folder exclusions with a source-only picker, manual relative paths, local and remote metadata preview, reviewed save and rollback. Keep files, pages, links and interrupted journals; disable automatic uploads when rules change.

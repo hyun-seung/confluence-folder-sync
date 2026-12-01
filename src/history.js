@@ -58,9 +58,17 @@ class HistoryModal extends ConnectionScopedModal {
     for (const item of plugin.data.history.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
       const result = item.status === "Running" && !plugin.running ? "Interrupted" : item.status;
       new Setting(contentEl).setName(t(item.action) + " · " + t(result))
-        .setDesc(item.time + (item.error ? " · " + item.error : item.count !== undefined ? " · " + item.count : ""));
+        .setDesc(item.time + (item.cleanupRemaining !== undefined ? " · " + t("Published {published} · Trashed {trashed} · Cleanup remaining {remaining}", { published: item.count, trashed: item.trashed, remaining: item.cleanupRemaining }) : item.error ? " · " + item.error : item.count !== undefined ? " · " + item.count : ""));
     }
     if (!plugin.data.history.length) contentEl.createEl("p", { text: t("No recorded operations yet.") });
+    const remote = plugin.data.history.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default") && item.remoteBackupPaths?.length).slice(-10).reverse();
+    if (remote.length) {
+      contentEl.createEl("h3", { text: t("Remote page backups") });
+      for (const item of remote) {
+        const details = contentEl.createEl("details"); details.createEl("summary", { text: item.time + " · " + item.remoteBackupPaths.length });
+        for (const path of item.remoteBackupPaths) new Setting(details).setName(path).addButton(button => button.setButtonText(t("Open backup")).onClick(async () => { const file = this.app.vault.getFileByPath(path); if (file) await this.app.workspace.getLeaf("tab").openFile(file); }));
+      }
+    }
     contentEl.createEl("h3", { text: t("Local note backups") });
     for (const receipt of plugin.data.backups.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
       new Setting(contentEl).setName(receipt.path).setDesc(receipt.time)

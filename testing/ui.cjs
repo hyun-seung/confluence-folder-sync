@@ -27,6 +27,8 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const authoritativeScenario = readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8");
+    const accessScenario = readFileSync(join(__dirname, "access-scenario.cjs"), "utf8");
     const exclusionsScenario = readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8");
     const previewScenario = readFileSync(join(__dirname, "preview-scenario.cjs"), "utf8");
     const rendererScenario = readFileSync(join(__dirname, "preview-renderer-scenario.cjs"), "utf8");
@@ -66,10 +68,23 @@ const puppeteer = require("puppeteer-core");
       await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'exclusions-'+language+'-'+width+'.png'),fullPage:true});
       await page.evaluate(()=>{document.getElementById('cfs-exclusion-capture-style')?.remove();document.querySelector('[data-cfs-exclusion-capture]')?.removeAttribute('data-cfs-exclusion-capture');});
     });
+    await page.exposeFunction("__cfsCaptureAdvanced",async(kind,language,width)=>{
+      if(!process.env.CFS_UI_CAPTURE)return;
+      mkdirSync(process.env.CFS_UI_CAPTURE,{recursive:true});
+      await page.evaluate(kind=>{
+        const modal=document.querySelector(kind.startsWith('authoritative')?'.cfs-authoritative':'.cfs-access')?.closest('.modal');
+        if(!modal)throw new Error('Advanced capture owner missing');modal.setAttribute('data-cfs-advanced-capture','true');
+        const style=document.createElement('style');style.id='cfs-advanced-capture-style';style.textContent=':root{--text-muted:#626a75;--background-modifier-border:#d5d8de;--font-ui-small:13px;--font-ui-smaller:12px;--font-monospace:monospace}body{margin:0;background:#f3f4f5;font:14px system-ui;color:#20242b}body> :not([data-cfs-advanced-capture]){display:none!important}[data-cfs-advanced-capture]{box-sizing:border-box;margin:20px auto;padding:20px;background:white;border:1px solid #d5d8de;border-radius:8px;width:min(760px,94vw)}.setting-item{display:flex;gap:8px;align-items:center;justify-content:space-between}.setting-item>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.setting-item>span:nth-child(2){flex:1;min-width:0;font-size:12px;color:#626a75}.setting-item button{margin:0 3px}button,input,select{font:inherit;padding:6px 9px}h2{font-size:20px}p{line-height:1.5}button{white-space:normal}';document.head.append(style);
+      },kind);
+      await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,kind+'-'+language+'-'+width+'.png'),fullPage:true});
+      const geometry=await page.evaluate(()=>{const owner=document.querySelector('[data-cfs-advanced-capture]'),body=owner.querySelector('.cfs-advanced-body'),footer=owner.querySelector('.cfs-advanced-footer');body.scrollTop=body.scrollHeight;const r=footer.getBoundingClientRect();return{horizontal:owner.scrollWidth<=owner.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};});
+      assert.deepEqual(geometry,{horizontal:true,footer:true});
+      await page.evaluate(()=>{document.getElementById('cfs-advanced-capture-style')?.remove();document.querySelector('[data-cfs-advanced-capture]')?.removeAttribute('data-cfs-advanced-capture');});
+    });
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -160,7 +175,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -669,6 +684,11 @@ const puppeteer = require("puppeteer-core");
       const rendererModule={exports:{}};new Function('module',rendererScenario)(rendererModule);
       await rendererModule.exports(lib);
 
+      const authorityModule={exports:{}};new Function('module',authoritativeScenario)(authorityModule);
+      await authorityModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureAdvanced('authoritative',language,innerWidth),onRecovery:async()=>await window.__cfsCaptureAdvanced('authoritative-recovery',language,innerWidth)});
+      const accessModule={exports:{}};new Function('module',accessScenario)(accessModule);
+      await accessModule.exports(lib,plugin,{onNormal:async()=>await window.__cfsCaptureAdvanced('access',language,innerWidth),onDenied:async()=>await window.__cfsCaptureAdvanced('access-denied',language,innerWidth)});
+
       // A's pending consent must not authorize B after the Settings tab re-renders.
       const originalConnectionId = connectionPlugin.data.activeConnectionId;
       connectionPlugin.data.settings.allowPublish = true;
@@ -714,7 +734,7 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario });
+    }, { source: bundle, language, fixtures, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
@@ -726,7 +746,7 @@ const puppeteer = require("puppeteer-core");
       }
       await page.evaluate(() => document.body.replaceChildren());
     }
-    console.log(language + " " + width + "px Chromium fixture passed: saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions and attachments.");
+    console.log(language + " " + width + "px Chromium fixture passed: saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery and access evidence.");
     }
     }
     assert.deepEqual(errors, [], "Browser page errors");

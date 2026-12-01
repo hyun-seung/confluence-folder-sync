@@ -310,10 +310,11 @@ function placeholder(entry) {
 }
 
 class Publisher {
-  constructor(client, app, profile, save) {
+  constructor(client, app, profile, save, authoritative = false) {
     this.client = client;
     this.app = app;
     this.profile = profile;
+    this.authoritative = authoritative;
     this.exclusionKey = syncExclusionKey(client.config);
     this.save = async () => { assertSyncExclusionKey(client.config, this.exclusionKey); await save(); assertSyncExclusionKey(client.config, this.exclusionKey); };
   }
@@ -323,6 +324,7 @@ class Publisher {
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
     if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
+    if (recorded?.trashPending || recorded?.authoritative && !this.authoritative) throw new SyncError(AUTHORITY_PENDING);
     if (recorded?.workingImport) {
       const error = new SyncError("Finish or recover the working-folder download before publishing this note.");
       error.publicationBlocker = "working-import";
@@ -537,9 +539,10 @@ class Publisher {
           delete entry.pending;
           delete entry.uploadIntents;
         }
-        if (entry.sourceHash !== note.sourceHash || unfinished) {
+        if (entry.sourceHash !== note.sourceHash || unfinished || this.authoritative && entry.authoritative) {
           entry.sourceHash = note.sourceHash;
           entry.inputHash = note.inputHash;
+          if (this.authoritative) delete entry.authoritative;
           await this.save();
         }
         continue;
@@ -572,10 +575,24 @@ class Publisher {
       const message = "Confluence Folder Sync " + entry.ticket + " " + bodyHash.slice(0, 24);
       await control.check?.(note);
       entry.pending = { bodyHash, sourceHash: note.sourceHash, message, title: note.title, parent,
-        preserveMigrated, inputHash: note.inputHash, formatRevision: preserveMigrated ? entry.formatRevision ?? 0 : MARKDOWN_FORMAT_REVISION };
+        preserveMigrated, inputHash: note.inputHash, formatRevision: preserveMigrated ? entry.formatRevision ?? 0 : MARKDOWN_FORMAT_REVISION,
+        ...(this.authoritative && entry.authoritative ? { requestState: "prepared" } : {}) };
       await this.save();
       await control.check?.(note);
-      const result = await this.client.update(page, body, message, relocation ? { title: note.title, parent } : undefined);
+      if (this.authoritative && entry.authoritative) {
+        entry.pending.requestState = "started";
+        await this.save();
+        try { await control.check?.(note); }
+        catch (error) { entry.pending.requestState = "not-started"; await this.save(); throw error; }
+      }
+      let result;
+      try { result = await this.client.update(page, body, message, relocation ? { title: note.title, parent } : undefined); }
+      catch (error) {
+        if (this.authoritative && entry.authoritative && error instanceof ApiError && [400, 401, 403, 404, 409, 413, 429].includes(error.status)) {
+          entry.pending.requestState = "denied"; await this.save();
+        }
+        throw error;
+      }
       if (numericId(result.id) !== entry.id || result.version.number !== page.version.number + 1 ||
           (relocation && (result.title !== note.title || String(result.parentId) !== parent))) {
         throw new Error("Confluence did not confirm the expected update.");
@@ -583,6 +600,7 @@ class Publisher {
       await control.check?.(note);
       const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, result.version.number,
         message, parent, note.title);
+      if (this.authoritative && entry.authoritative) { entry.pending.confirmedBodyHash = storedBodyHash; await this.save(); }
       const updateInventory = !entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length;
       const recordImages = entry.workingCopy || note.diagrams?.size || entry.importImages;
       const finalFiles = updateInventory || recordImages ? await this.client.attachments(entry.id) : [];
@@ -613,6 +631,7 @@ class Publisher {
       if (!preserveMigrated) delete entry.migratedInputHash;
       delete entry.renamedFrom;
       delete entry.requiresReview;
+      if (this.authoritative) delete entry.authoritative;
       await this.save();
       changed++;
     }

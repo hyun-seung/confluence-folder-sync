@@ -206,3 +206,30 @@
 .cfs-exclusions-footer .setting-item { border: 0; padding: 0; }
 .cfs-exclusion-manual > summary:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 @media(max-width:600px) { .cfs-exclusions .setting-item-control { width: 100%; justify-content: flex-start; } .cfs-exclusions .setting-item-control input { flex: 1 1 auto; } .cfs-exclusions-footer .setting-item-control { justify-content: flex-end; } }
+
+/* Reviewed manual operations share native theme typography and a persistent footer. */
+.cfs-authoritative, .cfs-access { display: flex; flex-direction: column; gap: 8px; max-height: min(78vh, 800px); min-height: 220px; overflow: hidden; }
+.cfs-authoritative h2, .cfs-access h2 { flex: 0 0 auto; margin: 0 0 8px; }
+.cfs-advanced-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.cfs-advanced-body p, .cfs-advanced-body .setting-item-name, .cfs-advanced-body .setting-item-description { overflow-wrap: anywhere; white-space: pre-wrap; }
+.cfs-advanced-body .setting-item { gap: 12px; padding: 12px 0; }
+.cfs-advanced-body .setting-item-info { min-width: 0; }
+.cfs-advanced-body .setting-item-control { flex-shrink: 0; }
+.cfs-advanced-body details { margin: 16px 0 8px; }
+.cfs-advanced-body h3 { font-size: var(--font-ui-small); margin: 16px 0 6px; }
+.cfs-advanced-footer { flex: 0 0 auto; border-top: 1px solid var(--background-modifier-border); padding-top: 12px; }
+.cfs-advanced-footer .setting-item { padding: 6px 0 0; border: 0; }
+.cfs-advanced-footer .setting-item-control { flex-wrap: wrap; gap: 8px; }
+.cfs-access-evidence { font-size: var(--font-ui-small); color: var(--text-muted); margin: 6px 0; }
+.cfs-scope-list { font-family: var(--font-monospace); font-size: var(--font-ui-smaller); }
+.cfs-advanced-entry { margin: 8px 0; }
+.cfs-advanced-entry summary, .cfs-advanced-body summary { cursor: pointer; color: var(--text-muted); }
+@media (max-width: 520px) { .cfs-advanced-footer .setting-item-control { justify-content: flex-start; } .cfs-advanced-body .setting-item { flex-wrap: wrap; } }
+
+.cfs-confirmation-summary { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+
+@media (max-width: 520px) {
+  .cfs-authority-interrupted > .setting-item-info,
+  .cfs-authority-interrupted > span { flex: 1 1 100% !important; }
+  .cfs-authority-interrupted > .setting-item-control { flex-basis: 100%; justify-content: flex-end; }
+}

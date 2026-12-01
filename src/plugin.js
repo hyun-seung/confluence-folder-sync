@@ -19,7 +19,7 @@ class Confirmation extends Modal {
 
   onOpen() {
     this.contentEl.createEl("h2", { text: this.title });
-    this.contentEl.createEl("p", { text: this.summary });
+    this.contentEl.createEl("p", { cls: "cfs-confirmation-summary", text: this.summary });
     new Setting(this.contentEl)
       .addButton(button => button.setButtonText(this.cancelLabel).onClick(() => this.close()))
       .addButton(button => button.setButtonText(this.buttonLabel).setCta().onClick(() => {
@@ -66,6 +66,8 @@ class SyncSettings extends PluginSettingTab {
     new Setting(containerEl).setName(t("Connection setup and diagnostics"))
       .setDesc(t("Set up and test a connection."))
       .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => new SetupModal(plugin, () => this.display()).open())));
+    new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => new AccessModal(plugin).open())));
+    new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => new AuthoritativeModal(plugin).open())));
     new Setting(containerEl).setName(t("Language"))
       .setDesc(t("Choose the plugin language."))
       .addDropdown(dropdown => dropdown.addOption("auto", t("Follow Obsidian"))
@@ -328,10 +330,13 @@ class ConfluenceFolderSync extends Plugin {
         }
       };
       const token = this.app.secretStorage.getSecret(config.secretId);
+      const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const client = new ConfluenceCloud(config, token, requestUrl, {
+        evidence: (operation, status) => observeAccess(this, access, operation, status),
         check: () => {
           assertConnection(this, context);
+          if (this.app.secretStorage.getSecret(config.secretId) !== token) { accessSession(this); throw new SyncError(CONNECTION_STALE); }
           if (this.unloaded) {
             const error = new Error("The operation was cancelled. Completed changes are preserved.");
             error.name = "AbortError";
@@ -346,6 +351,7 @@ class ConfluenceFolderSync extends Plugin {
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
+      config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? Object.entries(candidate.folders ?? {}).filter(([, entry]) => entry.id === id).map(([path]) => ({ target, path })) : []);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");
@@ -363,6 +369,8 @@ class ConfluenceFolderSync extends Plugin {
       const result = await task();
       item.status = "Succeeded";
       if (typeof result === "number") item.count = result;
+      if (Array.isArray(result?.remoteBackupPaths)) item.remoteBackupPaths = result.remoteBackupPaths.slice(-500);
+      if (result && typeof result.published === "number") { item.count = result.published; item.remoteBackupPaths = result.backupPaths.slice(-500); item.trashed = result.trashed; item.cleanupRemaining = result.remaining.length; if (result.remaining.length) item.status = "Partial cleanup"; if (result.publicationError) { item.status = "Partial publication"; item.error = result.publicationError; item.publicationRemaining = result.publicationRemaining.length; } }
       return result;
     } catch (error) {
       item.status = error?.name === "AbortError" ? "Cancelled" : "Failed";

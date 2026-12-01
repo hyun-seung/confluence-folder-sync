@@ -8,7 +8,7 @@ function mappingProfileKey(key) {
 }
 
 function mappingInterrupted(entry) {
-  return Boolean(entry?.creating || entry?.pending || entry?.workingImport || Object.keys(entry?.uploadIntents ?? {}).length);
+  return Boolean(entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || Object.keys(entry?.uploadIntents ?? {}).length);
 }
 
 async function mappingInventory(app, client, profile) {
@@ -204,6 +204,9 @@ async function prepareMappingChange(app, client, data, request) {
         throw new Error("The interrupted result changed independently. Review the conflict before recovery.");
       }
       if (!completed) throw new Error("The page update is not confirmed. Resume it through Review publication; no marker was cleared.");
+      if (entry.authoritative) {
+        entry.authoritative.completionWitness = await authoritativeCompletionWitness(app, client, note.path, entry, remote);
+      }
       entry.version = remote.page.version.number;
       entry.bodyHash = remote.bodyHash;
       entry.outputHash = pending.bodyHash;

@@ -9,7 +9,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스를 엽니다.
-2. [confluence-folder-sync-0.18.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.18.0/confluence-folder-sync-0.18.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.19.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.19.0/confluence-folder-sync-0.19.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
@@ -40,6 +40,24 @@ GitHub가 자동 생성한 **Source code (zip)**은 개발용 소스 압축파�
 실패하면 주소·폴더·토큰·인증·권한·서버 제한에 맞는 해결 방법을 안내합니다. **문제 확인용 정보 복사**에는 플러그인 ID·버전·검사 결과·HTTP 오류 코드만 포함합니다. 사이트 주소·계정·보관함 경로·연결/비밀 ID·토큰 값/해시·문서 본문은 제외하며 자동 전송하지 않습니다. 기존 개별 설정과 연결 확인 버튼도 계속 사용할 수 있습니다.
 
 </details>
+
+## 내 PC 기준으로 전체 올리기
+
+**문서 동기화 → 고급 → 내 PC 기준으로 전체 올리기** 또는 플러그인 설정에서 엽니다. 설정에서 **Confluence에서 할 작업 → 가져오기·올리기**와 **Confluence에 올리기 허용**을 선택해야 하며, 실행 창에서도 설정으로 이동할 수 있습니다. **전체 폴더 확인** 후 대상 주소·전체 경로·새 문서/교체/변경 없음/확인 필요 개수와 선택을 확인하고 **백업 후 올리기**를 승인하세요. 확인이 필요하거나 선택하지 않은 문서는 제외하며, 미발행 연결 문서는 함께 선택해야 합니다. 소유한 기존 문서 연결의 ID를 유지하면서 Confluence 수정 내용을 PC 기준으로 교체합니다. 이 기능은 PC 원본을 저장하거나 다시 쓰지 않습니다. 일반 동기화·자동 올리기의 충돌 보호는 유지합니다.
+
+**PC에서 삭제한 연결 문서도 정리**는 매 검토마다 꺼져 있습니다. 현재 원본·대상의 삭제된 로컬 연결만 별도 목록에서 선택합니다. 확인한 소유 항목을 V2 문서/폴더 DELETE API로 휴지통에 옮기며 영구 삭제하지 않습니다. 제외·미소유·범위 밖·중복 소유·상위 폴더 역할 문서는 보호합니다. 이미 빈 폴더만 정리할 수 있으며, 문서 정리 후 새로 빈 폴더는 다시 검토합니다. 자동 정리는 추가하지 않습니다.
+
+교체·휴지통 이동 전에 **백업·사본 폴더 / Remote backups / 작업 폴더**에 백업하고 저장 내용을 검증합니다. **storage 본문과 첨부 목록**을 저장하며 첨부파일 자체를 보관하는 백업은 아닙니다. 첨부 다운로드 권한이 제한되어도 본문 교체를 검토할 수 있습니다. **작업 이력·백업 → Confluence 문서 백업**에서 기록한 경로를 열 수 있습니다. 백업과 `data.json`은 비공개 로컬 복구 자료입니다.
+
+원본·버전·첨부 목록·제외 규칙·소유권·연결이 바뀌면 다시 검토합니다. 중단된 올리기는 기록에 남습니다. 중단 후 원본을 편집했다면 차단된 행의 **이전 올리기 확인**을 누르세요. 원격 읽기만으로 미실행 갱신·확인된 자체 갱신·정확히 일치하는 첨부 업로드 결과를 확인하며 원격 변경을 반복하거나 삭제하지 않습니다. 원본을 되돌리지 않고 **전체 폴더 확인** 후 현재 내용을 새로 승인할 수 있습니다. 새 승인이 완료되기 전에는 일반·자동 올리기를 계속 차단하며 결과 불명·불일치 업로드는 기록을 유지합니다. 기존 백업 경로는 작업 이력에서 확인할 수 있습니다. 정리 요청이 실패하면 정리를 멈추고 이미 완료한 올리기는 유지하며 완료/휴지통/남은 정리를 각각 표시합니다. **보류된 정리 확인**은 원격 읽기만 합니다. 휴지통 이동이 확인되면 연결을 정리하고 거절·미실행 요청은 다시 검토할 수 있게 합니다. 결과 불명 요청은 확인이 필요하며 변경을 무조건 반복하지 않습니다.
+
+## 연결·권한 확인
+
+플러그인 설정이나 **문서 동기화 → 고급**에서 엽니다. 선택한 **Obsidian에 저장된 비밀 이름**과 저장 여부, 현재 계정·대상, 읽기 확인, 작업별 최근 실제 성공·거절·실패를 구분합니다. **읽기 권한 확인**은 설정한 폴더와 그 안의 문서·첨부 목록만 읽으며, 빈 대상에서는 문서·첨부 확인을 미실시로 표시합니다. 진단 목적으로 생성·수정·업로드·삭제 요청을 보내지 않습니다.
+
+토큰 값으로 실제 발급 권한·만료일을 알아낼 수 없습니다. [Atlassian 토큰 관리](https://id.atlassian.com/manage-profile/security/api-tokens)에서 직접 확인하세요. 계정 권한과 토큰 권한은 다릅니다. **작업별 필요한 권한**을 펼치면 읽기/올리기/선택적 휴지통 권한을 볼 수 있습니다. 휴지통에는 `delete:page:confluence` 또는 `delete:folder:confluence`가 추가로 필요합니다. HTTP 401/403은 요청 작업과 필요한 권한을 함께 설명하되 특정 권한 누락으로 단정하지 않습니다. 문서 갱신·첨부 업로드 성공과 별도 휴지통 거절은 각각 유지합니다.
+
+근거는 메모리에만 보관하며 현재 연결·설정·실제 비밀 값에 묶습니다. 같은 비밀 이름의 값을 교체해도 이전 확인 표시는 사라집니다. 토큰 값·인증 헤더·토큰 지문·비공개 문서 본문은 권한 진단·작업 이력·설정 템플릿 내보내기에 기록하지 않습니다. 읽기 확인은 쓰기·삭제 권한을 증명하지 않으며 실제 요청 성공으로 토큰 권한 전체를 알아내지 않습니다.
 
 ## 문서 가져오기·올리기
 
@@ -259,7 +277,7 @@ CI는 설치 스크립트를 끄고 고정한 빌드 의존성을 설치하며 L
 
 새 버전은 manifest·package·lockfile·versions·변경 이력과 설치 링크를 갱신하고 빌드·커밋한 뒤 정확한 `x.y.z` 태그를 푸시합니다. 릴리스 워크플로가 CI를 기다린 뒤 실행 파일 3개·두 언어의 안내·변경 이력·MIT 라이선스·번들 의존성 고지를 패키징하고 배포 파일에 빌드 출처 증명을 붙입니다. 초안을 만든 뒤 내려받은 파일·ZIP 허용 목록·서명 워크플로·원본 태그·커밋을 검증하고 공개합니다. 기존 릴리스 파일은 덮어쓰지 않습니다. 실패한 초안은 동일 커밋과 기존 파일이 모두 일치할 때 누락 파일만 추가하고 출처를 재검증해 재개합니다. 변경된 태그나 일치하지 않는 초안은 거절합니다. 일반 CI와 PR은 읽기 전용 권한이며 태그 릴리스 작업만 배포·출처 증명 권한을 사용합니다.
 
-로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.18.0 --output /tmp/confluence-folder-sync-0.18.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.18.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
+로컬 패키징 검사는 `python3 -m unittest discover -s tools -p 'test_*.py' -v`로 실행합니다. `python3 tools/release.py --tag 0.19.0 --output /tmp/confluence-folder-sync-0.19.0`로 새 패키지를 만듭니다. 같은 릴리스에서 배포 파일을 내려받고 체크섬을 확인한 뒤 `gh attestation verify main.js --repo hyun-seung/confluence-folder-sync --signer-workflow hyun-seung/confluence-folder-sync/.github/workflows/release.yml --source-ref refs/tags/0.19.0`로 출처를 확인합니다. 다른 파일도 각각 검사하며 정확한 커밋까지 고정하려면 `--source-digest <태그의 전체 커밋>`을 추가합니다. [GitHub 출처 증명 안내](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)를 참고하세요.
 
 공개 자료에는 합성 예시를 사용합니다. 개인 설정, 보관함 문서, 토큰, 동기화 상태와 사내 경로는 로컬에 유지하세요.
 

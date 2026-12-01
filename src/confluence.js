@@ -5,6 +5,10 @@ const API = "/wiki/api/v2";
 const REST = "/wiki/rest/api";
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
+function confluenceJson(response) {
+  try { return response.json; } catch { throw new SyncError("Confluence returned unreadable JSON. Review the operation before retrying a mutation."); }
+}
+
 class ApiError extends Error {
   constructor(method, status) {
     super(`Confluence ${method} returned HTTP ${status}.`);
@@ -167,6 +171,7 @@ class ConfluenceCloud {
     this.random = timing.random ?? Math.random;
     this.check = timing.check;
     this.onWait = timing.onWait;
+    this.evidence = timing.evidence;
     this.auth = "Basic " + btoa(String.fromCharCode(...new TextEncoder().encode(config.email + ":" + token)));
   }
 
@@ -175,7 +180,7 @@ class ConfluenceCloud {
       url: this.config.origin + "/_edge/tenant_info", method: "GET", throw: false,
     }), () => this.check?.(), this.requests.now() + RETRY_WAIT_BUDGET);
     if (response.status !== 200) throw new ApiError("tenant lookup", response.status);
-    const id = response.json.cloudId;
+    const id = confluenceJson(response).cloudId;
     if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) {
       throw new Error("The Confluence site did not return a Cloud ID.");
     }
@@ -204,7 +209,9 @@ class ConfluenceCloud {
     for (let attempt = 0; attempt < 4; attempt++) {
       let retry = false;
       response = await this.requests.run(async () => {
-        const result = await this.request({ url: this.gateway + path, method, headers, body, throw: false });
+        let result;
+        try { result = await this.request({ url: this.gateway + path, method, headers, body, throw: false }); }
+        catch { this.evidence?.(accessOperation(method, path), null); throw new SyncError("The Confluence request failed. Its result may be unknown; review before retrying a mutation."); }
         const retryAfter = retryAfterMilliseconds(result.headers, this.requests.now());
         if (result.status === 429 || result.status === 503 && retryAfter !== null) {
           const backoff = Math.min(30_000, 1000 * 2 ** attempt);
@@ -221,7 +228,9 @@ class ConfluenceCloud {
       }, () => this.check?.(), deadline);
       if (!retry) break;
     }
-    if (response.status < 200 || response.status >= 300) throw new ApiError(method, response.status);
+    const operation = accessOperation(method, path);
+    this.evidence?.(operation, response.status);
+    if (response.status < 200 || response.status >= 300) { const error = new ApiError(method, response.status); error.operation = operation; throw error; }
     return response;
   }
 
@@ -230,7 +239,7 @@ class ConfluenceCloud {
     for (const [key, value] of Object.entries(params)) {
       for (const item of Array.isArray(value) ? value : [value]) qs.append(key, item);
     }
-    return (await this.call("GET", path + (qs.size ? "?" + qs : ""))).json;
+    return confluenceJson(await this.call("GET", path + (qs.size ? "?" + qs : "")));
   }
 
   async list(path, params) {
@@ -250,7 +259,7 @@ class ConfluenceCloud {
         throw new Error("Confluence returned an unexpected pagination cursor.");
       }
       visited.add(next.search);
-      current = (await this.call("GET", endpoint + next.search)).json;
+      current = confluenceJson(await this.call("GET", endpoint + next.search));
     }
   }
 
@@ -312,7 +321,7 @@ class ConfluenceCloud {
       json.status = "current";
       json.body = { representation: "storage", value: storage };
     }
-    return (await this.call("POST", API + `/${kind}s`, { json })).json;
+    return confluenceJson(await this.call("POST", API + `/${kind}s`, { json }));
   }
 
   async update(page, body, message, destination) {
@@ -326,7 +335,12 @@ class ConfluenceCloud {
       json.title = destination.title;
       json.parentId = numericId(destination.parent);
     }
-    return (await this.call("PUT", API + "/pages/" + id, { json })).json;
+    return confluenceJson(await this.call("PUT", API + "/pages/" + id, { json }));
+  }
+
+  async trash(kind, id) {
+    if (!["page", "folder"].includes(kind)) throw new Error("Invalid trash item type.");
+    await this.call("DELETE", API + `/${kind}s/${numericId(id)}`);
   }
 
   attachments(id) {
