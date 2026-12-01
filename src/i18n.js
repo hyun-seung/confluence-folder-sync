@@ -1,5 +1,9 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "The missing-note recovery journal could not be saved or restored. Reopen the review before retrying.": "문서 복구 기록을 저장하거나 복원하지 못했습니다. 변경사항을 다시 확인한 뒤 시도하세요.",
+  "Restore missing local note": "PC 문서 다시 가져오기",
+  "Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.": "PC에 없는 문서 {count}개를 Confluence의 최신 본문·링크로 원래 위치에 다시 만듭니다.",
+  "The missing-note recovery ticket is invalid. Keep any existing file and review its connection.": "문서 복구 기록을 확인하지 못했습니다. 기존 파일을 보관하고 문서 연결을 확인하세요.",
   "Mermaid settings": "Mermaid 설정",
   "Source code only": "원본 코드만",
   "Effective mode: {mode}": "현재 방식: {mode}",

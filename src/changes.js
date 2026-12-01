@@ -1,5 +1,5 @@
 const SYNC_GROUPS = ["Incoming", "Outgoing", "Conflict", "Unchanged"];
-const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download", "Formatting update"];
+const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"];
 
 // Keep the original reviews intact: each direction is applied by its existing guarded writer.
 function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
@@ -71,7 +71,11 @@ async function prepareSyncChanges(app, client, profile, check = () => {}) {
     await client.check();
     const reads = new ReviewReads(client);
     const incoming = await reviewWorkingFolder(app, reads, profile);
-    const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
+    // A deleted working root can be restored from reviewed remote pages. Publication
+    // still uses preparedNotes' strict existing-root guard in every actual writer.
+    const root = workingDestination(app.vault, client.config.source, true);
+    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), undefined, profile) : { notes: [], folders: [] };
+    await client.check();
     const publication = await publicationReview(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
       const entry = profile.pages["file:" + note.path];
@@ -281,7 +285,10 @@ class SyncChangesModal extends WorkingFolderModal {
       const title = this.t(incoming ? "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
       const message = incoming ? "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution." :
         "Publish {count} selected notes to {destination}?";
-      if (!await this.plugin.confirm(title, this.t(message, { count: rows.length, destination: review.publication.destination }), this.t("Apply changes"))) return;
+      const restoreCount = incoming ? workingRestorationCount(rows) : 0;
+      const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) +
+        (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
+      if (!await this.plugin.confirm(title, confirmation, this.t("Apply changes"))) return;
       this.guard();
       started = true;
       const progress = (done, total) => {

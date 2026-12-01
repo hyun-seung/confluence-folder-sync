@@ -22,6 +22,7 @@ const puppeteer = require("puppeteer-core");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
+    const missingScenario = readFileSync(join(__dirname, "missing-local-scenario.cjs"), "utf8");
     const preferenceScenario = readFileSync(join(__dirname, "mermaid-preferences-scenario.cjs"), "utf8");
     const changesScenario = readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8");
     const workspaceScenario = readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8");
@@ -31,7 +32,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -141,9 +142,19 @@ const puppeteer = require("puppeteer-core");
       const original = files.get("Docs/One.md");
       const vault = {
         getAllLoadedFiles: () => [...folders].map(path => ({ path, children: [] })),
-        getFolderByPath: path => folders.has(path) ? loadFixtures().fixtureFolder(path, [...files.keys()].map(path => ({ path, extension: path.split(".").at(-1), basename: path.split("/").at(-1).replace(/\.[^.]+$/, "") }))) : null,
-        getAbstractFileByPath: path => files.has(path),
+        getRoot: () => ({ path: "", children: [...folders].filter(path => !path.includes("/")).map(path => vault.getFolderByPath(path)) }),
+        getFolderByPath: path => folders.has(path) ? { path, children: [
+          ...[...folders].filter(child => child.slice(0, child.lastIndexOf("/")) === path).map(child => vault.getFolderByPath(child)),
+          ...[...files.keys()].filter(child => child.slice(0, child.lastIndexOf("/")) === path).map(child => ({
+            path: child, extension: child.split(".").at(-1), basename: child.split("/").at(-1).replace(/\.[^.]+$/, ""),
+          })),
+        ] } : null,
+        getAbstractFileByPath: path => vault.getFileByPath(path) ?? vault.getFolderByPath(path),
         createFolder: async path => folders.add(path),
+        delete: async file => {
+          for (const path of [...files.keys()]) if (path === file.path || path.startsWith(file.path + "/")) files.delete(path);
+          for (const path of [...folders]) if (path === file.path || path.startsWith(file.path + "/")) folders.delete(path);
+        },
         getFileByPath: path => files.has(path) ? { path, extension: path.split(".").at(-1) } : null,
         read: async file => files.get(file.path),
         readBinary: async file => files.get(file.path),
@@ -276,6 +287,16 @@ const puppeteer = require("puppeteer-core");
       const changesModule = { exports: {} };
       new Function("module", changesScenario)(changesModule);
       await changesModule.exports(lib, plugin, { onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
+      const missingModule = { exports: {} };
+      new Function("module", missingScenario)(missingModule);
+      await missingModule.exports(lib, plugin, { onLoaded: element => {
+        const copy = element.cloneNode(true);
+        const originals = element.querySelectorAll("input");
+        for (const [index, input] of [...copy.querySelectorAll("input")].entries()) {
+          input.toggleAttribute("checked", originals[index].checked);
+        }
+        window.__cfsMissingPreview = copy.outerHTML;
+      } });
       const preferenceModule = { exports: {} };
       new Function("module", preferenceScenario)(preferenceModule);
       await preferenceModule.exports(lib, plugin, { onControls: element => {
@@ -630,13 +651,13 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario });
+    }, { source: bundle, language, fixtures, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario });
     assert.deepEqual(result, { newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
       await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, language + "-" + width + ".png"), fullPage: true });
-      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsMermaidPreferencePreview", "mermaid-preference"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
+      for (const [key, label] of [["__cfsReadablePreview", "long-input"], ["__cfsFolderPreview", "folders"], ["__cfsTokenPreview", "token"], ["__cfsFolderTreePreview", "folder-tree"], ["__cfsDashboardPreview", "dashboard"], ["__cfsUnifiedPreview", "unified"], ["__cfsMermaidPreferencePreview", "mermaid-preference"], ["__cfsMissingPreview", "missing"], ["__cfsWorkingPreview", "working"], ["__cfsIncomingPreview", "incoming"], ["__cfsPublicationPreview", "publication"], ["__cfsConflictPreview", "conflict"], ["__cfsSettingsPreview", "settings"]]) {
         await page.evaluate(key => { document.body.innerHTML = window[key]; }, key);
         await page.screenshot({ path: join(process.env.CFS_UI_CAPTURE, label + "-" + language + "-" + width + ".png"), fullPage: true });
       }

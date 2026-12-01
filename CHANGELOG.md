@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1
+
+- Restore missing linked notes and deleted sync folders through the existing incoming review and explicit import confirmation. Preserve page IDs and per-note preferences.
+- Persist a resumable ownership journal before recreating files; reject occupied or stale destinations and keep Confluence unchanged. Replace stale publication baselines so later edits are detected.
+- PC 문서나 연결 폴더를 삭제한 뒤에도 변경사항 확인에서 선택해 다시 가져올 수 있습니다. 기존 연결을 유지하며 최신 Confluence 내용을 원래 경로에 복원합니다.
+
 ## 0.14.0
 
 - Render bounded flowchart spacing, padding and font-size settings from a leading JSON Mermaid init block. Keep the complete original code in image/source publications.
