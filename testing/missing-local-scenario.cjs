@@ -89,7 +89,7 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
   // Delete the entire synthetic ancestor, including the configured source root.
   await app.vault.delete(app.vault.getFolderByPath(base), true);
   const rootPanel = new lib.SyncChangesModal(uiPlugin); rootPanel.open(); await rootPanel.load();
-  check(rootPanel.review?.rows.length === 3 && rootPanel.review.rows.every(row => row.group === 'Incoming') &&
+  check(rootPanel.review?.rows.filter(row=>row.kind!=='folder').length === 3 && rootPanel.review.rows.every(row => row.group === 'Incoming') &&
     rootPanel.review.publication.rows.length === 0 && !app.vault.getFolderByPath(base), 'Missing-root preview wrote folders or used publication input');
   for (const row of rootPanel.review.rows) rootPanel.selected.add(row.key);
   accepted = false; await rootPanel.applyDirection('Incoming');
@@ -97,7 +97,7 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
   accepted = true;
   const rootSaves = saves;
   uiPlugin.operation = async (_title, task) => task({ client, profile, save: async () => {
-    if (saves === rootSaves) check(!app.vault.getFolderByPath(base) && profile.pages['file:' + path('751')].workingImport,
+    if (saves === rootSaves) check(!app.vault.getFolderByPath(base) && profile.workingRootImport?.path===source && profile.workingRootImport.phase==='prepared',
       'Recovery did not persist its ownership journal before creating missing ancestors');
     await save();
   } });

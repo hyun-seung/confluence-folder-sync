@@ -20,6 +20,8 @@ python3 -m unittest discover -s tools -p 'test_*.py' -v
 
 공유 `onboarding-scenario.cjs`는 EN/KO의 처음·취소·비밀 누락·설정 완료·저장 후 안내·대기 상태 검토를 확인합니다. 연결 버튼의 실제 키보드 실행과 단일 주요 버튼, 비밀 누락·교체 재확인, 명시적 재검사와 저장 후 지연 진입을 시험합니다. `onboarding.test.cjs`는 명령·직접 모달 진입과 설정 전 네트워크·이력·설정 쓰기 없음도 확인합니다. 로컬 준비 판단은 저장된 비밀의 가용성만 읽으며 인증·해시·저장을 수행하지 않습니다. 닫기·취소·비활성화·연결 변경 뒤의 전송 guard와 비동기 후속 처리가 설정을 열거나 초점을 옮기지 않는지, 사용자가 다시 확인하면 정상 재시도하는지도 시험합니다.
 
+0.25.0의 `local-paths-scenario.cjs`는 양쪽 호스트에서 한영·1280/390으로 실행합니다. 기존 ID 구조 복구와 양쪽 수정 유지, 빈 폴더 별도 선택, 루트 링크 차단, 확인 취소, 실제 `Vault.rename`, 제품 rename 이벤트의 중복 처리 방지, 이동 응답 유실 후 정확한 재개를 확인합니다. `paths-*` 캡처에 검토·차단·재개·완료 상태와 새 적용 버튼의 키보드 접근을 기록하며 native JSON은 `results[].localPaths`로 구분합니다. `CFS_UI_CAPTURE`에 비공개 출력 폴더를 지정할 수 있습니다(native의 `CFS_NATIVE_CAPTURE` 별칭). 개인 자료 이관·실제 Confluence 계정 시험이 아닌 격리된 가상 vault/API 시험입니다. Node `local-paths.test.cjs`·`empty-folders.test.cjs`는 경로·소유권·속성·링크·변경 경합·저장 장애를 별도로 검증합니다. 격리 앱이 보고한 API 버전과 사용자의 설치 앱 버전은 구분합니다.
+
 ## Chromium 합성 UI
 
 Chrome/Chromium을 설치하거나 `CHROME_PATH`에 실행 파일을 지정합니다. `puppeteer-core`가 브라우저를 내려받지는 않습니다. 실행기가 운영체제별 설치 경로를 찾고 없으면 실패합니다. 임시 Chrome 프로필에서 외부 페이지 요청을 차단한 뒤 실제 실행 파일·CSS를 불러옵니다.

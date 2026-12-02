@@ -29,6 +29,7 @@ const puppeteer = require("puppeteer-core");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
     const onboardingScenario = readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8");
     const roundtripScenario = readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8");
+    const localPathsScenario = readFileSync(join(__dirname, "local-paths-scenario.cjs"), "utf8");
     const reconnectHierarchyScenario = readFileSync(join(__dirname, "reconnect-hierarchy-scenario.cjs"), "utf8");
     const structureScenario = readFileSync(join(__dirname, "structure-scenario.cjs"), "utf8");
     const authoritativeScenario = readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8");
@@ -111,10 +112,23 @@ const puppeteer = require("puppeteer-core");
       await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'onboarding-'+state+'-'+language+'-'+width+'.png'),fullPage:true});
       await page.evaluate(()=>{document.getElementById('cfs-onboarding-style')?.remove();document.querySelector('[data-cfs-onboarding]')?.removeAttribute('data-cfs-onboarding');});
     });
+    await page.exposeFunction('__cfsCapturePaths',async(kind,language,width)=>{
+      if(!process.env.CFS_UI_CAPTURE)return;
+      mkdirSync(process.env.CFS_UI_CAPTURE,{recursive:true});
+      const selector=kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      await page.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal');m.setAttribute('data-path-capture','true');const style=document.createElement('style');style.id='path-style';style.textContent=':root{--text-muted:#626a75;--background-modifier-border:#d5d8de;--font-ui-small:13px;--input-height:32px}body{margin:0;background:#f3f4f5;font:14px system-ui;color:#20242b}body>:not([data-path-capture]){display:none!important}[data-path-capture]{box-sizing:border-box;margin:20px auto;padding:20px;background:white;border:1px solid #d5d8de;border-radius:8px;width:min(760px,94vw)}.setting-item{display:flex;gap:8px;align-items:center;justify-content:space-between}.setting-item>span{min-width:0;overflow-wrap:anywhere}.setting-item>span:first-child{flex:1}.setting-item>span:nth-child(2){flex:1;font-size:12px;color:#626a75}button,input,select{font:inherit;padding:6px 9px;max-width:100%;box-sizing:border-box}button{white-space:normal}h2{font-size:20px}p{line-height:1.5}';document.head.append(style);},selector);
+      const geometry=await page.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal'),f=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions');const r=f.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
+      if(kind==='move'){
+        await page.evaluate(()=>{document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true');});
+        await page.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await page.keyboard.press('Tab');reached=await page.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}assert.ok(reached,'Path footer keyboard unreachable');
+      }
+      assert.deepEqual(geometry,{horizontal:true,footer:true},'Path capture '+kind+' '+language+' '+width);await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png'),fullPage:true});
+      await page.evaluate(()=>{document.getElementById('path-style').remove();document.querySelector('[data-path-capture]').removeAttribute('data-path-capture');});
+    });
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, authoritativeScenario, accessScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, authoritativeScenario, accessScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -205,7 +219,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -748,6 +762,7 @@ const puppeteer = require("puppeteer-core");
       const roundtripModule={exports:{}};new Function("module",roundtripScenario)(roundtripModule);
       const roundtrip=await roundtripModule.exports(lib,plugin);if(!Object.values(roundtrip).every(Boolean))throw Error("Real DOM round trip failed");console.log(JSON.stringify({roundtrip,language}));
       const structureModule={exports:{}};new Function('module',structureScenario)(structureModule);await structureModule.exports(lib,plugin,{onIdle:async()=>await window.__cfsCaptureAdvanced('structure-idle',language,innerWidth),onMoves:async()=>await window.__cfsCaptureAdvanced('structure-moves',language,innerWidth),onApplied:async()=>await window.__cfsCaptureAdvanced('structure-applied',language,innerWidth),onCleanup:async()=>await window.__cfsCaptureAdvanced('structure-cleanup',language,innerWidth)});
+      const pathsModule={exports:{}};new Function('module',localPathsScenario)(pathsModule);const pathChecks=await pathsModule.exports(lib,plugin,{width:innerWidth,capture:async(kind)=>window.__cfsCapturePaths?.(kind,language,innerWidth)});if(!Object.values(pathChecks).every(Boolean))throw Error('Local path scenario failed');
       const reloadModule={exports:{}};new Function('module',reconnectHierarchyScenario)(reloadModule);await reloadModule.exports(lib,plugin,{onConnections:async()=>await window.__cfsCaptureAdvanced('reload-connections',language,innerWidth),onReload:async()=>await window.__cfsCaptureAdvanced('reload-review',language,innerWidth),onFolders:async()=>await window.__cfsCaptureAdvanced('reload-folders',language,innerWidth),onRepair:async()=>await window.__cfsCaptureAdvanced('reload-repair',language,innerWidth),onDuplicate:async()=>await window.__cfsCaptureAdvanced('reload-duplicate',language,innerWidth)});
       const authorityModule={exports:{}};new Function('module',authoritativeScenario)(authorityModule);
       await authorityModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureAdvanced('authoritative',language,innerWidth),onRecovery:async()=>await window.__cfsCaptureAdvanced('authoritative-recovery',language,innerWidth),onForce:async()=>await window.__cfsCaptureAdvanced('authoritative-force',language,innerWidth)});
@@ -795,14 +810,15 @@ const puppeteer = require("puppeteer-core");
         onboardingVerified: Object.values(onboarding).every(Boolean),
         roundtripVerified: Object.values(roundtrip).every(Boolean),
         newFeaturesVerified: true,
+        localPathsVerified: Object.values(pathChecks).every(Boolean),
         diffVerified,
         originalProtected: files.get("Docs/One.md") === original.replace("old A", "new A") &&
           files.get("Incoming/Imported pages/One -- 201/v2.md") === "previous import",
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, authoritativeScenario, accessScenario });
-    assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
+    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, authoritativeScenario, accessScenario });
+    assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, localPathsVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
@@ -813,7 +829,7 @@ const puppeteer = require("puppeteer-core");
       }
       await page.evaluate(() => document.body.replaceChildren());
     }
-    console.log(language + " " + width + "px Chromium fixture passed: connection-first onboarding, saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery, real-DOM unified round trips and access evidence.");
+    console.log(language + " " + width + "px Chromium fixture passed: connection-first onboarding, saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery, real-DOM unified round trips, access evidence, local path recovery/root move/listener guards, empty-folder selection and durable resume.");
     }
     }
     assert.deepEqual(errors, [], "Browser page errors");

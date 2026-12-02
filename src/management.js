@@ -8,7 +8,7 @@ function mappingProfileKey(key) {
 }
 
 function mappingInterrupted(entry) {
-  return Boolean(entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || Object.keys(entry?.uploadIntents ?? {}).length);
+  return Boolean(entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || entry?.workingFolderImport || Object.keys(entry?.uploadIntents ?? {}).length);
 }
 
 async function mappingInventory(app, client, profile) {
@@ -65,6 +65,7 @@ function mappingPreparationProfile(data, config, request, profile) {
 
 async function prepareMappingChange(app, client, data, request) {
   const config = client.config;
+  assertLocalPathWritersReady(data.profiles[publicationTarget(config)]);
   const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
   scope();
   for (const path of [request.path, request.from].filter(Boolean)) assertSyncIncluded(config, path);

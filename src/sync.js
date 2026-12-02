@@ -94,6 +94,7 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
     assertSyncIncluded(config, path);
     const target = publicationTarget(config);
     const profile = plugin.data.profiles[target];
+    assertLocalPathWritersReady(profile);
     const entry = profile?.pages?.["file:" + path];
     const file = plugin.app.vault.getFileByPath(path);
     if (profile?.movedTo || !visibleSourcePath(path, config.source) || !file || file.path !== path ||
@@ -316,6 +317,7 @@ function placeholder(entry) {
 
 class Publisher {
   constructor(client, app, profile, save, authoritative = false, structure = false) {
+    assertNoLocalPathJob(profile);
     this.client = client;
     this.app = app;
     this.profile = profile;
@@ -326,6 +328,7 @@ class Publisher {
   }
 
   async inspect(kind, entries, key, title, parent, catalog) {
+    if (pendingFolderImports(this.profile) || this.profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : ""));
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     if (this.profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
@@ -489,6 +492,8 @@ class Publisher {
   }
 
   async publish(tree, catalog, control = {}) {
+    assertNoLocalPathJob(this.profile);
+    if (pendingFolderImports(this.profile) || this.profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     for (const note of tree.notes) if (note.problem) throw note.problem;
     this.sourceHierarchy = tree.hierarchy;
     const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
@@ -707,10 +712,10 @@ class Publisher {
 }
 
 
-function pageTrails(catalog, root) {
+function contentTrails(catalog, root, kinds = ["page", "folder"]) {
   const trails = new Map();
   for (const [id, item] of catalog) {
-    if (item.type !== "page" || item.status !== "current") continue;
+    if (!kinds.includes(item.type) || item.status !== "current" && !(item.type === "folder" && item.status === undefined)) continue;
     const seen = new Set();
     const trail = [];
     let current = item;
@@ -725,10 +730,13 @@ function pageTrails(catalog, root) {
         break;
       }
       current = catalog.get(parent);
+      if (current && (current.status !== undefined && current.status !== "current" || !["page", "folder"].includes(current.type))) break;
     }
   }
   return trails;
 }
+
+function pageTrails(catalog, root) { return contentTrails(catalog, root, ["page"]); }
 
 async function checkedBody(client, item, version, suppliedTrail) {
   const scope = syncExclusionGuard(client.config); scope(); assertRemoteSyncIncluded(client.config, item.id, String(item.parentId) === client.config.folderId ? [item] : undefined);

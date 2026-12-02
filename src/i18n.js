@@ -1097,3 +1097,88 @@ Object.assign(KOREAN, {
 });
 
 Object.assign(KOREAN, { "New connection": "새 연결" });
+
+Object.assign(KOREAN, {
+  'Local paths, Confluence or connection settings changed. Review folder changes again.': 'PC 경로·Confluence·연결 설정이 바뀌었습니다. 폴더 변경을 다시 확인하세요.',
+  'Continue the interrupted folder change before syncing or changing this connection.': '중단된 폴더 변경을 먼저 계속한 뒤 동기화하거나 연결을 바꾸세요.',
+  'Continue interrupted folder change': '중단된 폴더 변경 계속',
+  'Completed moves are kept. Continue only the saved plan.': '이미 이동한 파일은 유지합니다. 저장된 계획만 이어서 진행합니다.',
+  'Folder and document connection recovery': '폴더·문서 연결 복구',
+  'Follow existing Confluence IDs after a title or parent change. Local edits are kept.': 'Confluence 제목·상위 폴더가 바뀐 기존 ID를 다시 연결합니다. PC 수정은 유지됩니다.',
+  'Review connection recovery': '연결 복구 확인',
+  'Move or reconnect PC folder': 'PC 폴더 이동·다시 연결',
+  'Review a new local path before changing this connection.': '새 PC 경로와 영향을 확인한 뒤 연결을 바꿉니다.',
+  'Review PC folder change': 'PC 폴더 변경 확인',
+  'PC: {path}': 'PC: {path}',
+  'Only local paths and connection records change. Note bytes and previous comparison baselines are kept. Confluence is never modified.': 'PC 경로와 연결 기록만 바꿉니다. 문서 내용·이전 비교 기준을 보존하며 Confluence는 변경하지 않습니다.',
+  'Folder change': '변경 방식',
+  'Move current folder': '현재 폴더 이동',
+  'Reconnect already moved folder': '이미 옮긴 폴더 다시 연결',
+  'Choose new path for missing source': '없어진 폴더의 새 경로 지정',
+  'Choose an existing parent and a new folder name, or enter a destination that does not exist yet.': '기존 상위 폴더와 새 이름을 고르거나, 아직 없는 새 경로를 입력하세요.',
+  'Choose the existing moved folder. Exact ownership proof is required.': '이미 옮긴 폴더를 고르세요. 기존 연결과 동일한 입력인지 확인합니다.',
+  'Choose an empty or absent PC folder, then import from Confluence after reconnecting.': '비어 있거나 아직 없는 PC 폴더를 지정하세요. 연결 후 Confluence에서 가져올 수 있습니다.',
+  'Destination parent': '이동할 상위 폴더',
+  'Vault root': '보관함 최상위',
+  'Choose parent folder': '상위 폴더 선택',
+  'New PC folder path': '새 PC 폴더 경로',
+  'Choose folder': '폴더 선택',
+  'Move: {move} · Relink: {relink} · Needs attention: {blocked}': '이동 {move} · 다시 연결 {relink} · 확인 필요 {blocked}',
+  'Connection and path backup: {path}': '연결·경로 백업: {path}',
+  'This backup records paths and connection metadata; it is not a full file archive.': '경로·연결 기록의 백업입니다. 전체 파일 사본은 아닙니다.',
+  'Local edits kept': 'PC 수정 유지',
+  'Keep both paths and fix the listed link or ownership issue, then review again. For an unproved moved copy, restore its old path and use Move current folder.': '두 경로를 보존하고 표시된 링크·연결 문제를 정리한 뒤 다시 확인하세요. 동일성을 확인할 수 없는 사본은 원래 위치로 돌린 뒤 현재 폴더 이동을 사용하세요.',
+  'Local and actual Confluence folder names': 'PC 이름과 실제 Confluence 폴더명',
+  'Old prefixes and intentional duplicate aliases are shown as actual Confluence titles. This action does not rename remote folders.': '과거 누적 번호와 중복 구분명도 실제 Confluence 이름 그대로 표시합니다. 이 작업은 원격 폴더명을 바꾸지 않습니다.',
+  'Review saved change': '저장된 변경 확인',
+  'Review folder change': '폴더 변경 확인',
+  'Back up and apply folder change': '백업 후 폴더 변경',
+  'Keep note bytes and local edits, back up connection records and apply only these reviewed paths? Automatic checking and uploads will be off.': '문서 내용·PC 수정을 유지하고 연결 기록을 백업한 뒤 검토한 경로만 반영할까요? 자동 확인·올리기는 꺼집니다.',
+  'Folder connection updated. Check document changes next. Backup: {path}': '폴더 연결을 바꿨습니다. 문서 변경사항을 확인하세요. 백업: {path}',
+  'Same folder name': '이름 동일',
+  'Intentional duplicate alias': '중복 구분용 이름',
+  'Old cumulative prefix': '과거 누적 번호',
+  'Different Confluence folder name': 'Confluence 이름이 다름',
+  'New remote folder': '새 Confluence 폴더',
+  'Resume folder import': '폴더 가져오기 계속',
+  'Folder': '폴더',
+  'move': '파일 이동', 'relink': '연결 경로 갱신', 'relink-missing': '없어진 문서의 경로 갱신',
+  'relink-existing': '동일 입력으로 다시 연결', 'identity-only': '연결 정보 갱신', 'unchanged': '변경 없음', 'blocked': '확인 필요',
+  'missing': '없어진 폴더의 경로 지정', 'reconnect': '이동한 폴더 다시 연결',
+  'Import reviewed documents and folders into this PC folder? Existing changed notes are backed up. Unrelated files are kept.': '검토한 문서·폴더를 이 PC 폴더로 가져올까요? 바꿀 문서는 백업하고 관련 없는 파일은 유지합니다.',
+  'Use folder and document connection recovery before importing this hierarchy.': '이 폴더를 가져오기 전에 폴더·문서 연결 복구를 사용하세요.',
+  'Select and import the parent document before its folders.': '상위 문서도 선택해 먼저 가져온 뒤 하위 폴더를 연결하세요.',
+  'Import the parent folder first.': '상위 폴더를 먼저 가져오세요.',
+  'The folder appeared or changed during import. Keep it and review its connection.': '가져오는 중 폴더가 생기거나 바뀌었습니다. 파일은 유지하고 연결을 확인하세요.',
+  'A local link cannot be verified. Save or fix the link before moving.': 'PC 링크의 대상을 확인할 수 없습니다. 문서를 저장하거나 링크를 정리한 뒤 이동하세요.',
+  'A local link is ambiguous. Review its target before moving.': 'PC 링크의 대상이 여러 개입니다. 대상을 확인한 뒤 이동하세요.',
+  'Moving {path} would change a link target: {link}. Fix the link or restore its folder before retrying.': '{path} 이동 시 링크 대상이 바뀝니다: {link}. 링크를 정리하거나 폴더를 복원한 뒤 다시 확인하세요.',
+  'The linked item is unavailable in this Confluence folder. Review its connection.': '연결된 항목이 이 Confluence 폴더에 없습니다. 연결을 확인하세요.',
+  'Both old and new paths exist. Keep both and review their connection.': '이전·새 경로가 모두 존재합니다. 두 파일을 유지하고 연결을 확인하세요.',
+  'An already moved note has no exact ownership proof. Restore its old path before retrying.': '이미 옮긴 문서의 동일 입력을 확인하지 못했습니다. 원래 경로로 복원한 뒤 다시 확인하세요.',
+  'Both or neither move paths exist. Keep the files and review the interrupted change.': '이동 전후 경로가 모두 있거나 모두 없습니다. 파일을 유지하고 중단된 변경을 확인하세요.',
+  'A note changed during the interrupted move. Keep it and restore its reviewed bytes before continuing.': '이동이 중단된 뒤 문서가 바뀌었습니다. 현재 파일을 보존하고 검토 당시 내용으로 복원한 뒤 계속하세요.',
+  'Choose a different folder outside the current source tree.': '현재 동기화 폴더 밖의 다른 경로를 고르세요.',
+  'Other saved connections use these folders: {names}. Choose a separate folder or move those connections separately.': '다른 저장 연결이 이 폴더를 사용합니다: {names}. 별도 폴더를 고르거나 해당 연결을 먼저 정리하세요.',
+  'The destination already has a saved source profile. Choose another folder.': '새 경로에 이미 저장된 연결 기록이 있습니다. 다른 폴더를 고르세요.',
+  'Move needs the current folder and an absent destination. Choose its parent and a new folder name.': '현재 폴더가 있고 새 경로는 없어야 이동할 수 있습니다. 상위 폴더와 새 이름을 고르세요.',
+  'The old source still exists. Use Move current folder instead.': '이전 폴더가 아직 있습니다. 현재 폴더 이동을 사용하세요.',
+  'Choose an empty or absent destination for a missing source.': '없어진 동기화 폴더는 비어 있거나 아직 없는 새 경로로 연결하세요.',
+  'Choose the existing folder that was moved.': '이미 옮긴 폴더를 선택하세요.',
+  'The moved folder has no exact ownership proof. Restore its old path and use Move current folder.': '옮긴 폴더의 동일 입력을 확인하지 못했습니다. 원래 경로로 복원한 뒤 현재 폴더 이동을 사용하세요.',
+  'Unowned files prevent proving this moved copy. Restore its old path and use Move current folder.': '연결되지 않은 파일이 있어 옮긴 사본을 확인하지 못했습니다. 원래 경로로 복원한 뒤 현재 폴더 이동을 사용하세요.',
+  'The source tree changed. Keep all files and review the interrupted folder change.': '동기화 폴더 내용이 바뀌었습니다. 파일을 보존하고 중단된 폴더 변경을 확인하세요.',
+  'Use Move or reconnect PC folder to change an owned source.': '연결된 동기화 폴더는 PC 폴더 이동·다시 연결에서 바꾸세요.'
+});
+
+Object.assign(KOREAN, { 'Documents: {notes} · Folders: {folders}': '문서 {notes}개 · 폴더 {folders}개' });
+
+Object.assign(KOREAN, { 'Also select parent document: {path}': '상위 문서도 선택하세요: {path}' });
+
+Object.assign(KOREAN, { 'Folder connections and advanced tools': '폴더 연결·고급 도구' });
+
+Object.assign(KOREAN, { 'Another connection owns this local path: {path}. Choose a separate folder or resolve its saved links.': '다른 연결이 이 PC 경로를 사용합니다: {path}. 별도 폴더를 고르거나 저장된 연결을 먼저 정리하세요.' });
+
+Object.assign(KOREAN, { 'New PC folder: {path}': '새 PC 폴더: {path}', 'Destination options': '목적지 변경' });
+
+Object.assign(KOREAN, { 'To import items': '가져올 항목', 'Import selected items ({count})': '선택한 항목 가져오기 ({count})', 'Imported {count} items. Check changes again to refresh the list.': '항목 {count}개를 가져왔습니다. 변경사항을 다시 확인하세요.' });

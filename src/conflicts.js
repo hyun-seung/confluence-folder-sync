@@ -32,6 +32,8 @@ async function prepareConflict(app, client, profile, page) {
 }
 
 async function resolveConflict(app, client, profile, save, review, text, recordBackup) {
+  assertNoLocalPathJob(profile);
+  if (pendingFolderImports(profile) || profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (review.target !== publicationTarget(client.config) || typeof text !== "string") {

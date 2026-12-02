@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.25.0
+
+- Add reviewed local path recovery after same-ID Confluence folder/page title or parent changes. Keep local bytes, IDs and all prior content/attachment comparison baselines; check source-wide link targets before moving notes.
+- Add draft PC sync-root move, provable already-moved reconnect and missing-root relocation. Use a verified connection/path backup, durable exact resume and one bytes-preserving `Vault.rename`; commit settings, new ownership and old tombstone together, with automatic checking/uploads off.
+- Import separately selected empty folder hierarchies, including folder-only roots, with parent-page dependencies, container-only reuse and durable folder-create intents.
+- Show PC ↔ Confluence context, counts, actionable blockers and actual remote folder titles versus local names/intentional aliases/old cumulative prefixes in English and Korean. Recovery and import never mutate Confluence.
+- Keep unsafe links, ambiguous copies, exclusions/collisions and shared saved connections guarded. Physical Confluence folder-title normalization and automatic link rewriting remain outside this release. Snapshot copies remain page-based.
+
 ## 0.24.1
 
 - Use **Connection wizard / 연결 마법사** consistently in setup entry points and titles.

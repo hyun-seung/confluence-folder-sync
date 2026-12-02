@@ -62,6 +62,8 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
     }
     return row;
   });
+  for (const folder of incoming.folderRows ?? []) rows.push({ key: folder.key, kind: 'folder', id: folder.id, title: folder.title, path: folder.path ?? folder.title,
+    group: FOLDER_INCOMING_STATUSES.includes(folder.status) ? 'Incoming' : folder.status === 'Unchanged' ? 'Unchanged' : 'Conflict', reason: folder.reason ?? folder.status, incoming: folder });
   rows.sort((left, right) => SYNC_GROUPS.indexOf(left.group) - SYNC_GROUPS.indexOf(right.group) ||
     (left.path || left.title).localeCompare(right.path || right.title));
   return { target: incoming.target, context: incoming.context ?? null, exclusionKey: incoming.exclusionKey ?? "", rows, incoming, publication };
@@ -122,7 +124,7 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     const rows = checkedSyncSelection(review, fresh, direction, keys);
     await control.check?.();
     return await (direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
-      rows.map(row => row.incoming.id), recordBackup, control.check, control.progress) :
+      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress) :
       publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), control));
   } finally { client.reviewProgress = previousProgress; }
 }
@@ -143,7 +145,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync changes") });
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working folder: {path}", { path: this.plugin.data.settings.source }) });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("PC: {path}", { path: this.plugin.data.settings.source }) });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
       .onClick(() => this.load()))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
@@ -158,7 +160,8 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
-    advanced.createEl("summary", { text: t("Advanced") });
+    advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
+    renderLocalPathEntries(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
@@ -174,10 +177,11 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     }
     if (!this.review) return;
+    contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
-    const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const labels = { Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     const groups = ["Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
     for (const group of groups) {
       const count = group === "All" ? this.review.rows.length : this.review.rows.filter(row => row.group === group).length;
@@ -234,7 +238,7 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.setAttribute("aria-selected", String(group === this.group));
       tab.tabIndex = group === this.group ? 0 : -1;
     }
-    const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const labels = { Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
     const rows = this.visibleRows();
     if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
@@ -256,6 +260,7 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
         (row.reason ? " · " + t(row.reason) : "") });
+      if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
       this.renderMermaidOptions(item, row);
       const input = row.incoming;
       if (row.group === "Conflict" && ["Conflict", "Remote changes", "Formatting update"].includes(input?.status) && input.path && input.original !== undefined && input.body) {
@@ -326,7 +331,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   updateActions() {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
-    this.incomingButton.setButtonText(this.t("Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
+    this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
     this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
     if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = this.canPublish() ?
       outgoing ? "" : this.t("Select documents in To upload first.") : this.t(uploadPermissionReason(this.plugin.data.settings));
@@ -364,8 +369,8 @@ class SyncChangesModal extends WorkingFolderModal {
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming";
-      const title = this.t(incoming ? "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
-      const message = incoming ? "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution." :
+      const title = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
+      const message = incoming ? "Import reviewed documents and folders into this PC folder? Existing changed notes are backed up. Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) +
@@ -387,7 +392,7 @@ class SyncChangesModal extends WorkingFolderModal {
       }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       this.review = null; this.selected.clear();
-      this.status = this.t(incoming ? "Imported {count} documents. Check changes again to refresh the list." :
+      this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
         "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);

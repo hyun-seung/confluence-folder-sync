@@ -216,6 +216,7 @@ async function validateAuthoritativeCompletionWitness(config, path, entry, page,
   return witness;
 }
 async function publishAuthoritative(app, client, profile, save, review, paths, cleanupKeys = [], control = {}) {
+  assertLocalPathWritersReady(profile);
   const originalCheck = client.check, exclusionKey = review.exclusionKey ?? '';
   const check = async () => { assertSyncExclusionKey(client.config, exclusionKey); await originalCheck?.(); await control.check?.(); assertSyncExclusionKey(client.config, exclusionKey); };
   client.check = check;

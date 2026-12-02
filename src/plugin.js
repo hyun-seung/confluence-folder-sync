@@ -162,7 +162,10 @@ class ConfluenceFolderSync extends Plugin {
       this.data.settings.allowPublish === true;
     this.saving = Promise.resolve();
     this.renameEvents = [];
+    this.expectedPathRenames = [];
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      const own = this.expectedPathRenames.findIndex(event => event.from === oldPath && event.to === file.path);
+      if (own !== -1) { this.expectedPathRenames.splice(own, 1); return; }
       this.renameEvents.push({ oldPath, newPath: file.path });
       if (!this.running) void this.applyRenames().catch(error =>
         new Notice(localizedError(error, this.language), 12000));
@@ -236,6 +239,9 @@ class ConfluenceFolderSync extends Plugin {
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
             const sourceRoot = mappingProfileKey(key)?.[2];
+            if (profile.localPathOperation && sourceRoot && (pathIn(event.oldPath, sourceRoot) || pathIn(event.newPath, sourceRoot) || pathIn(event.oldPath, profile.localPathOperation.plan.toSource) || pathIn(event.newPath, profile.localPathOperation.plan.toSource))) {
+              (profile.localPathOperation.unexpectedRenames ??= []).push(event); continue;
+            }
             if (sourceRoot && pathIn(sourceRoot, event.oldPath)) continue;
             try {
               rekeySource(profile, event.oldPath, event.newPath);
@@ -265,6 +271,11 @@ class ConfluenceFolderSync extends Plugin {
       return false;
     }
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
+    const pathProfile = activePathProfile(this);
+    if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }
+    if (key === 'source' && value !== this.data.settings.source && (Object.keys(pathProfile?.pages ?? {}).length || Object.keys(pathProfile?.folders ?? {}).length)) {
+      new RootTransferModal(this, value).open(); return false;
+    }
     if (key === "excludedPaths") return false; // Changes require their own reviewed save.
     if ((!CONNECTION_KEYS.includes(key) && key !== "language") || typeof value !== typeof DEFAULT_SETTINGS[key]) return false;
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
@@ -292,6 +303,7 @@ class ConfluenceFolderSync extends Plugin {
     if (!["publisher", "read-only"].includes(mode)) return false;
     const check = () => {
       assertConnection(this, expected);
+      assertLocalPathWritersReady(activePathProfile(this));
       if (this.setupSaving || this.connectionSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
     };
     try {
@@ -326,6 +338,10 @@ class ConfluenceFolderSync extends Plugin {
 
   saveSetup(draft, verified, baseline, check) {
     return this.exclusive(async () => {
+      const profile = activePathProfile(this);
+      assertNoLocalPathJob(profile);
+      if (pendingFolderImports(profile) || profile?.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
+      if (draft.source !== this.data.settings.source && ownedSetupSource(this, draft)) throw new SyncError('Use Move or reconnect PC folder to change an owned source.');
       checkConnectionScopes(this.data, { ...this.data.settings, ...draft });
       const result = await commitSetup(this, draft, verified, baseline, check);
       this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
@@ -395,6 +411,23 @@ class ConfluenceFolderSync extends Plugin {
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
+      config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
+      config.localPathConnections = path => Object.entries(this.data.connections ?? {}).filter(([id, entry]) => id !== config.connectionId && [entry.settings.source, entry.settings.inbox].some(value => {
+        try { const root = syncPathFold(vaultPath(value)), candidate = syncPathFold(path); return pathIn(candidate, root) || pathIn(root, candidate); } catch { return false; }
+      })).map(([id, entry]) => ({ id, name: entry.name }));
+      config.folderNameOwner = id => {
+        const owners = config.folderOwners(id);
+        const own = owners[0];
+        return own ? { ...own, unique: owners.length === 1, entry: this.data.profiles[own.target]?.folders?.[own.path] } : null;
+      };
+      config.expectedPathRename = (from, to, ticket) => {
+        const job = profile.localPathOperation;
+        if (!job || job.ticket !== ticket) throw new SyncError(LOCAL_PATH_STALE);
+        const paths = job.kind === 'root' ? (job.plan.manifest ?? []).map(item => from + item.path) : [from];
+        this.expectedPathRenames.push(...paths.map(path => ({ from: path, to: to + path.slice(from.length), ticket })));
+      };
+      config.finishPathRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
+      if (profile.localPathOperation && !options.localPaths) throw new SyncError(LOCAL_PATH_PENDING);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");

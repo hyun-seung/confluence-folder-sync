@@ -53,6 +53,12 @@ function renderHelp(container, t, title, messages) {
 
 function renderVaultFolderField(container, plugin, t, key, value, onChange, disabled = false, settings = () => plugin.data.settings, parentCheck = () => {}) {
   const app = plugin.app;
+  if (key === 'source' && ownedSetupSource(plugin, settings())) {
+    new Setting(container).setName(t('Source vault folder')).setDesc(value)
+      .addButton(button => button.setButtonText(t('Review PC folder change')).setDisabled(disabled).onClick(() => { parentCheck(); new RootTransferModal(plugin).open(); }));
+    container.createEl('p', { cls: 'cfs-field-hint', text: t('Use Move or reconnect PC folder to change an owned source.') });
+    return;
+  }
   let current = value;
   const source = key === "source";
   const paths = visibleVaultFolders(app.vault, value);

@@ -36,6 +36,8 @@ function localSyncExclusionPreview(plugin, text) {
 
 async function saveSyncExclusions(plugin, text, preview, expected, check = () => {}) {
   return plugin.exclusive(async () => {
+    const pathProfile = activePathProfile(plugin); assertNoLocalPathJob(pathProfile);
+    if (pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     const guard = () => { assertConnection(plugin, expected); check(); };
     guard();
     const rules = canonicalSyncExclusions(text), current = localSyncExclusionPreview(plugin, rules);

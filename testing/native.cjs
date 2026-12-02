@@ -9,6 +9,7 @@ const scenario = require("./native-scenario.cjs");
 const root = resolve(__dirname, "..");
 
 (async () => {
+  if (!process.env.CFS_NATIVE_CAPTURE && process.env.CFS_UI_CAPTURE) process.env.CFS_NATIVE_CAPTURE = process.env.CFS_UI_CAPTURE;
   const executable = process.env.OBSIDIAN_EXECUTABLE;
   if (!executable || !existsSync(executable)) throw new Error("Set OBSIDIAN_EXECUTABLE to a desktop executable.");
   const temp = mkdtempSync(join(tmpdir(), "cfs-native-"));
@@ -164,10 +165,26 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, label + ".png") });
       });
     }
+    await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
+      if(!process.env.CFS_NATIVE_CAPTURE)return;
+      const selector=kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
+      if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
+      await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
+      const geometry=await owner.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal'),footer=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions');const r=footer.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
+      if(kind==='move'){
+        await owner.evaluate(()=>document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true'));
+        await owner.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}if(!reached)throw Error('Path native footer keyboard unreachable');
+      }
+      if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
+      await owner.screenshot({path:join(process.env.CFS_NATIVE_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png')});
+      await owner.setViewport({width:1280,height:900});
+    });
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
       roundtripScenario: readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8"),
+      localPathsScenario: readFileSync(join(__dirname, "local-paths-scenario.cjs"), "utf8"),
       reconnectHierarchyScenario: readFileSync(join(__dirname, "reconnect-hierarchy-scenario.cjs"), "utf8"),
       structureScenario: readFileSync(join(__dirname, "structure-scenario.cjs"), "utf8"),
       authoritativeScenario: readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8"),

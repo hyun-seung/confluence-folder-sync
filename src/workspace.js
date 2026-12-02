@@ -61,6 +61,7 @@ function workingRestorationCount(rows) {
 }
 
 async function reviewWorkingFolder(app, client, profile) {
+  assertNoLocalPathJob(profile);
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   scope();
   reportReview(client, { phase: "catalog", done: 0, total: null });
@@ -188,7 +189,8 @@ async function reviewWorkingFolder(app, client, profile) {
     reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "" });
   }
   scope();
-  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, sourceMissing: !root };
+  const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
+  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
 async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}) {
@@ -200,6 +202,7 @@ async function applyWorkingFolder(app, client, profile, save, review, selected, 
 }
 
 async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress) {
+  assertNoLocalPathJob(profile);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const guard = async () => {
     await client.check?.();
@@ -210,14 +213,50 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   await guard();
   const current = await reviewWorkingFolder(app, client, profile);
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
-  const ids = [...new Set(selected)];
-  if (!ids.length) throw new Error("Select at least one eligible note.");
+  const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
+  const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
+  const folderKeys = new Set(requestedFolders);
+  const addFolder = key => {
+    const row = current.folderRows.find(row => row.key === key);
+    if (!row) return;
+    if (row.status === 'Conflict') throw new SyncError(row.reason ?? LOCAL_PATH_STALE);
+    folderKeys.add(key); for (const dependency of row.dependencies.filter(key => key.startsWith('folder:'))) addFolder(dependency);
+  };
+  for (const key of requestedFolders) {
+    const row = current.folderRows.find(row => row.key === key), prior = review.folderRows?.find(row => row.key === key);
+    if (!row || !prior || !FOLDER_INCOMING_STATUSES.includes(row.status) || row.fingerprint !== prior.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
+    addFolder(key);
+  }
+  for (const id of ids) {
+    const row = current.rows.find(row => row.id === id);
+    for (const folder of row?.folders ?? []) {
+      const key = 'folder:' + folder.mapping.id;
+      if (current.folderRows.some(row => row.key === key)) addFolder(key);
+      if (folder.mapping.remoteKind === 'page' && !ids.includes(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
+    }
+  }
+  if (selected.length && current.folderRows.some(row => row.key === 'folder:root')) addFolder('folder:root');
+  const folderRows = current.folderRows.filter(row => folderKeys.has(row.key)).sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+  for (const row of folderRows) for (const dependency of row.dependencies.filter(key => key.startsWith('page:'))) {
+    const id = dependency.slice(5);
+    if (!ids.includes(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
+  }
+  const applyFolders = async readyOnly => {
+    for (const row of folderRows) {
+      if (row.handled || row.status === 'Unchanged') continue;
+      if (row.dependencies.some(key => key.startsWith('page:') && !folderDependencyReady(profile, row, key.slice(5), client.config.source))) { if (readyOnly) continue; throw new SyncError('Select and import the parent document before its folders.'); }
+      await applyWorkingFolderRow(app, client, profile, save, row, guard); row.handled = true;
+    }
+  };
+  if (!ids.length && !requestedFolders.length) throw new Error("Select at least one eligible note.");
   const rows = ids.map(id => {
     const row = current.rows.find(item => item.id === id);
     if (!row || !["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"].includes(row.status) ||
         row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
     return row;
   });
+  rows.sort((a, b) => a.path.split("/").length - b.path.split("/").length);
+  await applyFolders(true);
   let completed = 0;
   await progress(0, rows.length);
   for (const row of rows) {
@@ -339,10 +378,12 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     await progress(completed, rows.length);
     await guard();
   }
-  return completed;
+  await applyFolders(false);
+  return completed + requestedFolders.length;
 }
 
 async function recoverWorkingImport(app, client, profile, save, id, check = () => {}) {
+  assertNoLocalPathJob(profile);
   const scope = syncExclusionGuard(client.config);
   const guard = async () => { scope(); await client.check?.(); await check(); scope(); };
   await guard();

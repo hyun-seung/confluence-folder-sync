@@ -55,12 +55,13 @@ test('deleted source root and ancestors preview without writes, then restore the
   const before=structuredClone(f.profile),childBase=before.pages['file:'+paths.get('202')];
   await f.vault.delete(f.vault.getFolderByPath('Work'));
   const review=await lib.prepareSyncChanges(f.app,f.client,f.profile);
-  assert.equal(review.rows.length,3);assert.ok(review.rows.every(row=>row.group==='Incoming'&&row.reason==='Restore missing local note'));
+  assert.equal(review.rows.filter(row=>row.kind!=='folder').length,3);assert.ok(review.rows.filter(row=>row.kind!=='folder').every(row=>row.group==='Incoming'&&row.reason==='Restore missing local note'));
+  assert.deepEqual(review.rows.filter(row=>row.kind==='folder').map(row=>row.key).sort(),['folder:201','folder:root']);
   assert.equal(review.publication.rows.length,0);assert.deepEqual(f.vault.stats,{folders:0,files:0,modifies:0});
   await assert.rejects(lib.preparedNotes(f.app,f.config),/source folder does not exist/);
   let journals=0;
   const save=async()=>{const pending=Object.values(f.profile.pages).filter(entry=>entry.workingImport);if(pending.length){journals++;
-    assert.ok(pending.every(entry=>entry.workingImport.restoreMissing));if(journals===1){assert.equal(f.vault.getFolderByPath(f.config.source),null);assert.equal(f.vault.stats.files,0);}}
+    assert.ok(pending.every(entry=>entry.workingImport.restoreMissing));if(journals===1){assert.ok(f.vault.getFolderByPath(f.config.source));assert.equal(f.profile.workingRootImport,undefined);assert.equal(f.vault.stats.files,0);}}
     await f.save();};
   await lib.applySyncChanges(f.app,f.client,f.profile,save,review,'Incoming',review.rows.map(row=>row.key),()=>{});
   for(const [id,path]of paths){assert.ok(f.vault.getFileByPath(path));assert.equal(f.profile.pages['file:'+path].id,id);assert.ok(f.profile.pages['file:'+path].requiresReview);}
@@ -150,17 +151,21 @@ test('remote version, body, inventory and restored-file races invalidate a revie
   }
 });
 
-test('journal save failure rolls back before creating any file or source folder',async()=>{
+test('source-container intent save failure retains exact intent before creating any file or folder',async()=>{
   const f=await fixture(),before=structuredClone(f.profile);await f.vault.delete(f.vault.getFolderByPath('Work'));
   const review=await lib.reviewWorkingFolder(f.app,f.client,f.profile);let saves=0;
   await assert.rejects(f.restore(review,['202'],async()=>{if(++saves===1)throw new Error('journal failed');await f.save();}),/journal failed/);
-  assert.equal(saves,2);assert.deepEqual(f.profile,before);assert.deepEqual(f.disk,before);assert.equal(f.vault.stats.files,0);assert.equal(f.vault.stats.folders,0);
+  assert.equal(saves,1);assert.deepEqual(f.profile.pages,before.pages);assert.deepEqual(f.profile.folders,before.folders);assert.ok(f.profile.workingRootImport);assert.equal(f.profile.workingRootImport.phase,'prepared');assert.deepEqual(f.disk,before);assert.equal(f.vault.stats.files,0);assert.equal(f.vault.stats.folders,0);
   await f.restore(await lib.reviewWorkingFolder(f.app,f.client,f.profile),['202']);assert.equal(f.vault.stats.files,1);writes(f);
 });
 
-test('failed journal rollback reports uncertainty and still creates no file',async()=>{
+test('failed source-container intent save retains its exact retry record and creates no file',async()=>{
   const f=await fixture();await f.vault.delete(f.vault.getFolderByPath('Work'));const review=await lib.reviewWorkingFolder(f.app,f.client,f.profile);
-  await assert.rejects(f.restore(review,['202'],async()=>{throw new Error('storage unavailable');}),/could not be saved or restored/);
+  await assert.rejects(f.restore(review,['202'],async()=>{throw new Error('storage unavailable');}),/storage unavailable/);
+  assert.equal(f.profile.workingRootImport.path,f.config.source);assert.equal(f.profile.workingRootImport.phase,'prepared');
+  const ticket=f.profile.workingRootImport.ticket;await f.restore(await lib.reviewWorkingFolder(f.app,f.client,f.profile),['202']);assert.equal(f.profile.workingRootImport,undefined);assert.ok(ticket);assert.ok(f.vault.getFileByPath(f.path('202')));
+  // The new durable container stage is verified independently of the page journal.
+  await f.vault.delete(f.vault.getFolderByPath('Work'));Object.assign(f.vault.stats,{folders:0,files:0,modifies:0});
   assert.equal(f.vault.stats.files,0);assert.equal(f.vault.stats.folders,0);writes(f);
 });
 
@@ -188,7 +193,7 @@ test('cancellation and connection changes stop after journal persistence and bef
   for(const kind of ['cancel','connection']){
     const f=await fixture();await f.vault.delete(f.vault.getFolderByPath('Work'));const review=await lib.reviewWorkingFolder(f.app,f.client,f.profile);let cancelled=false;
     await assert.rejects(f.restore(review,['202'],async()=>{await f.save();if(kind==='cancel')cancelled=true;else f.config.source='Other';},()=>{if(cancelled){const error=new Error('cancelled');error.name='AbortError';throw error;}}));
-    assert.equal(f.vault.stats.files,0);assert.equal(f.vault.stats.folders,0);assert.ok(Object.values(f.disk.pages).some(entry=>entry.workingImport));writes(f);
+    assert.equal(f.vault.stats.files,0);assert.equal(f.vault.stats.folders,0);assert.ok(f.disk.workingRootImport);assert.equal(f.disk.workingRootImport.phase,'prepared');assert.equal(f.disk.workingRootImport.path,'Work/📁 Team/Docs');writes(f);
   }
 });
 

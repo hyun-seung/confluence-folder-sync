@@ -2,6 +2,7 @@ const RELOAD_STALE = 'The connection, local files or Confluence changed. Review 
 const RELOAD_ELIGIBLE = ['New remote page', 'Remote changes', 'Resume download', 'Formatting update', 'Restore missing local note'];
 
 async function prepareConfluenceReload(app, client, profile) {
+  assertLocalPathWritersReady(profile);
   await client.check?.();
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null, scope = syncExclusionGuard(config, syncExclusionKey(config));
   scope();
@@ -137,6 +138,7 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       const rows = contentEl.createDiv({ cls: 'cfs-reload-rows' });
       for (const row of this.review.rows) rows.createEl('p', { text: t(row.status) + ' · ' + (row.path ?? row.title ?? row.id) + (row.reason ? ' · ' + row.reason : '') });
     }
+    renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.guard(); this.close(); });
     new Setting(contentEl).addButton(button => button.setButtonText(t('Review reload')).setDisabled(this.busy).onClick(() => this.load()))
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
   }

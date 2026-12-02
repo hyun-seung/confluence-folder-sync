@@ -4110,6 +4110,91 @@ Object.assign(KOREAN, {
 
 Object.assign(KOREAN, { "New connection": "새 연결" });
 
+Object.assign(KOREAN, {
+  'Local paths, Confluence or connection settings changed. Review folder changes again.': 'PC 경로·Confluence·연결 설정이 바뀌었습니다. 폴더 변경을 다시 확인하세요.',
+  'Continue the interrupted folder change before syncing or changing this connection.': '중단된 폴더 변경을 먼저 계속한 뒤 동기화하거나 연결을 바꾸세요.',
+  'Continue interrupted folder change': '중단된 폴더 변경 계속',
+  'Completed moves are kept. Continue only the saved plan.': '이미 이동한 파일은 유지합니다. 저장된 계획만 이어서 진행합니다.',
+  'Folder and document connection recovery': '폴더·문서 연결 복구',
+  'Follow existing Confluence IDs after a title or parent change. Local edits are kept.': 'Confluence 제목·상위 폴더가 바뀐 기존 ID를 다시 연결합니다. PC 수정은 유지됩니다.',
+  'Review connection recovery': '연결 복구 확인',
+  'Move or reconnect PC folder': 'PC 폴더 이동·다시 연결',
+  'Review a new local path before changing this connection.': '새 PC 경로와 영향을 확인한 뒤 연결을 바꿉니다.',
+  'Review PC folder change': 'PC 폴더 변경 확인',
+  'PC: {path}': 'PC: {path}',
+  'Only local paths and connection records change. Note bytes and previous comparison baselines are kept. Confluence is never modified.': 'PC 경로와 연결 기록만 바꿉니다. 문서 내용·이전 비교 기준을 보존하며 Confluence는 변경하지 않습니다.',
+  'Folder change': '변경 방식',
+  'Move current folder': '현재 폴더 이동',
+  'Reconnect already moved folder': '이미 옮긴 폴더 다시 연결',
+  'Choose new path for missing source': '없어진 폴더의 새 경로 지정',
+  'Choose an existing parent and a new folder name, or enter a destination that does not exist yet.': '기존 상위 폴더와 새 이름을 고르거나, 아직 없는 새 경로를 입력하세요.',
+  'Choose the existing moved folder. Exact ownership proof is required.': '이미 옮긴 폴더를 고르세요. 기존 연결과 동일한 입력인지 확인합니다.',
+  'Choose an empty or absent PC folder, then import from Confluence after reconnecting.': '비어 있거나 아직 없는 PC 폴더를 지정하세요. 연결 후 Confluence에서 가져올 수 있습니다.',
+  'Destination parent': '이동할 상위 폴더',
+  'Vault root': '보관함 최상위',
+  'Choose parent folder': '상위 폴더 선택',
+  'New PC folder path': '새 PC 폴더 경로',
+  'Choose folder': '폴더 선택',
+  'Move: {move} · Relink: {relink} · Needs attention: {blocked}': '이동 {move} · 다시 연결 {relink} · 확인 필요 {blocked}',
+  'Connection and path backup: {path}': '연결·경로 백업: {path}',
+  'This backup records paths and connection metadata; it is not a full file archive.': '경로·연결 기록의 백업입니다. 전체 파일 사본은 아닙니다.',
+  'Local edits kept': 'PC 수정 유지',
+  'Keep both paths and fix the listed link or ownership issue, then review again. For an unproved moved copy, restore its old path and use Move current folder.': '두 경로를 보존하고 표시된 링크·연결 문제를 정리한 뒤 다시 확인하세요. 동일성을 확인할 수 없는 사본은 원래 위치로 돌린 뒤 현재 폴더 이동을 사용하세요.',
+  'Local and actual Confluence folder names': 'PC 이름과 실제 Confluence 폴더명',
+  'Old prefixes and intentional duplicate aliases are shown as actual Confluence titles. This action does not rename remote folders.': '과거 누적 번호와 중복 구분명도 실제 Confluence 이름 그대로 표시합니다. 이 작업은 원격 폴더명을 바꾸지 않습니다.',
+  'Review saved change': '저장된 변경 확인',
+  'Review folder change': '폴더 변경 확인',
+  'Back up and apply folder change': '백업 후 폴더 변경',
+  'Keep note bytes and local edits, back up connection records and apply only these reviewed paths? Automatic checking and uploads will be off.': '문서 내용·PC 수정을 유지하고 연결 기록을 백업한 뒤 검토한 경로만 반영할까요? 자동 확인·올리기는 꺼집니다.',
+  'Folder connection updated. Check document changes next. Backup: {path}': '폴더 연결을 바꿨습니다. 문서 변경사항을 확인하세요. 백업: {path}',
+  'Same folder name': '이름 동일',
+  'Intentional duplicate alias': '중복 구분용 이름',
+  'Old cumulative prefix': '과거 누적 번호',
+  'Different Confluence folder name': 'Confluence 이름이 다름',
+  'New remote folder': '새 Confluence 폴더',
+  'Resume folder import': '폴더 가져오기 계속',
+  'Folder': '폴더',
+  'move': '파일 이동', 'relink': '연결 경로 갱신', 'relink-missing': '없어진 문서의 경로 갱신',
+  'relink-existing': '동일 입력으로 다시 연결', 'identity-only': '연결 정보 갱신', 'unchanged': '변경 없음', 'blocked': '확인 필요',
+  'missing': '없어진 폴더의 경로 지정', 'reconnect': '이동한 폴더 다시 연결',
+  'Import reviewed documents and folders into this PC folder? Existing changed notes are backed up. Unrelated files are kept.': '검토한 문서·폴더를 이 PC 폴더로 가져올까요? 바꿀 문서는 백업하고 관련 없는 파일은 유지합니다.',
+  'Use folder and document connection recovery before importing this hierarchy.': '이 폴더를 가져오기 전에 폴더·문서 연결 복구를 사용하세요.',
+  'Select and import the parent document before its folders.': '상위 문서도 선택해 먼저 가져온 뒤 하위 폴더를 연결하세요.',
+  'Import the parent folder first.': '상위 폴더를 먼저 가져오세요.',
+  'The folder appeared or changed during import. Keep it and review its connection.': '가져오는 중 폴더가 생기거나 바뀌었습니다. 파일은 유지하고 연결을 확인하세요.',
+  'A local link cannot be verified. Save or fix the link before moving.': 'PC 링크의 대상을 확인할 수 없습니다. 문서를 저장하거나 링크를 정리한 뒤 이동하세요.',
+  'A local link is ambiguous. Review its target before moving.': 'PC 링크의 대상이 여러 개입니다. 대상을 확인한 뒤 이동하세요.',
+  'Moving {path} would change a link target: {link}. Fix the link or restore its folder before retrying.': '{path} 이동 시 링크 대상이 바뀝니다: {link}. 링크를 정리하거나 폴더를 복원한 뒤 다시 확인하세요.',
+  'The linked item is unavailable in this Confluence folder. Review its connection.': '연결된 항목이 이 Confluence 폴더에 없습니다. 연결을 확인하세요.',
+  'Both old and new paths exist. Keep both and review their connection.': '이전·새 경로가 모두 존재합니다. 두 파일을 유지하고 연결을 확인하세요.',
+  'An already moved note has no exact ownership proof. Restore its old path before retrying.': '이미 옮긴 문서의 동일 입력을 확인하지 못했습니다. 원래 경로로 복원한 뒤 다시 확인하세요.',
+  'Both or neither move paths exist. Keep the files and review the interrupted change.': '이동 전후 경로가 모두 있거나 모두 없습니다. 파일을 유지하고 중단된 변경을 확인하세요.',
+  'A note changed during the interrupted move. Keep it and restore its reviewed bytes before continuing.': '이동이 중단된 뒤 문서가 바뀌었습니다. 현재 파일을 보존하고 검토 당시 내용으로 복원한 뒤 계속하세요.',
+  'Choose a different folder outside the current source tree.': '현재 동기화 폴더 밖의 다른 경로를 고르세요.',
+  'Other saved connections use these folders: {names}. Choose a separate folder or move those connections separately.': '다른 저장 연결이 이 폴더를 사용합니다: {names}. 별도 폴더를 고르거나 해당 연결을 먼저 정리하세요.',
+  'The destination already has a saved source profile. Choose another folder.': '새 경로에 이미 저장된 연결 기록이 있습니다. 다른 폴더를 고르세요.',
+  'Move needs the current folder and an absent destination. Choose its parent and a new folder name.': '현재 폴더가 있고 새 경로는 없어야 이동할 수 있습니다. 상위 폴더와 새 이름을 고르세요.',
+  'The old source still exists. Use Move current folder instead.': '이전 폴더가 아직 있습니다. 현재 폴더 이동을 사용하세요.',
+  'Choose an empty or absent destination for a missing source.': '없어진 동기화 폴더는 비어 있거나 아직 없는 새 경로로 연결하세요.',
+  'Choose the existing folder that was moved.': '이미 옮긴 폴더를 선택하세요.',
+  'The moved folder has no exact ownership proof. Restore its old path and use Move current folder.': '옮긴 폴더의 동일 입력을 확인하지 못했습니다. 원래 경로로 복원한 뒤 현재 폴더 이동을 사용하세요.',
+  'Unowned files prevent proving this moved copy. Restore its old path and use Move current folder.': '연결되지 않은 파일이 있어 옮긴 사본을 확인하지 못했습니다. 원래 경로로 복원한 뒤 현재 폴더 이동을 사용하세요.',
+  'The source tree changed. Keep all files and review the interrupted folder change.': '동기화 폴더 내용이 바뀌었습니다. 파일을 보존하고 중단된 폴더 변경을 확인하세요.',
+  'Use Move or reconnect PC folder to change an owned source.': '연결된 동기화 폴더는 PC 폴더 이동·다시 연결에서 바꾸세요.'
+});
+
+Object.assign(KOREAN, { 'Documents: {notes} · Folders: {folders}': '문서 {notes}개 · 폴더 {folders}개' });
+
+Object.assign(KOREAN, { 'Also select parent document: {path}': '상위 문서도 선택하세요: {path}' });
+
+Object.assign(KOREAN, { 'Folder connections and advanced tools': '폴더 연결·고급 도구' });
+
+Object.assign(KOREAN, { 'Another connection owns this local path: {path}. Choose a separate folder or resolve its saved links.': '다른 연결이 이 PC 경로를 사용합니다: {path}. 별도 폴더를 고르거나 저장된 연결을 먼저 정리하세요.' });
+
+Object.assign(KOREAN, { 'New PC folder: {path}': '새 PC 폴더: {path}', 'Destination options': '목적지 변경' });
+
+Object.assign(KOREAN, { 'To import items': '가져올 항목', 'Import selected items ({count})': '선택한 항목 가져오기 ({count})', 'Imported {count} items. Check changes again to refresh the list.': '항목 {count}개를 가져왔습니다. 변경사항을 다시 확인하세요.' });
+
 const REQUEST_CONCURRENCY = 4;
 const RETRY_WAIT_BUDGET = 60_000;
 
@@ -4996,6 +5081,11 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
   return plugin.exclusive(async () => {
     assertConnection(plugin, expected);
     check();
+    let affectedProfile;
+    try { const settings = plugin.data.connections[action.id]?.settings; if (settings) affectedProfile = plugin.data.profiles[publicationTarget(validatedConfig(settings))]; } catch { /* Incomplete inactive connections have no target profile. */ }
+    if (['rename', 'remove'].includes(action.kind)) assertLocalPathWritersReady(affectedProfile);
+    const activeProfile = activePathProfile(plugin);
+    if (action.kind !== 'switch' && (activeProfile?.localPathOperation || pendingFolderImports(activeProfile) || activeProfile?.workingRootImport)) throw new SyncError(LOCAL_PATH_PENDING);
     const previous = { settings: structuredClone(plugin.data.settings), connections: structuredClone(plugin.data.connections),
       activeConnectionId: plugin.data.activeConnectionId };
     const book = structuredClone(plugin.data.connections);
@@ -5746,6 +5836,7 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
     assertSyncIncluded(config, path);
     const target = publicationTarget(config);
     const profile = plugin.data.profiles[target];
+    assertLocalPathWritersReady(profile);
     const entry = profile?.pages?.["file:" + path];
     const file = plugin.app.vault.getFileByPath(path);
     if (profile?.movedTo || !visibleSourcePath(path, config.source) || !file || file.path !== path ||
@@ -5968,6 +6059,7 @@ function placeholder(entry) {
 
 class Publisher {
   constructor(client, app, profile, save, authoritative = false, structure = false) {
+    assertNoLocalPathJob(profile);
     this.client = client;
     this.app = app;
     this.profile = profile;
@@ -5978,6 +6070,7 @@ class Publisher {
   }
 
   async inspect(kind, entries, key, title, parent, catalog) {
+    if (pendingFolderImports(this.profile) || this.profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : ""));
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     if (this.profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
@@ -6141,6 +6234,8 @@ class Publisher {
   }
 
   async publish(tree, catalog, control = {}) {
+    assertNoLocalPathJob(this.profile);
+    if (pendingFolderImports(this.profile) || this.profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     for (const note of tree.notes) if (note.problem) throw note.problem;
     this.sourceHierarchy = tree.hierarchy;
     const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
@@ -6359,10 +6454,10 @@ class Publisher {
 }
 
 
-function pageTrails(catalog, root) {
+function contentTrails(catalog, root, kinds = ["page", "folder"]) {
   const trails = new Map();
   for (const [id, item] of catalog) {
-    if (item.type !== "page" || item.status !== "current") continue;
+    if (!kinds.includes(item.type) || item.status !== "current" && !(item.type === "folder" && item.status === undefined)) continue;
     const seen = new Set();
     const trail = [];
     let current = item;
@@ -6377,10 +6472,13 @@ function pageTrails(catalog, root) {
         break;
       }
       current = catalog.get(parent);
+      if (current && (current.status !== undefined && current.status !== "current" || !["page", "folder"].includes(current.type))) break;
     }
   }
   return trails;
 }
+
+function pageTrails(catalog, root) { return contentTrails(catalog, root, ["page"]); }
 
 async function checkedBody(client, item, version, suppliedTrail) {
   const scope = syncExclusionGuard(client.config); scope(); assertRemoteSyncIncluded(client.config, item.id, String(item.parentId) === client.config.folderId ? [item] : undefined);
@@ -6726,13 +6824,58 @@ function validFolderNameValue(client, remote, value) {
       value.spaceId !== client.spaceId || value.parentId !== String(remote.parentId) || value.remoteTitle !== remote.title) throw new SyncError(FOLDER_NAME_STALE);
   workingComponent(value.localName); return folderNameValue(client, remote, value.localName);
 }
+function folderPropertyProof(property) {
+  if (!property || property.key !== FOLDER_NAME_KEY || !Number.isInteger(property.version?.number) || property.version.number < 1) throw new SyncError(FOLDER_NAME_STALE);
+  return { id: numericId(property.id), version: property.version.number, value: structuredClone(property.value) };
+}
+function folderRecoveryIdentity(client, remote) {
+  return [client.config.origin, client.config.folderId, client.spaceId, numericId(remote.id), String(remote.parentId), remote.title];
+}
+function folderNameOwnedValue(client, remote, proof, entry) {
+  const value = proof.value;
+  if (!entry?.nameProof || JSON.stringify(proof) !== JSON.stringify(entry.nameProof) || !value ||
+      Object.keys(value).sort().join() !== 'folderId,localName,parentId,remoteTitle,rootId,schema,spaceId' ||
+      value.schema !== 'confluence-folder-sync/folder-name/v1' || value.rootId !== client.config.folderId ||
+      value.folderId !== String(remote.id) || value.spaceId !== client.spaceId ||
+      typeof value.remoteTitle !== 'string' || typeof value.parentId !== 'string') throw new SyncError(FOLDER_NAME_STALE);
+  numericId(value.parentId); workingComponent(value.localName);
+  return value;
+}
 async function readFolderName(client, remote) {
   const property = await client.folderNameProperty(numericId(remote.id));
   await client.check?.();
   if (!property) return { localName: remote.title, proof: null };
-  const value = validFolderNameValue(client, remote, property.value);
-  if (property.key !== FOLDER_NAME_KEY || !Number.isInteger(property.version?.number) || property.version.number < 1) throw new SyncError(FOLDER_NAME_STALE);
-  return { localName: value.localName, proof: { id: numericId(property.id), version: property.version.number, value: structuredClone(value) } };
+  const proof = folderPropertyProof(property);
+  try { return { localName: validFolderNameValue(client, remote, property.value).localName, proof }; }
+  catch (error) {
+    const owner = client.config.folderNameOwner?.(String(remote.id));
+    const recovered = owner?.entry?.recoveredName;
+    if (!recovered || !owner.unique || owner.target !== publicationTarget(client.config)) throw error;
+    folderNameOwnedValue(client, remote, proof, owner.entry);
+    if (recovered.propertyHash !== await digest(JSON.stringify(proof)) ||
+        recovered.identityHash !== await digest(JSON.stringify(folderRecoveryIdentity(client, remote))) ||
+        !/^[a-f0-9-]{36}$/.test(recovered.ticket)) throw error;
+    const currentOwner = client.config.folderNameOwner?.(String(remote.id));
+    if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path ||
+        JSON.stringify(currentOwner.entry?.recoveredName) !== JSON.stringify(recovered) || JSON.stringify(currentOwner.entry?.nameProof) !== JSON.stringify(proof)) throw error;
+    return { localName: workingComponent(recovered.localName), proof };
+  }
+}
+async function recoverableFolderName(client, remote, entry) {
+  try { return { ...(await readFolderName(client, remote)), recoveredName: null }; }
+  catch (error) {
+    const property = await client.folderNameProperty(numericId(remote.id)); await client.check?.();
+    const proof = folderPropertyProof(property); folderNameOwnedValue(client, remote, proof, entry);
+    return { localName: workingComponent(remote.title), proof,
+      recoveredName: { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName: remote.title } };
+  }
+}
+function folderNameComparison(path, remote, name) {
+  const localName = name?.localName ?? folderLocalName(path), actualTitle = remote.title;
+  const alias = actualTitle.startsWith(localName + ' — ') && Boolean(name?.proof);
+  const prefix = /^\d{2}(?:-\d{2})+[. ]/.test(actualTitle);
+  return { localPath: path, localName, actualTitle, expectedAlias: alias ? actualTitle : null,
+    reason: localName === actualTitle ? 'Same folder name' : alias ? 'Intentional duplicate alias' : prefix ? 'Old cumulative prefix' : 'Different Confluence folder name' };
 }
 async function logicalTrailNames(client, trail, cache = new Map()) {
   const names = [];
@@ -6766,6 +6909,7 @@ async function prepareLogicalPageRead(client, page, profile) {
   return { nameProofs, exclusionTrail: trail };
 }
 async function checkReviewedLogicalRead(client, review, profile) {
+  assertLocalPathWritersReady(profile);
   if (profile?.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   await checkLogicalNames(client, review.nameProofs);
   assertRemoteSyncIncluded(client.config, review.id, review.exclusionTrail, profile, review.nameProofs);
@@ -6849,7 +6993,8 @@ async function publishFolderName(client, entry, remote, localName, save, check, 
   if (JSON.stringify(written.proof?.value) !== JSON.stringify(current.desired)) throw new SyncError(FOLDER_NAME_STALE);
   const oldProof = entry.nameProof;
   entry.nameProof = written.proof; entry.localName = localName; delete entry.nameIntent;
-  try { await save(); } catch (error) { entry.nameIntent = prior ?? { before: current.proof, desired: current.desired }; if (oldProof) entry.nameProof = oldProof; else delete entry.nameProof; throw error; }
+  const recoveredName = entry.recoveredName; delete entry.recoveredName;
+  try { await save(); } catch (error) { entry.nameIntent = prior ?? { before: current.proof, desired: current.desired }; if (recoveredName) entry.recoveredName = recoveredName; if (oldProof) entry.nameProof = oldProof; else delete entry.nameProof; throw error; }
 }
 async function projectMissingLogicalLinks(app, client, profile, catalog) {
   const next = structuredClone(profile), changes = [], remote = await remotePages(client, catalog, profile), folderMoves = new Map(), pageMoves = [];
@@ -8368,6 +8513,8 @@ async function prepareConflict(app, client, profile, page) {
 }
 
 async function resolveConflict(app, client, profile, save, review, text, recordBackup) {
+  assertNoLocalPathJob(profile);
+  if (pendingFolderImports(profile) || profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (review.target !== publicationTarget(client.config) || typeof text !== "string") {
@@ -9202,6 +9349,7 @@ async function validateAuthoritativeCompletionWitness(config, path, entry, page,
   return witness;
 }
 async function publishAuthoritative(app, client, profile, save, review, paths, cleanupKeys = [], control = {}) {
+  assertLocalPathWritersReady(profile);
   const originalCheck = client.check, exclusionKey = review.exclusionKey ?? '';
   const check = async () => { assertSyncExclusionKey(client.config, exclusionKey); await originalCheck?.(); await control.check?.(); assertSyncExclusionKey(client.config, exclusionKey); };
   client.check = check;
@@ -9668,6 +9816,7 @@ async function structureReview(app, client, profile, progress) {
   } finally { client.reviewProgress = prior; }
 }
 async function applyStructure(app, client, profile, save, review, paths, cleanupKeys = [], control = {}) {
+  assertLocalPathWritersReady(profile);
   const oldCheck = client.check, scope = syncExclusionGuard(client.config, review.exclusionKey ?? '');
   const check = async () => { scope(); await oldCheck?.(); await control.check?.(); scope(); };
   client.check = check;
@@ -10018,7 +10167,7 @@ function mappingProfileKey(key) {
 }
 
 function mappingInterrupted(entry) {
-  return Boolean(entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || Object.keys(entry?.uploadIntents ?? {}).length);
+  return Boolean(entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || entry?.workingFolderImport || Object.keys(entry?.uploadIntents ?? {}).length);
 }
 
 async function mappingInventory(app, client, profile) {
@@ -10075,6 +10224,7 @@ function mappingPreparationProfile(data, config, request, profile) {
 
 async function prepareMappingChange(app, client, data, request) {
   const config = client.config;
+  assertLocalPathWritersReady(data.profiles[publicationTarget(config)]);
   const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
   scope();
   for (const path of [request.path, request.from].filter(Boolean)) assertSyncIncluded(config, path);
@@ -10444,6 +10594,7 @@ class MappingModal extends ConnectionScopedModal {
 
 const LINK_REPAIR_STALE = 'Local paths or their Confluence links changed. Preview local link repair again.';
 async function prepareLocalLinkRepair(app, client, profile, manual = {}) {
+  assertLocalPathWritersReady(profile);
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null;
   const scope = syncExclusionGuard(config), base = structuredClone(profile); delete base.linkRepair;
   const before = await digest(JSON.stringify(base)); scope();
@@ -10668,15 +10819,17 @@ class VaultFolderPicker extends ConnectionScopedModal {
       branches.set(path, item.createEl("ul"));
     }
     contentEl.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
+    if (!this.selectOnly) {
     new Setting(contentEl).setName(t("New folder name")).addText(input => input.setValue(this.name ?? "")
       .setDisabled(this.busy).onChange(value => { this.name = value; }));
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy)
       .onClick(() => this.create()));
+    }
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     new Setting(contentEl)
       .addButton(button => button.setButtonText(t("Cancel")).onClick(() => this.close()))
-      .addButton(button => button.setButtonText(t("Use selected folder")).setCta().setDisabled(this.busy || !this.selected)
+      .addButton(button => button.setButtonText(t("Use selected folder")).setCta().setDisabled(this.busy || !this.selected && !this.allowRoot)
         .onClick(() => this.use()));
   }
 
@@ -10701,11 +10854,11 @@ class VaultFolderPicker extends ConnectionScopedModal {
   }
 
   async use() {
-    if (this.busy || !this.selected) return;
+    if (this.busy || !this.selected && !this.allowRoot) return;
     this.busy = true;
     try {
       this.guard();
-      if (!this.app.vault.getFolderByPath(this.selected)) throw new SyncError("The parent folder is unavailable. Refresh the folder list.");
+      if (this.selected && !this.app.vault.getFolderByPath(this.selected)) throw new SyncError("The parent folder is unavailable. Refresh the folder list.");
       await this.validate(this.selected);
       this.guard();
       if (await this.choose(this.selected) !== false) this.close();
@@ -10773,6 +10926,12 @@ function renderHelp(container, t, title, messages) {
 
 function renderVaultFolderField(container, plugin, t, key, value, onChange, disabled = false, settings = () => plugin.data.settings, parentCheck = () => {}) {
   const app = plugin.app;
+  if (key === 'source' && ownedSetupSource(plugin, settings())) {
+    new Setting(container).setName(t('Source vault folder')).setDesc(value)
+      .addButton(button => button.setButtonText(t('Review PC folder change')).setDisabled(disabled).onClick(() => { parentCheck(); new RootTransferModal(plugin).open(); }));
+    container.createEl('p', { cls: 'cfs-field-hint', text: t('Use Move or reconnect PC folder to change an owned source.') });
+    return;
+  }
   let current = value;
   const source = key === "source";
   const paths = visibleVaultFolders(app.vault, value);
@@ -11360,6 +11519,7 @@ function workingRestorationCount(rows) {
 }
 
 async function reviewWorkingFolder(app, client, profile) {
+  assertNoLocalPathJob(profile);
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   scope();
   reportReview(client, { phase: "catalog", done: 0, total: null });
@@ -11487,7 +11647,8 @@ async function reviewWorkingFolder(app, client, profile) {
     reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "" });
   }
   scope();
-  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, sourceMissing: !root };
+  const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
+  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
 async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}) {
@@ -11499,6 +11660,7 @@ async function applyWorkingFolder(app, client, profile, save, review, selected, 
 }
 
 async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress) {
+  assertNoLocalPathJob(profile);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const guard = async () => {
     await client.check?.();
@@ -11509,14 +11671,50 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   await guard();
   const current = await reviewWorkingFolder(app, client, profile);
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
-  const ids = [...new Set(selected)];
-  if (!ids.length) throw new Error("Select at least one eligible note.");
+  const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
+  const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
+  const folderKeys = new Set(requestedFolders);
+  const addFolder = key => {
+    const row = current.folderRows.find(row => row.key === key);
+    if (!row) return;
+    if (row.status === 'Conflict') throw new SyncError(row.reason ?? LOCAL_PATH_STALE);
+    folderKeys.add(key); for (const dependency of row.dependencies.filter(key => key.startsWith('folder:'))) addFolder(dependency);
+  };
+  for (const key of requestedFolders) {
+    const row = current.folderRows.find(row => row.key === key), prior = review.folderRows?.find(row => row.key === key);
+    if (!row || !prior || !FOLDER_INCOMING_STATUSES.includes(row.status) || row.fingerprint !== prior.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
+    addFolder(key);
+  }
+  for (const id of ids) {
+    const row = current.rows.find(row => row.id === id);
+    for (const folder of row?.folders ?? []) {
+      const key = 'folder:' + folder.mapping.id;
+      if (current.folderRows.some(row => row.key === key)) addFolder(key);
+      if (folder.mapping.remoteKind === 'page' && !ids.includes(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
+    }
+  }
+  if (selected.length && current.folderRows.some(row => row.key === 'folder:root')) addFolder('folder:root');
+  const folderRows = current.folderRows.filter(row => folderKeys.has(row.key)).sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+  for (const row of folderRows) for (const dependency of row.dependencies.filter(key => key.startsWith('page:'))) {
+    const id = dependency.slice(5);
+    if (!ids.includes(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
+  }
+  const applyFolders = async readyOnly => {
+    for (const row of folderRows) {
+      if (row.handled || row.status === 'Unchanged') continue;
+      if (row.dependencies.some(key => key.startsWith('page:') && !folderDependencyReady(profile, row, key.slice(5), client.config.source))) { if (readyOnly) continue; throw new SyncError('Select and import the parent document before its folders.'); }
+      await applyWorkingFolderRow(app, client, profile, save, row, guard); row.handled = true;
+    }
+  };
+  if (!ids.length && !requestedFolders.length) throw new Error("Select at least one eligible note.");
   const rows = ids.map(id => {
     const row = current.rows.find(item => item.id === id);
     if (!row || !["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"].includes(row.status) ||
         row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
     return row;
   });
+  rows.sort((a, b) => a.path.split("/").length - b.path.split("/").length);
+  await applyFolders(true);
   let completed = 0;
   await progress(0, rows.length);
   for (const row of rows) {
@@ -11638,10 +11836,12 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     await progress(completed, rows.length);
     await guard();
   }
-  return completed;
+  await applyFolders(false);
+  return completed + requestedFolders.length;
 }
 
 async function recoverWorkingImport(app, client, profile, save, id, check = () => {}) {
+  assertNoLocalPathJob(profile);
   const scope = syncExclusionGuard(client.config);
   const guard = async () => { scope(); await client.check?.(); await check(); scope(); };
   await guard();
@@ -11788,10 +11988,741 @@ class WorkingFolderModal extends ConnectionScopedModal {
   }
 }
 
+const LOCAL_PATH_STALE = 'Local paths, Confluence or connection settings changed. Review folder changes again.';
+const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncing or changing this connection.';
+function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
+function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
+function assertNoLocalPathJob(profile) {
+  if (profile?.localPathOperation) throw new SyncError(LOCAL_PATH_PENDING);
+}
+function assertLocalPathWritersReady(profile) {
+  assertNoLocalPathJob(profile);
+  if (pendingFolderImports(profile) || profile?.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
+}
+function pendingFolderImports(profile) { return Object.values(profile?.folders ?? {}).some(entry => entry.workingFolderImport); }
+function pathSettingsProof(config) {
+  return JSON.stringify([publicationTarget(config), config.connectionId ?? null, config.inbox, syncExclusionKey(config), config.email, config.secretId, config.connectionMode, config.allowPublish, config.mermaidMode]);
+}
+function assertLocalPathOwnership(config, path, kind = 'page') {
+  const target = publicationTarget(config);
+  if ((config.localPathOwners?.(path, kind) ?? []).some(owner => owner.target !== target) ||
+      (config.localPathConnections?.(path) ?? []).some(owner => owner.id !== config.connectionId)) throw new SyncError('Another connection owns this local path: {path}. Choose a separate folder or resolve its saved links.', { path });
+}
+function physicalPathOwners(profiles, path, kind = 'page') {
+  const folded = syncPathFold(path), owners = [];
+  for (const [target, profile] of Object.entries(profiles)) for (const [group, prefix] of [['pages','file:'],['folders','dir:'],['retiredFolders','dir:']]) {
+    for (const key of Object.keys(profile[group] ?? {})) {
+      if (!key.startsWith(prefix)) continue;
+      const owned = syncPathFold(key.slice(prefix.length)), directory = group !== 'pages';
+      if (owned === folded || directory && pathIn(folded, owned) || kind === 'folder' && pathIn(owned, folded)) owners.push({ target, path: key });
+    }
+  }
+  return owners;
+}
+function pathOwner(client, profile, kind, key, entry) {
+  assertLocalPathOwnership(client.config, key.slice(kind === 'page' ? 5 : 4), kind);
+  const entries = kind === 'page' ? profile.pages : profile.folders;
+  const owners = (kind === 'page' ? client.config.workingOwners : client.config.folderOwners)?.(entry.id);
+  if (!entry.id || Object.values(entries).filter(item => item.id === entry.id).length !== 1 ||
+      owners && (owners.length !== 1 || owners[0].target !== publicationTarget(client.config) || (owners[0].path ?? owners[0].key) !== key || owners[0].retired) ||
+      mappingInterrupted(entry) || entry.nameIntent || entry.renamedFrom || entry.structureMove) throw new SyncError('This item has ambiguous ownership.');
+}
+function pathJobReady(profile) {
+  if (profile.movedTo || profile.reconnect || profile.linkRepair || profile.renameConflicts?.length ||
+      Object.keys(profile.retiredFolders ?? {}).length || pendingFolderImports(profile)) throw new SyncError('Finish pending moves or downloads before repairing local links.');
+}
+async function localPathManifest(app, source, guard = () => {}) {
+  const root = workingDestination(app.vault, source, true);
+  if (!root) return null;
+  const records = [], seen = new Set();
+  const visit = async item => {
+    await guard();
+    if (seen.has(item.path) || item.path !== source && (!pathIn(item.path, source) || parentPath(item.path) === item.path)) throw new SyncError(LOCAL_PATH_STALE);
+    seen.add(item.path);
+    const path = item.path, relative = path.slice(source.length);
+    if (Array.isArray(item.children)) {
+      records.push({ path: relative, kind: 'folder' });
+      for (const child of [...item.children].sort((a, b) => a.path.localeCompare(b.path))) {
+        if (parentPath(child.path) !== path) throw new SyncError(LOCAL_PATH_STALE);
+        await visit(child);
+      }
+    } else {
+      const markdown = item.extension?.toLowerCase() === 'md';
+      const bytes = markdown ? await app.vault.read(item) : await app.vault.readBinary(item);
+      await guard();
+      if (item.path !== path || markdown && !editorMatches(app, path, bytes)) throw new SyncError('Save the open editor before publication.');
+      records.push({ path: relative, kind: 'file', hash: await digest(bytes) });
+    }
+  };
+  await visit(root);
+  if (new Set(records.map(record => syncPathFold(record.path))).size !== records.length) throw new SyncError('A file or folder already uses that name.');
+  return records.sort((a, b) => a.path.localeCompare(b.path));
+}
+function projectedLinkTarget(target, path, paths) {
+  let decoded;
+  try { decoded = decodeURIComponent(target.split('#', 1)[0]); } catch { throw new SyncError('A local link cannot be verified. Save or fix the link before moving.'); }
+  if (!decoded) return path;
+  const clean = value => {
+    const parts = [];
+    for (const part of value.split('/')) { if (part === '..') { if (!parts.length) return null; parts.pop(); } else if (part && part !== '.') parts.push(part); }
+    return parts.join('/');
+  };
+  const alternatives = value => value ? [value, ...( /\.[^/]+$/.test(value) ? [] : [value + '.md'])] : [];
+  const relative = clean(parentPath(path) + '/' + decoded), absolute = clean(decoded.replace(/^\//, ''));
+  const candidates = [...new Set([...alternatives(relative), ...alternatives(absolute)].filter(value => paths.has(value)))];
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) throw new SyncError('A local link is ambiguous. Review its target before moving.');
+  if (decoded.startsWith('.') || decoded.startsWith('/')) return null;
+  const suffix = [...paths].filter(value => alternatives(absolute).some(name => value === name || value.endsWith('/' + name)));
+  if (suffix.length > 1) throw new SyncError('A local link is ambiguous. Review its target before moving.');
+  return suffix[0] ?? null;
+}
+// Compare every source note, including inbound links from notes that stay put.
+// No external note body is read and no body is rewritten.
+async function pathLinkProof(app, source, manifest, project, guard = () => {}, readProject = path => path) {
+  const files = manifest.filter(item => item.kind === 'file').map(item => source + item.path), before = new Set(files), after = new Set(files.map(project)), proof = [];
+  for (const path of files.filter(path => /\.md$/i.test(path))) {
+    await guard();
+    const file = app.vault.getFileByPath(readProject(path));
+    if (!file) throw new SyncError(LOCAL_PATH_STALE);
+    const text = await app.vault.read(file); await guard();
+    if (!editorMatches(app, file.path, text)) throw new SyncError('Save the open editor before publication.');
+    const references = []; markdownLines(text, reference => references.push(reference));
+    for (const reference of references) {
+      if (/^[a-z][a-z+.-]*:/i.test(reference.target) || reference.target.startsWith('//')) continue;
+      let anchor; try { anchor = decodeURIComponent(reference.target.split('#').slice(1).join('#')); } catch { throw new SyncError('A local link cannot be verified. Save or fix the link before moving.'); }
+      const from = projectedLinkTarget(reference.target, path, before), to = projectedLinkTarget(reference.target, project(path), after);
+      if (readProject(path) === path && from) {
+        let decoded; try { decoded = decodeURIComponent(reference.target.split('#', 1)[0]); } catch { throw new SyncError(LOCAL_PATH_STALE); }
+        const actual = decoded ? app.metadataCache.getFirstLinkpathDest(decoded, path) : file;
+        if (!actual || actual.path !== from) throw new SyncError('A local link cannot be verified. Save or fix the link before moving.');
+      }
+      if (!from || !to || project(from) !== to) throw new SyncError('Moving {path} would change a link target: {link}. Fix the link or restore its folder before retrying.', { path, link: reference.target });
+      proof.push([path, reference.target, from, project(path), to, anchor]);
+    }
+  }
+  return proof;
+}
+async function pathRemoteProof(client) {
+  const catalog = await client.catalog(), trails = contentTrails(catalog, client.config.folderId), proof = [];
+  for (const [id, trail] of [...trails].sort(([a], [b]) => a.localeCompare(b))) {
+    const item = trail.at(-1);
+    if (item.spaceId !== undefined && String(item.spaceId) !== client.spaceId) throw new SyncError(LOCAL_PATH_STALE);
+    const current = item.type === 'page' ? await client.page(id) : await client.get(API + '/folders/' + id);
+    confirmParent(item.type, current, { id }, String(item.parentId), item.title, client.spaceId);
+    proof.push([id, item.type, item.title, String(item.parentId), client.spaceId,
+      item.type === 'folder' ? await client.folderNameProperty(id) : null]);
+    await client.check?.();
+  }
+  return { catalog, trails, proof };
+}
+function pathSlot(slots, path, id) {
+  const fold = syncPathFold(path), prior = slots.get(fold);
+  if (prior && prior !== id) throw new SyncError('A file or folder already uses that name.');
+  slots.set(fold, id);
+}
+async function prepareStructureRecovery(app, client, profile) {
+  if (profile.localPathOperation) return reviewLocalPathResume(app, client, profile);
+  pathJobReady(profile);
+  const config = client.config, target = publicationTarget(config), before = localPathBase(profile), beforeHash = await digest(JSON.stringify(before));
+  const scope = syncExclusionGuard(config), guard = async () => { scope(); await client.check?.(); scope(); };
+  await guard();
+  const { catalog, trails, proof: remoteProof } = await pathRemoteProof(client), manifest = await localPathManifest(app, config.source, guard);
+  const names = new Map(), blocked = [], rows = [], next = structuredClone(before), moves = [], slots = new Map(), comparisons = [];
+  const folderNames = async trail => {
+    const result = [];
+    for (const item of trail.filter(item => item.type === 'folder')) {
+      if (!names.has(String(item.id))) {
+        const owned = Object.entries(profile.folders).filter(([, entry]) => entry.id === String(item.id));
+        if (owned.length !== 1) throw new SyncError('This item has ambiguous ownership.');
+        pathOwner(client, profile, 'folder', owned[0][0], owned[0][1]);
+        names.set(String(item.id), await recoverableFolderName(client, item, owned[0][1]));
+      }
+      result.push({ id: String(item.id), ...names.get(String(item.id)) });
+    }
+    return result;
+  };
+  for (const [kind, entries] of [['folder', profile.folders], ['page', profile.pages]]) {
+    for (const [key, entry] of Object.entries(entries)) {
+      const from = key.slice(kind === 'page' ? 5 : 4), row = { key: kind + ':' + entry.id, kind, id: entry.id, from, to: from, action: 'identity-only' };
+      try {
+        if (!visibleSourcePath(from, config.source)) throw new SyncError(LOCAL_PATH_STALE);
+        pathOwner(client, profile, kind, key, entry);
+        const trail = trails.get(entry.id), item = trail?.at(-1);
+        if (!item || item.type !== (entry.remoteKind ?? kind)) throw new SyncError('The linked item is unavailable in this Confluence folder. Review its connection.');
+        const logical = await folderNames(trail);
+        const to = config.source + '/' + trail.map(part => workingComponent(logical.find(name => name.id === String(part.id))?.localName ?? part.title)).join('/') + (kind === 'page' ? '.md' : '');
+        row.to = to; assertLocalPathOwnership(config, to, kind);
+        assertSyncIncluded(config, from + (kind === 'folder' ? '/' : '')); assertSyncIncluded(config, to + (kind === 'folder' ? '/' : ''));
+        assertRemoteSyncIncluded(config, entry.id, trail, profile, logical);
+        pathSlot(slots, to, kind + ':' + entry.id); workingDestination(app.vault, to, kind === 'folder');
+        const newKey = (kind === 'page' ? 'file:' : 'dir:') + to;
+        if (entries[newKey] && newKey !== key) throw new SyncError('The destination note already has a mapping.');
+        const newEntry = { ...structuredClone(entry), title: item.title, parent: String(item.parentId) };
+        if (kind === 'folder' && item.type === 'folder') {
+          const name = logical.find(name => name.id === entry.id);
+          Object.assign(newEntry, { localName: name.localName, nameProof: name.proof });
+          if (name.recoveredName) newEntry.recoveredName = name.recoveredName;
+          else if (!entry.recoveredName) delete newEntry.recoveredName;
+          comparisons.push(folderNameComparison(to, item, name));
+        }
+        if (kind === 'page' && to !== from) {
+          const file = app.vault.getFileByPath(from), destination = app.vault.getAbstractFileByPath(to);
+          if (file && destination) throw new SyncError('Both old and new paths exist. Keep both and review their connection.');
+          if (app.vault.getAbstractFileByPath(from) && !file) throw new SyncError('A file or folder already uses that name.');
+          if (destination) {
+            if (!app.vault.getFileByPath(to) || !entry.sourceHash || await digest(await app.vault.read(destination)) !== entry.sourceHash) throw new SyncError('An already moved note has no exact ownership proof. Restore its old path before retrying.');
+            const projected = { ...profile, pages: { ...profile.pages, ['file:' + to]: entry } };
+            const tree = await preparedNotes(app, config, guard, new Set([to]), projected), note = tree.notes.find(note => note.path === to);
+            const baseline = entry.migratedInputHash ?? entry.inputHash;
+            if (!note || note.problem || !baseline || note.inputHash !== baseline) throw new SyncError('An already moved note has no exact ownership proof. Restore its old path before retrying.');
+            row.action = 'relink-existing';
+          } else if (file) {
+            const text = await app.vault.read(file); if (!editorMatches(app, from, text)) throw new SyncError('Save the open editor before publication.');
+            const hash = await digest(text); moves.push({ kind: 'page', id: entry.id, from, to, hash, done: false }); row.action = 'move';
+            row.localEdits = hash !== entry.sourceHash;
+          } else row.action = 'relink-missing';
+        } else if (to !== from || item.title !== entry.title || String(item.parentId) !== entry.parent || JSON.stringify(newEntry) !== JSON.stringify(entry)) row.action = 'relink';
+        else row.action = 'unchanged';
+        delete next[kind === 'page' ? 'pages' : 'folders'][key]; next[kind === 'page' ? 'pages' : 'folders'][newKey] = newEntry;
+        rows.push(row);
+      } catch (error) { if (error.name === 'AbortError') throw error; row.action = 'blocked'; row.reason = localizedError(error, config.language); blocked.push(row.reason); rows.push(row); }
+    }
+  }
+  const project = path => moves.find(move => move.from === path)?.to ?? path;
+  let links = [];
+  try { if (manifest && moves.length) links = await pathLinkProof(app, config.source, manifest, project, guard); }
+  catch (error) { if (error.name === 'AbortError') throw error; blocked.push(localizedError(error, config.language)); }
+  await guard();
+  if (beforeHash !== await digest(JSON.stringify(localPathBase(profile)))) throw new SyncError(LOCAL_PATH_STALE);
+  const result = { schema: 1, kind: 'structure', context: config.connectionContext ?? null, target, fromSource: config.source, toSource: config.source, beforeHash, settingsProof: pathSettingsProof(config),
+    rows, blocked, comparisons, manifest, moves, links, remoteProof, next, exclusionKey: syncExclusionKey(config) };
+  result.fingerprint = await digest(JSON.stringify(result)); return result;
+}
+async function mappingPathBackup(app, config, record, check) {
+  const ticket = record.ticket, path = config.inbox + '/Mappings/' + ticket + '.json', text = JSON.stringify(record, null, 2) + '\n';
+  if (vaultPath(path) !== path || pathIn(path, config.source)) throw new SyncError(LOCAL_PATH_STALE);
+  assertLocalPathOwnership(config, path);
+  await makeVaultFolders(app.vault, parentPath(path), config.inbox, check); await check();
+  await app.vault.create(path, text); await check();
+  const file = app.vault.getFileByPath(path);
+  if (!file || await app.vault.read(file) !== text) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
+  return { path, hash: await digest(text) };
+}
+async function verifyPathBackup(app, config, job) {
+  if (typeof job.backup?.path !== 'string' || vaultPath(job.backup.path) !== job.backup.path || !job.backup.path.startsWith(config.inbox + '/Mappings/') || pathIn(job.backup.path, config.source)) throw new SyncError(LOCAL_PATH_STALE);
+  const file = app.vault.getFileByPath(job.backup.path), text = file && await app.vault.read(file);
+  if (!text || await digest(text) !== job.backup.hash) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
+  let record; try { record = JSON.parse(text); } catch { throw new SyncError(LOCAL_PATH_STALE); }
+  if (record.schema !== 'confluence-local-paths/v1' || record.ticket !== job.ticket || record.target !== job.target || record.plan.fingerprint !== job.plan.fingerprint ||
+      JSON.stringify(record.plan) !== JSON.stringify(job.plan) || await digest(JSON.stringify(record.profile)) !== job.plan.beforeHash) throw new SyncError(LOCAL_PATH_STALE);
+  return record;
+}
+async function validatePathJob(app, client, profile, job, check = () => {}) {
+  await check(); await client.check?.();
+  if (job.unexpectedRenames?.length || job.kind !== job.plan.kind || !['prepared','files','committing'].includes(job.phase) || job.schema !== 1 || !/^[a-f0-9-]{36}$/.test(job.ticket) || job.target !== publicationTarget(client.config) ||
+      job.settingsProof !== pathSettingsProof(client.config) || await digest(JSON.stringify(localPathBase(profile))) !== job.plan.beforeHash) throw new SyncError(LOCAL_PATH_STALE);
+  for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
+  await verifyPathBackup(app, client.config, job);
+  const remote = await pathRemoteProof(client);
+  if (JSON.stringify(remote.proof) !== JSON.stringify(job.plan.remoteProof)) throw new SyncError(LOCAL_PATH_STALE);
+  await check(); await client.check?.();
+  return remote;
+}
+async function reviewLocalPathResume(app, client, profile) {
+  const job = profile.localPathOperation; if (!job) throw new SyncError(LOCAL_PATH_STALE);
+  await validatePathJob(app, client, profile, job);
+  if (job.kind === 'structure') await structureJobState(app, client, job, () => client.check?.());
+  return { ...structuredClone(job.plan), resume: true, backup: job.backup.path, ticket: job.ticket };
+}
+async function structureJobState(app, client, job, check) {
+  const moves = job.plan.moves, located = new Map();
+  for (const move of moves) {
+    const from = app.vault.getFileByPath(move.from), to = app.vault.getFileByPath(move.to);
+    if (Boolean(from) === Boolean(to)) throw new SyncError('Both or neither move paths exist. Keep the files and review the interrupted change.');
+    const file = from ?? to, text = await app.vault.read(file);
+    if (await digest(text) !== move.hash || !editorMatches(app, file.path, text)) throw new SyncError('A note changed during the interrupted move. Keep it and restore its reviewed bytes before continuing.');
+    located.set(move.from, file.path);
+  }
+  const current = await localPathManifest(app, job.plan.fromSource, check), original = job.plan.manifest;
+  if (Boolean(current) !== Boolean(original)) throw new SyncError(LOCAL_PATH_STALE);
+  if (current) {
+    const expectedFiles = original.filter(item => item.kind === 'file').map(item => ({ ...item, path: (located.get(job.plan.fromSource + item.path) ?? job.plan.fromSource + item.path).slice(job.plan.fromSource.length) })).sort((a, b) => a.path.localeCompare(b.path));
+    if (JSON.stringify(current.filter(item => item.kind === 'file')) !== JSON.stringify(expectedFiles)) throw new SyncError(LOCAL_PATH_STALE);
+    const allowed = new Set(original.filter(item => item.kind === 'folder').map(item => job.plan.fromSource + item.path));
+    for (const move of moves) for (const dir of [...ancestors(move.to, job.plan.fromSource), parentPath(move.to)]) allowed.add(dir);
+    if (current.some(item => item.kind === 'folder' && !allowed.has(job.plan.fromSource + item.path))) throw new SyncError(LOCAL_PATH_STALE);
+    if (moves.length) {
+      const project = path => moves.find(move => move.from === path)?.to ?? path;
+      const links = await pathLinkProof(app, job.plan.fromSource, original, project, check, path => located.get(path) ?? path);
+      if (JSON.stringify(links) !== JSON.stringify(job.plan.links)) throw new SyncError(LOCAL_PATH_STALE);
+    }
+  }
+  return located;
+}
+async function applyStructureRecovery(app, client, profile, save, review, check = () => {}) {
+  const guard = async () => { await check(); await client.check?.(); if (pathSettingsProof(client.config) !== review.settingsProof) throw new SyncError(LOCAL_PATH_STALE); };
+  await guard();
+  let job = profile.localPathOperation;
+  if (!job) {
+    const fresh = await prepareStructureRecovery(app, client, profile);
+    if (fresh.fingerprint !== review.fingerprint || fresh.blocked.length || !fresh.rows.some(row => row.action !== 'unchanged')) throw new SyncError(LOCAL_PATH_STALE);
+    const ticket = crypto.randomUUID(), backup = await mappingPathBackup(app, client.config,
+      { schema: 'confluence-local-paths/v1', ticket, target: fresh.target, profile: localPathBase(profile), plan: fresh }, guard);
+    if ((await prepareStructureRecovery(app, client, profile)).fingerprint !== fresh.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
+    job = { schema: 1, ticket, kind: 'structure', target: fresh.target, settingsProof: fresh.settingsProof, phase: 'prepared', backup, plan: fresh };
+    profile.localPathOperation = job;
+    await save(); // A failed/unknown save leaves an intent, never grants a filesystem write.
+  } else if (job.kind !== 'structure' || job.plan.fingerprint !== review.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
+  await validatePathJob(app, client, profile, job, guard);
+  job.phase = 'files'; await save();
+  for (const move of job.plan.moves) {
+    await validatePathJob(app, client, profile, job, guard);
+    let located = await structureJobState(app, client, job, guard);
+    if (located.get(move.from) === move.to) continue;
+    const boundary = async () => { await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard); };
+    await makeVaultFolders(app.vault, parentPath(move.to), client.config.source, boundary);
+    await boundary(); workingDestination(app.vault, move.to);
+    if (app.vault.getAbstractFileByPath(move.to)) throw new SyncError(LOCAL_PATH_STALE);
+    client.config.expectedPathRename?.(move.from, move.to, job.ticket);
+    try { await app.vault.rename(app.vault.getFileByPath(move.from), move.to); } finally { client.config.finishPathRename?.(job.ticket); }
+    await boundary(); await save();
+  }
+  await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard);
+  job.phase = 'committing'; await save(); await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard);
+  const next = structuredClone(job.plan.next);
+  for (const entry of Object.values(next.folders)) if (entry.recoveredName && !entry.recoveredName.ticket) entry.recoveredName.ticket = job.ticket;
+  next.lastLocalPathOperation = { ticket: job.ticket, kind: job.kind, backup: job.backup, completedAt: new Date().toISOString() };
+  const pending = structuredClone(profile); replacePathRecord(profile, next);
+  try { await save(); } catch (error) { replacePathRecord(profile, pending); throw error; }
+  return { count: job.plan.rows.filter(row => row.action !== 'unchanged').length, backup: job.backup.path };
+}
+function transferProfile(profile, from, to) {
+  const next = structuredClone(profile);
+  for (const group of ['pages', 'folders']) {
+    const prefix = group === 'pages' ? 'file:' : 'dir:', entries = {};
+    for (const [key, entry] of Object.entries(next[group] ?? {})) {
+      if (!key.startsWith(prefix + from + '/')) throw new SyncError(LOCAL_PATH_STALE);
+      entries[prefix + to + key.slice(prefix.length + from.length)] = entry;
+    }
+    next[group] = entries;
+  }
+  delete next.localPathOperation; delete next.movedTo;
+  return next;
+}
+function rootDataProof(data, target) {
+  const settings = connectionSettings(data.settings); settings.autoCheck = settings.autoPublish = false;
+  return JSON.stringify([data.activeConnectionId, settings, localPathBase(data.profiles[target] ?? {})]);
+}
+function rootTransferScopes(data, config, to) {
+  const from = config.source, affected = [];
+  configuredFolders(to, config.inbox);
+  if (syncPathFold(from) === syncPathFold(to) || pathIn(syncPathFold(from), syncPathFold(to)) || pathIn(syncPathFold(to), syncPathFold(from))) throw new SyncError('Choose a different folder outside the current source tree.');
+  for (const [id, connection] of Object.entries(data.connections ?? {})) {
+    if (id === data.activeConnectionId) continue;
+    const source = vaultPath(connection.settings.source), inbox = vaultPath(connection.settings.inbox);
+    if ([source, inbox].some(path => [from, to].some(root => pathIn(syncPathFold(root), syncPathFold(path)) || pathIn(syncPathFold(path), syncPathFold(root))))) affected.push(connection.name);
+  }
+  for (const root of [from, to, config.inbox]) if (physicalPathOwners(data.profiles, root, 'folder').some(owner => owner.target !== publicationTarget(config))) throw new SyncError('Another connection owns this local path: {path}. Choose a separate folder or resolve its saved links.', { path: root });
+  if (affected.length) throw new SyncError('Other saved connections use these folders: {names}. Choose a separate folder or move those connections separately.', { names: [...new Set(affected)].join(', ') });
+}
+async function prepareRootTransfer(app, client, profile, data, destination, mode = 'move') {
+  if (profile.localPathOperation) {
+    if (profile.localPathOperation.kind !== 'root') throw new SyncError(LOCAL_PATH_PENDING);
+    await validateRootTransfer(app, client, profile, data, profile.localPathOperation);
+    return { ...structuredClone(profile.localPathOperation.plan), resume: true, backup: profile.localPathOperation.backup.path };
+  }
+  pathJobReady(profile);
+  const config = client.config, from = config.source, to = vaultPath(destination), target = publicationTarget(config), newTarget = publicationTarget({ ...config, source: to });
+  const blocked = [], beforeHash = await digest(JSON.stringify(profile)), dataProof = await digest(rootDataProof(data, target)), guard = async () => { await client.check?.(); if (dataProof !== await digest(rootDataProof(data, target))) throw new SyncError(LOCAL_PATH_STALE); };
+  let manifest = null, links = [], next = transferProfile(profile, from, to), inputRebases = [];
+  const { proof: remoteProof } = await pathRemoteProof(client);
+  try {
+    to.split('/').forEach(workingComponent);
+    rootTransferScopes(data, config, to);
+    if (!['move', 'reconnect', 'missing'].includes(mode)) throw new SyncError(LOCAL_PATH_STALE);
+    if (data.profiles[newTarget] && (Object.keys(data.profiles[newTarget].pages ?? {}).length || Object.keys(data.profiles[newTarget].folders ?? {}).length || data.profiles[newTarget].localPathOperation)) throw new SyncError('The destination already has a saved source profile. Choose another folder.');
+    for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
+    workingDestination(app.vault, to, true);
+    const oldRoot = app.vault.getAbstractFileByPath(from), newRoot = app.vault.getAbstractFileByPath(to);
+    if (mode === 'move') {
+      if (!oldRoot || !Array.isArray(oldRoot.children) || newRoot) throw new SyncError('Move needs the current folder and an absent destination. Choose its parent and a new folder name.');
+      manifest = await localPathManifest(app, from, guard);
+      links = await pathLinkProof(app, from, manifest, path => to + path.slice(from.length), guard);
+    } else {
+      if (oldRoot) throw new SyncError('The old source still exists. Use Move current folder instead.');
+      if (mode === 'missing') {
+        if (newRoot && (!Array.isArray(newRoot.children) || newRoot.children.length)) throw new SyncError('Choose an empty or absent destination for a missing source.');
+      } else {
+        if (!newRoot || !Array.isArray(newRoot.children)) throw new SyncError('Choose the existing folder that was moved.');
+        manifest = await localPathManifest(app, to, guard);
+        const owned = Object.entries(profile.pages);
+        if (!owned.length) throw new SyncError('The moved folder has no exact ownership proof. Restore its old path and use Move current folder.');
+        const allowed = new Set();
+        const projectedConfig = { ...config, source: to }, tree = await preparedNotes(app, projectedConfig, guard, undefined, next);
+        for (const [key, entry] of owned) {
+          const path = to + key.slice(5 + from.length), note = tree.notes.find(note => note.path === path);
+          if (!note || note.problem || note.sourceHash !== entry.sourceHash) throw new SyncError('The moved folder has no exact ownership proof. Restore its old path and use Move current folder.');
+          const baseline = entry.migratedInputHash ?? entry.inputHash;
+          const oldAssets = Array.from(note.assets, ([path, asset]) => [from + path.slice(to.length), asset.hash]).sort(([a], [b]) => a.localeCompare(b));
+          if (!baseline || baseline !== await publicationInputHash(note.sourceHash, oldAssets, note.diagrams)) throw new SyncError('The moved folder has no exact ownership proof. Restore its old path and use Move current folder.');
+          allowed.add(path); for (const path of note.assets.keys()) allowed.add(path);
+          inputRebases.push({ key: 'file:' + path, inputHash: note.inputHash });
+        }
+        if (manifest.some(item => item.kind === 'file' && !allowed.has(to + item.path))) throw new SyncError('Unowned files prevent proving this moved copy. Restore its old path and use Move current folder.');
+        links = await pathLinkProof(app, from, manifest, path => to + path.slice(from.length), guard, path => to + path.slice(from.length));
+      }
+    }
+    if (mode === 'move') {
+      // Only equivalent old input hashes may be rebased. Edited notes keep the old baseline.
+      const tree = await preparedNotes(app, config, guard, undefined, profile);
+      for (const note of tree.notes) {
+        const entry = profile.pages['file:' + note.path], baseline = entry?.migratedInputHash ?? entry?.inputHash;
+        if (!note.problem && baseline && baseline === note.inputHash) {
+          const assets = Array.from(note.assets, ([path, asset]) => [to + path.slice(from.length), asset.hash]).sort(([a], [b]) => a.localeCompare(b));
+          inputRebases.push({ key: 'file:' + to + note.path.slice(from.length), inputHash: await publicationInputHash(note.sourceHash, assets, note.diagrams) });
+        }
+      }
+    }
+    for (const rebase of inputRebases) next.pages[rebase.key].migratedInputHash = rebase.inputHash;
+  } catch (error) { if (error.name === 'AbortError') throw error; blocked.push(localizedError(error, config.language)); }
+  await guard();
+  const result = { schema: 1, kind: 'root', context: config.connectionContext ?? null, target, newTarget, fromSource: from, toSource: to, mode, beforeHash, dataProof,
+    settingsProof: pathSettingsProof(config), remoteProof, manifest, links, inputRebases, next, blocked,
+    destinationHash: await digest(JSON.stringify(data.profiles[newTarget] ?? null)), rows: [{ kind: 'root', from, to, action: mode }], comparisons: [], moves: [], exclusionKey: syncExclusionKey(config) };
+  result.fingerprint = await digest(JSON.stringify(result)); return result;
+}
+async function rootTransferState(app, client, job, check) {
+  const plan = job.plan, from = app.vault.getAbstractFileByPath(plan.fromSource), to = app.vault.getAbstractFileByPath(plan.toSource);
+  let currentSource;
+  if (plan.mode === 'move') {
+    if (Boolean(from) === Boolean(to)) throw new SyncError('Both or neither move paths exist. Keep the files and review the interrupted change.');
+    currentSource = from ? plan.fromSource : plan.toSource;
+  } else {
+    if (from) throw new SyncError(LOCAL_PATH_STALE);
+    currentSource = plan.toSource;
+  }
+  const current = await localPathManifest(app, currentSource, check);
+  if (plan.mode === 'missing') { if (current?.some(item => item.path)) throw new SyncError(LOCAL_PATH_STALE); }
+  else if (JSON.stringify(current) !== JSON.stringify(plan.manifest)) throw new SyncError('The source tree changed. Keep all files and review the interrupted folder change.');
+  if (plan.manifest) {
+    const links = await pathLinkProof(app, plan.fromSource, plan.manifest, path => plan.toSource + path.slice(plan.fromSource.length), check,
+      path => currentSource + path.slice(plan.fromSource.length));
+    if (JSON.stringify(links) !== JSON.stringify(plan.links)) throw new SyncError(LOCAL_PATH_STALE);
+  }
+  return currentSource;
+}
+async function validateRootTransfer(app, client, profile, data, job, check = () => {}) {
+  await validatePathJob(app, client, profile, job, check);
+  if (await digest(rootDataProof(data, job.target)) !== job.plan.dataProof) throw new SyncError(LOCAL_PATH_STALE);
+  if (await digest(JSON.stringify(data.profiles[job.plan.newTarget] ?? null)) !== job.plan.destinationHash) throw new SyncError(LOCAL_PATH_STALE);
+  rootTransferScopes(data, client.config, job.plan.toSource);
+  workingDestination(app.vault, job.plan.toSource, true);
+  await rootTransferState(app, client, job, check);
+}
+async function applyRootTransfer(plugin, client, profile, save, review, check = () => {}) {
+  const { app, data } = plugin, config = client.config;
+  const guard = async () => { await check(); await client.check?.(); if (pathSettingsProof(config) !== review.settingsProof) throw new SyncError(LOCAL_PATH_STALE); };
+  await guard();
+  let job = profile.localPathOperation;
+  if (!job) {
+    const fresh = await prepareRootTransfer(app, client, profile, data, review.toSource, review.mode);
+    if (fresh.fingerprint !== review.fingerprint || fresh.blocked.length) throw new SyncError(LOCAL_PATH_STALE);
+    const ticket = crypto.randomUUID(), backup = await mappingPathBackup(app, config,
+      { schema: 'confluence-local-paths/v1', ticket, target: fresh.target, profile: localPathBase(profile), settings: structuredClone(data.settings), connection: structuredClone(data.connections?.[data.activeConnectionId]), plan: fresh }, guard);
+    if ((await prepareRootTransfer(app, client, profile, data, review.toSource, review.mode)).fingerprint !== fresh.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
+    job = { schema: 1, ticket, kind: 'root', target: fresh.target, settingsProof: fresh.settingsProof, phase: 'prepared', backup, plan: fresh };
+    profile.localPathOperation = job; await save();
+  } else if (job.kind !== 'root' || job.plan.fingerprint !== review.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
+  await validateRootTransfer(app, client, profile, data, job, guard);
+  job.phase = 'files'; await save();
+  const boundary = () => validateRootTransfer(app, client, profile, data, job, guard);
+  await boundary();
+  if (job.plan.mode === 'move' && app.vault.getFolderByPath(job.plan.fromSource)) {
+    if (parentPath(job.plan.toSource)) await makeVaultFolders(app.vault, parentPath(job.plan.toSource), parentPath(job.plan.toSource), boundary);
+    await boundary();
+    if (app.vault.getAbstractFileByPath(job.plan.toSource)) throw new SyncError(LOCAL_PATH_STALE);
+    config.expectedPathRename?.(job.plan.fromSource, job.plan.toSource, job.ticket);
+    try { await app.vault.rename(app.vault.getFolderByPath(job.plan.fromSource), job.plan.toSource); } finally { config.finishPathRename?.(job.ticket); }
+  } else if (job.plan.mode === 'missing') {
+    await makeVaultFolders(app.vault, job.plan.toSource, job.plan.toSource, boundary);
+  }
+  await boundary(); job.phase = 'committing'; await save(); await boundary();
+  const pendingData = { profiles: structuredClone(data.profiles), settings: structuredClone(data.settings), connections: structuredClone(data.connections) };
+  const next = structuredClone(job.plan.next);
+  next.lastLocalPathOperation = { ticket: job.ticket, kind: 'root', backup: job.backup, completedAt: new Date().toISOString() };
+  data.profiles[job.plan.newTarget] = next;
+  data.profiles[job.target] = { pages: {}, folders: {}, imports: structuredClone(profile.imports ?? {}), movedTo: job.plan.newTarget,
+    lastLocalPathOperation: { ticket: job.ticket, kind: 'root', backup: job.backup, completedAt: next.lastLocalPathOperation.completedAt } };
+  data.settings = { ...data.settings, source: job.plan.toSource, autoCheck: false, autoPublish: false };
+  syncActiveConnection(data);
+  plugin.connectionSaving = true; plugin.automatic?.clearTimers();
+  try { await save(); }
+  catch (error) { Object.assign(data, pendingData); throw error; }
+  finally { plugin.connectionSaving = false; }
+  plugin.connectionEpoch = (plugin.connectionEpoch ?? 0) + 1;
+  plugin.automatic?.configure();
+  return { count: Object.keys(next.pages).length, backup: job.backup.path };
+}
+const FOLDER_INCOMING_STATUSES = ['New remote folder', 'Resume folder import'];
+async function reviewWorkingFolders(app, client, profile, catalog) {
+  const config = client.config, target = publicationTarget(config), trails = contentTrails(catalog, config.folderId), rows = [], slots = new Map(), cache = new Map();
+  const children = new Set([...trails.values()].flatMap(trail => trail.slice(0, -1).map(item => String(item.id))));
+  const root = workingDestination(app.vault, config.source, true);
+  if (!root || profile.workingRootImport) {
+    const row = { key: 'folder:root', kind: 'folder', id: config.folderId, path: config.source, title: config.source.split('/').at(-1), remoteKind: 'root', dependencies: [], ancestors: [], nameProofs: [], status: profile.workingRootImport ? 'Resume folder import' : 'New remote folder', entryHash: await digest(JSON.stringify(profile.workingRootImport ?? null)) };
+    row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
+  }
+  for (const [id, trail] of trails) {
+    const item = trail.at(-1);
+    if (item.type !== 'folder' && !children.has(id)) continue;
+    const row = { key: 'folder:' + id, kind: 'folder', id, title: item.title, parent: String(item.parentId), remoteKind: item.type, status: 'Conflict', dependencies: [], ancestors: [] };
+    try {
+      for (const ancestor of trail) {
+        const current = ancestor.type === 'page' ? await client.page(String(ancestor.id)) : await client.get(API + '/folders/' + ancestor.id);
+        confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
+      }
+      row.nameProofs = await logicalTrailNames(client, trail, cache);
+      if (remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
+      row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
+      if (isSyncExcluded(config, row.path + '/') || isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
+      assertLocalPathOwnership(config, row.path, 'folder');
+      assertSyncIncluded(config, row.path + '/'); workingDestination(app.vault, row.path, true);
+      pathSlot(slots, row.path, id);
+      for (let index = 0; index < trail.length; index++) {
+        const ancestor = trail[index], path = config.source + '/' + namedLogicalTrail(trail.slice(0, index + 1), row.nameProofs).map(part => workingComponent(part.title)).join('/');
+        row.ancestors.push({ id: String(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type, path });
+        assertSyncIncluded(config, path + '/');
+        if (index < trail.length - 1) row.dependencies.push('folder:' + ancestor.id);
+        if (ancestor.type === 'page') row.dependencies.push('page:' + ancestor.id);
+      }
+      const prior = profile.folders['dir:' + row.path], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
+      if (owners.length > 1 || owners.some(([key]) => key !== 'dir:' + row.path) || prior && prior.id !== id) throw new SyncError('Use folder and document connection recovery before importing this hierarchy.');
+      const all = config.folderOwners?.(id);
+      if (all && all.some(owner => owner.target !== target || owner.path !== 'dir:' + row.path || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
+      if (prior && (prior.title !== item.title || prior.parent !== String(item.parentId) || mappingInterrupted(prior) && !prior.workingFolderImport || prior.nameIntent || prior.structureMove)) throw new SyncError(LOCAL_PATH_PENDING);
+      if (prior?.workingFolderImport && (prior.workingFolderImport.target !== target || prior.workingFolderImport.path !== row.path || prior.workingFolderImport.id !== id ||
+          JSON.stringify(prior.workingFolderImport.identity) !== JSON.stringify(row.ancestors) || JSON.stringify(prior.workingFolderImport.nameProofs) !== JSON.stringify(row.nameProofs))) throw new SyncError(LOCAL_PATH_STALE);
+      row.entryHash = await digest(JSON.stringify(prior ?? null));
+      row.reuse = Boolean(app.vault.getFolderByPath(row.path));
+      row.status = prior?.workingFolderImport ? 'Resume folder import' : prior && row.reuse ? 'Unchanged' : 'New remote folder';
+      row.mapping = { id, title: item.title, parent: String(item.parentId), remoteKind: item.type,
+        ...(item.type === 'folder' ? { localName: row.nameProofs.find(name => name.id === id)?.localName ?? item.title, nameProof: row.nameProofs.find(name => name.id === id)?.proof ?? null } : {}) };
+      const pageParents = row.ancestors.filter(ancestor => ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor));
+      if (pageParents.length) row.reason = translate(config.language ?? 'en', 'Also select parent document: {path}', { path: pageParents.map(parent => parent.path + '.md').join(', ') });
+      row.comparison = item.type === 'folder' ? folderNameComparison(row.path, item, row.nameProofs.find(name => name.id === id)) : null;
+    } catch (error) { if (error.name === 'AbortError') throw error; row.reason = localizedError(error, config.language); }
+    row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
+  }
+  // A collision invalidates every claimant, not only whichever happened to be last.
+  for (const row of rows) if (row.path && rows.some(other => other !== row && other.path && syncPathFold(other.path) === syncPathFold(row.path))) {
+    row.status = 'Conflict'; row.reason = 'A file or folder already uses that name.'; row.fingerprint = await digest(JSON.stringify(row));
+  }
+  return rows;
+}
+function folderPageDependency(profile, id, source, expected) {
+  const owners = Object.entries(profile.pages).filter(([key, entry]) => key.startsWith('file:' + source + '/') && entry.id === id && !mappingInterrupted(entry));
+  return owners.length === 1 && (!expected || owners[0][0] === 'file:' + expected.path + '.md' && owners[0][1].title === expected.title && owners[0][1].parent === expected.parent);
+}
+function folderDependencyReady(profile, row, id, source) { return folderPageDependency(profile, id, source, row.ancestors.find(item => item.id === id)); }
+
+async function applyWorkingFolderRow(app, client, profile, save, approved, check) {
+  const config = client.config, isRoot = approved.remoteKind === 'root', key = 'dir:' + approved.path;
+  const getIntent = () => isRoot ? profile.workingRootImport : profile.folders[key]?.workingFolderImport;
+  const guard = async () => {
+    await client.check?.(); await check(); assertNoLocalPathJob(profile);
+    assertLocalPathOwnership(config, approved.path, 'folder');
+    workingDestination(app.vault, approved.path, true);
+    if (!isRoot) {
+      assertSyncIncluded(config, approved.path + '/'); await checkLogicalNames(client, approved.nameProofs);
+      const trails = contentTrails(await client.catalog(), config.folderId), trail = trails.get(approved.id);
+      if (!trail || JSON.stringify(trail.map(item => [String(item.id), item.type, item.title, String(item.parentId)])) !== JSON.stringify(approved.ancestors.map(item => [item.id, item.remoteKind, item.title, item.parent]))) throw new SyncError(LOCAL_PATH_STALE);
+      for (const ancestor of approved.ancestors) {
+        const remote = ancestor.remoteKind === 'page' ? await client.page(ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
+        confirmParent(ancestor.remoteKind, remote, { id: ancestor.id }, ancestor.parent, ancestor.title, client.spaceId);
+        if (ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor)) throw new SyncError('Select and import the parent document before its folders.');
+      }
+      const owners = config.folderOwners?.(approved.id);
+      if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
+    }
+    if (!isRoot) { await checkLogicalNames(client, approved.nameProofs); assertSyncIncluded(config, approved.path + '/'); }
+    workingDestination(app.vault, approved.path, true);
+    await client.check?.(); await check();
+  };
+  await guard();
+  let intent = getIntent();
+  if (!intent) {
+    const existing = app.vault.getFolderByPath(approved.path), ticket = crypto.randomUUID();
+    intent = { ticket, target: publicationTarget(config), path: approved.path, id: approved.id, identity: approved.ancestors, nameProofs: approved.nameProofs,
+      reuse: Boolean(existing), phase: 'prepared' };
+    if (isRoot) profile.workingRootImport = intent;
+    else profile.folders[key] = { ...profile.folders[key], ...approved.mapping, workingFolderImport: intent };
+    await save();
+  } else {
+    if (!/^[a-f0-9-]{36}$/.test(intent.ticket) || intent.target !== publicationTarget(config) || intent.path !== approved.path || intent.id !== approved.id ||
+        JSON.stringify(intent.identity) !== JSON.stringify(approved.ancestors) || JSON.stringify(intent.nameProofs) !== JSON.stringify(approved.nameProofs)) throw new SyncError(LOCAL_PATH_STALE);
+    await save();
+  }
+  const fingerprint = JSON.stringify(intent);
+  const boundary = async () => { await guard(); if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE); };
+  await boundary();
+  const existing = app.vault.getFolderByPath(approved.path);
+  if (!intent.reuse && existing && (intent.phase !== 'creating' || existing.children.length)) throw new SyncError('The folder appeared or changed during import. Keep it and review its connection.');
+  if (!existing) {
+    if (parentPath(approved.path) && !app.vault.getFolderByPath(parentPath(approved.path))) {
+      // Only the source container may scaffold its vault parents. Descendant ancestors are separate reviewed rows.
+      if (!isRoot) throw new SyncError('Import the parent folder first.');
+      await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary);
+    }
+    await boundary(); intent.phase = 'creating'; await save(); await guard();
+    if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
+    await app.vault.createFolder(approved.path);
+  }
+  await guard();
+  if (getIntent() !== intent || !app.vault.getFolderByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
+  const pending = isRoot ? structuredClone(profile.workingRootImport) : structuredClone(profile.folders[key]);
+  if (isRoot) delete profile.workingRootImport; else delete profile.folders[key].workingFolderImport;
+  try { await save(); } catch (error) { if (isRoot) profile.workingRootImport = pending; else profile.folders[key] = pending; throw error; }
+}
+
+function ownedSetupSource(plugin, draft) {
+  try {
+    const active = confluenceTarget(plugin.data.settings.folderUrl), proposed = confluenceTarget(draft.folderUrl);
+    const profile = activePathProfile(plugin);
+    return active.origin === proposed.origin && active.folderId === proposed.folderId && Boolean(Object.keys(profile?.pages ?? {}).length || Object.keys(profile?.folders ?? {}).length);
+  } catch { return false; }
+}
+function activePathProfile(plugin) {
+  try { return plugin.data.profiles[publicationTarget(validatedConfig(plugin.data.settings))]; } catch { return null; }
+}
+function renderLocalPathEntries(container, plugin, busy = false, before = () => {}) {
+  const t = (key, values) => plugin.t(key, values), pending = activePathProfile(plugin)?.localPathOperation;
+  new Setting(container).setName(t(pending ? 'Continue interrupted folder change' : 'Folder and document connection recovery'))
+    .setDesc(t(pending ? 'Completed moves are kept. Continue only the saved plan.' : 'Follow existing Confluence IDs after a title or parent change. Local edits are kept.'))
+    .addButton(button => button.setButtonText(t(pending ? 'Continue interrupted folder change' : 'Review connection recovery')).setDisabled(busy).onClick(() => {
+      before(); new (pending?.kind === 'root' ? RootTransferModal : StructureRecoveryModal)(plugin).open();
+    }));
+  if (!pending) new Setting(container).setName(t('Move or reconnect PC folder')).setDesc(t('Review a new local path before changing this connection.'))
+    .addButton(button => button.setButtonText(t('Review PC folder change')).setDisabled(busy).onClick(() => { before(); new RootTransferModal(plugin).open(); }));
+}
+class LocalPathsModal extends ConnectionScopedModal {
+  constructor(plugin, kind, destination) {
+    super(plugin); this.kind = kind; this.destination = destination ?? ''; this.mode = 'move'; this.t = (key, values) => plugin.t(key, values);
+  }
+  onOpen() {
+    this.opened = true; this.contentEl.addClass('cfs-local-paths'); this.contentEl.addClass('cfs-management');
+    const job = activePathProfile(this.plugin)?.localPathOperation;
+    if (job?.kind === 'root') { this.kind = 'root'; this.mode = job.plan.mode; this.destination = job.plan.toSource; }
+    this.render();
+  }
+  onClose() { this.opened = false; this.contentEl.empty(); }
+  guard() { this.checkConnection(); if (!this.opened || this.plugin.unloaded) { const error = new Error('The operation was cancelled. Completed changes are preserved.'); error.name = 'AbortError'; throw error; } }
+  render() {
+    const { contentEl, t } = this, root = this.kind === 'root', pending = activePathProfile(this.plugin)?.localPathOperation;
+    contentEl.empty(); contentEl.createEl('h2', { text: t(root ? 'Move or reconnect PC folder' : 'Folder and document connection recovery') });
+    const body = contentEl.createDiv({ cls: 'cfs-advanced-body' }), footer = contentEl.createDiv({ cls: 'cfs-advanced-footer' });
+    const settings = this.plugin.data.settings;
+    body.createEl('p', { cls: 'cfs-path-pair', text: t('PC: {path}', { path: settings.source }) });
+    let remote; try { const config = validatedConfig(settings); remote = new URL(config.origin).hostname + ' / ' + config.folderId; } catch { remote = settings.folderUrl; }
+    body.createEl('p', { cls: 'cfs-path-pair', text: '↔ Confluence: ' + remote });
+    body.createEl('p', { text: t('Only local paths and connection records change. Note bytes and previous comparison baselines are kept. Confluence is never modified.') });
+    if (this.completed && this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+    if (root && !this.completed) {
+      let fields = body;
+      if (this.review) {
+        body.createEl('p', { cls: 'cfs-path-pair', text: t('New PC folder: {path}', { path: this.review.toSource }) });
+        fields = body.createEl('details'); fields.createEl('summary', { text: t('Destination options') });
+      }
+      new Setting(fields).setName(t('Folder change')).addDropdown(dropdown => dropdown
+        .addOption('move', t('Move current folder')).addOption('reconnect', t('Reconnect already moved folder')).addOption('missing', t('Choose new path for missing source'))
+        .setValue(this.mode).setDisabled(this.busy || Boolean(pending)).onChange(value => { this.mode = value; this.review = null; this.render(); }));
+      fields.createEl('p', { cls: 'cfs-field-hint', text: t(this.mode === 'move' ? 'Choose an existing parent and a new folder name, or enter a destination that does not exist yet.' : this.mode === 'reconnect' ? 'Choose the existing moved folder. Exact ownership proof is required.' : 'Choose an empty or absent PC folder, then import from Confluence after reconnecting.') });
+      if (this.mode === 'move') {
+        new Setting(fields).setName(t('Destination parent')).setDesc(this.parent ?? t('Vault root'))
+          .addButton(button => button.setButtonText(t('Choose parent folder')).setDisabled(this.busy || Boolean(pending)).onClick(() => this.pick(true)));
+        new Setting(fields).setName(t('New folder name')).addText(input => {
+          input.inputEl.setAttribute('aria-label', t('New folder name'));
+          input.setValue(this.basename ?? '').setDisabled(this.busy || Boolean(pending)).onChange(value => {
+            this.basename = value; this.review = null;
+            try { this.destination = newVaultFolderPath(this.parent ?? '', value); this.destinationInput?.setValue(this.destination); } catch { this.destination = ''; }
+          });
+        });
+      }
+      new Setting(fields).setName(t('New PC folder path')).addText(input => {
+        this.destinationInput = input; input.inputEl.setAttribute('aria-label', t('New PC folder path'));
+        input.setValue(this.destination).setDisabled(this.busy || Boolean(pending)).onChange(value => { this.destination = value; this.review = null; });
+      }).addButton(button => button.setButtonText(t(this.mode === 'move' ? 'Choose parent folder' : 'Choose folder')).setDisabled(this.busy || Boolean(pending)).onClick(() => this.pick(this.mode === 'move')));
+    }
+    if (pending) body.createEl('p', { text: t('Completed moves are kept. Continue only the saved plan.'), attr: { role: 'status' } });
+    if (this.status && !this.completed) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+    if (this.review) {
+      const review = this.review, moved = review.rows.filter(row => row.action === 'move').length, relink = review.rows.filter(row => ['relink', 'relink-missing', 'relink-existing', 'identity-only'].includes(row.action)).length;
+      body.createEl('p', { text: t('Move: {move} · Relink: {relink} · Needs attention: {blocked}', { move: root && review.mode === 'move' ? 1 : moved, relink, blocked: review.blocked.length }) });
+      body.createEl('p', { cls: 'cfs-field-hint', text: t('Connection and path backup: {path}', { path: review.backup ?? settings.inbox + '/Mappings/<ticket>.json' }) });
+      body.createEl('p', { cls: 'cfs-field-hint', text: t('This backup records paths and connection metadata; it is not a full file archive.') });
+      for (const row of review.rows) {
+        const item = body.createDiv({ cls: 'cfs-path-row' });
+        item.createEl('p', { text: row.from + ' → ' + row.to });
+        item.createEl('p', { cls: 'cfs-field-hint', text: t(row.action) + (row.localEdits ? ' · ' + t('Local edits kept') : '') + (row.reason ? ' · ' + row.reason : '') });
+      }
+      for (const reason of review.blocked) body.createEl('p', { cls: 'cfs-name-alert', text: reason, attr: { role: 'alert' } });
+      if (review.blocked.length) body.createEl('p', { cls: 'cfs-field-hint', text: t('Keep both paths and fix the listed link or ownership issue, then review again. For an unproved moved copy, restore its old path and use Move current folder.') });
+      if (review.comparisons.length) {
+        const names = body.createEl('details'); names.createEl('summary', { text: t('Local and actual Confluence folder names') });
+        for (const name of review.comparisons) {
+          names.createEl('p', { text: name.localPath + ' ↔ ' + name.actualTitle });
+          names.createEl('p', { cls: 'cfs-field-hint', text: t(name.reason) });
+        }
+        names.createEl('p', { cls: 'cfs-field-hint', text: t('Old prefixes and intentional duplicate aliases are shown as actual Confluence titles. This action does not rename remote folders.') });
+      }
+    }
+    new Setting(footer).addButton(button => button.setButtonText(t('Cancel')).setDisabled(this.busy).onClick(() => this.close()))
+      .addButton(button => button.setButtonText(t(pending ? 'Review saved change' : 'Review folder change')).setDisabled(this.busy).onClick(() => this.load()))
+      .addButton(button => button.setButtonText(t(pending ? 'Continue interrupted folder change' : 'Back up and apply folder change')).setCta()
+        .setDisabled(this.busy || !this.review || Boolean(this.review.blocked.length) || !root && !pending && this.review.rows.every(row => row.action === 'unchanged')).onClick(() => this.apply()));
+  }
+  pick(parent) {
+    try {
+      this.guard(); const picker = new VaultFolderPicker(this.plugin, parent ? this.parent ?? '' : this.destination, async path => { this.guard(); if (!parent) configuredFolders(path, this.plugin.data.settings.inbox); }, path => {
+        this.guard(); if (parent) { this.parent = path; if (this.basename) this.destination = newVaultFolderPath(path, this.basename); }
+        else this.destination = path;
+        this.review = null; this.render();
+      }, () => this.guard());
+      picker.selectOnly = true; picker.allowRoot = parent; picker.open();
+    } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
+  }
+  async load() {
+    if (this.busy) return; this.busy = true; this.render();
+    try {
+      this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => this.kind === 'root' ?
+        prepareRootTransfer(this.app, client, profile, this.plugin.data, this.destination, this.mode) : prepareStructureRecovery(this.app, client, profile), { localPaths: true, check: () => this.guard() }); this.status = '';
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+  async apply() {
+    if (this.busy || !this.review || this.review.blocked.length) return;
+    const review = this.review; this.busy = true; this.render();
+    try {
+      this.guard();
+      if (!await this.plugin.confirm(this.t('Back up and apply folder change'), this.t('Keep note bytes and local edits, back up connection records and apply only these reviewed paths? Automatic checking and uploads will be off.'), this.t('Apply changes'))) return;
+      this.guard();
+      const result = await this.plugin.operation('Folder connection change', ({ client, profile, save }) => this.kind === 'root' ?
+        applyRootTransfer(this.plugin, client, profile, save, review, () => this.guard()) : applyStructureRecovery(this.app, client, profile, save, review, () => this.guard()), { localPaths: true, check: () => this.guard() });
+      this.connectionContext = connectionContext(this.plugin); this.review = null;
+      this.status = this.t('Folder connection updated. Check document changes next. Backup: {path}', { path: result.backup });
+      this.completed = true; this.plugin.data.settings.autoCheck = this.plugin.data.settings.autoPublish = false; await this.plugin.persist(); this.plugin.automatic?.configure();
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+}
+class RootTransferModal extends LocalPathsModal { constructor(plugin, destination) { super(plugin, 'root', destination); } }
+class StructureRecoveryModal extends LocalPathsModal { constructor(plugin) { super(plugin, 'structure'); } }
+
 const RELOAD_STALE = 'The connection, local files or Confluence changed. Review Reload from Confluence again.';
 const RELOAD_ELIGIBLE = ['New remote page', 'Remote changes', 'Resume download', 'Formatting update', 'Restore missing local note'];
 
 async function prepareConfluenceReload(app, client, profile) {
+  assertLocalPathWritersReady(profile);
   await client.check?.();
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null, scope = syncExclusionGuard(config, syncExclusionKey(config));
   scope();
@@ -11927,6 +12858,7 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       const rows = contentEl.createDiv({ cls: 'cfs-reload-rows' });
       for (const row of this.review.rows) rows.createEl('p', { text: t(row.status) + ' · ' + (row.path ?? row.title ?? row.id) + (row.reason ? ' · ' + row.reason : '') });
     }
+    renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.guard(); this.close(); });
     new Setting(contentEl).addButton(button => button.setButtonText(t('Review reload')).setDisabled(this.busy).onClick(() => this.load()))
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
   }
@@ -12013,6 +12945,8 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
     }
     return row;
   });
+  for (const folder of incoming.folderRows ?? []) rows.push({ key: folder.key, kind: 'folder', id: folder.id, title: folder.title, path: folder.path ?? folder.title,
+    group: FOLDER_INCOMING_STATUSES.includes(folder.status) ? 'Incoming' : folder.status === 'Unchanged' ? 'Unchanged' : 'Conflict', reason: folder.reason ?? folder.status, incoming: folder });
   rows.sort((left, right) => SYNC_GROUPS.indexOf(left.group) - SYNC_GROUPS.indexOf(right.group) ||
     (left.path || left.title).localeCompare(right.path || right.title));
   return { target: incoming.target, context: incoming.context ?? null, exclusionKey: incoming.exclusionKey ?? "", rows, incoming, publication };
@@ -12073,7 +13007,7 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     const rows = checkedSyncSelection(review, fresh, direction, keys);
     await control.check?.();
     return await (direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
-      rows.map(row => row.incoming.id), recordBackup, control.check, control.progress) :
+      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress) :
       publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), control));
   } finally { client.reviewProgress = previousProgress; }
 }
@@ -12094,7 +13028,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync changes") });
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working folder: {path}", { path: this.plugin.data.settings.source }) });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("PC: {path}", { path: this.plugin.data.settings.source }) });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
       .onClick(() => this.load()))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
@@ -12109,7 +13043,8 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
-    advanced.createEl("summary", { text: t("Advanced") });
+    advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
+    renderLocalPathEntries(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
@@ -12125,10 +13060,11 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     }
     if (!this.review) return;
+    contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
-    const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const labels = { Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     const groups = ["Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
     for (const group of groups) {
       const count = group === "All" ? this.review.rows.length : this.review.rows.filter(row => row.group === group).length;
@@ -12185,7 +13121,7 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.setAttribute("aria-selected", String(group === this.group));
       tab.tabIndex = group === this.group ? 0 : -1;
     }
-    const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const labels = { Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
     const rows = this.visibleRows();
     if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
@@ -12207,6 +13143,7 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
         (row.reason ? " · " + t(row.reason) : "") });
+      if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
       this.renderMermaidOptions(item, row);
       const input = row.incoming;
       if (row.group === "Conflict" && ["Conflict", "Remote changes", "Formatting update"].includes(input?.status) && input.path && input.original !== undefined && input.body) {
@@ -12277,7 +13214,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   updateActions() {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
-    this.incomingButton.setButtonText(this.t("Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
+    this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
     this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
     if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = this.canPublish() ?
       outgoing ? "" : this.t("Select documents in To upload first.") : this.t(uploadPermissionReason(this.plugin.data.settings));
@@ -12315,8 +13252,8 @@ class SyncChangesModal extends WorkingFolderModal {
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming";
-      const title = this.t(incoming ? "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
-      const message = incoming ? "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution." :
+      const title = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
+      const message = incoming ? "Import reviewed documents and folders into this PC folder? Existing changed notes are backed up. Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) +
@@ -12338,7 +13275,7 @@ class SyncChangesModal extends WorkingFolderModal {
       }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       this.review = null; this.selected.clear();
-      this.status = this.t(incoming ? "Imported {count} documents. Check changes again to refresh the list." :
+      this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
         "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
@@ -12614,6 +13551,7 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
+    renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced" });
     advanced.open = Boolean(this.advancedOpen);
     advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
@@ -12933,6 +13871,8 @@ function localSyncExclusionPreview(plugin, text) {
 
 async function saveSyncExclusions(plugin, text, preview, expected, check = () => {}) {
   return plugin.exclusive(async () => {
+    const pathProfile = activePathProfile(plugin); assertNoLocalPathJob(pathProfile);
+    if (pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     const guard = () => { assertConnection(plugin, expected); check(); };
     guard();
     const rules = canonicalSyncExclusions(text), current = localSyncExclusionPreview(plugin, rules);
@@ -13255,7 +14195,10 @@ class ConfluenceFolderSync extends Plugin {
       this.data.settings.allowPublish === true;
     this.saving = Promise.resolve();
     this.renameEvents = [];
+    this.expectedPathRenames = [];
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+      const own = this.expectedPathRenames.findIndex(event => event.from === oldPath && event.to === file.path);
+      if (own !== -1) { this.expectedPathRenames.splice(own, 1); return; }
       this.renameEvents.push({ oldPath, newPath: file.path });
       if (!this.running) void this.applyRenames().catch(error =>
         new Notice(localizedError(error, this.language), 12000));
@@ -13329,6 +14272,9 @@ class ConfluenceFolderSync extends Plugin {
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
             const sourceRoot = mappingProfileKey(key)?.[2];
+            if (profile.localPathOperation && sourceRoot && (pathIn(event.oldPath, sourceRoot) || pathIn(event.newPath, sourceRoot) || pathIn(event.oldPath, profile.localPathOperation.plan.toSource) || pathIn(event.newPath, profile.localPathOperation.plan.toSource))) {
+              (profile.localPathOperation.unexpectedRenames ??= []).push(event); continue;
+            }
             if (sourceRoot && pathIn(sourceRoot, event.oldPath)) continue;
             try {
               rekeySource(profile, event.oldPath, event.newPath);
@@ -13358,6 +14304,11 @@ class ConfluenceFolderSync extends Plugin {
       return false;
     }
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
+    const pathProfile = activePathProfile(this);
+    if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }
+    if (key === 'source' && value !== this.data.settings.source && (Object.keys(pathProfile?.pages ?? {}).length || Object.keys(pathProfile?.folders ?? {}).length)) {
+      new RootTransferModal(this, value).open(); return false;
+    }
     if (key === "excludedPaths") return false; // Changes require their own reviewed save.
     if ((!CONNECTION_KEYS.includes(key) && key !== "language") || typeof value !== typeof DEFAULT_SETTINGS[key]) return false;
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
@@ -13385,6 +14336,7 @@ class ConfluenceFolderSync extends Plugin {
     if (!["publisher", "read-only"].includes(mode)) return false;
     const check = () => {
       assertConnection(this, expected);
+      assertLocalPathWritersReady(activePathProfile(this));
       if (this.setupSaving || this.connectionSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
     };
     try {
@@ -13419,6 +14371,10 @@ class ConfluenceFolderSync extends Plugin {
 
   saveSetup(draft, verified, baseline, check) {
     return this.exclusive(async () => {
+      const profile = activePathProfile(this);
+      assertNoLocalPathJob(profile);
+      if (pendingFolderImports(profile) || profile?.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
+      if (draft.source !== this.data.settings.source && ownedSetupSource(this, draft)) throw new SyncError('Use Move or reconnect PC folder to change an owned source.');
       checkConnectionScopes(this.data, { ...this.data.settings, ...draft });
       const result = await commitSetup(this, draft, verified, baseline, check);
       this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
@@ -13488,6 +14444,23 @@ class ConfluenceFolderSync extends Plugin {
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
+      config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
+      config.localPathConnections = path => Object.entries(this.data.connections ?? {}).filter(([id, entry]) => id !== config.connectionId && [entry.settings.source, entry.settings.inbox].some(value => {
+        try { const root = syncPathFold(vaultPath(value)), candidate = syncPathFold(path); return pathIn(candidate, root) || pathIn(root, candidate); } catch { return false; }
+      })).map(([id, entry]) => ({ id, name: entry.name }));
+      config.folderNameOwner = id => {
+        const owners = config.folderOwners(id);
+        const own = owners[0];
+        return own ? { ...own, unique: owners.length === 1, entry: this.data.profiles[own.target]?.folders?.[own.path] } : null;
+      };
+      config.expectedPathRename = (from, to, ticket) => {
+        const job = profile.localPathOperation;
+        if (!job || job.ticket !== ticket) throw new SyncError(LOCAL_PATH_STALE);
+        const paths = job.kind === 'root' ? (job.plan.manifest ?? []).map(item => from + item.path) : [from];
+        this.expectedPathRenames.push(...paths.map(path => ({ from: path, to: to + path.slice(from.length), ticket })));
+      };
+      config.finishPathRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
+      if (profile.localPathOperation && !options.localPaths) throw new SyncError(LOCAL_PATH_PENDING);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");

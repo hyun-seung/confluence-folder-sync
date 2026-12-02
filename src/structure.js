@@ -96,6 +96,7 @@ async function structureReview(app, client, profile, progress) {
   } finally { client.reviewProgress = prior; }
 }
 async function applyStructure(app, client, profile, save, review, paths, cleanupKeys = [], control = {}) {
+  assertLocalPathWritersReady(profile);
   const oldCheck = client.check, scope = syncExclusionGuard(client.config, review.exclusionKey ?? '');
   const check = async () => { scope(); await oldCheck?.(); await control.check?.(); scope(); };
   client.check = check;

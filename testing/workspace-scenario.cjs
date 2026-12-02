@@ -57,7 +57,9 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   check(app.vault.getFileByPath(source + "/01. Working overview/Working procedure.md") && !panel.review, "Working-folder modal failed to apply a selected note");
   panel.close();
   const children = await lib.reviewWorkingFolder(app, client, profile);
-  await lib.applyWorkingFolder(app, client, profile, save, children, ["303"], () => {});
+  let parentRequired=false;try{await lib.applyWorkingFolder(app,client,profile,save,children,['303'],()=>{});}catch(error){parentRequired=/parent document|상위 문서/.test(error.message);}
+  check(parentRequired&&!app.vault.getFileByPath(source+'/Working parent/Working child.md'),'Parent-page ownership dependency was not guarded');
+  await lib.applyWorkingFolder(app, client, profile, save, children, ["301","303"], () => {});
   check(app.vault.getFileByPath(source + "/01. Working overview/Working procedure.md") && app.vault.getFileByPath(source + "/Working parent/Working child.md"), "Working documents were stored as version folders rather than titled Markdown files");
   check(profile.folders["dir:" + source + "/Working parent"].remoteKind === "page", "Page-as-parent identity missing");
   const tree = await lib.preparedNotes(app, config);

@@ -1,5 +1,6 @@
 const LINK_REPAIR_STALE = 'Local paths or their Confluence links changed. Preview local link repair again.';
 async function prepareLocalLinkRepair(app, client, profile, manual = {}) {
+  assertLocalPathWritersReady(profile);
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null;
   const scope = syncExclusionGuard(config), base = structuredClone(profile); delete base.linkRepair;
   const before = await digest(JSON.stringify(base)); scope();

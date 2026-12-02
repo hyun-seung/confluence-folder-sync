@@ -12,13 +12,58 @@ function validFolderNameValue(client, remote, value) {
       value.spaceId !== client.spaceId || value.parentId !== String(remote.parentId) || value.remoteTitle !== remote.title) throw new SyncError(FOLDER_NAME_STALE);
   workingComponent(value.localName); return folderNameValue(client, remote, value.localName);
 }
+function folderPropertyProof(property) {
+  if (!property || property.key !== FOLDER_NAME_KEY || !Number.isInteger(property.version?.number) || property.version.number < 1) throw new SyncError(FOLDER_NAME_STALE);
+  return { id: numericId(property.id), version: property.version.number, value: structuredClone(property.value) };
+}
+function folderRecoveryIdentity(client, remote) {
+  return [client.config.origin, client.config.folderId, client.spaceId, numericId(remote.id), String(remote.parentId), remote.title];
+}
+function folderNameOwnedValue(client, remote, proof, entry) {
+  const value = proof.value;
+  if (!entry?.nameProof || JSON.stringify(proof) !== JSON.stringify(entry.nameProof) || !value ||
+      Object.keys(value).sort().join() !== 'folderId,localName,parentId,remoteTitle,rootId,schema,spaceId' ||
+      value.schema !== 'confluence-folder-sync/folder-name/v1' || value.rootId !== client.config.folderId ||
+      value.folderId !== String(remote.id) || value.spaceId !== client.spaceId ||
+      typeof value.remoteTitle !== 'string' || typeof value.parentId !== 'string') throw new SyncError(FOLDER_NAME_STALE);
+  numericId(value.parentId); workingComponent(value.localName);
+  return value;
+}
 async function readFolderName(client, remote) {
   const property = await client.folderNameProperty(numericId(remote.id));
   await client.check?.();
   if (!property) return { localName: remote.title, proof: null };
-  const value = validFolderNameValue(client, remote, property.value);
-  if (property.key !== FOLDER_NAME_KEY || !Number.isInteger(property.version?.number) || property.version.number < 1) throw new SyncError(FOLDER_NAME_STALE);
-  return { localName: value.localName, proof: { id: numericId(property.id), version: property.version.number, value: structuredClone(value) } };
+  const proof = folderPropertyProof(property);
+  try { return { localName: validFolderNameValue(client, remote, property.value).localName, proof }; }
+  catch (error) {
+    const owner = client.config.folderNameOwner?.(String(remote.id));
+    const recovered = owner?.entry?.recoveredName;
+    if (!recovered || !owner.unique || owner.target !== publicationTarget(client.config)) throw error;
+    folderNameOwnedValue(client, remote, proof, owner.entry);
+    if (recovered.propertyHash !== await digest(JSON.stringify(proof)) ||
+        recovered.identityHash !== await digest(JSON.stringify(folderRecoveryIdentity(client, remote))) ||
+        !/^[a-f0-9-]{36}$/.test(recovered.ticket)) throw error;
+    const currentOwner = client.config.folderNameOwner?.(String(remote.id));
+    if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path ||
+        JSON.stringify(currentOwner.entry?.recoveredName) !== JSON.stringify(recovered) || JSON.stringify(currentOwner.entry?.nameProof) !== JSON.stringify(proof)) throw error;
+    return { localName: workingComponent(recovered.localName), proof };
+  }
+}
+async function recoverableFolderName(client, remote, entry) {
+  try { return { ...(await readFolderName(client, remote)), recoveredName: null }; }
+  catch (error) {
+    const property = await client.folderNameProperty(numericId(remote.id)); await client.check?.();
+    const proof = folderPropertyProof(property); folderNameOwnedValue(client, remote, proof, entry);
+    return { localName: workingComponent(remote.title), proof,
+      recoveredName: { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName: remote.title } };
+  }
+}
+function folderNameComparison(path, remote, name) {
+  const localName = name?.localName ?? folderLocalName(path), actualTitle = remote.title;
+  const alias = actualTitle.startsWith(localName + ' — ') && Boolean(name?.proof);
+  const prefix = /^\d{2}(?:-\d{2})+[. ]/.test(actualTitle);
+  return { localPath: path, localName, actualTitle, expectedAlias: alias ? actualTitle : null,
+    reason: localName === actualTitle ? 'Same folder name' : alias ? 'Intentional duplicate alias' : prefix ? 'Old cumulative prefix' : 'Different Confluence folder name' };
 }
 async function logicalTrailNames(client, trail, cache = new Map()) {
   const names = [];
@@ -52,6 +97,7 @@ async function prepareLogicalPageRead(client, page, profile) {
   return { nameProofs, exclusionTrail: trail };
 }
 async function checkReviewedLogicalRead(client, review, profile) {
+  assertLocalPathWritersReady(profile);
   if (profile?.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   await checkLogicalNames(client, review.nameProofs);
   assertRemoteSyncIncluded(client.config, review.id, review.exclusionTrail, profile, review.nameProofs);
@@ -135,7 +181,8 @@ async function publishFolderName(client, entry, remote, localName, save, check, 
   if (JSON.stringify(written.proof?.value) !== JSON.stringify(current.desired)) throw new SyncError(FOLDER_NAME_STALE);
   const oldProof = entry.nameProof;
   entry.nameProof = written.proof; entry.localName = localName; delete entry.nameIntent;
-  try { await save(); } catch (error) { entry.nameIntent = prior ?? { before: current.proof, desired: current.desired }; if (oldProof) entry.nameProof = oldProof; else delete entry.nameProof; throw error; }
+  const recoveredName = entry.recoveredName; delete entry.recoveredName;
+  try { await save(); } catch (error) { entry.nameIntent = prior ?? { before: current.proof, desired: current.desired }; if (recoveredName) entry.recoveredName = recoveredName; if (oldProof) entry.nameProof = oldProof; else delete entry.nameProof; throw error; }
 }
 async function projectMissingLogicalLinks(app, client, profile, catalog) {
   const next = structuredClone(profile), changes = [], remote = await remotePages(client, catalog, profile), folderMoves = new Map(), pageMoves = [];

@@ -64,15 +64,17 @@ class VaultFolderPicker extends ConnectionScopedModal {
       branches.set(path, item.createEl("ul"));
     }
     contentEl.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
+    if (!this.selectOnly) {
     new Setting(contentEl).setName(t("New folder name")).addText(input => input.setValue(this.name ?? "")
       .setDisabled(this.busy).onChange(value => { this.name = value; }));
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy)
       .onClick(() => this.create()));
+    }
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     new Setting(contentEl)
       .addButton(button => button.setButtonText(t("Cancel")).onClick(() => this.close()))
-      .addButton(button => button.setButtonText(t("Use selected folder")).setCta().setDisabled(this.busy || !this.selected)
+      .addButton(button => button.setButtonText(t("Use selected folder")).setCta().setDisabled(this.busy || !this.selected && !this.allowRoot)
         .onClick(() => this.use()));
   }
 
@@ -97,11 +99,11 @@ class VaultFolderPicker extends ConnectionScopedModal {
   }
 
   async use() {
-    if (this.busy || !this.selected) return;
+    if (this.busy || !this.selected && !this.allowRoot) return;
     this.busy = true;
     try {
       this.guard();
-      if (!this.app.vault.getFolderByPath(this.selected)) throw new SyncError("The parent folder is unavailable. Refresh the folder list.");
+      if (this.selected && !this.app.vault.getFolderByPath(this.selected)) throw new SyncError("The parent folder is unavailable. Refresh the folder list.");
       await this.validate(this.selected);
       this.guard();
       if (await this.choose(this.selected) !== false) this.close();
