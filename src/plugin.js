@@ -52,7 +52,7 @@ class SyncSettings extends PluginSettingTab {
         assertConnection(plugin, expected);
         const pending = plugin.configure(key, value, expected);
         context = connectionContext(plugin);
-        return Promise.resolve(pending).then(saved => { if (!saved) this.display(); return saved; });
+        return Promise.resolve(pending).then(saved => { if (!saved) this.display(); else refreshEntry(); return saved; });
       } catch (error) { new Notice(localizedError(error, plugin.language)); this.display(); return Promise.resolve(false); }
     };
     const action = callback => () => {
@@ -63,11 +63,18 @@ class SyncSettings extends PluginSettingTab {
       .setDesc(t("Active connection: {name}", { name: activeConnectionName(plugin) }))
       .addButton(button => button.setButtonText(t("Manage saved connections"))
         .onClick(action(() => new ConnectionsModal(plugin, () => this.display()).open())));
-    new Setting(containerEl).setName(t("Connection setup and diagnostics"))
-      .setDesc(t("Set up and test a connection."))
-      .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => new SetupModal(plugin, () => this.display()).open())));
-    new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => new AccessModal(plugin).open())));
-    new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => new AuthoritativeModal(plugin).open())));
+    const ready = connectionReadiness(plugin).ready;
+    const entryEl = containerEl.createDiv();
+    const refreshEntry = () => {
+      entryEl.empty();
+      if (!connectionReadiness(plugin).ready) renderConnectFirst(entryEl, plugin, action(() => openConnectionSetup(plugin, () => this.display())));
+      else new Setting(entryEl).setName(t("Connection setup and diagnostics"))
+        .setDesc(t("Connection details are complete. Read access is checked when you connect."))
+        .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => openConnectionSetup(plugin, () => this.display()))));
+    };
+    refreshEntry();
+    if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
+    if (ready) new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
     new Setting(containerEl).setName(t("Language"))
       .setDesc(t("Choose the plugin language."))
       .addDropdown(dropdown => dropdown.addOption("auto", t("Follow Obsidian"))
@@ -102,13 +109,14 @@ class SyncSettings extends PluginSettingTab {
         dropdown.selectEl.setAttribute("aria-label", t("Manual sync access"));
         dropdown.addOption("read-only", t("Import only")).addOption("publisher", t("Import and upload"))
           .setValue(settings.allowPublish && settings.connectionMode !== "read-only" ? "publisher" : "read-only")
-          .onChange(async value => { await plugin.configureManualPublication(value, context); this.display(); });
+          .onChange(async value => { if (value === "publisher" && !requireConnectionEntry(plugin)) { this.display(); return; } await plugin.configureManualPublication(value, context); this.display(); });
       });
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
     new Setting(containerEl).setName(t("Automatic checks"))
       .setDesc(t("Check after source changes and at the selected interval while Obsidian is open. No automatic imports or deletions."))
       .addToggle(toggle => toggle.setValue(settings.autoCheck).onChange(async enabled => {
+        if (enabled && !requireConnectionEntry(plugin)) { this.display(); return; }
         await configure("autoCheck", enabled);
         this.display();
       }));
@@ -123,6 +131,7 @@ class SyncSettings extends PluginSettingTab {
           try {
             const approvalContext = context;
             assertConnection(plugin, approvalContext);
+            if (enabled && !requireConnectionEntry(plugin)) return;
             const config = enabled ? validatedConfig(settings) : null;
             if (enabled && !await plugin.confirm(t("Enable automatic publication"),
               t("Automatically update linked pages from {source} at {destination} while Obsidian is open?",
@@ -161,8 +170,8 @@ class ConfluenceFolderSync extends Plugin {
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
-      { id: "workspace", name: "Working folder sync", callback: () => new SyncChangesModal(this).open() },
-      { id: "setup", name: "Connection setup and diagnostics", callback: () => new SetupModal(this).open() },
+      { id: "workspace", name: "Working folder sync", callback: () => { if (requireConnectionEntry(this)) new SyncChangesModal(this).open(); } },
+      { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },
       { id: "saved-connections", name: "Saved connections and templates", callback: () => new ConnectionsModal(this).open() },
       { id: "connections", name: "Connections and recovery", callback: () => new MappingModal(this).open() },
       { id: "history", name: "Activity and backups", callback: () => new HistoryModal(this).open() },
@@ -339,7 +348,9 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   withConnection(task, options = {}) {
+    if (!connectionReadiness(this).ready) return Promise.reject(new SyncError("Connect Confluence before reviewing documents."));
     return this.exclusive(async () => {
+      if (!connectionReadiness(this).ready) throw new SyncError("Connect Confluence before reviewing documents.");
       const config = validatedConfig({ ...this.data.settings, language: this.language });
       checkConnectionScopes(this.data, config);
       const context = connectionContext(this);
@@ -448,6 +459,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   async run(action) {
+    if (!requireConnectionEntry(this)) return;
     const progress = new Notice(this.t("Connecting to Confluence…"), 0);
     try {
       await this.operation(action === "publish" ? "Review publication" : action === "preview" ? "Preview changes" :

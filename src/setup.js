@@ -321,8 +321,12 @@ class SetupModal extends ConnectionScopedModal {
     this.onSaved = onSaved;
   }
 
-  onOpen() { this.opened = true; this.contentEl.addClass("cfs-setup"); this.render(); }
-  onClose() { this.opened = false; this.contentEl.empty(); }
+  onOpen() {
+    if (this.plugin.connectionSetup !== this) this.plugin.connectionSetup?.close();
+    this.plugin.connectionSetup = this;
+    this.opened = true; this.contentEl.addClass("cfs-setup"); this.render();
+  }
+  onClose() { this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; this.contentEl.empty(); }
 
   change(key, value) {
     this.draft[key] = value;
@@ -349,7 +353,13 @@ class SetupModal extends ConnectionScopedModal {
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: activeConnectionName(plugin) }) });
     if (this.saved) {
       contentEl.createEl("p", { text: t("Connection saved. Publishing and automatic sync are off.") });
-      new Setting(contentEl).addButton(button => button.setButtonText(t("Close")).onClick(() => this.close()));
+      if (this.issue) contentEl.createEl("p", { text: t(SETUP_ISSUES[this.issue][0]), attr: { role: "alert" } });
+      new Setting(contentEl).addButton(button => button.setButtonText(t(this.issue ? "Recheck connection" : "Review document changes")).setCta().setDisabled(this.busy)
+        .onClick(() => {
+          if (this.issue) { this.close(); return openConnectionSetup(this.plugin); }
+          return this.openReview();
+        }))
+        .addButton(button => button.setButtonText(t("Close")).onClick(() => this.close()));
       return;
     }
     const titles = ["Confluence target", "Account and token", "Local folders", "Verify and save"];
@@ -436,6 +446,24 @@ class SetupModal extends ConnectionScopedModal {
     }
   }
 
+  async openReview() {
+    if (!this.saved || this.busy) return;
+    this.busy = true;
+    try {
+      this.guard(setupFingerprint(this.draft), this.savedSettings);
+      // Opening idle review grants no permission and starts no request. A saved
+      // setup need not be reverified solely because its five-minute draft proof expired.
+      if (await digest(this.app.secretStorage.getSecret(this.draft.secretId) ?? "") !== this.verified.tokenHash) throw new SetupIssue("STALE");
+      this.guard(setupFingerprint(this.draft), this.savedSettings);
+      if (!requireConnectionEntry(this.plugin, this)) return;
+      this.close();
+      const review = new SyncChangesModal(this.plugin);
+      review.open();
+      return review;
+    } catch (error) { this.issue = setupIssueCode(error); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+
   async save() {
     this.busy = true;
     this.issue = null;
@@ -444,6 +472,8 @@ class SetupModal extends ConnectionScopedModal {
     try {
       this.checkConnection();
       await this.plugin.saveSetup(this.draft, this.verified, this.baseline, expected => this.guard(fingerprint, expected));
+      this.connectionContext = connectionContext(this.plugin);
+      this.savedSettings = JSON.stringify(this.plugin.data.settings);
       this.saved = true;
       this.onSaved();
     } catch (error) { this.issue = setupIssueCode(error); this.verified = null; }

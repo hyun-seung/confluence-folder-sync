@@ -38,6 +38,7 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     input.value = id; input.dispatchEvent(new Event('change', { bubbles: true }));
   };
   try {
+    options.onTemplateStart?.();
     await click('Preview template');
     check(panel.exportText && !panel.exportText.includes('folderUrl'), 'Template included an unapproved target');
     for (const key of ['email', 'secretId', 'source', 'inbox', 'connections', 'pages']) {
@@ -67,6 +68,7 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
       } finally { URL.createObjectURL = create; URL.revokeObjectURL = revoke; HTMLAnchorElement.prototype.click = anchorClick; }
     }
 
+    options.onTemplateEnd?.();
     field('New connection name', 'Second fixture');
     await click('Create connection');
     const secondId = plugin.data.activeConnectionId;

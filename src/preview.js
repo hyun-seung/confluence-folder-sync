@@ -94,12 +94,13 @@ async function openPublicationPreview(host, review, path) {
   if (host.busy || !host.opened) return;
   host.busy = true; host.cancelled = false; host.render();
   const guard = () => {
-    host.checkConnection();
+    assertRemoteConnection(host.plugin, host);
     if (!host.opened || host.cancelled || host.plugin.unloaded) {
       const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error;
     }
   };
   try {
+    activateRemoteConnection(host.plugin, host);
     guard();
     const snapshot = await host.plugin.preparePublicationPreview(review, path, guard);
     guard(); snapshot.check();

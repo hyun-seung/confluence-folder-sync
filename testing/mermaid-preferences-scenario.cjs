@@ -1,7 +1,8 @@
 // Shared preference controls run against synthetic page reads and real browser/native controls.
 module.exports = async function mermaidPreferenceScenario(lib, plugin, options = {}) {
   const check = (value, message) => { if (!value) throw new Error(message); };
-  const app = plugin.app;
+  const app = Object.create(plugin.app);
+  Object.defineProperty(app, 'secretStorage', { value: { getSecret: id => id === 'synthetic-mermaid-fixture' ? 'synthetic-mermaid-token' : null } });
   const source = 'Docs/Preferences-' + plugin.language;
   await app.vault.createFolder(source);
   const path = source + '/Mermaid sample.md';
@@ -28,7 +29,8 @@ module.exports = async function mermaidPreferenceScenario(lib, plugin, options =
     update: async () => { writes++; throw new Error('Preferences cannot publish'); },
     upload: async () => { writes++; throw new Error('Preferences cannot upload'); } };
   const uiPlugin = Object.create(plugin);
-  uiPlugin.app = app; uiPlugin.connectionEpoch = 100;
+  uiPlugin.app = app;
+  uiPlugin.connectionEpoch = 100;
   uiPlugin.data = { ...plugin.data, settings: config, profiles: { [lib.publicationTarget(config)]: profile } };
   uiPlugin.exclusive = async task => task();
   uiPlugin.persist = async () => { saves++; };

@@ -10,6 +10,7 @@ module.exports = async function exclusionsScenario(lib, plugin, options = {}) {
   const ui=Object.create(plugin);ui.connectionEpoch=300;ui.app=Object.create(plugin.app);
   let sourceReads=0,binaryReads=0,saves=0,failNext=false,remoteFail=false,remoteReads=0;
   ui.app.vault=new Proxy(plugin.app.vault,{get(target,key){if(key==='read')return()=>{sourceReads++;throw new Error('Exclusion UI must not read notes');};if(key==='readBinary')return()=>{binaryReads++;throw new Error('Exclusion UI must not read binaries');};const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
+  Object.defineProperty(ui.app,'secretStorage',{value:{getSecret:id=>id==='synthetic'?'synthetic-exclusion-token':null}});
   const settings={...plugin.data.settings,source,inbox:'Exclusion backups',folderUrl:'https://example.atlassian.net/wiki/spaces/DOC/folder/100',
     email:'fixture@example.com',secretId:'synthetic',excludedPaths:'',autoCheck:false,autoPublish:true,allowPublish:true,connectionMode:'publisher'};
   ui.data={...lib.loadConnections({settings}),profiles:{},history:[],backups:[],mappingBackups:[]};

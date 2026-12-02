@@ -1,5 +1,14 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "Connect Confluence first": "Confluence에 먼저 연결하세요",
+  "Connect Confluence": "Confluence 연결하기",
+  "Choose your Confluence folder, account and local folders. Then check read access.": "Confluence 폴더·계정·PC 폴더를 선택한 뒤 읽기 권한을 확인하세요.",
+  "Nothing is imported or uploaded until you review and choose it. Uploads and automation start off.": "문서를 확인하고 선택해야 가져오거나 올립니다. 처음에는 올리기·자동화가 꺼져 있습니다.",
+  "Connection details are complete. Read access is checked when you connect.": "연결 정보가 준비되어 있습니다. 실제 읽기 권한은 연결할 때 확인합니다.",
+  "Recheck connection": "연결 다시 확인하기",
+  "Review document changes": "문서 변경 확인하기",
+  "Connect Confluence before reviewing documents.": "Confluence에 연결한 뒤 문서 변경을 확인하세요.",
+
   "Publish Mermaid source code without rendering images.": "이미지로 변환하지 않고 Mermaid 원본 코드를 올립니다.",
   "Preparing publication links": "올리기 연결 준비",
   "Operation in progress": "작업 진행 중",

@@ -229,7 +229,8 @@ class PublicationModal extends ConnectionScopedModal {
   canPublish() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
 
   onOpen() {
-    this.opened = true;
+    this.opened = true; this.cancelled = false;
+    if (!requireConnectionEntry(this.plugin, this)) return;
     this.contentEl.addClass("cfs-publication");
     this.render();
   }
@@ -308,9 +309,9 @@ class PublicationModal extends ConnectionScopedModal {
     if (this.busy || !this.opened) return;
     this.busy = true; this.render();
     try {
-      this.checkConnection();
+      activateRemoteConnection(this.plugin, this);
       const review = await this.plugin.preparePublication();
-      this.checkConnection();
+      assertRemoteConnection(this.plugin, this);
       if (!this.opened) return;
       const panel = new PublicationModal(this.plugin, review);
       this.close(); panel.open();
@@ -319,11 +320,14 @@ class PublicationModal extends ConnectionScopedModal {
   }
 
   async refresh() {
+    if (this.busy || !this.opened) return;
     this.busy = true;
     this.render();
     try {
-      this.checkConnection();
-      this.review = await this.plugin.preparePublication();
+      activateRemoteConnection(this.plugin, this);
+      const review = await this.plugin.preparePublication();
+      assertRemoteConnection(this.plugin, this);
+      this.review = review;
       this.noteSelection.clear();
       this.status = "";
     } catch (error) {
@@ -341,7 +345,7 @@ class PublicationModal extends ConnectionScopedModal {
     const paths = Array.from(this.noteSelection);
     this.render();
     try {
-      this.checkConnection();
+      activateRemoteConnection(this.plugin, this);
       if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
       if (this.scopePath && paths.some(path => !this.scopedRows().some(row => row.path === path && this.eligible(row)))) {
         throw new Error("Select at least one eligible note.");
@@ -349,11 +353,11 @@ class PublicationModal extends ConnectionScopedModal {
       if (!await this.plugin.confirm(this.t("Publish selected"),
         this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }),
         this.t("Publish")) || !this.opened) return;
-      this.checkConnection();
+      assertRemoteConnection(this.plugin, this);
       const updated = await this.plugin.operation("Publish selected", ({ client, profile, save }) =>
         publishSelection(this.app, client, profile, save, this.review, paths, {
           check: () => {
-            this.checkConnection();
+            assertRemoteConnection(this.plugin, this);
             if (this.cancelled || this.plugin.unloaded) {
               const error = new Error("The operation was cancelled. Completed changes are preserved.");
               error.name = "AbortError";

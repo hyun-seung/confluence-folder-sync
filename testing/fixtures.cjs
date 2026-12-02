@@ -74,7 +74,7 @@ function selectionFixture(lib) {
   const files = ["Docs/One.md", "Docs/Two.md", "Docs/Nested/Three.md"].map(path =>
     ({ path, basename: path.split("/").at(-1).slice(0, -3), extension: "md" }));
   const bodies = new Map(files.map(file => [file.path, "# " + file.basename]));
-  const app = { workspace: { getLeavesOfType: () => [] }, vault: { getFolderByPath: source => fixtureFolder(source, files),
+  const app = { secretStorage: { getSecret: id => id === fixtureConfig.secretId ? "synthetic-fixture-token" : null }, workspace: { getLeavesOfType: () => [] }, vault: { getFolderByPath: source => fixtureFolder(source, files),
     getFileByPath: path => files.find(file => file.path === path), read: async file => bodies.get(file.path) },
     metadataCache: { getFirstLinkpathDest: target => files.find(file => file.basename === target) } };
   const review = async () => lib.publicationReview(app, remote, profile,

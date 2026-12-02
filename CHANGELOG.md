@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0
+
+- Guide fresh/incomplete connections to a single **Connect Confluence** action before sync, upload, import or remote tools. Recheck current settings and secret availability at activation; opening the dashboard performs no network request or document/settings write.
+- Keep late cancelled/closed read callbacks free of setup/navigation side effects; deliberate retry remains available on an open review.
+- Reuse verified read-only setup, then offer **Review document changes** to open an idle review. Nothing imports, uploads or deletes automatically; publication and automation remain separate opt-ins. Cancelled, failed or stale setup cannot resume an operation.
+- Preserve complete legacy connections, permissions, page mappings, empty first-import destinations and deleted-source restoration. Local configuration is not a server authentication proof; no new mandatory setup marker is introduced.
+- Add shared EN/KO browser/native onboarding scenarios and readiness/routing regressions, retaining core real-DOM round trips and uncertain-write protection.
+- 처음·미완성 연결에는 **Confluence 연결하기**를 먼저 표시합니다. 확인 후 저장하면 **문서 변경 확인하기**로 이동하며 자동 가져오기·올리기·삭제는 하지 않습니다. 기존 연결과 복구 경로를 보존합니다.
+
 ## 0.20.0
 
 - Recheck the original cancellation/context/deadline guard at read settlement before telemetry or failure evidence, including tenant discovery and responses arriving before the monitor poll. Preserve the original guard failure and ignore late metadata.

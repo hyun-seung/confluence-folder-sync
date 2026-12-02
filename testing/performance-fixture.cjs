@@ -70,7 +70,7 @@ async function largeFixture(lib, count = 1000, latency = 0) {
   const client = new lib.ConfluenceCloud(config, "synthetic-not-a-credential", request);
   client.gateway = "https://api.atlassian.com/ex/confluence/12345678-1234-1234-1234-123456789012";
   client.spaceId = "300";
-  const app = { vault: { getFolderByPath: source => fixtureFolder(source, files), read: async file => bodies.get(file.path) },
+  const app = { secretStorage: { getSecret: id => id === fixtureConfig.secretId ? "synthetic-performance-token" : null }, vault: { getFolderByPath: source => fixtureFolder(source, files), read: async file => bodies.get(file.path) },
     metadataCache: { getFirstLinkpathDest: () => null }, workspace: { getLeavesOfType: () => [] } };
   const tree = await lib.preparedNotes(app, config);
   for (const note of tree.notes) {

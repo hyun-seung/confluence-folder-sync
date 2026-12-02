@@ -42,7 +42,7 @@ class AutomaticSync {
   async run() {
     const plugin = this.plugin;
     const context = connectionContext(plugin);
-    if (this.disposed || !plugin.data.settings.autoCheck) return;
+    if (this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
     if (this.busy || plugin.running || Date.now() - (this.lastAttempt ?? 0) < 60_000) {
       this.schedule(60_000);
       return;

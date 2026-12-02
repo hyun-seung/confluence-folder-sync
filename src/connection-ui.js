@@ -50,7 +50,7 @@ class ConnectionsModal extends ConnectionScopedModal {
         .onClick(() => this.change({ kind: "create", name: this.newName })));
     new Setting(contentEl).setName(t("Configure active connection"))
       .addButton(button => button.setButtonText(t("Open setup wizard")).setDisabled(this.busy).onClick(() => {
-        try { this.checkConnection(); this.close(); new SetupModal(plugin).open(); }
+        try { this.checkConnection(); this.close(); openConnectionSetup(plugin); }
         catch (error) { this.status = localizedError(error, plugin.language); this.render(); }
       }));
 

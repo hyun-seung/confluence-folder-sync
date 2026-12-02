@@ -1,9 +1,9 @@
 class AuthoritativeModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); this.selected = new Set(); this.cleanupSelected = new Set(); this.cleanupEnabled = false; this.query = ''; this.folder = ''; this.forceRepublish = false; }
-  onOpen() { this.opened = true; this.contentEl.addClass('cfs-authoritative'); this.render(); }
+  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-authoritative'); this.render(); }
   onClose() { this.opened = false; this.cancelled = true; stopReviewProgress(this); this.contentEl.empty(); }
   guard() {
-    this.checkConnection();
+    assertRemoteConnection(this.plugin, this);
     if (!this.opened || this.cancelled || this.plugin.unloaded) { const error = new SyncError('The operation was cancelled. Completed changes are preserved.'); error.name = 'AbortError'; throw error; }
   }
   canPublish() { return this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== 'read-only'; }
@@ -97,8 +97,8 @@ class AuthoritativeModal extends ConnectionScopedModal {
     this.updateSelection();
   }
   async load() {
-    if (this.busy) return; this.busy = true; this.cancelled = false; this.review = null; this.status = ''; startReviewProgress(this); this.render();
-    try { this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => authoritativeReview(this.app, client, profile,
+    if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.review = null; this.status = ''; startReviewProgress(this); this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => authoritativeReview(this.app, client, profile,
       event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { forceRepublish: this.forceRepublish }), { ephemeralProfile: true,
         check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
       }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; }
@@ -106,9 +106,9 @@ class AuthoritativeModal extends ConnectionScopedModal {
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async publish() {
-    if (this.busy || !this.review) return; this.busy = true; this.cancelled = false; this.render();
+    if (this.busy || !this.opened || !this.review) return; this.busy = true; this.cancelled = false; this.render();
     try {
-      this.guard(); const paths = [...this.selected], cleanup = this.cleanupEnabled ? [...this.cleanupSelected] : [];
+      activateRemoteConnection(this.plugin, this); this.guard(); const paths = [...this.selected], cleanup = this.cleanupEnabled ? [...this.cleanupSelected] : [];
       const summary = this.review.source + ' → ' + this.review.destination + '\n' + this.t('Publish {count} notes and move {trash} items to trash?', { count: paths.length, trash: cleanup.length }) + '\n' + this.review.rows.filter(row => paths.includes(row.path)).map(row => this.t(row.forceRepublish ? 'Force republish' : row.status === 'New' ? 'New' : 'Replace') + ' · ' + row.path).join('\n') + (cleanup.length ? '\n' + this.t('Move to trash') + ':\n' + this.review.cleanup.filter(row => cleanup.includes(row.key)).map(row => row.path).join('\n') : '');
       if (!await this.plugin.confirm(this.t('Publish entire folder from this PC'), summary, this.t('Back up and publish'))) return;
       this.guard(); startReviewProgress(this); this.render();
@@ -121,9 +121,9 @@ class AuthoritativeModal extends ConnectionScopedModal {
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async recoverPublication(row) {
-    if (this.busy) return; this.busy = true; this.cancelled = false; this.render();
+    if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.render();
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       await this.plugin.operation('Check previous publication', ({ client, profile, save }) => recoverAuthoritativePublication(this.app, client, profile, save, row.path,
         { id: row.id, mappingHash: row.previousMappingHash }, { check: () => this.guard() }));
       this.review = null; this.selected.clear(); this.cleanupSelected.clear(); this.cleanupEnabled = false;
@@ -132,8 +132,8 @@ class AuthoritativeModal extends ConnectionScopedModal {
     finally { this.busy = false; if (this.opened) this.render(); }
   }
   async recover(key) {
-    if (this.busy) return; this.busy = true; this.render();
-    try { this.guard(); await this.plugin.operation('Recover pending cleanup', ({ client, profile, save }) => recoverAuthoritativeTrash(this.app, client, profile, save, key)); this.review = null; this.status = this.t('Recovery checked. Review the whole folder again.'); }
+    if (this.busy || !this.opened) return; this.busy = true; this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); await this.plugin.operation('Recover pending cleanup', ({ client, profile, save }) => recoverAuthoritativeTrash(this.app, client, profile, save, key)); this.review = null; this.status = this.t('Recovery checked. Review the whole folder again.'); }
     catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { this.busy = false; if (this.opened) this.render(); }
   }

@@ -8,7 +8,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.20.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.20.0/confluence-folder-sync-0.20.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.21.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.21.0/confluence-folder-sync-0.21.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connect step by step** from the plugin settings or dashboard. The command palette has the same setup command.
@@ -19,12 +19,12 @@ Use a new Confluence test folder on first setup. This plugin maintains its own I
 
 ## Connect for the first time
 
-Open **Connect step by step** in plugin settings, or find **Connect to Confluence** in the command palette. Start with a test Confluence folder.
+Open the ribbon dashboard and choose **Connect Confluence**, or open **Connect step by step** in plugin settings / **Connect to Confluence** in the command palette. Fresh or incomplete connections show Connect first; remote commands also lead to setup until the current account, stored secret, target and local paths are configured. Enabling the plugin alone does not open setup. Start with a test Confluence folder.
 
 1. **Confluence folder address**: paste the HTTPS folder URL from the Confluence sidebar. A page URL will not work.
 2. **Email and token**: enter your Atlassian email and select a token issued by that account. The settings link opens [Atlassian token management](https://id.atlassian.com/manage-profile/security/api-tokens).
 3. **Folders on this PC**: choose a **Sync folder** and a separate **Backup and copy folder**. Empty folders work; use **Choose or create a folder** to make one.
-4. Select **Check connection**, then **Connect with these settings**. Checking never changes documents. Uploads and automation remain off after saving.
+4. Select **Check connection**, then **Connect with these settings**. Checking never changes documents. After saving, choose **Review document changes**, then **Check changes** to review before selecting documents. Saving or opening review never imports, uploads or deletes anything. Uploads and automation remain off after saving.
 
 For uploads, choose **Manual sync access → Import and upload** and confirm the displayed source and destination. Select documents and confirm the destination before each manual upload.
 
@@ -33,9 +33,9 @@ For uploads, choose **Manual sync access → Import and upload** and confirm the
 
 The check verifies account/folder read access and one descendants response, without following pagination, reading document bodies or attachments, creating a test page, or proving upload permissions. It counts visible Markdown entries in the sync folder without reading their bodies.
 
-Changed fields or secrets, or checks older than five minutes, require another check. Reopen setup if saved settings changed in another window. Saving updates only the five connection fields and retains document links/history. Uploads, automatic checks and automatic uploads are disabled.
+Before saving, changed fields or secrets, or checks older than five minutes, require another check. After saving, idle review remains available without rerunning the draft check; a changed secret or connection requires reopening setup. Reopen setup if saved settings changed in another window. Saving updates only the five connection fields and retains document links/history. Uploads, automatic checks and automatic uploads are disabled.
 
-Cancel does not save the connection draft. Closing during a save restores the previous connection after in-flight file writes finish; restore failures are reported. Secret edits in Obsidian's secret store are separate and remain after cancellation. Explicitly created folders remain too; entering fields or checking alone creates no folders or notes. Individual settings and the existing connection-check button remain available.
+Cancel does not save the connection draft. Closing during a save restores the previous connection after in-flight file writes finish; restore failures are reported. Secret edits in Obsidian's secret store are separate and remain after cancellation. Explicitly created folders remain too; entering fields or checking alone creates no folders or notes. Individual settings and the existing connection-check button remain available. Saved local details do not prove current server authentication or permissions; actual requests check those. Existing complete connections need no new setup marker, and an empty or deleted working folder does not invalidate the saved connection or block restoration. Local history and backups remain available before connection setup.
 
 Failures show guidance for addresses, folders, secrets, authentication, permissions and server limits. **Copy troubleshooting info** contains only plugin ID, versions, check/error codes and optional HTTP status. Site/account details, vault paths, connection/secret IDs, token values/hashes and document contents are excluded. It is not automatically uploaded or saved in notes.
 

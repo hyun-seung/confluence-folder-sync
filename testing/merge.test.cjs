@@ -5,13 +5,14 @@ const { join } = require('node:path');
 const lib = new Function('require', 'module', readFileSync(join(__dirname, '../main.js'), 'utf8') +
   '\nreturn {markdownMergeModel,composeMarkdownMerge,markdownMergeBlocks,MARKDOWN_MERGE_LIMITS,textDiffModel,TEXT_DIFF_LIMITS,prepareResolutionPublication,PublicationModal,connectionContext,digest};')(
   () => ({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}), {exports:{}});
+const { fixtureConfig } = require('./fixtures.cjs');
 const allRemote = model => new Map(model.segments.filter(segment => segment.type === 'change').map(segment => [segment.index, 'remote']));
 
 async function savedFixture() {
   let body = 'Saved 👩‍💻 text\r\n', reads = 0;
   const file = { path: 'Docs/One.md' };
-  const plugin = { app: { vault: { getFileByPath: path => path === file.path ? file : null, read: async () => body },
-    workspace: { getLeavesOfType: () => [] } }, data: { activeConnectionId: 'fixture', settings: { allowPublish: true, connectionMode: 'publisher' } } };
+  const plugin = { app: { secretStorage: { getSecret: id => id === fixtureConfig.secretId ? "synthetic-merge-token" : null }, vault: { getFileByPath: path => path === file.path ? file : null, read: async () => body },
+    workspace: { getLeavesOfType: () => [] } }, data: { activeConnectionId: 'fixture', settings: { ...fixtureConfig, allowPublish: true, connectionMode: 'publisher' } } };
   const conflict = { path: file.path, id: '201', target: 'fixture-target' };
   const saved = { path: file.path, afterHash: await lib.digest(body) };
   const review = { target: conflict.target, connectionContext: lib.connectionContext(plugin), source: 'Docs', destination: 'example / 100', rows: [

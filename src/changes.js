@@ -129,7 +129,7 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
 
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
-  onOpen() { this.opened = true; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
+  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { this.cancelled = true; stopReviewProgress(this); this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
     super.guard();
@@ -158,8 +158,8 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
     advanced.createEl("summary", { text: t("Advanced") });
-    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { this.checkConnection(); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
-      .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { this.checkConnection(); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
+      .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
@@ -301,11 +301,11 @@ class SyncChangesModal extends WorkingFolderModal {
     });
   }
   async saveMermaidMode(row, mode) {
-    if (this.busy || !this.review || !row.outgoing?.mermaid?.configurable) return;
+    if (this.busy || !this.opened || !this.review || !row.outgoing?.mermaid?.configurable) return;
     this.busy = true; this.cancelled = false; this.render();
     let started = false;
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       const sourceOnly = mode === "code" || mode === "inherit" && this.plugin.data.settings.mermaidMode === "code";
       if (sourceOnly && !await this.plugin.confirm(this.t("Use source-only Mermaid"),
         this.t("This note will publish Mermaid code without images. Existing attachments stay in Confluence. Continue?"),
@@ -339,11 +339,11 @@ class SyncChangesModal extends WorkingFolderModal {
     this.selectionEl.textContent = this.t("Selected: {count} · hidden by filters: {hidden}", { count: this.selected.size, hidden });
   }
   async load() {
-    if (this.busy) return;
+    if (this.busy || !this.opened) return;
     this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
     startReviewProgress(this); this.status = ""; this.render();
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }), {
           check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
@@ -353,14 +353,14 @@ class SyncChangesModal extends WorkingFolderModal {
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async applyDirection(direction) {
-    if (this.busy || !this.review || !["Incoming", "Outgoing"].includes(direction)) return;
+    if (this.busy || !this.opened || !this.review || !["Incoming", "Outgoing"].includes(direction)) return;
     const rows = this.selectedRows(direction);
     if (!rows.length) return;
     const review = this.review;
     this.busy = true; this.cancelled = false; this.render();
     let started = false, completed = 0;
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming";
       const title = this.t(incoming ? "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
       const message = incoming ? "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution." :

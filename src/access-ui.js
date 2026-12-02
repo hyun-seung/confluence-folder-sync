@@ -1,7 +1,7 @@
 class AccessModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); }
   onOpen() {
-    this.opened = true; this.contentEl.addClass('cfs-access'); this.render();
+    this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-access'); this.render();
     this.poll = setInterval(() => { if (this.opened && !this.busy && this.session !== accessSession(this.plugin)) this.render(); }, 1000);
   }
   onClose() { this.opened = false; clearInterval(this.poll); this.contentEl.empty(); }
@@ -35,9 +35,9 @@ class AccessModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Close')).setDisabled(this.busy).onClick(() => this.close()));
   }
   async verify() {
-    if (this.busy) return; this.busy = true; this.render();
+    if (this.busy || !this.opened) return; this.busy = true; this.render();
     try {
-      this.checkConnection(); const session = accessSession(this.plugin);
+      activateRemoteConnection(this.plugin, this); const session = accessSession(this.plugin);
       const result = await this.plugin.withConnection(({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); }), { ephemeralProfile: true });
       if (accessSession(this.plugin) === session) session.read = result;
       this.status = this.t(result.complete ? 'Verified read for this connection' : 'Folder checked; page and attachment checks unverified');

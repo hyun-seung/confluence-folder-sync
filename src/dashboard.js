@@ -13,6 +13,7 @@ class SyncDashboard extends ConnectionScopedModal {
     this.opened = true;
     this.contentEl.addClass("cfs-dashboard");
     this.render();
+    this.contentEl.querySelector(".mod-cta")?.focus();
   }
 
   onClose() {
@@ -29,13 +30,18 @@ class SyncDashboard extends ConnectionScopedModal {
       try { this.checkConnection(); return callback(); }
       catch (error) { this.status = localizedError(error, this.plugin.language); if (this.opened) this.render(); }
     };
-    new Setting(contentEl).setName(t("Working folder sync"))
-      .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
-      .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
-        this.close(); new SyncChangesModal(this.plugin).open();
-      })));
-    new Setting(contentEl).setName(t("Connection setup and diagnostics"))
-      .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); new SetupModal(this.plugin).open(); })));
+    const ready = connectionReadiness(this.plugin).ready;
+    if (ready) {
+      contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Connection details are complete. Read access is checked when you connect.") });
+      new Setting(contentEl).setName(t("Working folder sync"))
+        .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
+        .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
+          if (!requireConnectionEntry(this.plugin, this)) return;
+          this.close(); new SyncChangesModal(this.plugin).open();
+        })));
+      new Setting(contentEl).setName(t("Connection setup and diagnostics"))
+        .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
+    } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
@@ -49,6 +55,7 @@ class SyncDashboard extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t("Manage saved connections")).onClick(action(() => {
         this.close(); new ConnectionsModal(this.plugin).open();
       })));
+    if (ready) {
     new Setting(toolsEl).setName(t("Backup copies"))
       .setDesc(t("Copy destination: {path}/Snapshots", { path: this.plugin.data.settings.inbox }))
       .addButton(button("Download snapshot", () => this.saveSnapshot()))
@@ -60,13 +67,14 @@ class SyncDashboard extends ConnectionScopedModal {
     ]);
     new Setting(toolsEl).setName(t("Page versions"))
       .addButton(button("Load pages", () => this.loadPages()));
+    }
     new Setting(toolsEl).setName(t("Activity and backups"))
       .addButton(button("Open history", () => { this.close(); new HistoryModal(this.plugin).open(); }));
 
     new Setting(toolsEl).setName(t("Connections and recovery"))
       .addButton(button("Manage connections", () => { this.close(); new MappingModal(this.plugin).open(); }));
 
-    if (!this.pages.length) return;
+    if (!ready || !this.pages.length) return;
     const selectPage = new Setting(toolsEl).setName(t("Confluence page"));
     selectPage.addDropdown(dropdown => {
       this.pageDropdown = dropdown;
@@ -167,12 +175,12 @@ class SyncDashboard extends ConnectionScopedModal {
   }
 
   async perform(message, task) {
-    if (this.busy) return;
+    if (this.busy || !this.opened) return;
     this.busy = true;
     this.status = this.t(message);
     this.render();
     try {
-      this.checkConnection();
+      activateRemoteConnection(this.plugin, this);
       await this.plugin.operation(message, task);
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);

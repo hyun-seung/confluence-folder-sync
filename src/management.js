@@ -380,9 +380,9 @@ class MappingModal extends ConnectionScopedModal {
   }
 
   async perform(task) {
-    if (this.busy) return;
+    if (this.busy || !this.opened) return;
     this.busy = true; this.render();
-    try { this.checkConnection(); await task(); } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    try { activateRemoteConnection(this.plugin, this); await task(); } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
     finally { this.busy = false; if (this.opened) this.render(); }
   }
 

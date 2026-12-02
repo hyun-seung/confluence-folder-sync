@@ -174,7 +174,7 @@ class SyncExclusionsModal extends ConnectionScopedModal {
     if (this.busy) return;
     this.busy = true; this.cancelled = false; this.preview = null; this.status = ""; this.render();
     try {
-      this.guard(); const text = this.rulesText(); let preview = localSyncExclusionPreview(this.plugin, text);
+      activateRemoteConnection(this.plugin, this); this.guard(); const text = this.rulesText(); let preview = localSyncExclusionPreview(this.plugin, text);
       try { preview.remote = await this.plugin.previewSyncExclusions(text, this.connectionContext, () => this.guard()); }
       catch { this.guard(); preview = { ...localSyncExclusionPreview(this.plugin, text), remoteError: true }; }
       this.guard(); this.preview = preview;

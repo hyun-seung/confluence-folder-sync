@@ -3,7 +3,7 @@ const { resolve } = require("node:path");
 
 function runtime(filename = resolve(__dirname, "../main.js")) {
   const source = readFileSync(filename, "utf8");
-  return new Function("require", "module", source + "\nreturn { ConfluenceCloud, ReviewReads: typeof ReviewReads === 'undefined' ? undefined : ReviewReads, " +
+  return new Function("require", "module", source + "\nreturn { connectionReadiness, requireConnectionEntry, openConnectionSetup, ConfluenceCloud, ReviewReads: typeof ReviewReads === 'undefined' ? undefined : ReviewReads, " +
     "RequestQueue: typeof RequestQueue === 'undefined' ? undefined : RequestQueue, retryAfterMilliseconds: typeof retryAfterMilliseconds === 'undefined' ? undefined : retryAfterMilliseconds, " +
     "SetupModal: typeof SetupModal === 'undefined' ? undefined : SetupModal, inspectSetup: typeof inspectSetup === 'undefined' ? undefined : inspectSetup, " +
     "verifySetup: typeof verifySetup === 'undefined' ? undefined : verifySetup, commitSetup: typeof commitSetup === 'undefined' ? undefined : commitSetup, " +

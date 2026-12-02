@@ -383,9 +383,9 @@ async function recoverWorkingImport(app, client, profile, save, id, check = () =
 
 class WorkingFolderModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin); this.t = (message, values) => plugin.t(message, values); this.selected = new Set(); }
-  onOpen() { this.opened = true; this.contentEl.addClass("cfs-working"); this.render(); }
+  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-working"); this.render(); }
   onClose() { this.opened = false; this.contentEl.empty(); }
-  guard() { this.checkConnection(); if (!this.opened) { const error = new Error("Snapshot cancelled."); error.name = "AbortError"; throw error; } }
+  guard() { assertRemoteConnection(this.plugin, this); if (!this.opened) { const error = new Error("Snapshot cancelled."); error.name = "AbortError"; throw error; } }
   render() {
     const { contentEl, t } = this;
     contentEl.empty();
@@ -398,7 +398,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
     new Setting(contentEl)
       .addButton(button => button.setButtonText(t("Review working-folder changes")).setDisabled(this.busy).onClick(() => this.load()))
       .addButton(button => button.setButtonText(t("Review publication")).setDisabled(this.busy).onClick(() => {
-        try { this.guard(); this.close(); void this.plugin.run("publish"); } catch (error) { this.status = localizedError(error, this.plugin.language); }
+        try { activateRemoteConnection(this.plugin, this); this.guard(); this.close(); void this.plugin.run("publish"); } catch (error) { this.status = localizedError(error, this.plugin.language); }
       }));
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     if (!this.review) return;
@@ -426,20 +426,20 @@ class WorkingFolderModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t("Download selected into working folder")).setDisabled(this.busy || !this.selected.size).setCta().onClick(() => this.apply()));
   }
   async load() {
-    if (this.busy) return;
+    if (this.busy || !this.opened) return;
     this.busy = true;
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       this.review = await this.plugin.withConnection(({ client, profile }) => reviewWorkingFolder(this.app, client, profile));
       this.guard(); this.selected.clear(); this.status = null;
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { this.busy = false; if (this.opened) this.render(); }
   }
   async resolve(id) {
-    if (this.busy) return;
+    if (this.busy || !this.opened) return;
     this.busy = true;
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       const review = await this.plugin.withConnection(async ({ client, profile }) => {
         const remote = await remotePages(client, await client.catalog(), profile);
         if (!remote.pages.has(id)) throw new Error("The selected page is unavailable in this folder.");
@@ -450,10 +450,10 @@ class WorkingFolderModal extends ConnectionScopedModal {
     finally { this.busy = false; if (this.opened) this.render(); }
   }
   async recover(id) {
-    if (this.busy) return;
+    if (this.busy || !this.opened) return;
     this.busy = true;
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       if (!await this.plugin.confirm(this.t("Recover working-copy link"),
         this.t("Recover only the recorded page link and comparison baseline? The current note is retained. Local or remote edits remain subject to conflict review."), this.t("Apply changes"))) return;
       this.guard();
@@ -464,11 +464,11 @@ class WorkingFolderModal extends ConnectionScopedModal {
     finally { this.busy = false; if (this.opened) this.render(); }
   }
   async apply() {
-    if (this.busy || !this.selected.size) return;
+    if (this.busy || !this.opened || !this.selected.size) return;
     this.busy = true;
     const ids = [...this.selected];
     try {
-      this.guard();
+      activateRemoteConnection(this.plugin, this); this.guard();
       if (!await this.plugin.confirm(this.t("Download selected into working folder"),
         this.t("Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution.", { count: ids.length }) +
         (workingRestorationCount(this.review.rows.filter(row => ids.includes(row.id))) ? "\n\n" + this.t(
