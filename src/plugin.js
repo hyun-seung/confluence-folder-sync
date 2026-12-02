@@ -405,10 +405,15 @@ class ConfluenceFolderSync extends Plugin {
           new Notice(this.t("Confluence is busy. Waiting {seconds} seconds before retrying a read.", { seconds: Math.ceil(milliseconds / 1000) }), 5000);
         },
       });
+      const checkLocalPathWrite = () => {
+        options.check?.(); config.checkPreparation();
+        if (pathSettingsProof({ ...validatedConfig({ ...this.data.settings, language: this.language }), connectionId: config.connectionId }) !== pathSettingsProof(config) || this.app.secretStorage.getSecret(config.secretId) !== token) throw new SyncError(CONNECTION_STALE);
+      };
       const folder = await client.connect();
       const key = publicationTarget(config);
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
+      config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);

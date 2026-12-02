@@ -114,3 +114,43 @@ test('orphan profiles with different remote IDs and saved nested/inbox roots blo
 test('a source edit during the committing save stays preserved behind the exact structure journal',async()=>{
  const f=await changedFixture(),plan=await lib.prepareStructureRecovery(f.app,f.client,f.profile);let edited=false;await assert.rejects(lib.applyStructureRecovery(f.app,f.client,f.profile,async()=>{await f.save();if(f.profile.localPathOperation?.phase==='committing'&&!edited){edited=true;f.bodies.set('Docs/New/Renamed.md','Edited while committing');}},plan));assert.ok(f.profile.localPathOperation);assert.equal(f.bodies.get('Docs/New/Renamed.md'),'Edited while committing');assert.equal(f.profile.pages['file:Docs/Old/One.md'].id,'202');
 });
+
+// Find the real last pre-write await rather than relying on a fixed call count.
+test('late physical owners, profile edits, settings and editor/file changes stop before all reviewed writes',async()=>{
+ async function run(kind,inject,mutation='owner') {
+  const f=kind==='structure'?await changedFixture():fixture();
+  if(kind==='folder')remote(f,'201','folder','Empty');else if(kind==='root')await own(f,'Docs/One.md','201');
+  const plan=kind==='structure'?await lib.prepareStructureRecovery(f.app,f.client,f.profile):kind==='root'?await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move'):await lib.reviewWorkingFolder(f.app,f.client,f.profile);
+  let calls=0,at,writes=0;const source=kind==='structure'?'Docs/Old/One.md':'Docs/One.md';
+  f.client.check=async()=>{if(++calls!==inject)return;
+   if(mutation==='owner')f.data.profiles.orphan={pages:{['file:'+(kind==='folder'?'Docs/Empty/Peer.md':source)]:{id:'999'}},folders:{}};
+   if(mutation==='profile')f.profile.pages['file:Docs/Unreviewed.md']={id:'998'};
+   if(mutation==='settings')f.config.email='changed@example.com';
+   if(mutation==='source'){f.bodies.set(source,'Changed after final read');f.vault.getFileByPath(source).stat.mtime++;}
+   if(mutation==='editor')f.app.workspace.getLeavesOfType=()=>[{view:{file:{path:source},editor:{getValue:()=> 'Unsaved edit'}}}];
+  };
+  const rename=f.vault.rename,create=f.vault.createFolder;
+  f.vault.rename=async(...args)=>{at=calls;writes++;return rename(...args);};
+  f.vault.createFolder=async path=>{if(path==='Docs/Empty'){at=calls;writes++;}return create(path);};
+  let error;try{if(kind==='structure')await lib.applyStructureRecovery(f.app,f.client,f.profile,f.save,plan);else if(kind==='root')await lib.applyRootTransfer(f.plugin,f.client,f.profile,f.save,plan);else await lib.applyWorkingFolder(f.app,f.client,f.profile,f.save,plan,['folder:201']);}catch(e){error=e;}
+  return {at,writes,error};
+ }
+ for(const kind of ['structure','root','folder']){
+  const baseline=await run(kind);assert.equal(baseline.writes,1);assert.ok(baseline.at);
+  for(const mutation of kind==='folder'?['owner','settings']:['owner','profile','settings','source','editor']){
+   const result=await run(kind,baseline.at,mutation);assert.ok(result.error,kind+':'+mutation);assert.equal(result.writes,0,kind+':'+mutation);
+  }
+ }
+});
+test('physical hidden descendants are hashed even when Vault omits them; unowned reconnect copies and hidden mutations block',async()=>{
+ const f=fixture(['Docs','Docs/.secret'],{'Docs/.hidden.txt':'hidden','Docs/.secret/data.txt':'nested'});await own(f,'Docs/One.md','201');
+ // Model actual Obsidian: the adapter knows these paths, the Vault index does not.
+ const root=f.vault.getRoot,folder=f.vault.getFolderByPath;
+ function visible(item){if(!item)return item;return {...item,children:item.children.filter(x=>!x.name?.startsWith('.')&&!x.path.split('/').at(-1).startsWith('.')).map(x=>Array.isArray(x.children)?visible(x):x)};}
+ f.vault.getRoot=()=>visible(root());f.vault.getFolderByPath=path=>visible(folder(path));
+ const plan=await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move');assert.deepEqual(plan.blocked,[]);assert.deepEqual(plan.manifest.filter(x=>x.path.includes('.hidden')||x.path.includes('.secret')).map(x=>x.path),['/.hidden.txt','/.secret','/.secret/data.txt']);
+ await f.vault.rename(folder('Docs'),'Moved');f.bodies.set('Moved/.hidden.txt','unreviewed');
+ assert.ok((await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','reconnect')).blocked.some(x=>/Unowned files/.test(x)));
+ const g=fixture(['Docs'],{'Docs/.hidden.txt':'before'});await own(g,'Docs/One.md','201');const review=await lib.prepareRootTransfer(g.app,g.client,g.profile,g.data,'Moved','move');let once=true;
+ await assert.rejects(lib.applyRootTransfer(g.plugin,g.client,g.profile,async()=>{await g.save();if(once){once=false;g.bodies.set('Docs/.hidden.txt','after');}},review));assert.equal(g.events.length,0);
+});

@@ -6514,7 +6514,7 @@ function readableComponent(item) {
   return (title || "Confluence") + " -- " + numericId(item.id);
 }
 
-async function makeVaultFolders(vault, target, inbox, check = () => {}) {
+async function makeVaultFolders(vault, target, inbox, check = () => {}, beforeCreate = () => {}) {
   if (!pathIn(target, inbox)) throw new Error("The import path is outside the configured import folder.");
   const parts = target.split("/");
   let folder;
@@ -6523,6 +6523,7 @@ async function makeVaultFolders(vault, target, inbox, check = () => {}) {
     folder = folder ? folder + "/" + part : part;
     if (vault.getFolderByPath(folder)) continue;
     if (vault.getAbstractFileByPath(folder)) throw new SyncError("A file occupies the import folder path: {path}", { path: folder });
+    beforeCreate(folder);
     try {
       await vault.createFolder(folder);
     } catch (error) {
@@ -12031,32 +12032,66 @@ function pathJobReady(profile) {
   if (profile.movedTo || profile.reconnect || profile.linkRepair || profile.renameConflicts?.length ||
       Object.keys(profile.retiredFolders ?? {}).length || pendingFolderImports(profile)) throw new SyncError('Finish pending moves or downloads before repairing local links.');
 }
+// Vault.children omits dotfiles. Adapter.list/readBinary is the physical-tree proof.
 async function localPathManifest(app, source, guard = () => {}) {
-  const root = workingDestination(app.vault, source, true);
-  if (!root) return null;
+  const root = workingDestination(app.vault, source, true), adapter = app.vault.adapter;
+  if (!adapter?.list || !adapter?.readBinary || !adapter?.stat) throw new SyncError(LOCAL_PATH_STALE);
+  if (!root) {
+    if (await adapter.stat(source)) throw new SyncError(LOCAL_PATH_STALE);
+    return null;
+  }
   const records = [], seen = new Set();
-  const visit = async item => {
+  const visit = async (path, kind) => {
     await guard();
-    if (seen.has(item.path) || item.path !== source && (!pathIn(item.path, source) || parentPath(item.path) === item.path)) throw new SyncError(LOCAL_PATH_STALE);
-    seen.add(item.path);
-    const path = item.path, relative = path.slice(source.length);
-    if (Array.isArray(item.children)) {
+    if (seen.has(syncPathFold(path)) || path !== source && (!pathIn(path, source) || parentPath(path) === path) ||
+        path.includes('\\') || path.split('/').some(part => !part || part === '.' || part === '..')) throw new SyncError(LOCAL_PATH_STALE);
+    seen.add(syncPathFold(path));
+    const stat = await adapter.stat(path);
+    if (!stat || stat.type !== kind) throw new SyncError(LOCAL_PATH_STALE);
+    const relative = path.slice(source.length);
+    if (kind === 'folder') {
       records.push({ path: relative, kind: 'folder' });
-      for (const child of [...item.children].sort((a, b) => a.path.localeCompare(b.path))) {
-        if (parentPath(child.path) !== path) throw new SyncError(LOCAL_PATH_STALE);
-        await visit(child);
+      const listing = await adapter.list(path);
+      const children = [...listing.folders.map(path => [path, 'folder']), ...listing.files.map(path => [path, 'file'])].sort(([a], [b]) => a.localeCompare(b));
+      for (const [child, type] of children) {
+        if (parentPath(child) !== path) throw new SyncError(LOCAL_PATH_STALE);
+        await visit(child, type);
       }
+      const after = await adapter.list(path);
+      if (JSON.stringify([listing.folders.slice().sort(), listing.files.slice().sort()]) !== JSON.stringify([after.folders.slice().sort(), after.files.slice().sort()])) throw new SyncError(LOCAL_PATH_STALE);
     } else {
-      const markdown = item.extension?.toLowerCase() === 'md';
-      const bytes = markdown ? await app.vault.read(item) : await app.vault.readBinary(item);
+      const bytes = await adapter.readBinary(path);
       await guard();
-      if (item.path !== path || markdown && !editorMatches(app, path, bytes)) throw new SyncError('Save the open editor before publication.');
+      if (/\.md$/i.test(path) && !editorMatches(app, path, new TextDecoder().decode(bytes))) throw new SyncError('Save the open editor before publication.');
       records.push({ path: relative, kind: 'file', hash: await digest(bytes) });
+      const after = await adapter.stat(path);
+      if (!after || after.type !== 'file' || stat.size !== after.size || stat.mtime !== after.mtime) throw new SyncError(LOCAL_PATH_STALE);
     }
   };
-  await visit(root);
-  if (new Set(records.map(record => syncPathFold(record.path))).size !== records.length) throw new SyncError('A file or folder already uses that name.');
+  await visit(source, 'folder');
   return records.sort((a, b) => a.path.localeCompare(b.path));
+}
+// Seal live indexed state across asynchronous proof reads. The final comparison is
+// synchronous, so a late host edit cannot slip between the check and Vault.write.
+function indexedPathState(app) {
+  const entries = [], visit = item => {
+    entries.push([item.path, Array.isArray(item.children) ? 'folder' : 'file', item.stat?.mtime, item.stat?.size]);
+    for (const child of item.children ?? []) visit(child);
+  };
+  visit(app.vault.getRoot());
+  const editors = app.workspace.getLeavesOfType('markdown').map(({ view }) => [view.file?.path, view.editor?.getValue()]);
+  return JSON.stringify([entries.sort(([a], [b]) => a.localeCompare(b)), editors]);
+}
+function assertPathJobWrite(app, client, profile, job, planState, indexedState, jobState) {
+  client.config.checkLocalPathWrite?.();
+  if (JSON.stringify(job) !== jobState || profile.localPathOperation !== job || JSON.stringify(job.plan) !== planState || job.unexpectedRenames?.length ||
+      JSON.stringify(localPathBase(profile)) !== job.plan.beforeState || pathSettingsProof(client.config) !== job.settingsProof ||
+      indexedState !== indexedPathState(app)) throw new SyncError(LOCAL_PATH_STALE);
+  for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
+  for (const row of job.plan.rows) {
+    assertLocalPathOwnership(client.config, row.from, row.kind === 'page' ? 'page' : 'folder');
+    assertLocalPathOwnership(client.config, row.to, row.kind === 'page' ? 'page' : 'folder');
+  }
 }
 function projectedLinkTarget(target, path, paths) {
   let decoded;
@@ -12084,14 +12119,15 @@ async function pathLinkProof(app, source, manifest, project, guard = () => {}, r
   for (const path of files.filter(path => /\.md$/i.test(path))) {
     await guard();
     const file = app.vault.getFileByPath(readProject(path));
-    if (!file) throw new SyncError(LOCAL_PATH_STALE);
-    const text = await app.vault.read(file); await guard();
-    if (!editorMatches(app, file.path, text)) throw new SyncError('Save the open editor before publication.');
+    const physicalPath = readProject(path);
+    const text = file ? await app.vault.read(file) : new TextDecoder().decode(await app.vault.adapter.readBinary(physicalPath)); await guard();
+    if (!editorMatches(app, physicalPath, text)) throw new SyncError('Save the open editor before publication.');
     const references = []; markdownLines(text, reference => references.push(reference));
     for (const reference of references) {
       if (/^[a-z][a-z+.-]*:/i.test(reference.target) || reference.target.startsWith('//')) continue;
       let anchor; try { anchor = decodeURIComponent(reference.target.split('#').slice(1).join('#')); } catch { throw new SyncError('A local link cannot be verified. Save or fix the link before moving.'); }
       const from = projectedLinkTarget(reference.target, path, before), to = projectedLinkTarget(reference.target, project(path), after);
+      if (!file) throw new SyncError('A local link cannot be verified. Save or fix the link before moving.');
       if (readProject(path) === path && from) {
         let decoded; try { decoded = decodeURIComponent(reference.target.split('#', 1)[0]); } catch { throw new SyncError(LOCAL_PATH_STALE); }
         const actual = decoded ? app.metadataCache.getFirstLinkpathDest(decoded, path) : file;
@@ -12195,7 +12231,7 @@ async function prepareStructureRecovery(app, client, profile) {
   catch (error) { if (error.name === 'AbortError') throw error; blocked.push(localizedError(error, config.language)); }
   await guard();
   if (beforeHash !== await digest(JSON.stringify(localPathBase(profile)))) throw new SyncError(LOCAL_PATH_STALE);
-  const result = { schema: 1, kind: 'structure', context: config.connectionContext ?? null, target, fromSource: config.source, toSource: config.source, beforeHash, settingsProof: pathSettingsProof(config),
+  const result = { schema: 1, kind: 'structure', context: config.connectionContext ?? null, target, fromSource: config.source, toSource: config.source, beforeHash, beforeState: JSON.stringify(before), settingsProof: pathSettingsProof(config),
     rows, blocked, comparisons, manifest, moves, links, remoteProof, next, exclusionKey: syncExclusionKey(config) };
   result.fingerprint = await digest(JSON.stringify(result)); return result;
 }
@@ -12203,7 +12239,10 @@ async function mappingPathBackup(app, config, record, check) {
   const ticket = record.ticket, path = config.inbox + '/Mappings/' + ticket + '.json', text = JSON.stringify(record, null, 2) + '\n';
   if (vaultPath(path) !== path || pathIn(path, config.source)) throw new SyncError(LOCAL_PATH_STALE);
   assertLocalPathOwnership(config, path);
-  await makeVaultFolders(app.vault, parentPath(path), config.inbox, check); await check();
+  const settingsState = pathSettingsProof(config);
+  const beforeCreate = destination => { config.checkLocalPathWrite?.(); if (pathSettingsProof(config) !== settingsState) throw new SyncError(LOCAL_PATH_STALE); assertLocalPathOwnership(config, destination, 'folder'); };
+  await makeVaultFolders(app.vault, parentPath(path), config.inbox, check, beforeCreate); await check();
+  beforeCreate(path);
   await app.vault.create(path, text); await check();
   const file = app.vault.getFileByPath(path);
   if (!file || await app.vault.read(file) !== text) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
@@ -12280,10 +12319,13 @@ async function applyStructureRecovery(app, client, profile, save, review, check 
     await validatePathJob(app, client, profile, job, guard);
     let located = await structureJobState(app, client, job, guard);
     if (located.get(move.from) === move.to) continue;
-    const boundary = async () => { await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard); };
-    await makeVaultFolders(app.vault, parentPath(move.to), client.config.source, boundary);
+    const planState = JSON.stringify(job.plan); let indexedState, jobState;
+    const finalWrite = path => { assertPathJobWrite(app, client, profile, job, planState, indexedState, jobState); assertLocalPathOwnership(client.config, path, 'folder'); };
+    const boundary = async () => { indexedState = indexedPathState(app); jobState = JSON.stringify(job); await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard); };
+    await makeVaultFolders(app.vault, parentPath(move.to), client.config.source, boundary, finalWrite);
     await boundary(); workingDestination(app.vault, move.to);
     if (app.vault.getAbstractFileByPath(move.to)) throw new SyncError(LOCAL_PATH_STALE);
+    finalWrite(move.to);
     client.config.expectedPathRename?.(move.from, move.to, job.ticket);
     try { await app.vault.rename(app.vault.getFileByPath(move.from), move.to); } finally { client.config.finishPathRename?.(job.ticket); }
     await boundary(); await save();
@@ -12388,7 +12430,7 @@ async function prepareRootTransfer(app, client, profile, data, destination, mode
   } catch (error) { if (error.name === 'AbortError') throw error; blocked.push(localizedError(error, config.language)); }
   await guard();
   const result = { schema: 1, kind: 'root', context: config.connectionContext ?? null, target, newTarget, fromSource: from, toSource: to, mode, beforeHash, dataProof,
-    settingsProof: pathSettingsProof(config), remoteProof, manifest, links, inputRebases, next, blocked,
+    settingsProof: pathSettingsProof(config), beforeState: JSON.stringify(profile), dataState: rootDataProof(data, target), destinationState: JSON.stringify(data.profiles[newTarget] ?? null), remoteProof, manifest, links, inputRebases, next, blocked,
     destinationHash: await digest(JSON.stringify(data.profiles[newTarget] ?? null)), rows: [{ kind: 'root', from, to, action: mode }], comparisons: [], moves: [], exclusionKey: syncExclusionKey(config) };
   result.fingerprint = await digest(JSON.stringify(result)); return result;
 }
@@ -12436,16 +12478,23 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
   } else if (job.kind !== 'root' || job.plan.fingerprint !== review.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
   await validateRootTransfer(app, client, profile, data, job, guard);
   job.phase = 'files'; await save();
-  const boundary = () => validateRootTransfer(app, client, profile, data, job, guard);
+  const planState = JSON.stringify(job.plan); let indexedState, jobState;
+  const boundary = async () => { indexedState = indexedPathState(app); jobState = JSON.stringify(job); await validateRootTransfer(app, client, profile, data, job, guard); };
+  const finalWrite = path => {
+    assertPathJobWrite(app, client, profile, job, planState, indexedState, jobState);
+    if (rootDataProof(data, job.target) !== job.plan.dataState || JSON.stringify(data.profiles[job.plan.newTarget] ?? null) !== job.plan.destinationState) throw new SyncError(LOCAL_PATH_STALE);
+    rootTransferScopes(data, config, job.plan.toSource); assertLocalPathOwnership(config, path, 'folder');
+  };
   await boundary();
   if (job.plan.mode === 'move' && app.vault.getFolderByPath(job.plan.fromSource)) {
-    if (parentPath(job.plan.toSource)) await makeVaultFolders(app.vault, parentPath(job.plan.toSource), parentPath(job.plan.toSource), boundary);
+    if (parentPath(job.plan.toSource)) await makeVaultFolders(app.vault, parentPath(job.plan.toSource), parentPath(job.plan.toSource), boundary, finalWrite);
     await boundary();
     if (app.vault.getAbstractFileByPath(job.plan.toSource)) throw new SyncError(LOCAL_PATH_STALE);
+    finalWrite(job.plan.toSource);
     config.expectedPathRename?.(job.plan.fromSource, job.plan.toSource, job.ticket);
     try { await app.vault.rename(app.vault.getFolderByPath(job.plan.fromSource), job.plan.toSource); } finally { config.finishPathRename?.(job.ticket); }
   } else if (job.plan.mode === 'missing') {
-    await makeVaultFolders(app.vault, job.plan.toSource, job.plan.toSource, boundary);
+    await makeVaultFolders(app.vault, job.plan.toSource, job.plan.toSource, boundary, finalWrite);
   }
   await boundary(); job.phase = 'committing'; await save(); await boundary();
   const pendingData = { profiles: structuredClone(data.profiles), settings: structuredClone(data.settings), connections: structuredClone(data.connections) };
@@ -12563,8 +12612,19 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
         JSON.stringify(intent.identity) !== JSON.stringify(approved.ancestors) || JSON.stringify(intent.nameProofs) !== JSON.stringify(approved.nameProofs)) throw new SyncError(LOCAL_PATH_STALE);
     await save();
   }
-  const fingerprint = JSON.stringify(intent);
-  const boundary = async () => { await guard(); if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE); };
+  const fingerprint = JSON.stringify(intent), settingsState = pathSettingsProof(config); let indexedState;
+  const finalWrite = path => {
+    config.checkLocalPathWrite?.(); assertNoLocalPathJob(profile);
+    assertLocalPathOwnership(config, approved.path, 'folder'); assertLocalPathOwnership(config, path, 'folder');
+    if (getIntent() !== intent || pathSettingsProof(config) !== settingsState || indexedPathState(app) !== indexedState) throw new SyncError(LOCAL_PATH_STALE);
+    if (!isRoot) {
+      const owners = config.folderOwners?.(approved.id);
+      if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError(LOCAL_PATH_STALE);
+      if (approved.ancestors.some(ancestor => ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor))) throw new SyncError(LOCAL_PATH_STALE);
+      assertSyncIncluded(config, approved.path + '/');
+    }
+  };
+  const boundary = async () => { indexedState = indexedPathState(app); await guard(); if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE); };
   await boundary();
   const existing = app.vault.getFolderByPath(approved.path);
   if (!intent.reuse && existing && (intent.phase !== 'creating' || existing.children.length)) throw new SyncError('The folder appeared or changed during import. Keep it and review its connection.');
@@ -12572,10 +12632,12 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     if (parentPath(approved.path) && !app.vault.getFolderByPath(parentPath(approved.path))) {
       // Only the source container may scaffold its vault parents. Descendant ancestors are separate reviewed rows.
       if (!isRoot) throw new SyncError('Import the parent folder first.');
-      await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary);
+      await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary, finalWrite);
     }
-    await boundary(); intent.phase = 'creating'; await save(); await guard();
+    await boundary(); intent.phase = 'creating'; await save(); indexedState = indexedPathState(app); await guard();
     if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
+    if (JSON.stringify(intent) !== JSON.stringify({ ...JSON.parse(fingerprint), phase: 'creating' })) throw new SyncError(LOCAL_PATH_STALE);
+    finalWrite(approved.path);
     await app.vault.createFolder(approved.path);
   }
   await guard();
@@ -14438,10 +14500,15 @@ class ConfluenceFolderSync extends Plugin {
           new Notice(this.t("Confluence is busy. Waiting {seconds} seconds before retrying a read.", { seconds: Math.ceil(milliseconds / 1000) }), 5000);
         },
       });
+      const checkLocalPathWrite = () => {
+        options.check?.(); config.checkPreparation();
+        if (pathSettingsProof({ ...validatedConfig({ ...this.data.settings, language: this.language }), connectionId: config.connectionId }) !== pathSettingsProof(config) || this.app.secretStorage.getSecret(config.secretId) !== token) throw new SyncError(CONNECTION_STALE);
+      };
       const folder = await client.connect();
       const key = publicationTarget(config);
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
+      config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);

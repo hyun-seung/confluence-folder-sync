@@ -287,6 +287,17 @@ const puppeteer = require("puppeteer-core");
           return vault.getFileByPath(path);
         },
       };
+      vault.adapter = {
+        stat: async path => folders.has(path) ? {type:'folder'} : files.has(path) ? {type:'file',mtime:vault.getFileByPath(path).stat.mtime,size:vault.getFileByPath(path).stat.size} : null,
+        list: async path => ({folders:[...folders].filter(p=>p!==path&&p.slice(0,p.lastIndexOf('/'))===path),files:[...files.keys()].filter(p=>p.slice(0,p.lastIndexOf('/'))===path)}),
+        readBinary: async path => typeof files.get(path)==='string'?new TextEncoder().encode(files.get(path)).buffer:files.get(path),
+      };
+      const metadataCache = {getFirstLinkpathDest:(target,from)=>{
+        const parts=(from.slice(0,from.lastIndexOf('/'))+'/'+target).split('/'),clean=[];
+        for(const part of parts) {if(part==='..')clean.pop();else if(part&&part!=='.')clean.push(part);}
+        const candidates=[clean.join('/'),target];
+        return candidates.flatMap(path=>[vault.getFileByPath(path),vault.getFileByPath(path+'.md')]).find(Boolean)??[...files.keys()].map(path=>vault.getFileByPath(path)).find(file=>file.name===target||file.basename===target||file.path.endsWith('/'+target+'.md'));
+      }};
       const root = { id: "100", title: "Test folder" };
       const item = (id, rootId, title, number) =>
         ({ id, title, status: "current", parentId: rootId, type: "page", spaceId: "300", version: { number } });
@@ -319,7 +330,7 @@ const puppeteer = require("puppeteer-core");
       const opened = [];
       const workspace = { getLeavesOfType: () => [], getLeaf: () => ({ openFile: async file => opened.push(file.path) }) };
       let confirm = false;
-      const plugin = { language, t: (message, values) => lib.translate(language, message, values), app: { vault, workspace }, data: { settings: { ...lib.DEFAULT_SETTINGS, ...remote.config, folderUrl: "https://example.atlassian.net/wiki/spaces/DOC/folder/100", email: "fixture@example.com", secretId: "fixture", allowPublish: false }, history: [], backups: [] },
+      const plugin = { language, t: (message, values) => lib.translate(language, message, values), app: { vault, workspace, metadataCache }, data: { settings: { ...lib.DEFAULT_SETTINGS, ...remote.config, folderUrl: "https://example.atlassian.net/wiki/spaces/DOC/folder/100", email: "fixture@example.com", secretId: "fixture", allowPublish: false }, history: [], backups: [] },
         withConnection: async task => task({ client: remote, folder: root, profile }),
         operation: async (_message, task) => task({ client: remote, folder: root, profile }),
         recordBackup: async receipt => plugin.data.backups.push(receipt),
