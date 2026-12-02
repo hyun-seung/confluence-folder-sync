@@ -26,7 +26,7 @@ function selectionTree(tree, paths) {
   return { ...tree, notes, folders: tree.folders.filter(path => folders.has(path)) };
 }
 
-async function publicationReview(app, client, profile, tree, catalog) {
+async function publicationReview(app, client, profile, tree, catalog, options = {}) {
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   assertSyncExclusionKey(client.config, tree.exclusionKey ?? "");
   for (const note of tree.notes) assertSyncIncluded(client.config, note.path);
@@ -34,7 +34,7 @@ async function publicationReview(app, client, profile, tree, catalog) {
   await client.preloadPages(tree.notes.map(note => profile.pages["file:" + note.path]?.id)
     .filter(id => id && catalog.has(id)));
   const config = client.config;
-  const publisher = new Publisher(client, app, profile, async () => {});
+  const publisher = new Publisher(client, app, profile, async () => {}, false, options.structure === true);
   const folders = new Map([[config.source, { id: config.folderId }]]);
   const ids = new Map(Object.entries(profile.pages)
     .filter(([key, entry]) => key.startsWith("file:" + config.source + "/") && entry.id && catalog.has(entry.id))
@@ -192,14 +192,14 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
   const catalog = await client.catalog();
-  const current = await publicationReview(app, client, profile, tree, catalog);
+  const current = await publicationReview(app, client, profile, tree, catalog, { structure: control.structure === true });
   const selected = checkedSelection(review, current, paths);
   const subset = selectionTree(tree, selected);
   // Re-read after remote preflight. A modal can stay open while local files change.
   for (const note of subset.notes) {
     await checkPublicationInput(app, note, client.config.source, client.config, profile);
   }
-  const publisher = new Publisher(client, app, profile, save);
+  const publisher = new Publisher(client, app, profile, save, false, control.structure === true);
   await publisher.plan(subset, catalog);
   return publisher.publish(subset, catalog, {
     ...control,

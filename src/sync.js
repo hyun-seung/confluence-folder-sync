@@ -315,11 +315,12 @@ function placeholder(entry) {
 }
 
 class Publisher {
-  constructor(client, app, profile, save, authoritative = false) {
+  constructor(client, app, profile, save, authoritative = false, structure = false) {
     this.client = client;
     this.app = app;
     this.profile = profile;
     this.authoritative = authoritative;
+    this.structure = structure;
     this.exclusionKey = syncExclusionKey(client.config);
     this.save = async () => { assertSyncExclusionKey(client.config, this.exclusionKey); await save(); assertSyncExclusionKey(client.config, this.exclusionKey); };
   }
@@ -329,6 +330,7 @@ class Publisher {
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
     if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
+    if (recorded?.structureMove && !this.structure) throw new SyncError("Review moved parent-page folders with Local folder structure before publishing.");
     if (recorded?.trashPending || recorded?.authoritative && !this.authoritative) throw new SyncError(AUTHORITY_PENDING);
     if (recorded?.workingImport) {
       const error = new SyncError("Finish or recover the working-folder download before publishing this note.");
@@ -337,14 +339,21 @@ class Publisher {
     }
     if (kind === "page" && recorded?.id) {
       const alias = Object.values(this.profile.folders).find(entry => entry.remoteKind === "page" && entry.id === recorded.id);
-      if (alias && (title !== alias.title || parent !== alias.parent)) {
+      if (alias && !(this.structure && alias.structureMove && recorded.structureMove) && (title !== alias.title || parent !== alias.parent)) {
         throw new SyncError("A page used as a parent folder cannot be moved or renamed locally. Restore its original path before publishing.");
       }
     }
     if (kind === "folder" && recorded?.remoteKind === "page") {
       if (!catalog.has(recorded.id) || catalog.get(recorded.id).type !== "page") throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
       const remote = await this.client.page(recorded.id);
-      confirmParent("page", remote, recorded, parent, title, this.client.spaceId);
+      if (this.structure && recorded.structureMove) {
+        const owners = Object.values(this.profile.pages).filter(entry => entry.id === recorded.id);
+        if (owners.length !== 1 || !owners[0].structureMove) throw new SyncError("The matching Confluence folder hierarchy is missing or ambiguous.");
+        const entry = owners[0], recovered = entry.pending && remote.version.number === entry.version + 1 && remote.version.message === entry.pending.message;
+        confirmParent("page", remote, recorded, recovered ? entry.pending.parent : entry.parent,
+          recovered ? entry.pending.title : entry.title, this.client.spaceId);
+        validateVersion(remote, entry);
+      } else confirmParent("page", remote, recorded, parent, title, this.client.spaceId);
       return remote;
     }
     if (recorded?.id) {
@@ -425,6 +434,7 @@ class Publisher {
       let requested = false;
       try {
         await check?.();
+        await this.beforeMutation?.(kind, key);
         requested = true;
         remote = await this.client.create(kind, title, parent, placeholder(entry));
       } catch (error) {
@@ -443,6 +453,7 @@ class Publisher {
         entry.title = title;
         entry.parent = parent;
       }
+      if (kind === "folder") { entry.title = title; entry.parent = parent; }
       delete entry.creating;
       await this.save();
     }
@@ -450,7 +461,16 @@ class Publisher {
     return entry;
   }
 
+  finishStructureMove(entry) {
+    if (!this.structure) return;
+    for (const alias of Object.values(this.profile.folders)) if (alias.remoteKind === "page" && alias.id === entry.id && alias.structureMove) {
+      alias.title = entry.title; alias.parent = entry.parent; delete alias.structureMove;
+    }
+    delete entry.structureMove; delete entry.renamedFrom;
+  }
+
   async publish(tree, catalog, control = {}) {
+    this.beforeMutation = control.beforeMutation;
     const originalCheck = control.check;
     control = { ...control, check: async note => {
       assertSyncExclusionKey(this.client.config, this.exclusionKey);
@@ -524,11 +544,15 @@ class Publisher {
         else delete entry.migratedInputHash;
         delete entry.renamedFrom;
         delete entry.requiresReview;
+        this.finishStructureMove(entry);
         await this.save();
       }
       const relocation = page.title !== note.title || String(page.parentId) !== parent;
       const preserveMigrated = preservePublishedBody(entry, note);
-      if (preservePublishedBody(entry, note) && !relocation && !entry.pending && !entry.uploadIntents && !this.forcePaths?.has(note.path)) continue;
+      if (preservePublishedBody(entry, note) && !relocation && !entry.pending && !entry.uploadIntents && !this.forcePaths?.has(note.path)) {
+        if (this.structure && entry.renamedFrom) { this.finishStructureMove(entry); await this.save(); }
+        continue;
+      }
       const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page, undefined, pageTrails(catalog, this.client.config.folderId).get(String(page.id))) :
         resolvedStorage(note, this.app, this.client, ids);
       const bodyHash = await digest(body);
@@ -548,10 +572,11 @@ class Publisher {
           delete entry.pending;
           delete entry.uploadIntents;
         }
-        if (entry.sourceHash !== note.sourceHash || unfinished || this.authoritative && entry.authoritative) {
+        if (entry.sourceHash !== note.sourceHash || unfinished || this.authoritative && entry.authoritative || this.structure && entry.renamedFrom) {
           entry.sourceHash = note.sourceHash;
           entry.inputHash = note.inputHash;
           if (this.authoritative) delete entry.authoritative;
+          this.finishStructureMove(entry);
           await this.save();
         }
         continue;
@@ -572,6 +597,7 @@ class Publisher {
             await this.save();
             await control.check?.(note);
             control.stage?.({ phase: "attachments", total: null, current: note.path, detail: "Uploading an attachment" });
+            await control.beforeMutation?.("page", "file:" + note.path);
             await this.client.upload(entry.id, asset);
           }
           else if (found.comment !== asset.hash || found.fileSize !== asset.data.byteLength) {
@@ -597,6 +623,7 @@ class Publisher {
       }
       let result;
       control.stage?.({ phase: "updates", done: index, total: tree.notes.length, current: note.path, detail: "Updating the Confluence page" });
+      await control.beforeMutation?.("page", "file:" + note.path);
       try { result = await this.client.update(page, body, message, relocation ? { title: note.title, parent } : undefined); }
       catch (error) {
         if (this.authoritative && entry.authoritative && error instanceof ApiError && [400, 401, 403, 404, 409, 413, 429].includes(error.status)) {
@@ -612,7 +639,7 @@ class Publisher {
       control.stage?.({ phase: "finalChecks", total: null, current: note.path, detail: "Verifying the saved page" });
       const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, result.version.number,
         message, parent, note.title);
-      if (this.authoritative && entry.authoritative) { entry.pending.confirmedBodyHash = storedBodyHash; await this.save(); }
+      if (this.authoritative && entry.authoritative || this.structure) { entry.pending.confirmedBodyHash = storedBodyHash; await this.save(); }
       const updateInventory = !entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length;
       const recordImages = entry.workingCopy || note.diagrams?.size || entry.importImages;
       const finalFiles = updateInventory || recordImages ? await this.client.attachments(entry.id) : [];
@@ -644,6 +671,7 @@ class Publisher {
       delete entry.renamedFrom;
       delete entry.requiresReview;
       if (this.authoritative) delete entry.authoritative;
+      this.finishStructureMove(entry);
       await this.save();
       changed++;
     }

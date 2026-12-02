@@ -139,9 +139,9 @@ function authoritySelected(review, current, paths, cleanupKeys) {
   if (!notes.length && !cleanup.length) throw new SyncError('Select at least one eligible note.');
   return { notes, cleanup };
 }
-async function saveRemoteBackup(app, client, profile, row, check = () => {}, batchRoot) {
+async function saveRemoteBackup(app, client, profile, row, check = () => {}, batchRoot, snapshotter = authoritySnapshot) {
   await check();
-  const catalog = await client.catalog(), snapshot = await authoritySnapshot(client, profile, row.key ?? 'file:' + row.path, catalog, row.kind ?? 'page');
+  const catalog = await client.catalog(), snapshot = await snapshotter(client, profile, row.key ?? 'file:' + row.path, catalog, row.kind ?? 'page');
   if (JSON.stringify(snapshot) !== JSON.stringify(row.remote)) throw new SyncError(AUTHORITY_STALE);
   const remote = snapshot.kind === 'page' ? await client.page(snapshot.id, undefined, true) : null;
   if (remote && (remote.version.number !== snapshot.version || await digest(remote.body?.storage?.value ?? '') !== snapshot.bodyHash)) throw new SyncError(AUTHORITY_STALE);

@@ -133,10 +133,10 @@ const root = resolve(__dirname, "..");
         await owner.screenshot({ path: join(process.env.CFS_NATIVE_CAPTURE, "footer-" + language + ".png") });
       });
       await page.exposeFunction("__cfsCaptureUI", async label => {
-        if (!/^(?:onboarding-(?:fresh|cancelled|incomplete|configured|saved-handoff|review-next)-(?:en|ko)|(?:authoritative(?:-recovery|-force)?|access(?:-denied)?|settings|progress|unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?|exclusions)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
+        if (!/^(?:onboarding-(?:fresh|cancelled|incomplete|configured|saved-handoff|review-next)-(?:en|ko)|(?:structure-(?:idle|moves|applied|cleanup)|authoritative(?:-recovery|-force)?|access(?:-denied)?|settings|progress|unified|dashboard|preferences|missing|conflict|merge|merge-upload|conversion(?:-media)?|exclusions)-(?:en|ko)|spacing-(?:source|preview))$/.test(label)) throw new Error("Unexpected capture label");
         // Obsidian may host a modal in a separate window. Capture the visible owner.
         const selector = label.startsWith("onboarding-") ? ".cfs-onboarding-capture" : label === "spacing-source" ? ".markdown-source-view" : label === "spacing-preview" ? ".markdown-preview-view" :
-          label.startsWith("settings-") ? ".cfs-settings" : label.startsWith("authoritative-") ? ".cfs-authoritative" : label.startsWith("access-") ? ".cfs-access" : label.startsWith("exclusions-") ? ".cfs-exclusions" : label.startsWith("conversion-") ? ".cfs-publication-preview" : label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
+          label.startsWith("structure-") ? ".cfs-structure" : label.startsWith("settings-") ? ".cfs-settings" : label.startsWith("authoritative-") ? ".cfs-authoritative" : label.startsWith("access-") ? ".cfs-access" : label.startsWith("exclusions-") ? ".cfs-exclusions" : label.startsWith("conversion-") ? ".cfs-publication-preview" : label.startsWith("dashboard-") ? ".cfs-dashboard" : label.startsWith("merge-upload-") ? ".cfs-publication" : label.startsWith("conflict-") || label.startsWith("merge-") ? ".cfs-conflict" : ".cfs-changes";
         let owner;
         for (const candidate of await browser.pages()) {
           if (await candidate.evaluate(selector => [...document.querySelectorAll(selector)]
@@ -148,6 +148,10 @@ const root = resolve(__dirname, "..");
         // Prior synthetic operations leave unrelated success toasts over the next
         // modal. Capture its normal state after dismissing only those test toasts.
         await owner.evaluate(() => document.querySelectorAll(".notice-container .notice").forEach(notice => notice.remove()));
+        if (label.startsWith("structure-")) await owner.evaluate(() => {
+          const content = document.querySelector(".cfs-structure");
+          for (const node of [content, content?.closest(".modal"), content?.querySelector(".cfs-advanced-body")]) node?.scrollTo(0, 0);
+        });
         await owner.evaluate(() => {
           // A background pop-out may never deliver animation frames. Screenshots
           // still render its current DOM; do not block the entire suite on visibility.
@@ -164,6 +168,7 @@ const root = resolve(__dirname, "..");
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
       roundtripScenario: readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8"),
+      structureScenario: readFileSync(join(__dirname, "structure-scenario.cjs"), "utf8"),
       authoritativeScenario: readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8"),
       accessScenario: readFileSync(join(__dirname, "access-scenario.cjs"), "utf8"),
       exclusionsScenario: readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8"),

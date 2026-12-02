@@ -74,6 +74,7 @@ class SyncSettings extends PluginSettingTab {
     };
     refreshEntry();
     if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
+    if (ready) new Setting(containerEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button => button.setButtonText(t("Review folder structure")).onClick(action(() => requireConnectionEntry(plugin) && new StructureModal(plugin).open())));
     if (ready) new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
     new Setting(containerEl).setName(t("Language"))
       .setDesc(t("Choose the plugin language."))
@@ -170,6 +171,7 @@ class ConfluenceFolderSync extends Plugin {
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
+      { id: "structure", name: "Apply local folder structure", callback: () => { if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
       { id: "workspace", name: "Working folder sync", callback: () => { if (requireConnectionEntry(this)) new SyncChangesModal(this).open(); } },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },
       { id: "saved-connections", name: "Saved connections and templates", callback: () => new ConnectionsModal(this).open() },
@@ -391,7 +393,7 @@ class ConfluenceFolderSync extends Plugin {
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
-      config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? Object.entries(candidate.folders ?? {}).filter(([, entry]) => entry.id === id).map(([path]) => ({ target, path })) : []);
+      config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");

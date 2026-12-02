@@ -32,7 +32,7 @@ test("local rename events preserve protected parent-page mappings instead of ret
   const profile = { pages: { "file:Docs/Parent.md": { id: "201" }, "file:Docs/Parent/Child.md": { id: "202" } },
     folders: { "dir:Docs/Parent": { id: "201", remoteKind: "page" } } };
   const original = JSON.stringify(profile);
-  assert.throws(() => lib.rekeySource(profile, "Docs/Parent", "Docs/Renamed"), /cannot be moved/);
+  assert.throws(() => lib.rekeySource(profile, "Docs/Parent", "Docs/Renamed"), /Move the parent note/);
   assert.equal(JSON.stringify(profile), original);
 });
 test("unfinished working imports are excluded from automatic publication", () => {

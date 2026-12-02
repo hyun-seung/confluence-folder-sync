@@ -29,6 +29,7 @@ const puppeteer = require("puppeteer-core");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
     const onboardingScenario = readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8");
     const roundtripScenario = readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8");
+    const structureScenario = readFileSync(join(__dirname, "structure-scenario.cjs"), "utf8");
     const authoritativeScenario = readFileSync(join(__dirname, "authoritative-scenario.cjs"), "utf8");
     const accessScenario = readFileSync(join(__dirname, "access-scenario.cjs"), "utf8");
     const exclusionsScenario = readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8");
@@ -75,8 +76,8 @@ const puppeteer = require("puppeteer-core");
       if(!process.env.CFS_UI_CAPTURE)return;
       mkdirSync(process.env.CFS_UI_CAPTURE,{recursive:true});
       await page.evaluate(kind=>{
-        const modal=document.querySelector(kind.startsWith('authoritative')?'.cfs-authoritative':'.cfs-access')?.closest('.modal');
-        if(!modal)throw new Error('Advanced capture owner missing');modal.setAttribute('data-cfs-advanced-capture','true');
+        const modal=document.querySelector(kind.startsWith('structure')?'.cfs-structure':kind.startsWith('authoritative')?'.cfs-authoritative':'.cfs-access')?.closest('.modal');
+        if(!modal)throw new Error('Advanced capture owner missing');modal.setAttribute('data-cfs-advanced-capture','true');modal.querySelector('.cfs-advanced-body')?.scrollTo(0,0);
         const style=document.createElement('style');style.id='cfs-advanced-capture-style';style.textContent=':root{--text-muted:#626a75;--background-modifier-border:#d5d8de;--font-ui-small:13px;--font-ui-smaller:12px;--font-monospace:monospace}body{margin:0;background:#f3f4f5;font:14px system-ui;color:#20242b}body> :not([data-cfs-advanced-capture]){display:none!important}[data-cfs-advanced-capture]{box-sizing:border-box;margin:20px auto;padding:20px;background:white;border:1px solid #d5d8de;border-radius:8px;width:min(760px,94vw)}.setting-item{display:flex;gap:8px;align-items:center;justify-content:space-between}.setting-item>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.setting-item>span:nth-child(2){flex:1;min-width:0;font-size:12px;color:#626a75}.setting-item button{margin:0 3px}button,input,select{font:inherit;padding:6px 9px}h2{font-size:20px}p{line-height:1.5}button{white-space:normal}';document.head.append(style);
       },kind);
       await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,kind+'-'+language+'-'+width+'.png'),fullPage:true});
@@ -102,7 +103,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, authoritativeScenario, accessScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -193,7 +194,7 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { connectionReadiness, requireConnectionEntry, openConnectionSetup, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", source + "\nreturn { connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -220,6 +221,23 @@ const puppeteer = require("puppeteer-core");
         ] } : null,
         getAbstractFileByPath: path => vault.getFileByPath(path) ?? vault.getFolderByPath(path),
         createFolder: async path => folders.add(path),
+        rename: async (entry, destination) => {
+          const old = entry.path, inside = path => path === old || path.startsWith(old + "/");
+          if (!vault.getAbstractFileByPath(old) || vault.getAbstractFileByPath(destination) || destination.startsWith(old + "/")) throw new Error("Invalid synthetic Vault rename");
+          const movedFiles = [...files].filter(([path]) => inside(path)), movedFolders = [...folders].filter(inside);
+          for (const [path] of movedFiles) files.delete(path);
+          for (const path of movedFolders) folders.delete(path);
+          for (const [path, value] of movedFiles) {
+            const next = destination + path.slice(old.length), object = fileObjects.get(path);
+            files.set(next, value); fileObjects.delete(path);
+            if (object) {
+              object.path = next; object.name = next.split("/").at(-1); object.basename = object.name.replace(/\.[^.]+$/, ""); object.extension = next.split(".").at(-1);
+              fileObjects.set(next, object);
+            }
+          }
+          for (const path of movedFolders) folders.add(destination + path.slice(old.length));
+          entry.path = destination;
+        },
         delete: async file => {
           for (const path of [...files.keys()]) if (path === file.path || path.startsWith(file.path + "/")) files.delete(path);
           for (const path of [...folders]) if (path === file.path || path.startsWith(file.path + "/")) folders.delete(path);
@@ -716,6 +734,7 @@ const puppeteer = require("puppeteer-core");
 
       const roundtripModule={exports:{}};new Function("module",roundtripScenario)(roundtripModule);
       const roundtrip=await roundtripModule.exports(lib,plugin);if(!Object.values(roundtrip).every(Boolean))throw Error("Real DOM round trip failed");console.log(JSON.stringify({roundtrip,language}));
+      const structureModule={exports:{}};new Function('module',structureScenario)(structureModule);await structureModule.exports(lib,plugin,{onIdle:async()=>await window.__cfsCaptureAdvanced('structure-idle',language,innerWidth),onMoves:async()=>await window.__cfsCaptureAdvanced('structure-moves',language,innerWidth),onApplied:async()=>await window.__cfsCaptureAdvanced('structure-applied',language,innerWidth),onCleanup:async()=>await window.__cfsCaptureAdvanced('structure-cleanup',language,innerWidth)});
       const authorityModule={exports:{}};new Function('module',authoritativeScenario)(authorityModule);
       await authorityModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureAdvanced('authoritative',language,innerWidth),onRecovery:async()=>await window.__cfsCaptureAdvanced('authoritative-recovery',language,innerWidth),onForce:async()=>await window.__cfsCaptureAdvanced('authoritative-force',language,innerWidth)});
       const accessModule={exports:{}};new Function('module',accessScenario)(accessModule);
@@ -768,7 +787,7 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, authoritativeScenario, accessScenario });
+    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, authoritativeScenario, accessScenario });
     assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });

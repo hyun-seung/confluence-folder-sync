@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.0
+
+- Add manual **Apply local folder structure**: preview needed folders, stable-ID page moves/renames and content updates, with verified remote storage/attachment-list backups before applying. Local originals stay unchanged.
+- Support imported parent-page subtrees when their paired parent note and child directory move together. Unmatched moves and independent remote edits remain blocked; ordinary/automatic publishing cannot bypass structural review.
+- Offer old owned empty retired-folder cleanup through a separate fresh review with no initial selection. Preserve the root, nonempty/unrelated/excluded/shared content and structural parent pages. Journal uncertain requests and reconcile proven results without blind retries.
+- Add shared EN/KO browser/native structure scenarios and regressions for nested moves, links/assets, stale inputs, backup failure, destination collisions, interrupted updates and guarded cleanup.
+- **로컬 폴더 구조 반영**에서 이동 경로·본문 수정을 확인하고 페이지 주소·이력을 유지하며 반영합니다. 완료 후 **이전 빈 폴더 정리**에서 필요한 폴더만 선택해 휴지통으로 옮깁니다. 로컬 원본과 최상위 폴더는 유지합니다.
+
 ## 0.21.0
 
 - Guide fresh/incomplete connections to a single **Connect Confluence** action before sync, upload, import or remote tools. Recheck current settings and secret availability at activation; opening the dashboard performs no network request or document/settings write.

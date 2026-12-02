@@ -253,3 +253,12 @@
 .cfs-connect-first .setting-item-control { flex-shrink: 0; max-width: 100%; }
 .cfs-connect-first button { white-space: normal; height: auto; min-height: var(--input-height); }
 .cfs-connect-first .cfs-field-hint { margin-block: 8px; }
+
+.cfs-structure .cfs-structure-target, .cfs-structure .cfs-structure-path { overflow-wrap: anywhere; word-break: normal; }
+.cfs-structure .cfs-structure-path { margin-block: 3px; }
+.cfs-structure .setting-item-info { min-width: 0; }
+.cfs-structure .setting-item-control { flex-shrink: 0; }
+.cfs-structure { display: flex; flex-direction: column; max-height: 80vh; }
+.cfs-structure .cfs-advanced-body { overflow-y: auto; min-height: 0; }
+.cfs-structure .cfs-advanced-footer { flex-shrink: 0; }
+@media (max-width: 600px) { .cfs-structure .cfs-advanced-footer .setting-item-control { flex-wrap: wrap; } }

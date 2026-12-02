@@ -11,10 +11,10 @@ class Modal {
   close() { this.onClose(); }
 }
 const lib = new Function('require', 'module', readFileSync(join(__dirname, '../main.js'), 'utf8') +
-  '\nreturn { connectionReadiness, requireConnectionEntry, assertRemoteConnection, activateRemoteConnection, openConnectionSetup, loadConnections, connectionContext, ConfluenceFolderSync, ConfluenceCloud, SetupModal, SyncDashboard, SyncChangesModal, WorkingFolderModal, PublicationModal, AuthoritativeModal, AccessModal, MappingModal, SyncExclusionsModal, openPublicationPreview, DEFAULT_SETTINGS };')(
+  '\nreturn { connectionReadiness, requireConnectionEntry, assertRemoteConnection, activateRemoteConnection, openConnectionSetup, loadConnections, connectionContext, ConfluenceFolderSync, ConfluenceCloud, SetupModal, SyncDashboard, SyncChangesModal, WorkingFolderModal, PublicationModal, AuthoritativeModal, StructureModal, AccessModal, MappingModal, SyncExclusionsModal, openPublicationPreview, DEFAULT_SETTINGS };')(
   () => ({ Plugin: class {}, PluginSettingTab: class {}, Modal, Notice: class { constructor(text) { notices.push(text); } } }), { exports: {} });
 lib.SetupModal.prototype.render = function () {};
-for (const type of [lib.SyncDashboard, lib.SyncChangesModal, lib.WorkingFolderModal, lib.PublicationModal, lib.AuthoritativeModal, lib.AccessModal, lib.MappingModal, lib.SyncExclusionsModal]) type.prototype.render = function () {};
+for (const type of [lib.SyncDashboard, lib.SyncChangesModal, lib.WorkingFolderModal, lib.PublicationModal, lib.AuthoritativeModal, lib.StructureModal, lib.AccessModal, lib.MappingModal, lib.SyncExclusionsModal]) type.prototype.render = function () {};
 function fixture(configured = true) {
   let secret = 'synthetic-token';
   const counters = { notes: 0, network: 0, saves: 0, operations: 0 };
@@ -75,7 +75,7 @@ test('all remote command callbacks route incomplete connections before notices, 
 
 test('direct remote modal entry paths redirect to one current setup; cancelled and stale modals cannot continue', () => {
   const f = fixture(false);
-  for (const Type of [lib.SyncChangesModal, lib.WorkingFolderModal, lib.PublicationModal, lib.AuthoritativeModal, lib.AccessModal]) {
+  for (const Type of [lib.SyncChangesModal, lib.WorkingFolderModal, lib.PublicationModal, lib.AuthoritativeModal, lib.StructureModal, lib.AccessModal]) {
     const modal = new Type(f.plugin, { rows: [] }); modal.open();
     assert.equal(modal.opened, false);
     assert.equal(f.plugin.connectionSetup?.opened, true);
@@ -131,6 +131,8 @@ test('all advanced remote activation methods recheck current secret before tasks
     [lib.PublicationModal, modal => modal.refresh()],
     [lib.PublicationModal, modal => modal.publish()],
     [lib.AuthoritativeModal, modal => modal.load()],
+    [lib.StructureModal, modal => modal.load()],
+    [lib.StructureModal, modal => modal.recover('synthetic')],
     [lib.AuthoritativeModal, modal => modal.recover('synthetic')],
     [lib.AccessModal, modal => modal.verify()],
     [lib.MappingModal, modal => modal.load()],
