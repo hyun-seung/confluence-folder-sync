@@ -156,6 +156,7 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
+    new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
     advanced.createEl("summary", { text: t("Advanced") });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
@@ -173,6 +174,7 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     }
     if (!this.review) return;
+    if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
     const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };

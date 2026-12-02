@@ -1,5 +1,5 @@
 const DEFAULT_SETTINGS = {
-  folderUrl: "", source: "Confluence source", inbox: "Confluence inbox",
+  folderUrl: "", source: "Confluence source", inbox: "Confluence backups",
   email: "", secretId: "", allowPublish: false, language: "auto",
   autoCheck: false, autoPublish: false, autoMinutes: 5,
   mermaidMode: "code",
@@ -59,6 +59,7 @@ class SyncSettings extends PluginSettingTab {
       try { assertConnection(plugin, context); return callback(); }
       catch (error) { new Notice(localizedError(error, plugin.language)); }
     };
+    renderConnectionSelector(containerEl, plugin, () => this.display(), () => assertConnection(plugin, context));
     new Setting(containerEl).setName(t("Saved connections and templates"))
       .setDesc(t("Active connection: {name}", { name: activeConnectionName(plugin) }))
       .addButton(button => button.setButtonText(t("Manage saved connections"))

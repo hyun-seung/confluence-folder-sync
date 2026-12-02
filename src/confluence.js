@@ -287,7 +287,7 @@ class ConfluenceCloud {
       if (next.origin !== new URL(this.gateway).origin && next.origin !== this.config.origin) {
         throw new Error("Confluence returned an unexpected pagination host.");
       }
-      const endpoint = next.pathname.replace(/^\/ex\/confluence\/[a-f0-9-]+/i, "").replace(/^\/api\/v2\//, "/wiki/api/v2/");
+      const endpoint = next.pathname.replace(/^\/ex\/confluence\/[a-f0-9-]+/i, "").replace(/^\/api\/v2\//, "/wiki/api/v2/").replace(/^\/rest\/api\//, "/wiki/rest/api/");
       if (endpoint.replace(/\/$/, "") !== path.replace(/\/$/, "") || visited.has(next.search)) {
         throw new Error("Confluence returned an unexpected pagination cursor.");
       }
@@ -346,6 +346,18 @@ class ConfluenceCloud {
 
   pageTitles(title) {
     return this.list(API + "/pages", { "space-id": this.spaceId, status: ["current", "archived"], title, limit: 100 });
+  }
+
+  async contentTitles(titles) {
+    const found = new Map();
+    const names = [...new Set(titles)];
+    for (let i = 0; i < names.length; i += 10) {
+      const cql = 'type in (page,folder) AND (' + names.slice(i, i + 10).map(title => 'title = ' + JSON.stringify(title)).join(' OR ') + ')';
+      const entries = await this.list('/wiki/rest/api/content/search', { cql, expand: 'space', limit: 100 });
+      for (const item of entries) if (String(item.space?.id) === this.spaceId && ['page', 'folder'].includes(item.type) &&
+          names.some(title => normalized(title).toLowerCase() === normalized(item.title).toLowerCase())) found.set(numericId(item.id), item);
+    }
+    return [...found.values()];
   }
 
   async create(kind, title, parent, storage) {

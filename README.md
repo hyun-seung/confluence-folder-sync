@@ -8,12 +8,12 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.22.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.22.0/confluence-folder-sync-0.22.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.23.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.23.0/confluence-folder-sync-0.23.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connect step by step** from the plugin settings or dashboard. The command palette has the same setup command.
 3. Complete the four steps below, run the read-only check, then select **Connect with these settings**.
-4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or from the command palette. Use **Check documents to upload** to inspect all source notes. Choose **Manual sync access → Import and upload**, select eligible notes, and verify the destination before uploading.
+4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or the command palette. Choose **Sync documents → Check changes → To import**, select documents, then **Import selected** to download editable notes. Uploading is a separate opt-in under **Manual sync access → Import and upload**.
 
 Use a new Confluence test folder on first setup. This plugin maintains its own ID map. Existing pages are reported as conflicts when titles match an unrelated page. Use **Check document links** to explicitly reconnect an exact matching page. Different formatter output still requires a separately verified baseline migration.
 
@@ -43,6 +43,8 @@ Failures show guidance for addresses, folders, secrets, authentication, permissi
 
 ## Saved connections and setup templates
 
+Choose the active connection at the top of the dashboard or settings. Add a connection for each Confluence target and local working folder; use the manager to rename or remove saved connections. Each connection keeps its own account and stored-secret reference. Only the selected connection runs.
+
 Open **Saved connections and sharing** from the dashboard, plugin settings or command palette. Save up to 32 named connections and select **Use this connection** to activate one. Each saves its Confluence folder, account/SecretStorage reference, source/import folders and publication preferences. Language stays global. Only the active connection runs. Switching, creating, importing, renaming or removing a connection turns background checks and automatic publication off; enable them again deliberately. Running commands and settings saves block switching, and older review windows must be reopened.
 
 Existing installations keep their current settings as **Default connection**, preserving page IDs, comparison baselines, history and secrets. This in-memory upgrade does not immediately rewrite `data.json`. Older releases do not manage named connections; keep a private copy of `data.json` before downgrading. Templates are not synchronization-state backups. Connections using the same source folder and Confluence destination share their existing page links, even when the account changes. Import folders cannot overlap any saved connection's source folder. Removing an inactive saved connection removes its configuration only; its notes, Confluence pages, links, history, backups and stored secret remain. Switch away from it first. This feature does not coordinate distributed publisher ownership: continue to designate one publishing PC per Confluence folder.
@@ -67,6 +69,8 @@ With the plugin enabled, move notes or subfolders **within the currently linked 
 
 The Confluence root, unrelated content and local originals are kept. This workflow never deletes a remote page because its local note is missing. Nonempty, excluded, out-of-scope or ambiguously owned folders are protected.
 
+Creating destination containers still follows Confluence's space-wide title rules. If a moved subfolder keeps the same name as its old remote container, review the duplicate-name warning and use a distinct destination name before applying. A verified imported page that also serves as its child directory remains one remote page, not a second folder with the same title.
+
 For an imported `Parent.md` + `Parent/Child.md` hierarchy, move the containing folder that includes **both the parent note and its child directory**. Moving only one half is blocked. Moves made while the plugin was disabled, or source-root changes, need **Check document links** recovery first.
 
 Independent remote edits remain conflicts. Resolve them, or use **Publish the whole folder from this PC** for separately reviewed local-content replacement. Finish pending structural-parent moves in this tool first. A new review can reconcile a proven lost update response; an unconfirmed server-normalized body remains blocked rather than being treated as proof.
@@ -74,6 +78,12 @@ Independent remote edits remain conflicts. Resolve them, or use **Publish the wh
 Before updates, backups preserve remote storage bodies and attachment inventories, not attachment binaries. Cancellation stops subsequent requests and retains completed work and durable recovery records.
 
 ## Publish the whole folder from this PC
+
+Whole-folder publication includes empty local folders. To create hierarchy without uploading notes, review the whole folder and choose **Create folder structure only**. Check the folder count and destination before confirming. This also works when the source contains no Markdown files. Hidden and excluded folders remain outside the publication scope.
+
+Folder cover banners belong to Confluence. Its [public folder-creation API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-folder/) has no header-visibility parameter, so this plugin does not promise banner-free creation. [Default/bulk header customization](https://jira.atlassian.com/browse/CONFCLOUD-84782) remains an Atlassian feature request; use Confluence's own header controls where available.
+
+Duplicate titles are checked before publication. Confluence requires unique names within a space, including folders at different depths ([Atlassian explanation](https://community.atlassian.com/forums/discussion/2755263/beta-folders-in-confluence)). The warning lists conflicting paths and suggests distinct names such as `02-01. Intake` and `03-01. Intake`. The plugin does not rename local files automatically. Visible destination content is checked too; a search cannot prove the absence of content hidden by permissions or not yet indexed.
 
 Open **Sync documents → Advanced → Publish entire folder from this PC**, or the same action in plugin settings. Choose and confirm **Manual sync access → Import and upload** in settings first; the dialog also links there. **Review whole folder** reads the configured source and current target. Check the full paths, new/replacement/unchanged/blocked counts and selected notes, then confirm **Back up and publish**. Blocked or unchecked notes are omitted; unpublished linked dependencies must be included. Existing IDs are preserved, including deliberately replacing remote edits on owned mapped pages. PC source notes are never saved or rewritten by this action. Normal sync and automation keep their conservative conflict rules.
 
@@ -108,13 +118,29 @@ Documents use paths such as `Working folder/01. Overview/Procedure.md`. Edit tha
 
 If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible eligible documents**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
 
-The dashboard's **Advanced tools** disclosure contains separate exports, saved connections, page versions, history/backups and mapping recovery. Existing command-palette entries remain available.
+The dashboard's connection controls are visible at the top. **Advanced tools** contains separate exports, page versions, history/backups and mapping recovery. Existing command-palette entries remain available.
 
 Working downloads convert the page body to Markdown and keep image/file references as ordinary source links. They read attachment metadata for a verified comparison baseline but do not request attachment binaries. An unchanged working note preserves the original Confluence storage. Editing and publishing converts Markdown, so review rich content and image links before uploading. Table/code conversion has the existing documented limits. A remote-only edit is explicitly reviewed and backs up the local note before updating it. When both sides changed, **Compare both versions** opens the existing comparison/resolution flow; it does not silently overwrite either side.
 
 The **Sync folder** is the shared editable document folder. **Backup and copy folder** remains separate for backups, reports and snapshots; its prior location is preserved. Changing folder settings does not move existing notes, mappings or previous snapshots. Different-case/unsafe filenames, occupied destinations, independent page moves/titles and other ownership conflicts are blocked. In-progress imports retain a durable ticket before writing a note; retry only resumes the exact recorded copy and baseline. If the owned note or remote version changed before retry, **Repair import link** restores the recorded comparison baseline without changing the current note; then review local/remote conflicts normally. Recovery requires its original local ownership marker and readable recorded Confluence version. Filenames are checked for both character and UTF-8 byte limits. Parent pages can be represented as `Parent.md` and `Parent/Child.md`; their structural directory links preserve the existing parent page ID. Use **Apply local folder structure** for paired parent-note/directory subtree moves. Moving one half or migrating those structural links across source roots remains blocked.
 
 URL and email fields now wrap and grow to display their complete values. Other local folder names and destinations wrap as needed; setup examples remain below the fields while typing. No secret values are exposed by these changes.
+
+## Reload into the same working folder
+
+Deleting a local file does not remove its saved page link. Normal import restores missing notes when those Confluence page IDs still exist. If the Confluence hierarchy was rebuilt with new IDs, choose **Reload from Confluence** in the dashboard or working-folder review.
+
+1. Check the active connection, target and existing sync folder.
+2. Review the current Confluence documents and the stale links to be archived. Reviewing changes nothing.
+3. Confirm the import. Approved stale links are archived within this profile, and current documents are imported using the normal recovery journal. Overwritten linked notes are backed up; unrelated occupied paths stay blocked.
+
+The action does not delete old local files or change Confluence. Other connections and current page links remain protected. Inspect unuploaded local edits before reloading; deleting an unpublished local file cannot recover its contents from Confluence.
+
+Reload still protects current-ID remote moves, title changes and two-sided local edits for manual review. Imports create the folders required by downloaded notes; downloading Confluence folders that contain no notes is not included in this release. Empty **local** folder publication is supported separately.
+
+## What the backup folder is for
+
+The **Sync folder** holds editable working notes. New connections use **Confluence backups** in English or **Confluence 백업** in Korean as the default backup folder. This separate folder stores local-note backups, remote storage backups, exported snapshots and reports. It is created when an operation actually saves recovery data, not merely when you connect or check changes. Existing configured names such as `Confluence inbox` remain unchanged, along with their contents. Do not delete that folder just because its old name resembles an import destination.
 
 ## Attachment download options
 

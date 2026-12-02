@@ -31,6 +31,7 @@ class SyncDashboard extends ConnectionScopedModal {
       catch (error) { this.status = localizedError(error, this.plugin.language); if (this.opened) this.render(); }
     };
     const ready = connectionReadiness(this.plugin).ready;
+    renderConnectionSelector(contentEl, this.plugin, () => { this.connectionContext = connectionContext(this.plugin); this.connectionLabel = activeConnectionName(this.plugin); this.render(); }, () => this.checkConnection(), () => this.busy);
     if (ready) {
       contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Connection details are complete. Read access is checked when you connect.") });
       new Setting(contentEl).setName(t("Working folder sync"))
@@ -39,6 +40,7 @@ class SyncDashboard extends ConnectionScopedModal {
           if (!requireConnectionEntry(this.plugin, this)) return;
           this.close(); new SyncChangesModal(this.plugin).open();
         })));
+      new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).onClick(action(() => { this.close(); new ReloadConfluenceModal(this.plugin).open(); })));
       new Setting(contentEl).setName(t("Connection setup and diagnostics"))
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
     } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
@@ -79,6 +81,7 @@ class SyncDashboard extends ConnectionScopedModal {
     const selectPage = new Setting(toolsEl).setName(t("Confluence page"));
     selectPage.addDropdown(dropdown => {
       this.pageDropdown = dropdown;
+      dropdown.selectEl.setAttribute("aria-label", t("Confluence page"));
       dropdown.setDisabled(this.busy);
       this.filterPages(this.filter ?? "");
       dropdown.onChange(value => {

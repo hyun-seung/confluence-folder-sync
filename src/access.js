@@ -7,15 +7,16 @@ const ACCESS_SCOPES = {
 };
 const ACCESS_OPERATIONS = {
   folderRead: ['Read folder', 'read'], hierarchyRead: ['Read hierarchy', 'read'], pageRead: ['Read page', 'read'], attachmentRead: ['Read attachment inventory', 'read'],
-  folderCreate: ['Create folder', 'publish'], pageCreate: ['Create page', 'publish'], pageUpdate: ['Update page', 'publish'], attachmentUpload: ['Upload attachment', 'publish'],
+  namespaceRead: ['Check existing names', 'publish'], folderCreate: ['Create folder', 'publish'], pageCreate: ['Create page', 'publish'], pageUpdate: ['Update page', 'publish'], attachmentUpload: ['Upload attachment', 'publish'],
   pageTrash: ['Trash page', 'trash'], folderTrash: ['Trash folder', 'trash'],
 };
-const ACCESS_OPERATION_SCOPES = { folderRead: ['read:folder:confluence'], hierarchyRead: ['read:hierarchical-content:confluence'], pageRead: ['read:page:confluence'], attachmentRead: ['read:attachment:confluence'], folderCreate: ['write:folder:confluence'], pageCreate: ['write:page:confluence'], pageUpdate: ['write:page:confluence'], attachmentUpload: ['read:content-details:confluence', 'write:attachment:confluence'], pageTrash: ['delete:page:confluence'], folderTrash: ['delete:folder:confluence'] };
+const ACCESS_OPERATION_SCOPES = { namespaceRead: ['read:content-details:confluence'], folderRead: ['read:folder:confluence'], hierarchyRead: ['read:hierarchical-content:confluence'], pageRead: ['read:page:confluence'], attachmentRead: ['read:attachment:confluence'], folderCreate: ['write:folder:confluence'], pageCreate: ['write:page:confluence'], pageUpdate: ['write:page:confluence'], attachmentUpload: ['read:content-details:confluence', 'write:attachment:confluence'], pageTrash: ['delete:page:confluence'], folderTrash: ['delete:folder:confluence'] };
 function accessOperation(method, path) {
   const route = path.split('?')[0];
   if (method === 'DELETE') return route.startsWith(API + '/pages/') ? 'pageTrash' : 'folderTrash';
   if (method === 'PUT') return 'pageUpdate';
   if (method === 'POST') return route.startsWith(REST + '/') ? 'attachmentUpload' : route === API + '/folders' ? 'folderCreate' : 'pageCreate';
+  if (route === '/wiki/rest/api/content/search') return 'namespaceRead';
   return /\/descendants$/.test(route) ? 'hierarchyRead' : /\/attachments$/.test(route) ? 'attachmentRead' : route.startsWith(API + '/folders/') ? 'folderRead' : 'pageRead';
 }
 function accessSession(plugin) {
@@ -51,6 +52,7 @@ async function verifyAccess(client, check = () => {}) {
 function accessDeniedText(operation, status, language) {
   const descriptor = ACCESS_OPERATIONS[operation];
   if (!descriptor) return translate(language, 'Confluence {method} returned HTTP {status}.', { method: 'request', status });
+  if (status === 400 && ['folderCreate', 'pageCreate'].includes(operation)) return translate(language, 'Confluence rejected the item name or destination (HTTP 400). Check for a same-name page or folder anywhere in the space, add a parent-number prefix if needed, and review again. The status alone does not prove a token problem.');
   return translate(language, '{operation} returned HTTP {status}. Check the account, token validity and required scopes; the status alone does not identify the cause.',
     { operation: translate(language, descriptor[0]), status }) + ' ' + ACCESS_OPERATION_SCOPES[operation].join(', ');
 }

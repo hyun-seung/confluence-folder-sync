@@ -19,15 +19,19 @@ function attachmentsConflict(entry, note, files) {
   });
 }
 
-function selectionTree(tree, paths) {
+function selectionTree(tree, paths, options = {}) {
   const selected = new Set(paths);
   const notes = tree.notes.filter(note => selected.has(note.path));
   const folders = new Set(notes.flatMap(note => ancestors(note.path, tree.source)));
-  return { ...tree, notes, folders: tree.folders.filter(path => folders.has(path)) };
+  // A formerly partial selection must not grow when unselected notes disappear.
+  const wholeFolder = options.wholeFolder ?? notes.length === tree.notes.length;
+  return { ...tree, notes, folders: tree.folders.filter(path => wholeFolder || folders.has(path)) };
 }
 
 async function publicationReview(app, client, profile, tree, catalog, options = {}) {
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
+  let nameError;
+  try { nameError = await publicationNamespace(client, tree, catalog, profile); } catch (error) { if (error.name === "AbortError") throw error; nameError = error; }
   assertSyncExclusionKey(client.config, tree.exclusionKey ?? "");
   for (const note of tree.notes) assertSyncIncluded(client.config, note.path);
   client = client instanceof ReviewReads ? client : new ReviewReads(client);
@@ -45,6 +49,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "folders", current: path });
     const parent = folders.get(parentPath(path));
     try {
+      const folderNameError = publicationNamespaceForPath(nameError, path);
+      if (folderNameError) throw folderNameError;
       if (parent?.error) throw parent.error;
       const remote = await publisher.inspect("folder", profile.folders, "dir:" + path,
         normalized(path.split("/").at(-1)), parent?.id ?? null, catalog);
@@ -71,6 +77,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         configurable: Boolean(entry?.id && !mappingInterrupted(entry) && !entry.renamedFrom) };
     }
     try {
+      const noteNameError = publicationNamespaceForPath(nameError, note.path);
+      if (noteNameError) throw noteNameError;
       if (note.problem) throw note.problem;
       checkNoteMermaidMode(note, client.config, profile);
       if (!editorMatches(app, note.path, note.original)) throw new Error("Save the open editor before publication.");
@@ -114,9 +122,13 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "outgoing", done: ++completed, total: tree.notes.length, current: note.path });
     return row;
   });
+  const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);
+  const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
+  const nameIssue = nameError || duplicateNotice;
+  const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
   scope();
   for (const row of rows) row.fingerprint = await digest(JSON.stringify(row));
-  return { target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, source: config.source,
+  return { target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, folderRows, folderHierarchy: tree.hierarchy ?? tree.folders, nameIssue: nameIssue ? localizedError(nameIssue, config.language) : null, source: config.source,
     destination: new URL(config.origin).hostname + " / " + config.folderId };
 }
 
@@ -126,6 +138,13 @@ function checkedSelection(review, current, paths) {
   if ((review.connectionContext ?? null) !== (current.connectionContext ?? null)) throw new SyncError(CONNECTION_STALE);
   const selected = new Set(paths);
   if (!selected.size) throw new Error("Select at least one eligible note.");
+  const wholeFolder = selected.size === review.rows.length;
+  const selectedParents = new Set([...selected].flatMap(path => ancestors(path, review.source)));
+  const folderProof = plan => (plan.folderRows ?? []).filter(row => wholeFolder || selectedParents.has(row.path));
+  const hierarchy = plan => (plan.folderHierarchy ?? (plan.folderRows ?? []).map(row => row.path)).filter(path => wholeFolder || selectedParents.has(path));
+  if (JSON.stringify(folderProof(review)) !== JSON.stringify(folderProof(current)) || JSON.stringify(hierarchy(review)) !== JSON.stringify(hierarchy(current))) {
+    throw new Error("A selected folder or its contents changed. Refresh the publication review.");
+  }
   const ready = new Map(current.rows.map(row => [row.path, row]));
   const previous = new Map(review.rows.map(row => [row.path, row]));
   for (const path of selected) {
@@ -194,7 +213,7 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const catalog = await client.catalog();
   const current = await publicationReview(app, client, profile, tree, catalog, { structure: control.structure === true });
   const selected = checkedSelection(review, current, paths);
-  const subset = selectionTree(tree, selected);
+  const subset = selectionTree(tree, selected, { wholeFolder: selected.size === review.rows.length });
   // Re-read after remote preflight. A modal can stay open while local files change.
   for (const note of subset.notes) {
     await checkPublicationInput(app, note, client.config.source, client.config, profile);
@@ -246,9 +265,11 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Review publication") });
     contentEl.createEl("p", { text: review.source + " → " + review.destination });
+    if (review.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: review.nameIssue, attr: { role: "alert" } });
     const counts = ["New", "Changed", "Unchanged", "Conflict"].map(status =>
       t(status) + " " + this.scopedRows().filter(row => row.status === status).length);
     contentEl.createEl("p", { text: counts.join(" · "), attr: { role: "status", "aria-live": "polite" } });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
     if (this.scopePath) {
@@ -351,7 +372,7 @@ class PublicationModal extends ConnectionScopedModal {
         throw new Error("Select at least one eligible note.");
       }
       if (!await this.plugin.confirm(this.t("Publish selected"),
-        this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }),
+        this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }) + "\n" + this.t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents."),
         this.t("Publish")) || !this.opened) return;
       assertRemoteConnection(this.plugin, this);
       const updated = await this.plugin.operation("Publish selected", ({ client, profile, save }) =>

@@ -262,3 +262,7 @@
 .cfs-structure .cfs-advanced-body { overflow-y: auto; min-height: 0; }
 .cfs-structure .cfs-advanced-footer { flex-shrink: 0; }
 @media (max-width: 600px) { .cfs-structure .cfs-advanced-footer .setting-item-control { flex-wrap: wrap; } }
+
+.cfs-reload .cfs-reload-rows { max-height: 42vh; overflow: auto; padding-inline: 4px; }
+.cfs-reload .cfs-reload-rows p { overflow-wrap: anywhere; }
+.cfs-name-alert { padding: 10px 12px; border-inline-start: 3px solid var(--text-warning); background: var(--background-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }

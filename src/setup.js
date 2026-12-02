@@ -84,7 +84,7 @@ function renderVaultFolderField(container, plugin, t, key, value, onChange, disa
   });
   row.addText(input => {
     field = input;
-    input.setValue(value).setPlaceholder(source ? "📁 Work/Project" : "Confluence inbox").setDisabled(disabled)
+    input.setValue(value).setPlaceholder(source ? "📁 Work/Project" : "Confluence backups").setDisabled(disabled)
       .onChange(change);
   });
   row.addButton(button => button.setButtonText(t("Browse or create folder")).setDisabled(disabled).onClick(() => {
@@ -146,6 +146,7 @@ function renderWorkspaceFolders(container, plugin, t, values, change, disabled =
   renderVaultFolderField(container, plugin, t, "source", values().source, value => change("source", value), disabled, values, check);
   const advanced = container.createEl("details", { cls: "cfs-support-folder" });
   advanced.createEl("summary", { text: t("Backups and historical copies (advanced): {path}", { path: values().inbox }) });
+  advanced.createEl("p", { cls: "cfs-field-hint", text: t("Backup folders are created only when a backup, snapshot or report is saved. Editable documents go in the working folder.") });
   renderVaultFolderField(advanced, plugin, t, "inbox", values().inbox, value => change("inbox", value), disabled, values, check);
 }
 

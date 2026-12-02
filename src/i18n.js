@@ -1029,3 +1029,48 @@ function localizedError(error, language) {
   }
   return translate(language, error instanceof Error ? error.message : "The operation failed.");
 }
+
+Object.assign(KOREAN, {
+  "Folder": "폴더",
+  "Backup and copies folder": "백업·사본 폴더",
+  "Backup folders are created only when a backup, snapshot or report is saved. Editable documents go in the working folder.": "백업·사본·보고서를 저장할 때만 생성합니다. 편집할 문서는 동기화할 폴더에 저장합니다.",
+  "Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.": "Confluence는 폴더 위치가 달라도 같은 스페이스 안의 이름이 중복되면 만들 수 없습니다. 중복 이름: {title}\n{paths}\n02-01, 03-01처럼 상위 번호를 붙여 이름을 바꾼 뒤 다시 확인하세요. 아직 업로드하지 않았습니다.",
+  "A Confluence item already uses the name {title}.\nLocal path: {path}\nRename the local item using its parent number, or review its existing connection. Nothing was uploaded.": "Confluence에서 이미 사용 중인 이름입니다: {title}\nPC 경로: {path}\n상위 번호를 붙여 이름을 바꾸거나 기존 연결을 확인하세요. 아직 업로드하지 않았습니다.",
+  "Folder structure": "폴더 구조",
+  "New folders: {count}. Includes empty folders; no placeholder notes are created.": "새 폴더 {count}개. 빈 폴더도 포함하며 빈 문서는 만들지 않습니다.",
+  "Create folder structure only": "폴더 구조만 만들기",
+  "Create folders": "폴더 만들기",
+  "Create {count} folders in Confluence? This includes empty folders and does not upload or change document bodies.": "Confluence에 폴더 {count}개를 만들까요? 빈 폴더도 포함합니다. 문서 본문은 올리거나 변경하지 않습니다.",
+  "Created {count} folders. Review the whole folder again.": "폴더 {count}개를 만들었습니다. 전체 폴더를 다시 확인하세요.",
+  "Review the folder conflicts before creating folders.": "폴더를 만들기 전에 이름·연결 충돌을 확인하세요.",
+  "Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.": "문서를 모두 선택하면 포함된 빈 폴더도 만듭니다. 문서 없이 폴더만 만들려면 내 PC 기준으로 전체 올리기에서 확인하세요.",
+  "Reload from Confluence": "Confluence 기준으로 다시 가져오기",
+  "Review reload": "다시 가져오기 확인",
+  "Back up and reload": "백업 후 다시 가져오기",
+  "Use after deleting local copies or when the remote folder was rebuilt.": "PC 사본을 삭제했거나 Confluence 폴더가 새로 구성됐을 때 사용합니다.",
+  "Rebuild old links in this working folder, then download current Confluence documents. Unrelated files and old local files are kept. Confluence is never modified.": "현재 동기화 폴더의 이전 연결을 정리한 뒤 최신 문서를 가져옵니다. 관련 없는 파일과 이전 PC 파일은 유지하며 Confluence는 변경하지 않습니다.",
+  "Old links: {links} · Download: {notes} · Back up and replace: {replace}": "이전 연결 {links}개 · 가져오기 {notes}개 · 백업 후 교체 {replace}개",
+  "Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.": "확인한 문서를 {source}에 다시 가져올까요? 기존 연결 문서를 교체할 때는 먼저 백업합니다. 관련 없는 파일과 이전 파일은 유지하고 이전 연결은 보관합니다. Confluence는 변경하지 않습니다.",
+  "Reloaded {count} documents. Check changes again.": "문서 {count}개를 다시 가져왔습니다. 변경사항을 다시 확인하세요.",
+  "The connection, local files or Confluence changed. Review Reload from Confluence again.": "연결·PC 파일·Confluence 내용이 바뀌었습니다. 다시 가져오기를 새로 확인하세요.",
+  "Finish Reload from Confluence before publishing.": "진행 중인 Confluence 기준으로 다시 가져오기를 마친 뒤 올리세요.",
+  "Finish or recover pending changes before reloading from Confluence.": "진행 중인 변경을 완료하거나 복구한 뒤 다시 가져오세요.",
+  "An old linked item is still current outside this folder. Review its move before reloading.": "이전 연결 항목이 다른 Confluence 위치에 남아 있습니다. 이동한 항목을 먼저 확인하세요.",
+  "A local note changed during the interrupted reload. Keep it and review the conflict before resuming.": "중단된 가져오기 이후 PC 문서가 수정됐습니다. 파일을 유지하고 차이를 확인한 뒤 재개하세요.",
+  "No documents or old links need reloading.": "다시 가져올 문서나 정리할 이전 연결이 없습니다.",
+  "The mapping backup could not be verified. No local notes were changed.": "이전 연결 백업을 확인하지 못했습니다. PC 문서는 변경하지 않았습니다.",
+  "Connection": "연결",
+  "Active connection": "사용 중인 연결",
+  "Each connection keeps its own account, folders and page links. Switch connections to work with another Confluence folder.": "연결마다 계정·폴더·문서 연결을 따로 관리합니다. 다른 Confluence 폴더를 사용하려면 연결을 전환하세요.",
+  "Add or manage connections": "연결 추가·관리"
+});
+Object.assign(KOREAN, {
+  "Check existing names": "기존 이름 확인",
+  "Confluence rejected the item name or destination (HTTP 400). Check for a same-name page or folder anywhere in the space, add a parent-number prefix if needed, and review again. The status alone does not prove a token problem.": "Confluence가 이름 또는 대상 위치를 거절했습니다(HTTP 400). 같은 스페이스의 다른 위치에 동명 문서·폴더가 있는지 확인하고, 필요하면 상위 번호를 붙인 뒤 다시 확인하세요. 이 상태만으로 토큰 문제라고 판단할 수는 없습니다."
+});
+Object.assign(KOREAN, {
+  "A selected folder or its contents changed. Refresh the publication review.": "선택한 폴더 구조나 내용이 바뀌었습니다. 올리기 대상을 다시 확인하세요."
+});
+Object.assign(KOREAN, {
+  "Existing names could not be checked for {paths}. {reason}": "다음 항목의 기존 이름을 확인하지 못했습니다: {paths}. {reason}"
+});

@@ -140,7 +140,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   const folder = app.vault.getFolderByPath(config.source);
   if (!folder) throw new Error("The selected source folder does not exist in this vault.");
   const notes = [];
-  const folders = new Set();
+  const folders = new Set(onlyPaths ? [] : sourceFolderPaths(folder, config.source, config));
   const titles = new Map();
   const binaries = new Map();
   let binaryBytes = 0;
@@ -249,7 +249,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     }
   }
   await guard();
-  return { notes, exclusionKey, folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
+  return { notes, exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
 }
 
 function resolvedStorage(note, app, client, ids) {
@@ -328,6 +328,7 @@ class Publisher {
   async inspect(kind, entries, key, title, parent, catalog) {
     assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : ""));
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
+    if (this.profile.reconnect?.state === "pending") throw new SyncError("Finish Reload from Confluence before publishing.");
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
     if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
     if (recorded?.structureMove && !this.structure) throw new SyncError("Review moved parent-page folders with Local folder structure before publishing.");
@@ -403,6 +404,8 @@ class Publisher {
       if (note.problem) throw note.problem;
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
+    const nameError = await publicationNamespace(this.client, tree, catalog, this.profile);
+    if (nameError) throw nameError;
     const folders = new Map([[this.client.config.source, this.client.config.folderId]]);
     for (const path of tree.folders) {
       const remote = await this.inspect("folder", this.profile.folders, "dir:" + path,
@@ -417,7 +420,7 @@ class Publisher {
 
   async claim(kind, entries, key, title, parent, catalog, check) {
     const originalCheck = check;
-    check = async () => { assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : "")); await originalCheck?.(); assertSyncExclusionKey(this.client.config, this.exclusionKey); };
+    check = async () => { if (this.sourceHierarchy && JSON.stringify(sourceFolderPaths(this.app.vault.getFolderByPath(this.client.config.source), this.client.config.source, this.client.config)) !== JSON.stringify(this.sourceHierarchy)) throw new SyncError(AUTHORITY_STALE); assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : "")); await originalCheck?.(); assertSyncExclusionKey(this.client.config, this.exclusionKey); };
     let remote = await this.inspect(kind, entries, key, title, parent, catalog);
     await check();
     const retired = kind === "folder" ? this.profile.retiredFolders?.[key] : null;
@@ -470,6 +473,10 @@ class Publisher {
   }
 
   async publish(tree, catalog, control = {}) {
+    for (const note of tree.notes) if (note.problem) throw note.problem;
+    this.sourceHierarchy = tree.hierarchy;
+    const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
+    if (namespaceError) throw namespaceError;
     this.beforeMutation = control.beforeMutation;
     const originalCheck = control.check;
     control = { ...control, check: async note => {

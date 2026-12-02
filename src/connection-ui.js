@@ -190,3 +190,28 @@ class ConnectionsModal extends ConnectionScopedModal {
     }
   }
 }
+
+// Prominent selector; switching remains deliberate and invalidates older reviews.
+function renderConnectionSelector(container, plugin, onChanged, check = () => {}, isBusy = () => false) {
+  const t = (key, values) => plugin.t(key, values), context = connectionContext(plugin);
+  const book = plugin.data.connections ?? { default: { name: 'Default connection' } };
+  let selected = plugin.data.activeConnectionId ?? 'default', switching = false, switchButton, picker;
+  const row = new Setting(container).setName(t('Connection')).setDesc(t('Each connection keeps its own account, folders and page links. Switch connections to work with another Confluence folder.'));
+  row.addDropdown(dropdown => {
+    picker = dropdown; dropdown.selectEl.setAttribute('aria-label', t('Active connection'));
+    for (const [id, entry] of Object.entries(book)) dropdown.addOption(id, entry.name === 'Default connection' ? t(entry.name) : entry.name);
+    dropdown.setValue(selected).setDisabled(isBusy()).onChange(id => { selected = id; switchButton?.setDisabled(switching || !plugin.data.connections || isBusy() || id === plugin.data.activeConnectionId); });
+  }).addButton(button => {
+    switchButton = button; button.setButtonText(t('Switch connection')).setDisabled(true).onClick(async () => {
+      if (switching || isBusy()) return;
+      switching = true; picker.setDisabled(true); button.setDisabled(true);
+      try { check(); assertConnection(plugin, context); await changeConnection(plugin, { kind: 'switch', id: selected }, context); onChanged(); }
+      catch (error) { new Notice(localizedError(error, plugin.language)); }
+      finally { switching = false; picker.setDisabled(isBusy()); button.setDisabled(isBusy() || selected === plugin.data.activeConnectionId); }
+    });
+  }).addButton(button => button.setButtonText(t('Add or manage connections')).setDisabled(isBusy()).onClick(() => {
+    try { check(); assertConnection(plugin, context); new ConnectionsModal(plugin, onChanged).open(); }
+    catch (error) { new Notice(localizedError(error, plugin.language)); }
+  }));
+  return row;
+}

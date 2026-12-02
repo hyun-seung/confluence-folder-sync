@@ -2,8 +2,8 @@
 module.exports = async function structureScenario(lib, plugin, options = {}) {
  const check=(value,message)=>{if(!value)throw Error(message);},app=plugin.app;
  const source='Docs/Structure-'+plugin.language,old=source+'/01. Before',destination=source+'/02. Design ⚙️';
- for(const path of [source,old,old+'/Parent',old+'/Nested'])if(!app.vault.getFolderByPath(path))await app.vault.createFolder(path);
- const originals=new Map([[old+'/Parent.md','Parent overview'],[old+'/Parent/Child.md','Child content'],[old+'/Nested/Overview.md','Service overview']]);
+ for(const path of [source,old,old+'/Parent branch',old+'/Nested'])if(!app.vault.getFolderByPath(path))await app.vault.createFolder(path);
+ const originals=new Map([[old+'/Parent.md','Parent overview'],[old+'/Parent branch/Child.md','Child content'],[old+'/Nested/Overview.md','Service overview']]);
  for(const[path,text]of originals)await app.vault.create(path,text);
  const config={...plugin.data.settings,origin:'https://example.atlassian.net',folderId:'100',folderUrl:'https://example.atlassian.net/wiki/spaces/DOC/folder/100',source,inbox:'Structure backups-'+plugin.language,allowPublish:true,connectionMode:'publisher',mermaidMode:'code',language:plugin.language,excludedPaths:''};
  let writes=0,accepted=false,next=3001,saves=0;const records=new Map(),profile={pages:{},folders:{},imports:{}};
@@ -14,9 +14,11 @@ module.exports = async function structureScenario(lib, plugin, options = {}) {
   upload:async()=>{throw Error('No fixture assets expected');}};
  const save=async()=>{saves++;};
  const initial=await lib.publicationReview(app,client,profile,await lib.preparedNotes(app,config),await client.catalog());await lib.publishSelection(app,client,profile,save,initial,initial.rows.map(row=>row.path));
- const parent=profile.pages['file:'+old+'/Parent.md'].id,child=profile.pages['file:'+old+'/Parent/Child.md'].id;
- records.delete(profile.folders['dir:'+old+'/Parent'].id);records.get(child).parentId=parent;profile.pages['file:'+old+'/Parent/Child.md'].parent=parent;
+ const parent=profile.pages['file:'+old+'/Parent.md'].id,child=profile.pages['file:'+old+'/Parent branch/Child.md'].id;
+ await app.vault.rename(app.vault.getFolderByPath(old+'/Parent branch'),old+'/Parent');profile.pages['file:'+old+'/Parent/Child.md']=profile.pages['file:'+old+'/Parent branch/Child.md'];delete profile.pages['file:'+old+'/Parent branch/Child.md'];originals.set(old+'/Parent/Child.md',originals.get(old+'/Parent branch/Child.md'));originals.delete(old+'/Parent branch/Child.md');
+ records.delete(profile.folders['dir:'+old+'/Parent branch'].id);delete profile.folders['dir:'+old+'/Parent branch'];records.get(child).parentId=parent;profile.pages['file:'+old+'/Parent/Child.md'].parent=parent;
  profile.folders['dir:'+old+'/Parent']={id:parent,title:'Parent',parent:profile.folders['dir:'+old].id,remoteKind:'page'};
+ await app.vault.rename(app.vault.getFolderByPath(old+'/Nested'),old+'/New Nested');lib.rekeySource(profile,old+'/Nested',old+'/New Nested');originals.set(old+'/New Nested/Overview.md',originals.get(old+'/Nested/Overview.md'));originals.delete(old+'/Nested/Overview.md');
  // Use the same real Vault subtree rename as the user flow; no file-only removal of folders.
  const oldFolder=app.vault.getFolderByPath(old);check(oldFolder&&!app.vault.getAbstractFileByPath(destination),'Synthetic move destination is occupied');
  await app.vault.rename(oldFolder,destination);lib.rekeySource(profile,old,destination);

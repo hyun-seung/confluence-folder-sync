@@ -18,6 +18,12 @@ class AuthoritativeModal extends ConnectionScopedModal {
     if (this.review) {
       body.createEl('p', { text: t('New {new} · Replace {replace} · Unchanged {same} · Blocked {blocked}', { new: this.review.rows.filter(row => row.status === 'New').length, replace: this.review.rows.filter(row => row.status === 'Changed').length, same: this.review.rows.filter(row => row.status === 'Unchanged').length, blocked: this.review.rows.filter(row => row.status === 'Conflict').length }) });
       body.createEl('p', { cls: 'cfs-field-hint', text: t('Blocked and unchecked items are omitted. Include required linked notes together.') });
+      if (this.review.nameIssue) body.createEl("p", { cls: "cfs-name-alert", text: this.review.nameIssue, attr: { role: "alert" } });
+      const folderRows = this.review.folderRows ?? [];
+      new Setting(body).setName(t('Folder structure'))
+        .setDesc(t('New folders: {count}. Includes empty folders; no placeholder notes are created.', { count: folderRows.filter(row => row.status === 'New').length }))
+        .addButton(button => button.setButtonText(t('Create folder structure only')).setDisabled(this.busy || !this.canPublish() || !folderRows.some(row => row.status === 'New') || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
+      for (const row of folderRows.filter(row => row.status === 'Conflict' && row.reason !== this.review.nameIssue)) body.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' · ' + row.reason });
       if (this.review.rows.some(row => row.previousPublication)) body.createEl('p', { cls: 'cfs-field-hint', text: t('After an interruption, check the previous publication first. This reads Confluence only; current content needs a new review and approval.') });
       new Setting(body).setName(t('Force republish unchanged documents'))
         .setDesc(t('Off by default. Rechecks and backs up every selected linked page before sending it again.'))
@@ -101,7 +107,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
     try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => authoritativeReview(this.app, client, profile,
       event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { forceRepublish: this.forceRepublish }), { ephemeralProfile: true,
         check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
-      }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; }
+      }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; if (this.review.nameIssue) new Notice(this.review.nameIssue, 12000); }
     catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -119,6 +125,20 @@ class AuthoritativeModal extends ConnectionScopedModal {
       this.review = null; this.selected.clear(); this.cleanupSelected.clear(); this.cleanupEnabled = false;
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+  }
+  async createFolders() {
+    if (this.busy || !this.opened || !this.review) return;
+    this.busy = true; this.cancelled = false;
+    const review = this.review, paths = (review.folderRows ?? []).filter(row => row.status === 'New').map(row => row.path);
+    this.render();
+    try {
+      activateRemoteConnection(this.plugin, this); this.guard();
+      if (!await this.plugin.confirm(this.t('Create folder structure only'), this.t('Create {count} folders in Confluence? This includes empty folders and does not upload or change document bodies.', { count: paths.length }) + '\n' + review.destination + '\n' + paths.join('\n'), this.t('Create folders'))) return;
+      this.guard();
+      const count = await this.plugin.operation('Create folder structure only', ({ client, profile, save }) => publishFolderStructure(this.app, client, profile, save, review, () => this.guard()), { check: () => this.guard() });
+      this.review = null; this.status = this.t('Created {count} folders. Review the whole folder again.', { count });
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
   }
   async recoverPublication(row) {
     if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.render();

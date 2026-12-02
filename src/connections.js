@@ -1,3 +1,8 @@
+function localizedConnectionDefaults(language) {
+  const selected = syncLanguage(language ?? "auto", typeof getLanguage === "function" ? getLanguage() : "en");
+  return { ...DEFAULT_SETTINGS, inbox: selected === "ko" ? "Confluence 백업" : "Confluence backups" };
+}
+
 const CONNECTION_KEYS = ["folderUrl", "source", "inbox", "email", "secretId", "allowPublish", "autoCheck", "autoPublish", "autoMinutes", "mermaidMode", "connectionMode", "excludedPaths"];
 const TEMPLATE_SCHEMA = "confluence-folder-sync/setup-template";
 const CONNECTION_STALE = "The active connection changed. Reopen this window and review again.";
@@ -40,7 +45,7 @@ function plainRecord(value) {
 function loadConnections(stored) {
   const invalid = () => { throw new SyncError("Saved connections are invalid. Restore plugin data from a backup."); };
   if (stored.settings !== undefined && !plainRecord(stored.settings)) invalid();
-  const settings = { ...DEFAULT_SETTINGS, ...stored.settings };
+  const settings = { ...localizedConnectionDefaults(stored.settings?.language), ...stored.settings };
   if (!["publisher", "read-only"].includes(settings.connectionMode)) invalid();
   try { canonicalSyncExclusions(settings.excludedPaths); } catch { invalid(); }
   if (stored.connections === undefined) {
@@ -156,7 +161,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
       if (Object.values(book).some(entry => entry.name.toLowerCase() === name.toLowerCase())) throw new SyncError("A connection with that name already exists.");
       const template = action.kind === "import" ? parseSetupTemplate(action.text) : null;
       nextId = crypto.randomUUID();
-      const nextSettings = connectionSettings({ ...DEFAULT_SETTINGS, connectionMode: template?.role ?? "read-only",
+      const nextSettings = connectionSettings({ ...localizedConnectionDefaults(plugin.language), connectionMode: template?.role ?? "read-only",
         ...(template?.preferences ?? {}), folderUrl: template?.target?.folderUrl ?? "" });
       book[nextId] = { name, settings: nextSettings };
       settings = { ...settings, ...nextSettings };

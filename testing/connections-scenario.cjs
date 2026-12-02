@@ -117,7 +117,8 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     const importedId = plugin.data.activeConnectionId;
     check(importedId !== secondId && plugin.data.settings.folderUrl.endsWith('/folder/100'), 'Imported connection did not receive its approved target');
     check(!plugin.data.settings.email && !plugin.data.settings.secretId && !plugin.data.settings.allowPublish, 'Import reused credentials or enabled publication');
-    check(plugin.data.settings.source === lib.DEFAULT_SETTINGS.source && plugin.data.settings.inbox === lib.DEFAULT_SETTINGS.inbox, 'Import contained a source path');
+    const expectedInbox=plugin.language==='ko'?'Confluence 백업':'Confluence backups';
+    check(plugin.data.settings.source === lib.DEFAULT_SETTINGS.source && plugin.data.settings.inbox === expectedInbox, 'Import reused a source path or missed the localized backup default');
 
     select(originalId);
     await click('Switch connection');

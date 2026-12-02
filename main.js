@@ -4042,6 +4042,51 @@ function localizedError(error, language) {
   return translate(language, error instanceof Error ? error.message : "The operation failed.");
 }
 
+Object.assign(KOREAN, {
+  "Folder": "폴더",
+  "Backup and copies folder": "백업·사본 폴더",
+  "Backup folders are created only when a backup, snapshot or report is saved. Editable documents go in the working folder.": "백업·사본·보고서를 저장할 때만 생성합니다. 편집할 문서는 동기화할 폴더에 저장합니다.",
+  "Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.": "Confluence는 폴더 위치가 달라도 같은 스페이스 안의 이름이 중복되면 만들 수 없습니다. 중복 이름: {title}\n{paths}\n02-01, 03-01처럼 상위 번호를 붙여 이름을 바꾼 뒤 다시 확인하세요. 아직 업로드하지 않았습니다.",
+  "A Confluence item already uses the name {title}.\nLocal path: {path}\nRename the local item using its parent number, or review its existing connection. Nothing was uploaded.": "Confluence에서 이미 사용 중인 이름입니다: {title}\nPC 경로: {path}\n상위 번호를 붙여 이름을 바꾸거나 기존 연결을 확인하세요. 아직 업로드하지 않았습니다.",
+  "Folder structure": "폴더 구조",
+  "New folders: {count}. Includes empty folders; no placeholder notes are created.": "새 폴더 {count}개. 빈 폴더도 포함하며 빈 문서는 만들지 않습니다.",
+  "Create folder structure only": "폴더 구조만 만들기",
+  "Create folders": "폴더 만들기",
+  "Create {count} folders in Confluence? This includes empty folders and does not upload or change document bodies.": "Confluence에 폴더 {count}개를 만들까요? 빈 폴더도 포함합니다. 문서 본문은 올리거나 변경하지 않습니다.",
+  "Created {count} folders. Review the whole folder again.": "폴더 {count}개를 만들었습니다. 전체 폴더를 다시 확인하세요.",
+  "Review the folder conflicts before creating folders.": "폴더를 만들기 전에 이름·연결 충돌을 확인하세요.",
+  "Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.": "문서를 모두 선택하면 포함된 빈 폴더도 만듭니다. 문서 없이 폴더만 만들려면 내 PC 기준으로 전체 올리기에서 확인하세요.",
+  "Reload from Confluence": "Confluence 기준으로 다시 가져오기",
+  "Review reload": "다시 가져오기 확인",
+  "Back up and reload": "백업 후 다시 가져오기",
+  "Use after deleting local copies or when the remote folder was rebuilt.": "PC 사본을 삭제했거나 Confluence 폴더가 새로 구성됐을 때 사용합니다.",
+  "Rebuild old links in this working folder, then download current Confluence documents. Unrelated files and old local files are kept. Confluence is never modified.": "현재 동기화 폴더의 이전 연결을 정리한 뒤 최신 문서를 가져옵니다. 관련 없는 파일과 이전 PC 파일은 유지하며 Confluence는 변경하지 않습니다.",
+  "Old links: {links} · Download: {notes} · Back up and replace: {replace}": "이전 연결 {links}개 · 가져오기 {notes}개 · 백업 후 교체 {replace}개",
+  "Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.": "확인한 문서를 {source}에 다시 가져올까요? 기존 연결 문서를 교체할 때는 먼저 백업합니다. 관련 없는 파일과 이전 파일은 유지하고 이전 연결은 보관합니다. Confluence는 변경하지 않습니다.",
+  "Reloaded {count} documents. Check changes again.": "문서 {count}개를 다시 가져왔습니다. 변경사항을 다시 확인하세요.",
+  "The connection, local files or Confluence changed. Review Reload from Confluence again.": "연결·PC 파일·Confluence 내용이 바뀌었습니다. 다시 가져오기를 새로 확인하세요.",
+  "Finish Reload from Confluence before publishing.": "진행 중인 Confluence 기준으로 다시 가져오기를 마친 뒤 올리세요.",
+  "Finish or recover pending changes before reloading from Confluence.": "진행 중인 변경을 완료하거나 복구한 뒤 다시 가져오세요.",
+  "An old linked item is still current outside this folder. Review its move before reloading.": "이전 연결 항목이 다른 Confluence 위치에 남아 있습니다. 이동한 항목을 먼저 확인하세요.",
+  "A local note changed during the interrupted reload. Keep it and review the conflict before resuming.": "중단된 가져오기 이후 PC 문서가 수정됐습니다. 파일을 유지하고 차이를 확인한 뒤 재개하세요.",
+  "No documents or old links need reloading.": "다시 가져올 문서나 정리할 이전 연결이 없습니다.",
+  "The mapping backup could not be verified. No local notes were changed.": "이전 연결 백업을 확인하지 못했습니다. PC 문서는 변경하지 않았습니다.",
+  "Connection": "연결",
+  "Active connection": "사용 중인 연결",
+  "Each connection keeps its own account, folders and page links. Switch connections to work with another Confluence folder.": "연결마다 계정·폴더·문서 연결을 따로 관리합니다. 다른 Confluence 폴더를 사용하려면 연결을 전환하세요.",
+  "Add or manage connections": "연결 추가·관리"
+});
+Object.assign(KOREAN, {
+  "Check existing names": "기존 이름 확인",
+  "Confluence rejected the item name or destination (HTTP 400). Check for a same-name page or folder anywhere in the space, add a parent-number prefix if needed, and review again. The status alone does not prove a token problem.": "Confluence가 이름 또는 대상 위치를 거절했습니다(HTTP 400). 같은 스페이스의 다른 위치에 동명 문서·폴더가 있는지 확인하고, 필요하면 상위 번호를 붙인 뒤 다시 확인하세요. 이 상태만으로 토큰 문제라고 판단할 수는 없습니다."
+});
+Object.assign(KOREAN, {
+  "A selected folder or its contents changed. Refresh the publication review.": "선택한 폴더 구조나 내용이 바뀌었습니다. 올리기 대상을 다시 확인하세요."
+});
+Object.assign(KOREAN, {
+  "Existing names could not be checked for {paths}. {reason}": "다음 항목의 기존 이름을 확인하지 못했습니다: {paths}. {reason}"
+});
+
 const REQUEST_CONCURRENCY = 4;
 const RETRY_WAIT_BUDGET = 60_000;
 
@@ -4547,7 +4592,7 @@ class ConfluenceCloud {
       if (next.origin !== new URL(this.gateway).origin && next.origin !== this.config.origin) {
         throw new Error("Confluence returned an unexpected pagination host.");
       }
-      const endpoint = next.pathname.replace(/^\/ex\/confluence\/[a-f0-9-]+/i, "").replace(/^\/api\/v2\//, "/wiki/api/v2/");
+      const endpoint = next.pathname.replace(/^\/ex\/confluence\/[a-f0-9-]+/i, "").replace(/^\/api\/v2\//, "/wiki/api/v2/").replace(/^\/rest\/api\//, "/wiki/rest/api/");
       if (endpoint.replace(/\/$/, "") !== path.replace(/\/$/, "") || visited.has(next.search)) {
         throw new Error("Confluence returned an unexpected pagination cursor.");
       }
@@ -4606,6 +4651,18 @@ class ConfluenceCloud {
 
   pageTitles(title) {
     return this.list(API + "/pages", { "space-id": this.spaceId, status: ["current", "archived"], title, limit: 100 });
+  }
+
+  async contentTitles(titles) {
+    const found = new Map();
+    const names = [...new Set(titles)];
+    for (let i = 0; i < names.length; i += 10) {
+      const cql = 'type in (page,folder) AND (' + names.slice(i, i + 10).map(title => 'title = ' + JSON.stringify(title)).join(' OR ') + ')';
+      const entries = await this.list('/wiki/rest/api/content/search', { cql, expand: 'space', limit: 100 });
+      for (const item of entries) if (String(item.space?.id) === this.spaceId && ['page', 'folder'].includes(item.type) &&
+          names.some(title => normalized(title).toLowerCase() === normalized(item.title).toLowerCase())) found.set(numericId(item.id), item);
+    }
+    return [...found.values()];
   }
 
   async create(kind, title, parent, storage) {
@@ -4738,6 +4795,11 @@ function assertRemoteSyncIncluded(config, id, trail, profile) {
   if (remoteSyncExcluded(config, id, trail, profile)) throw new SyncError("This Confluence page is excluded from sync.");
 }
 
+function localizedConnectionDefaults(language) {
+  const selected = syncLanguage(language ?? "auto", typeof getLanguage === "function" ? getLanguage() : "en");
+  return { ...DEFAULT_SETTINGS, inbox: selected === "ko" ? "Confluence 백업" : "Confluence backups" };
+}
+
 const CONNECTION_KEYS = ["folderUrl", "source", "inbox", "email", "secretId", "allowPublish", "autoCheck", "autoPublish", "autoMinutes", "mermaidMode", "connectionMode", "excludedPaths"];
 const TEMPLATE_SCHEMA = "confluence-folder-sync/setup-template";
 const CONNECTION_STALE = "The active connection changed. Reopen this window and review again.";
@@ -4780,7 +4842,7 @@ function plainRecord(value) {
 function loadConnections(stored) {
   const invalid = () => { throw new SyncError("Saved connections are invalid. Restore plugin data from a backup."); };
   if (stored.settings !== undefined && !plainRecord(stored.settings)) invalid();
-  const settings = { ...DEFAULT_SETTINGS, ...stored.settings };
+  const settings = { ...localizedConnectionDefaults(stored.settings?.language), ...stored.settings };
   if (!["publisher", "read-only"].includes(settings.connectionMode)) invalid();
   try { canonicalSyncExclusions(settings.excludedPaths); } catch { invalid(); }
   if (stored.connections === undefined) {
@@ -4896,7 +4958,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
       if (Object.values(book).some(entry => entry.name.toLowerCase() === name.toLowerCase())) throw new SyncError("A connection with that name already exists.");
       const template = action.kind === "import" ? parseSetupTemplate(action.text) : null;
       nextId = crypto.randomUUID();
-      const nextSettings = connectionSettings({ ...DEFAULT_SETTINGS, connectionMode: template?.role ?? "read-only",
+      const nextSettings = connectionSettings({ ...localizedConnectionDefaults(plugin.language), connectionMode: template?.role ?? "read-only",
         ...(template?.preferences ?? {}), folderUrl: template?.target?.folderUrl ?? "" });
       book[nextId] = { name, settings: nextSettings };
       settings = { ...settings, ...nextSettings };
@@ -5008,6 +5070,7 @@ class ReviewReads {
 
   catalog() { return this.read("catalog", []); }
   get(path, params = {}) { return this.read("get", [path, params]); }
+  contentTitles(titles) { return typeof this.client.contentTitles === "function" ? this.read("contentTitles", [titles]) : Promise.resolve([]); }
   pageTitles(title) { return this.read("pageTitles", [title]); }
   attachments(id) { return this.read("attachments", [id]); }
   pageUrl(id) { return this.client.pageUrl(id); }
@@ -5676,7 +5739,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   const folder = app.vault.getFolderByPath(config.source);
   if (!folder) throw new Error("The selected source folder does not exist in this vault.");
   const notes = [];
-  const folders = new Set();
+  const folders = new Set(onlyPaths ? [] : sourceFolderPaths(folder, config.source, config));
   const titles = new Map();
   const binaries = new Map();
   let binaryBytes = 0;
@@ -5785,7 +5848,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     }
   }
   await guard();
-  return { notes, exclusionKey, folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
+  return { notes, exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
 }
 
 function resolvedStorage(note, app, client, ids) {
@@ -5864,6 +5927,7 @@ class Publisher {
   async inspect(kind, entries, key, title, parent, catalog) {
     assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : ""));
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
+    if (this.profile.reconnect?.state === "pending") throw new SyncError("Finish Reload from Confluence before publishing.");
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
     if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
     if (recorded?.structureMove && !this.structure) throw new SyncError("Review moved parent-page folders with Local folder structure before publishing.");
@@ -5939,6 +6003,8 @@ class Publisher {
       if (note.problem) throw note.problem;
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
+    const nameError = await publicationNamespace(this.client, tree, catalog, this.profile);
+    if (nameError) throw nameError;
     const folders = new Map([[this.client.config.source, this.client.config.folderId]]);
     for (const path of tree.folders) {
       const remote = await this.inspect("folder", this.profile.folders, "dir:" + path,
@@ -5953,7 +6019,7 @@ class Publisher {
 
   async claim(kind, entries, key, title, parent, catalog, check) {
     const originalCheck = check;
-    check = async () => { assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : "")); await originalCheck?.(); assertSyncExclusionKey(this.client.config, this.exclusionKey); };
+    check = async () => { if (this.sourceHierarchy && JSON.stringify(sourceFolderPaths(this.app.vault.getFolderByPath(this.client.config.source), this.client.config.source, this.client.config)) !== JSON.stringify(this.sourceHierarchy)) throw new SyncError(AUTHORITY_STALE); assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : "")); await originalCheck?.(); assertSyncExclusionKey(this.client.config, this.exclusionKey); };
     let remote = await this.inspect(kind, entries, key, title, parent, catalog);
     await check();
     const retired = kind === "folder" ? this.profile.retiredFolders?.[key] : null;
@@ -6006,6 +6072,10 @@ class Publisher {
   }
 
   async publish(tree, catalog, control = {}) {
+    for (const note of tree.notes) if (note.problem) throw note.problem;
+    this.sourceHierarchy = tree.hierarchy;
+    const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
+    if (namespaceError) throw namespaceError;
     this.beforeMutation = control.beforeMutation;
     const originalCheck = control.check;
     control = { ...control, check: async note => {
@@ -6545,6 +6615,119 @@ async function incoming(app, client, catalog, profile, save, importNew) {
   return { file, summary };
 }
 
+// The selected branch is the entire publication boundary, including empty folders.
+function sourceFolderPaths(folder, source, config) {
+  sourceMarkdownFiles(folder, source, config); // validate the same bounded tree first
+  const result = [], stack = [folder];
+  while (stack.length) {
+    const current = stack.pop();
+    for (const child of current.children) {
+      if (!visibleSourcePath(child.path, source) || isSyncExcluded(config, child.path + "/") || !Array.isArray(child.children)) continue;
+      result.push(child.path); stack.push(child);
+    }
+  }
+  return result.sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+}
+
+function publicationNameError(tree, catalog = new Map(), profile = { pages: {}, folders: {} }) {
+  const names = new Map(), issues = [];
+  const add = (paths, template, values) => issues.push({ paths, template, values });
+  for (const [kind, path, title] of [...tree.folders.map(path => ['folder', path, normalized(path.split('/').at(-1))]),
+    ...tree.notes.map(note => ['page', note.path, note.title])]) {
+    const key = title.toLowerCase(), previous = names.get(key);
+    const owned = (kind === 'page' ? profile.pages : profile.folders)[(kind === 'page' ? 'file:' : 'dir:') + path] ?? (kind === 'folder' ? profile.retiredFolders?.['dir:' + path] : null);
+    const established = owned?.id && catalog.has(owned.id) && normalized(catalog.get(owned.id).title).toLowerCase() === key;
+    // Existing duplicate-page diagnostics remain attached to their note rows.
+    if (previous && !(established && previous.established) && (kind === 'folder' || previous.kind === 'folder') && !(profile.folders['dir:' + (kind === 'folder' ? path : previous.path)]?.remoteKind === 'page' && profile.folders['dir:' + (kind === 'folder' ? path : previous.path)]?.id === profile.pages['file:' + (kind === 'page' ? path : previous.path)]?.id)) add([previous.path, path],
+      'Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.',
+      { title, paths: previous.path + '\n' + path });
+    names.set(key, { kind, path, established });
+    if (!established) for (const remote of catalog.values()) if (normalized(remote.title).toLowerCase() === key && String(remote.id) !== owned?.id && !(kind === 'page' && owned?.creating && owned.ticket && remote.type === 'page')) {
+      add([path], 'A Confluence item already uses the name {title}.\nLocal path: {path}\nRename the local item using its parent number, or review its existing connection. Nothing was uploaded.', { title, path });
+    }
+  }
+  return publicationNamespaceError(issues);
+}
+
+function publicationNamespaceError(issues) {
+  if (!issues.length) return null;
+  const error = new SyncError(issues[0].template, issues[0].values);
+  error.namespaceIssues = issues;
+  return error;
+}
+
+// Warnings describe the whole review; eligibility belongs to the affected item
+// and its descendants only. A healthy sibling remains independently selectable.
+function publicationNamespaceForPath(error, path) {
+  if (!error) return null;
+  if (!error.namespaceIssues) return error;
+  const issue = error.namespaceIssues.find(issue => issue.paths.some(affected => affected === path || path.startsWith(affected + '/')));
+  return issue ? new SyncError(issue.template, issue.values) : null;
+}
+
+async function reviewFolderCreation(app, client, profile, tree, catalog) {
+  const rows = [], publisher = new Publisher(client, app, profile, async () => {});
+  const parents = new Map([[client.config.source, client.config.folderId]]);
+  let nameError;
+  try { nameError = await publicationNamespace(client, tree, catalog, profile); } catch (error) { if (error.name === "AbortError") throw error; nameError = error; }
+  for (const path of tree.folders) {
+    const row = { path, title: normalized(path.split('/').at(-1)), status: 'Conflict' };
+    try {
+      const scopedNameError = publicationNamespaceForPath(nameError, path);
+      if (scopedNameError) throw scopedNameError;
+      const parent = parents.get(parentPath(path));
+      const remote = await publisher.inspect('folder', profile.folders, 'dir:' + path, row.title, parent ?? null, catalog);
+      row.id = remote?.id ?? null; row.status = remote ? 'Unchanged' : 'New';
+      parents.set(path, row.id);
+    } catch (error) { if (error.name === 'AbortError') throw error; row.reason = localizedError(error, client.config.language); }
+    row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
+  }
+  return rows;
+}
+
+async function publishFolderStructure(app, client, profile, save, review, check = () => {}) {
+  if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+  await client.check?.(); await check();
+  const tree = await preparedNotes(app, client.config, check, undefined, profile);
+  const catalog = await client.catalog(), rows = await reviewFolderCreation(app, client, profile, tree, catalog);
+  if (review.target !== publicationTarget(client.config) || review.connectionContext !== (client.config.connectionContext ?? null) ||
+      review.exclusionKey !== syncExclusionKey(client.config) || JSON.stringify(rows) !== JSON.stringify(review.folderRows)) throw new SyncError(AUTHORITY_STALE);
+  if (rows.some(row => row.status === 'Conflict') || !rows.some(row => row.status === 'New')) throw new SyncError('Review the folder conflicts before creating folders.');
+  const root = app.vault.getFolderByPath(client.config.source), approved = JSON.stringify(tree.folders);
+  const guard = async () => {
+    await client.check?.(); await check(); assertSyncExclusionKey(client.config, review.exclusionKey);
+    const currentRoot = app.vault.getFolderByPath(client.config.source);
+    if (!currentRoot || JSON.stringify(sourceFolderPaths(currentRoot, client.config.source, client.config)) !== approved) throw new SyncError(AUTHORITY_STALE);
+  };
+  const publisher = new Publisher(client, app, profile, save);
+  const subset = { ...tree, notes: [] };
+  await publisher.plan(subset, catalog); await guard();
+  await publisher.publish(subset, catalog, { check: guard });
+  return rows.filter(row => row.status === 'New').length;
+}
+
+async function publicationNamespace(client, tree, catalog, profile) {
+  const localError = publicationNameError(tree, catalog, profile);
+  if (client.config.allowPublish && client.config.connectionMode !== 'read-only' && typeof client.contentTitles === 'function') {
+    const pendingFolders = tree.folders.filter(path => !(profile.folders['dir:' + path]?.id || profile.retiredFolders?.['dir:' + path]?.id));
+    const pendingNotes = tree.notes.filter(note => { const entry = profile.pages['file:' + note.path]; return !entry?.id || entry.title !== note.title; });
+    const titles = [...pendingFolders.map(path => normalized(path.split('/').at(-1))), ...pendingNotes.map(note => note.title)];
+    if (!titles.length) return localError;
+    let matches;
+    try { matches = await client.contentTitles(titles); }
+    catch (error) {
+      if (error.name === 'AbortError') throw error;
+      const paths = [...pendingFolders, ...pendingNotes.map(note => note.path)];
+      return publicationNamespaceError([...(localError?.namespaceIssues ?? []), { paths,
+        template: 'Existing names could not be checked for {paths}. {reason}', values: { paths: paths.join('\n'), reason: localizedError(error, client.config.language) } }]);
+    }
+    const all = new Map(catalog);
+    for (const item of matches) all.set(String(item.id), item);
+    return publicationNameError(tree, all, profile);
+  }
+  return localError;
+}
+
 function reviewHunks(before, after) {
   const diff = diffLines(before, after);
   if (!diff) return [];
@@ -6738,15 +6921,19 @@ function attachmentsConflict(entry, note, files) {
   });
 }
 
-function selectionTree(tree, paths) {
+function selectionTree(tree, paths, options = {}) {
   const selected = new Set(paths);
   const notes = tree.notes.filter(note => selected.has(note.path));
   const folders = new Set(notes.flatMap(note => ancestors(note.path, tree.source)));
-  return { ...tree, notes, folders: tree.folders.filter(path => folders.has(path)) };
+  // A formerly partial selection must not grow when unselected notes disappear.
+  const wholeFolder = options.wholeFolder ?? notes.length === tree.notes.length;
+  return { ...tree, notes, folders: tree.folders.filter(path => wholeFolder || folders.has(path)) };
 }
 
 async function publicationReview(app, client, profile, tree, catalog, options = {}) {
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
+  let nameError;
+  try { nameError = await publicationNamespace(client, tree, catalog, profile); } catch (error) { if (error.name === "AbortError") throw error; nameError = error; }
   assertSyncExclusionKey(client.config, tree.exclusionKey ?? "");
   for (const note of tree.notes) assertSyncIncluded(client.config, note.path);
   client = client instanceof ReviewReads ? client : new ReviewReads(client);
@@ -6764,6 +6951,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "folders", current: path });
     const parent = folders.get(parentPath(path));
     try {
+      const folderNameError = publicationNamespaceForPath(nameError, path);
+      if (folderNameError) throw folderNameError;
       if (parent?.error) throw parent.error;
       const remote = await publisher.inspect("folder", profile.folders, "dir:" + path,
         normalized(path.split("/").at(-1)), parent?.id ?? null, catalog);
@@ -6790,6 +6979,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         configurable: Boolean(entry?.id && !mappingInterrupted(entry) && !entry.renamedFrom) };
     }
     try {
+      const noteNameError = publicationNamespaceForPath(nameError, note.path);
+      if (noteNameError) throw noteNameError;
       if (note.problem) throw note.problem;
       checkNoteMermaidMode(note, client.config, profile);
       if (!editorMatches(app, note.path, note.original)) throw new Error("Save the open editor before publication.");
@@ -6833,9 +7024,13 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "outgoing", done: ++completed, total: tree.notes.length, current: note.path });
     return row;
   });
+  const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);
+  const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
+  const nameIssue = nameError || duplicateNotice;
+  const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
   scope();
   for (const row of rows) row.fingerprint = await digest(JSON.stringify(row));
-  return { target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, source: config.source,
+  return { target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, folderRows, folderHierarchy: tree.hierarchy ?? tree.folders, nameIssue: nameIssue ? localizedError(nameIssue, config.language) : null, source: config.source,
     destination: new URL(config.origin).hostname + " / " + config.folderId };
 }
 
@@ -6845,6 +7040,13 @@ function checkedSelection(review, current, paths) {
   if ((review.connectionContext ?? null) !== (current.connectionContext ?? null)) throw new SyncError(CONNECTION_STALE);
   const selected = new Set(paths);
   if (!selected.size) throw new Error("Select at least one eligible note.");
+  const wholeFolder = selected.size === review.rows.length;
+  const selectedParents = new Set([...selected].flatMap(path => ancestors(path, review.source)));
+  const folderProof = plan => (plan.folderRows ?? []).filter(row => wholeFolder || selectedParents.has(row.path));
+  const hierarchy = plan => (plan.folderHierarchy ?? (plan.folderRows ?? []).map(row => row.path)).filter(path => wholeFolder || selectedParents.has(path));
+  if (JSON.stringify(folderProof(review)) !== JSON.stringify(folderProof(current)) || JSON.stringify(hierarchy(review)) !== JSON.stringify(hierarchy(current))) {
+    throw new Error("A selected folder or its contents changed. Refresh the publication review.");
+  }
   const ready = new Map(current.rows.map(row => [row.path, row]));
   const previous = new Map(review.rows.map(row => [row.path, row]));
   for (const path of selected) {
@@ -6913,7 +7115,7 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const catalog = await client.catalog();
   const current = await publicationReview(app, client, profile, tree, catalog, { structure: control.structure === true });
   const selected = checkedSelection(review, current, paths);
-  const subset = selectionTree(tree, selected);
+  const subset = selectionTree(tree, selected, { wholeFolder: selected.size === review.rows.length });
   // Re-read after remote preflight. A modal can stay open while local files change.
   for (const note of subset.notes) {
     await checkPublicationInput(app, note, client.config.source, client.config, profile);
@@ -6965,9 +7167,11 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Review publication") });
     contentEl.createEl("p", { text: review.source + " → " + review.destination });
+    if (review.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: review.nameIssue, attr: { role: "alert" } });
     const counts = ["New", "Changed", "Unchanged", "Conflict"].map(status =>
       t(status) + " " + this.scopedRows().filter(row => row.status === status).length);
     contentEl.createEl("p", { text: counts.join(" · "), attr: { role: "status", "aria-live": "polite" } });
+    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
     if (this.scopePath) {
@@ -7070,7 +7274,7 @@ class PublicationModal extends ConnectionScopedModal {
         throw new Error("Select at least one eligible note.");
       }
       if (!await this.plugin.confirm(this.t("Publish selected"),
-        this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }),
+        this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }) + "\n" + this.t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents."),
         this.t("Publish")) || !this.opened) return;
       assertRemoteConnection(this.plugin, this);
       const updated = await this.plugin.operation("Publish selected", ({ client, profile, save }) =>
@@ -8370,15 +8574,16 @@ const ACCESS_SCOPES = {
 };
 const ACCESS_OPERATIONS = {
   folderRead: ['Read folder', 'read'], hierarchyRead: ['Read hierarchy', 'read'], pageRead: ['Read page', 'read'], attachmentRead: ['Read attachment inventory', 'read'],
-  folderCreate: ['Create folder', 'publish'], pageCreate: ['Create page', 'publish'], pageUpdate: ['Update page', 'publish'], attachmentUpload: ['Upload attachment', 'publish'],
+  namespaceRead: ['Check existing names', 'publish'], folderCreate: ['Create folder', 'publish'], pageCreate: ['Create page', 'publish'], pageUpdate: ['Update page', 'publish'], attachmentUpload: ['Upload attachment', 'publish'],
   pageTrash: ['Trash page', 'trash'], folderTrash: ['Trash folder', 'trash'],
 };
-const ACCESS_OPERATION_SCOPES = { folderRead: ['read:folder:confluence'], hierarchyRead: ['read:hierarchical-content:confluence'], pageRead: ['read:page:confluence'], attachmentRead: ['read:attachment:confluence'], folderCreate: ['write:folder:confluence'], pageCreate: ['write:page:confluence'], pageUpdate: ['write:page:confluence'], attachmentUpload: ['read:content-details:confluence', 'write:attachment:confluence'], pageTrash: ['delete:page:confluence'], folderTrash: ['delete:folder:confluence'] };
+const ACCESS_OPERATION_SCOPES = { namespaceRead: ['read:content-details:confluence'], folderRead: ['read:folder:confluence'], hierarchyRead: ['read:hierarchical-content:confluence'], pageRead: ['read:page:confluence'], attachmentRead: ['read:attachment:confluence'], folderCreate: ['write:folder:confluence'], pageCreate: ['write:page:confluence'], pageUpdate: ['write:page:confluence'], attachmentUpload: ['read:content-details:confluence', 'write:attachment:confluence'], pageTrash: ['delete:page:confluence'], folderTrash: ['delete:folder:confluence'] };
 function accessOperation(method, path) {
   const route = path.split('?')[0];
   if (method === 'DELETE') return route.startsWith(API + '/pages/') ? 'pageTrash' : 'folderTrash';
   if (method === 'PUT') return 'pageUpdate';
   if (method === 'POST') return route.startsWith(REST + '/') ? 'attachmentUpload' : route === API + '/folders' ? 'folderCreate' : 'pageCreate';
+  if (route === '/wiki/rest/api/content/search') return 'namespaceRead';
   return /\/descendants$/.test(route) ? 'hierarchyRead' : /\/attachments$/.test(route) ? 'attachmentRead' : route.startsWith(API + '/folders/') ? 'folderRead' : 'pageRead';
 }
 function accessSession(plugin) {
@@ -8414,6 +8619,7 @@ async function verifyAccess(client, check = () => {}) {
 function accessDeniedText(operation, status, language) {
   const descriptor = ACCESS_OPERATIONS[operation];
   if (!descriptor) return translate(language, 'Confluence {method} returned HTTP {status}.', { method: 'request', status });
+  if (status === 400 && ['folderCreate', 'pageCreate'].includes(operation)) return translate(language, 'Confluence rejected the item name or destination (HTTP 400). Check for a same-name page or folder anywhere in the space, add a parent-number prefix if needed, and review again. The status alone does not prove a token problem.');
   return translate(language, '{operation} returned HTTP {status}. Check the account, token validity and required scopes; the status alone does not identify the cause.',
     { operation: translate(language, descriptor[0]), status }) + ' ' + ACCESS_OPERATION_SCOPES[operation].join(', ');
 }
@@ -8908,6 +9114,12 @@ class AuthoritativeModal extends ConnectionScopedModal {
     if (this.review) {
       body.createEl('p', { text: t('New {new} · Replace {replace} · Unchanged {same} · Blocked {blocked}', { new: this.review.rows.filter(row => row.status === 'New').length, replace: this.review.rows.filter(row => row.status === 'Changed').length, same: this.review.rows.filter(row => row.status === 'Unchanged').length, blocked: this.review.rows.filter(row => row.status === 'Conflict').length }) });
       body.createEl('p', { cls: 'cfs-field-hint', text: t('Blocked and unchecked items are omitted. Include required linked notes together.') });
+      if (this.review.nameIssue) body.createEl("p", { cls: "cfs-name-alert", text: this.review.nameIssue, attr: { role: "alert" } });
+      const folderRows = this.review.folderRows ?? [];
+      new Setting(body).setName(t('Folder structure'))
+        .setDesc(t('New folders: {count}. Includes empty folders; no placeholder notes are created.', { count: folderRows.filter(row => row.status === 'New').length }))
+        .addButton(button => button.setButtonText(t('Create folder structure only')).setDisabled(this.busy || !this.canPublish() || !folderRows.some(row => row.status === 'New') || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
+      for (const row of folderRows.filter(row => row.status === 'Conflict' && row.reason !== this.review.nameIssue)) body.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' · ' + row.reason });
       if (this.review.rows.some(row => row.previousPublication)) body.createEl('p', { cls: 'cfs-field-hint', text: t('After an interruption, check the previous publication first. This reads Confluence only; current content needs a new review and approval.') });
       new Setting(body).setName(t('Force republish unchanged documents'))
         .setDesc(t('Off by default. Rechecks and backs up every selected linked page before sending it again.'))
@@ -8991,7 +9203,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
     try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => authoritativeReview(this.app, client, profile,
       event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { forceRepublish: this.forceRepublish }), { ephemeralProfile: true,
         check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
-      }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; }
+      }); this.guard(); this.selected = new Set(this.review.rows.filter(row => ['New', 'Changed'].includes(row.status)).map(row => row.path)); this.cleanupEnabled = false; this.cleanupSelected.clear(); this.result = null; this.status = ''; if (this.review.nameIssue) new Notice(this.review.nameIssue, 12000); }
     catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -9009,6 +9221,20 @@ class AuthoritativeModal extends ConnectionScopedModal {
       this.review = null; this.selected.clear(); this.cleanupSelected.clear(); this.cleanupEnabled = false;
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+  }
+  async createFolders() {
+    if (this.busy || !this.opened || !this.review) return;
+    this.busy = true; this.cancelled = false;
+    const review = this.review, paths = (review.folderRows ?? []).filter(row => row.status === 'New').map(row => row.path);
+    this.render();
+    try {
+      activateRemoteConnection(this.plugin, this); this.guard();
+      if (!await this.plugin.confirm(this.t('Create folder structure only'), this.t('Create {count} folders in Confluence? This includes empty folders and does not upload or change document bodies.', { count: paths.length }) + '\n' + review.destination + '\n' + paths.join('\n'), this.t('Create folders'))) return;
+      this.guard();
+      const count = await this.plugin.operation('Create folder structure only', ({ client, profile, save }) => publishFolderStructure(this.app, client, profile, save, review, () => this.guard()), { check: () => this.guard() });
+      this.review = null; this.status = this.t('Created {count} folders. Review the whole folder again.', { count });
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
   }
   async recoverPublication(row) {
     if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.render();
@@ -10103,7 +10329,7 @@ function renderVaultFolderField(container, plugin, t, key, value, onChange, disa
   });
   row.addText(input => {
     field = input;
-    input.setValue(value).setPlaceholder(source ? "📁 Work/Project" : "Confluence inbox").setDisabled(disabled)
+    input.setValue(value).setPlaceholder(source ? "📁 Work/Project" : "Confluence backups").setDisabled(disabled)
       .onChange(change);
   });
   row.addButton(button => button.setButtonText(t("Browse or create folder")).setDisabled(disabled).onClick(() => {
@@ -10165,6 +10391,7 @@ function renderWorkspaceFolders(container, plugin, t, values, change, disabled =
   renderVaultFolderField(container, plugin, t, "source", values().source, value => change("source", value), disabled, values, check);
   const advanced = container.createEl("details", { cls: "cfs-support-folder" });
   advanced.createEl("summary", { text: t("Backups and historical copies (advanced): {path}", { path: values().inbox }) });
+  advanced.createEl("p", { cls: "cfs-field-hint", text: t("Backup folders are created only when a backup, snapshot or report is saved. Editable documents go in the working folder.") });
   renderVaultFolderField(advanced, plugin, t, "inbox", values().inbox, value => change("inbox", value), disabled, values, check);
 }
 
@@ -11080,6 +11307,165 @@ class WorkingFolderModal extends ConnectionScopedModal {
   }
 }
 
+const RELOAD_STALE = 'The connection, local files or Confluence changed. Review Reload from Confluence again.';
+const RELOAD_ELIGIBLE = ['New remote page', 'Remote changes', 'Resume download', 'Formatting update', 'Restore missing local note'];
+
+async function prepareConfluenceReload(app, client, profile) {
+  await client.check?.();
+  const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null, scope = syncExclusionGuard(config, syncExclusionKey(config));
+  scope();
+  const catalog = await client.catalog(); scope();
+  const beforeHash = await digest(JSON.stringify(profile)), next = structuredClone(profile), changes = [];
+  if (profile.movedTo || profile.renameConflicts?.length) throw new SyncError('Finish or recover pending changes before reloading from Confluence.');
+  if (next.reconnect && (next.reconnect.target !== target || next.reconnect.state !== 'pending')) throw new SyncError(RELOAD_STALE);
+  for (const [kind, entries] of [['page', next.pages], ['folder', next.folders]]) {
+    for (const [key, entry] of Object.entries(entries)) {
+      await client.check?.(); scope();
+      const path = key.slice(kind === 'page' ? 5 : 4);
+      if (!visibleSourcePath(path, config.source) || isSyncExcluded(config, path + (kind === 'folder' ? '/' : '')) || catalog.has(entry.id)) continue;
+      if (mappingInterrupted(entry) || entry.renamedFrom || entry.structureMove) throw new SyncError('Finish or recover pending changes before reloading from Confluence.');
+      const owners = (kind === 'page' ? config.workingOwners : config.folderOwners)?.(entry.id) ?? [];
+      if (entry.id && owners.some(owner => owner.target !== target || (owner.path ?? owner.key) !== key)) throw new SyncError('This item has ambiguous ownership.');
+      // Never disconnect a still-current item merely because it moved out of the root.
+      if (entry.id) {
+        try {
+          const remote = kind === 'page' ? await client.page(entry.id, undefined, true) : await client.get(API + '/folders/' + entry.id);
+          if (remote?.status === 'current') throw new SyncError('An old linked item is still current outside this folder. Review its move before reloading.');
+          if (remote && remote.status !== 'trashed' && remote.status !== 'deleted') throw new SyncError(RELOAD_STALE);
+        } catch (error) { if (!(error instanceof ApiError && error.status === 404)) throw error; }
+      }
+      await client.check?.(); scope();
+      changes.push({ kind, key, path, entry: structuredClone(entry) }); delete entries[key];
+    }
+  }
+  let incoming = await reviewWorkingFolder(app, client, next);
+  const writes = { ...(next.reconnect?.writes ?? {}) };
+  // Only a path previously owned by a retired mapping may be deliberately replaced.
+  // Unrelated occupied files remain conflicts in the normal working-folder review.
+  for (const row of incoming.rows) {
+    const old = changes.find(change => change.kind === 'page' && change.path === row.path);
+    if (row.blocker !== 'occupied-local-path' || !old) continue;
+    const file = app.vault.getFileByPath(row.path);
+    if (!file || !editorMatches(app, row.path, await app.vault.read(file))) throw new SyncError(RELOAD_STALE);
+    const sourceHash = await digest(await app.vault.read(file));
+    next.pages['file:' + row.path] = { id: row.id, title: row.title, parent: row.parent, version: 0,
+      sourceHash, bodyHash: '', remoteAttachments: [], workingCopy: true, requiresReview: true };
+  }
+  // A crash after a backed-up local write but before baseline persistence can resume
+  // only when the exact reviewed intended text and remote version are still present.
+  for (const [path, intent] of Object.entries(writes)) {
+    const file = app.vault.getFileByPath(path), entry = next.pages['file:' + path];
+    if (!file || !entry || entry.workingImport) continue;
+    const hash = await digest(await app.vault.read(file));
+    if (hash !== intent.before && hash !== intent.after) throw new SyncError('A local note changed during the interrupted reload. Keep it and review the conflict before resuming.');
+    if (hash === intent.after) {
+      const remote = await client.page(entry.id, undefined, true);
+      if (remote.version.number !== intent.version || await digest(remote.body.storage.value) !== intent.bodyHash) throw new SyncError(RELOAD_STALE);
+      entry.sourceHash = hash;
+    }
+  }
+  incoming = await reviewWorkingFolder(app, client, next);
+  for (const row of incoming.rows.filter(row => row.original !== null && RELOAD_ELIGIBLE.includes(row.status))) {
+    writes[row.path] = { before: await digest(row.original), after: await digest(row.remote), version: row.version, bodyHash: row.bodyHash };
+  }
+  const rows = incoming.rows.map(row => ({ id: row.id, title: row.title, path: row.path, status: row.status, reason: row.reason,
+    overwrite: row.original !== null && RELOAD_ELIGIBLE.includes(row.status), fingerprint: row.fingerprint }));
+  await client.check?.();
+  scope();
+  if (publicationTarget(config) !== target || (config.connectionContext ?? null) !== context || await digest(JSON.stringify(profile)) !== beforeHash) throw new SyncError(RELOAD_STALE);
+  const fingerprint = await digest(JSON.stringify([target, config.connectionContext ?? null, syncExclusionKey(config), beforeHash, changes, rows, writes]));
+  return { target, context: config.connectionContext ?? null, exclusionKey: syncExclusionKey(config), beforeHash,
+    changes, rows, writes, next, incoming, fingerprint };
+}
+
+async function applyConfluenceReload(app, client, profile, save, review, recordBackup, check = () => {}) {
+  const scope = syncExclusionGuard(client.config, review.exclusionKey); scope();
+  await check(); await client.check?.();
+  const fresh = await prepareConfluenceReload(app, client, profile);
+  if (fresh.fingerprint !== review.fingerprint) throw new SyncError(RELOAD_STALE);
+  const selected = fresh.rows.filter(row => RELOAD_ELIGIBLE.includes(row.status));
+  if (!selected.length && !fresh.changes.length && !profile.reconnect) throw new SyncError('No documents or old links need reloading.');
+  scope();
+  const original = structuredClone(profile), ticket = profile.reconnect?.ticket ?? crypto.randomUUID();
+  let backup = profile.reconnect?.backup;
+  if (!backup) {
+    const path = client.config.inbox + '/Mappings/' + ticket + '.json', text = JSON.stringify({ schema: 'confluence-reload-links/v1', target: fresh.target, profile: original }, null, 2) + '\n';
+    await makeVaultFolders(app.vault, parentPath(path), client.config.inbox, check);
+    await check(); await client.check?.(); await app.vault.create(path, text);
+    const file = app.vault.getFileByPath(path);
+    if (!file || await app.vault.read(file) !== text) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
+    backup = { path, hash: await digest(text) };
+  }
+  if (typeof backup.path !== 'string' || vaultPath(backup.path) !== backup.path || pathIn(backup.path, client.config.source)) throw new SyncError(RELOAD_STALE);
+  const backupFile = app.vault.getFileByPath(backup.path);
+  if (!backup.path.startsWith(client.config.inbox + '/Mappings/') || !backupFile || await digest(await app.vault.read(backupFile)) !== backup.hash) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
+  let backupRecord;
+  try { backupRecord = JSON.parse(await app.vault.read(backupFile)); } catch { throw new SyncError(RELOAD_STALE); }
+  if (backupRecord.schema !== 'confluence-reload-links/v1' || backupRecord.target !== fresh.target || !backupRecord.profile?.pages || !backupRecord.profile?.folders) throw new SyncError(RELOAD_STALE);
+  await check(); await client.check?.();
+  scope();
+  if (await digest(JSON.stringify(profile)) !== fresh.beforeHash) throw new SyncError(RELOAD_STALE);
+  const journal = { state: 'pending', target: fresh.target, ticket, backup, writes: fresh.writes };
+  for (const key of Object.keys(profile)) delete profile[key];
+  Object.assign(profile, fresh.next, { reconnect: journal });
+  try { await save(); }
+  catch (error) { for (const key of Object.keys(profile)) delete profile[key]; Object.assign(profile, original); throw error; }
+  // Ownership is durable before the first editable note is written. No remote
+  // mutation method is called here; the existing import journal handles resumes.
+  const current = await reviewWorkingFolder(app, client, profile), approved = fresh.incoming;
+  const ids = selected.map(row => row.id);
+  if (current.target !== approved.target || current.context !== approved.context || current.exclusionKey !== approved.exclusionKey ||
+      ids.some(id => {
+        const row = current.rows.find(row => row.id === id), prior = approved.rows.find(row => row.id === id);
+        return !row || !prior || !RELOAD_ELIGIBLE.includes(row.status) || row.fingerprint !== prior.fingerprint;
+      })) throw new SyncError(RELOAD_STALE);
+  // Backup/storage waits are not a new approval. The working importer must keep
+  // revalidating against the originally reviewed row proof, never the fresh read.
+  const count = ids.length ? await applyWorkingFolder(app, client, profile, save, approved, ids, recordBackup, check) : 0;
+  await check(); await client.check?.();
+  profile.lastReconnect = { ticket, target: fresh.target, backup, completedAt: new Date().toISOString(), count };
+  delete profile.reconnect;
+  try { await save(); } catch (error) { profile.reconnect = journal; throw error; }
+  return count;
+}
+
+class ReloadConfluenceModal extends ConnectionScopedModal {
+  constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); }
+  onOpen() { this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
+  onClose() { this.opened = false; this.contentEl.empty(); }
+  guard() { assertRemoteConnection(this.plugin, this); if (!this.opened || this.plugin.unloaded) throw new SyncError(RELOAD_STALE); }
+  render() {
+    const { contentEl, t } = this; contentEl.empty(); contentEl.createEl('h2', { text: t('Reload from Confluence') });
+    contentEl.createEl('p', { text: t('Rebuild old links in this working folder, then download current Confluence documents. Unrelated files and old local files are kept. Confluence is never modified.') });
+    contentEl.createEl('p', { cls: 'cfs-field-hint', text: this.plugin.data.settings.source });
+    if (this.status) contentEl.createEl('p', { text: this.status, attr: { role: 'status' } });
+    if (this.review) {
+      contentEl.createEl('p', { text: t('Old links: {links} · Download: {notes} · Back up and replace: {replace}', { links: this.review.changes.length, notes: this.review.rows.filter(row => RELOAD_ELIGIBLE.includes(row.status)).length, replace: this.review.rows.filter(row => row.overwrite).length }) });
+      const rows = contentEl.createDiv({ cls: 'cfs-reload-rows' });
+      for (const row of this.review.rows) rows.createEl('p', { text: t(row.status) + ' · ' + (row.path ?? row.title ?? row.id) + (row.reason ? ' · ' + row.reason : '') });
+    }
+    new Setting(contentEl).addButton(button => button.setButtonText(t('Review reload')).setDisabled(this.busy).onClick(() => this.load()))
+      .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
+  }
+  async load() {
+    if (this.busy) return; this.busy = true; this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => prepareConfluenceReload(this.app, client, profile), { check: () => this.guard() }); this.status = ''; }
+    catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+  async apply() {
+    if (this.busy || !this.review) return; this.busy = true; const review = this.review; this.render();
+    try {
+      activateRemoteConnection(this.plugin, this); this.guard();
+      if (!await this.plugin.confirm(this.t('Reload from Confluence'), this.t('Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.', { source: this.plugin.data.settings.source }), this.t('Back up and reload'))) return;
+      this.guard();
+      const count = await this.plugin.operation('Reload from Confluence', ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard()), { check: () => this.guard() });
+      this.review = null; this.status = this.t('Reloaded {count} documents. Check changes again.', { count });
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
+    finally { this.busy = false; if (this.opened) this.render(); }
+  }
+}
+
 const SYNC_GROUPS = ["Incoming", "Outgoing", "Conflict", "Unchanged"];
 const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"];
 
@@ -11238,6 +11624,7 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
+    new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
     advanced.createEl("summary", { text: t("Advanced") });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
@@ -11255,6 +11642,7 @@ class SyncChangesModal extends WorkingFolderModal {
       }));
     }
     if (!this.review) return;
+    if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
     const labels = { Incoming: "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
@@ -11669,6 +12057,31 @@ class ConnectionsModal extends ConnectionScopedModal {
   }
 }
 
+// Prominent selector; switching remains deliberate and invalidates older reviews.
+function renderConnectionSelector(container, plugin, onChanged, check = () => {}, isBusy = () => false) {
+  const t = (key, values) => plugin.t(key, values), context = connectionContext(plugin);
+  const book = plugin.data.connections ?? { default: { name: 'Default connection' } };
+  let selected = plugin.data.activeConnectionId ?? 'default', switching = false, switchButton, picker;
+  const row = new Setting(container).setName(t('Connection')).setDesc(t('Each connection keeps its own account, folders and page links. Switch connections to work with another Confluence folder.'));
+  row.addDropdown(dropdown => {
+    picker = dropdown; dropdown.selectEl.setAttribute('aria-label', t('Active connection'));
+    for (const [id, entry] of Object.entries(book)) dropdown.addOption(id, entry.name === 'Default connection' ? t(entry.name) : entry.name);
+    dropdown.setValue(selected).setDisabled(isBusy()).onChange(id => { selected = id; switchButton?.setDisabled(switching || !plugin.data.connections || isBusy() || id === plugin.data.activeConnectionId); });
+  }).addButton(button => {
+    switchButton = button; button.setButtonText(t('Switch connection')).setDisabled(true).onClick(async () => {
+      if (switching || isBusy()) return;
+      switching = true; picker.setDisabled(true); button.setDisabled(true);
+      try { check(); assertConnection(plugin, context); await changeConnection(plugin, { kind: 'switch', id: selected }, context); onChanged(); }
+      catch (error) { new Notice(localizedError(error, plugin.language)); }
+      finally { switching = false; picker.setDisabled(isBusy()); button.setDisabled(isBusy() || selected === plugin.data.activeConnectionId); }
+    });
+  }).addButton(button => button.setButtonText(t('Add or manage connections')).setDisabled(isBusy()).onClick(() => {
+    try { check(); assertConnection(plugin, context); new ConnectionsModal(plugin, onChanged).open(); }
+    catch (error) { new Notice(localizedError(error, plugin.language)); }
+  }));
+  return row;
+}
+
 class SyncDashboard extends ConnectionScopedModal {
   constructor(plugin) {
     super(plugin);
@@ -11702,6 +12115,7 @@ class SyncDashboard extends ConnectionScopedModal {
       catch (error) { this.status = localizedError(error, this.plugin.language); if (this.opened) this.render(); }
     };
     const ready = connectionReadiness(this.plugin).ready;
+    renderConnectionSelector(contentEl, this.plugin, () => { this.connectionContext = connectionContext(this.plugin); this.connectionLabel = activeConnectionName(this.plugin); this.render(); }, () => this.checkConnection(), () => this.busy);
     if (ready) {
       contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Connection details are complete. Read access is checked when you connect.") });
       new Setting(contentEl).setName(t("Working folder sync"))
@@ -11710,6 +12124,7 @@ class SyncDashboard extends ConnectionScopedModal {
           if (!requireConnectionEntry(this.plugin, this)) return;
           this.close(); new SyncChangesModal(this.plugin).open();
         })));
+      new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).onClick(action(() => { this.close(); new ReloadConfluenceModal(this.plugin).open(); })));
       new Setting(contentEl).setName(t("Connection setup and diagnostics"))
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
     } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
@@ -11750,6 +12165,7 @@ class SyncDashboard extends ConnectionScopedModal {
     const selectPage = new Setting(toolsEl).setName(t("Confluence page"));
     selectPage.addDropdown(dropdown => {
       this.pageDropdown = dropdown;
+      dropdown.selectEl.setAttribute("aria-label", t("Confluence page"));
       dropdown.setDisabled(this.busy);
       this.filterPages(this.filter ?? "");
       dropdown.onChange(value => {
@@ -12193,7 +12609,7 @@ class SyncExclusionsModal extends ConnectionScopedModal {
 }
 
 const DEFAULT_SETTINGS = {
-  folderUrl: "", source: "Confluence source", inbox: "Confluence inbox",
+  folderUrl: "", source: "Confluence source", inbox: "Confluence backups",
   email: "", secretId: "", allowPublish: false, language: "auto",
   autoCheck: false, autoPublish: false, autoMinutes: 5,
   mermaidMode: "code",
@@ -12253,6 +12669,7 @@ class SyncSettings extends PluginSettingTab {
       try { assertConnection(plugin, context); return callback(); }
       catch (error) { new Notice(localizedError(error, plugin.language)); }
     };
+    renderConnectionSelector(containerEl, plugin, () => this.display(), () => assertConnection(plugin, context));
     new Setting(containerEl).setName(t("Saved connections and templates"))
       .setDesc(t("Active connection: {name}", { name: activeConnectionName(plugin) }))
       .addButton(button => button.setButtonText(t("Manage saved connections"))

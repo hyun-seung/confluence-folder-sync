@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0
+
+- Add explicitly reviewed **Reload from Confluence** into the existing working folder after a hierarchy was rebuilt. Archive approved stale links and keep backups, unrelated local files, current mappings and other connections protected; no remote mutations or automatic local deletion.
+- Include empty local directories in whole-folder publication and offer **Create folder structure only**, including sources without Markdown notes. Hidden and excluded paths stay excluded.
+- Check duplicate folder/page names before publication and show conflicting paths with practical naming guidance. Recheck visible destination metadata before writes.
+- Move active connection selection and add/manage controls to the dashboard and settings top; keep account/secret/folder settings separate, with automation off after switching.
+- Give new connections explicit backup folder names: **Confluence backups** in English and **Confluence 백업** in Korean. Preserve existing configured paths and create recovery folders only when saving data.
+- **Confluence 기준으로 다시 가져오기**, **폴더 구조만 만들기**, 중복 이름 안내와 연결 선택을 보완했습니다. 기존 폴더명·백업은 유지하며 새 연결의 기본 백업 폴더명을 명확히 표시합니다.
+
 ## 0.22.0
 
 - Add manual **Apply local folder structure**: preview needed folders, stable-ID page moves/renames and content updates, with verified remote storage/attachment-list backups before applying. Local originals stay unchanged.

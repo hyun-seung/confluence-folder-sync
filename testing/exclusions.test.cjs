@@ -96,7 +96,7 @@ test('a saved publication review becomes stale when any exclusion changes, even 
 });
 test('changing exclusions during journal persistence stops the next remote create and preserves its journal',async()=>{
  const f=await fixture();f.config.excludedPaths='Private/';const tree=await f.prep();let saved=0;
- await assert.rejects(new lib.Publisher(f.client,f.app,f.profile,async()=>{saved++;f.config.excludedPaths='Private/\nOne.md';}).publish(tree,await f.client.catalog()),/exclusions changed/);assert.equal(saved,1);assert.ok(f.profile.pages['file:Docs/One.md'].creating);zeroWrites(f);
+ await assert.rejects(new lib.Publisher(f.client,f.app,f.profile,async()=>{saved++;f.config.excludedPaths='Private/\nOne.md';}).publish(tree,await f.client.catalog()),/exclusions changed/);assert.equal(saved,1);assert.ok(Object.values({...f.profile.pages,...f.profile.folders}).some(entry=>entry.creating));zeroWrites(f);
 });
 test('changing scope during remote metadata or a stale snapshot stops without content or file reads',async()=>{
  const f=await fixture();f.client.records.set('201',page('201','Allowed'));f.client.currentPages=async ids=>{f.config.excludedPaths='Other.md';return new Map(ids.map(id=>[id,f.client.records.get(id)]));};await assert.rejects(lib.remotePages(f.client,await f.client.catalog()),/exclusions changed/);
