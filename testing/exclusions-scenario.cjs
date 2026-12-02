@@ -21,7 +21,11 @@ module.exports = async function exclusionsScenario(lib, plugin, options = {}) {
   ui.exclusive=task=>lib.ConfluenceFolderSync.prototype.exclusive.call(ui,task);
   ui.persist=()=>lib.ConfluenceFolderSync.prototype.persist.call(ui);
   ui.saveData=async snapshot=>{saves++;if(failNext){failNext=false;throw new Error('Synthetic persistence failure');}ui.disk=structuredClone(snapshot);};
-  const client={config:{...config,source},check:async()=>{},catalog:async()=>{remoteReads++;if(remoteFail)throw new Error('Synthetic remote unavailable');return new Map([
+  const client={
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+config:{...config,source},check:async()=>{},catalog:async()=>{remoteReads++;if(remoteFail)throw new Error('Synthetic remote unavailable');return new Map([
     ['901',{id:'901',title:'Draft',parentId:'100',type:'page',status:'current',version:{number:1}}],
     ['905',{id:'905',title:'Personal',parentId:'100',type:'folder'}],
     ['902',{id:'902',title:'Remote',parentId:'905',type:'page',status:'current',version:{number:1}}],

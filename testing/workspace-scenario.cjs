@@ -13,7 +13,11 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
     page("303", "Working child", "301"), page("304", "Working procedure", "302")]) records.set(item.id, item);
   let writes = 0;
   let binaries = 0;
-  const client = { config, spaceId: "300", catalog: async () => new Map(records),
+  const client = {
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+ config, spaceId: "300", catalog: async () => new Map(records),
     currentPages: async ids => new Map(ids.map(id => [id, structuredClone(records.get(id))])),
     page: async (id, version) => { const item = structuredClone(records.get(id)); if (version) item.version.number = version; return item; },
     get: async route => structuredClone(records.get(route.split("/").at(-1))),

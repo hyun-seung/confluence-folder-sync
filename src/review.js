@@ -106,15 +106,19 @@ async function prepareLocalReview(app, client, profile, page) {
   if (!file || file.extension !== "md") throw new SyncError("The linked local Markdown file is unavailable: {path}", { path });
   const original = await app.vault.read(file);
   scope(); assertSyncIncluded(client.config, path);
-  const latest = await checkedBody(reads, page);
-  const prior = page.version.number === entry.version ? latest : await checkedBody(reads, page, entry.version);
+  const logical = await prepareLogicalPageRead(reads, page, profile);
+  const latest = await checkedBody(reads, page, undefined, logical.exclusionTrail);
+  await checkReviewedLogicalRead(client, { id, ...logical }, profile);
+  const prior = page.version.number === entry.version ? latest : await checkedBody(reads, page, entry.version, logical.exclusionTrail);
   const url = client.pageUrl(id);
+  await checkReviewedLogicalRead(client, { id, ...logical }, profile);
   const imageRecords = conversionImageRecords(await client.attachments(id));
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
   const hunks = reviewHunks(await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
     await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords));
   scope(); assertSyncIncluded(client.config, path);
-  return { id, path, exclusionKey, original, baseVersion: entry.version, version: page.version.number,
+  await checkReviewedLogicalRead(client, { id, ...logical }, profile);
+  return { ...logical, id, path, exclusionKey, original, baseVersion: entry.version, version: page.version.number,
     bodyHash: await digest(latest), origin: client.config.origin, folderId: client.config.folderId,
     imageRecords, hunks: hunks.map(hunk => ({ ...hunk, at: matchHunk(textLines(original), hunk) })) };
 }
@@ -126,14 +130,16 @@ function editorMatches(app, path, original) {
 }
 
 async function applyLocalReview(app, client, profile, page, review, selection, recordBackup) {
+  if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (client.config.origin !== review.origin || client.config.folderId !== review.folderId ||
       String(page.id) !== review.id || page.version.number !== review.version) {
     throw new Error("The Confluence page or destination changed. Review the latest version again.");
   }
+  await checkReviewedLogicalRead(client, review, profile);
   const { path, entry } = mappedSource(profile, review.id, client.config.source);
   if (path !== review.path || entry.version !== review.baseVersion || entry.pending ||
-      await digest(await checkedBody(client, page)) !== review.bodyHash ||
+      await digest(await checkedBody(client, page, undefined, review.exclusionTrail)) !== review.bodyHash ||
       review.imageRecords && JSON.stringify(conversionImageRecords(await client.attachments(review.id))) !== JSON.stringify(review.imageRecords)) {
     throw new Error("The Confluence page or its link changed. Review the latest version again.");
   }
@@ -148,6 +154,7 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
     throw new Error("The local note changed after review. Review it again.");
   }
 
+  await checkReviewedLogicalRead(client, review, profile);
   scope();
   const { backup } = await saveNoteBackup(app, client.config, path, review.original, changed, recordBackup);
 
@@ -159,6 +166,8 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
       review.imageRecords && JSON.stringify(conversionImageRecords(await client.attachments(review.id))) !== JSON.stringify(review.imageRecords)) {
     throw new Error("The Confluence page changed while preparing the backup. No local change was applied.");
   }
+  await checkReviewedLogicalRead(client, review, profile);
+  if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   scope();
   await app.vault.process(file, current => {
     scope();

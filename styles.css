@@ -208,8 +208,8 @@
 @media(max-width:600px) { .cfs-exclusions .setting-item-control { width: 100%; justify-content: flex-start; } .cfs-exclusions .setting-item-control input { flex: 1 1 auto; } .cfs-exclusions-footer .setting-item-control { justify-content: flex-end; } }
 
 /* Reviewed manual operations share native theme typography and a persistent footer. */
-.cfs-authoritative, .cfs-access { display: flex; flex-direction: column; gap: 8px; max-height: min(78vh, 800px); min-height: 220px; overflow: hidden; }
-.cfs-authoritative h2, .cfs-access h2 { flex: 0 0 auto; margin: 0 0 8px; }
+.cfs-authoritative, .cfs-access, .cfs-link-repair { display: flex; flex-direction: column; gap: 8px; max-height: min(78vh, 800px); min-height: 220px; overflow: hidden; }
+.cfs-authoritative h2, .cfs-access h2, .cfs-link-repair h2 { flex: 0 0 auto; margin: 0 0 8px; }
 .cfs-advanced-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .cfs-advanced-body p, .cfs-advanced-body .setting-item-name, .cfs-advanced-body .setting-item-description { overflow-wrap: anywhere; white-space: pre-wrap; }
 .cfs-advanced-body .setting-item { gap: 12px; padding: 12px 0; }
@@ -266,3 +266,10 @@
 .cfs-reload .cfs-reload-rows { max-height: 42vh; overflow: auto; padding-inline: 4px; }
 .cfs-reload .cfs-reload-rows p { overflow-wrap: anywhere; }
 .cfs-name-alert { padding: 10px 12px; border-inline-start: 3px solid var(--text-warning); background: var(--background-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .cfs-management .setting-item { flex-direction: column; align-items: stretch; }
+  .cfs-management .setting-item-info, .cfs-management .setting-item-control { width: 100%; min-width: 0; }
+  .cfs-management .setting-item-control { justify-content: flex-start; }
+  .cfs-management select { width: 100%; max-width: 100%; min-width: 0; }
+}

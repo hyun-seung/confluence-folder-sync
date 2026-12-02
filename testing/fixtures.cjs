@@ -30,8 +30,12 @@ function memoryCloud(config) {
   const stats = { creates: 0, updates: 0, uploads: 0 };
   const records = new Map();
   const files = new Map();
+  const properties = new Map();
   const remote = {
-    config, spaceId: "300", records, stats,
+    config, spaceId: "300", records, stats, properties,
+    contentTitles: async titles => [...records.values()].filter(item => titles.includes(item.title)),
+    folderNameProperty: async id => structuredClone(properties.get(id) ?? null),
+    writeFolderName: async (id, proof, value) => { const old = properties.get(id); assert.equal(old?.version.number ?? null, proof?.version ?? null); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; properties.set(id, item); return structuredClone(item); },
     catalog: async () => new Map(records),
     pageUrl: id => config.origin + "/wiki/pages/viewpage.action?pageId=" + id,
     page: async id => structuredClone(records.get(id)),

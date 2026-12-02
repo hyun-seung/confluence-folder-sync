@@ -249,7 +249,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     }
   }
   await guard();
-  return { notes, exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
+  return { notes, namingNotes: sourceMarkdownFiles(folder, config.source, config).map(file => normalized(file.basename)), exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
 }
 
 function resolvedStorage(note, app, client, ids) {
@@ -328,6 +328,7 @@ class Publisher {
   async inspect(kind, entries, key, title, parent, catalog) {
     assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : ""));
     if (kind === "page") guardMappedPath(this.profile, key.slice(5));
+    if (this.profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
     if (this.profile.reconnect?.state === "pending") throw new SyncError("Finish Reload from Confluence before publishing.");
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
     if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
@@ -405,11 +406,14 @@ class Publisher {
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
     const nameError = await publicationNamespace(this.client, tree, catalog, this.profile);
-    if (nameError) throw nameError;
+    const scopedNameError = publicationNamespaceForTree(nameError, tree);
+    if (scopedNameError) throw scopedNameError;
+    this.folderProofs = new Map();
     const folders = new Map([[this.client.config.source, this.client.config.folderId]]);
     for (const path of tree.folders) {
       const remote = await this.inspect("folder", this.profile.folders, "dir:" + path,
-        normalized(path.split("/").at(-1)), folders.get(parentPath(path)), catalog);
+        tree.folderNames[path].title, folders.get(parentPath(path)), catalog);
+      this.folderProofs.set(path, remote ? await reviewFolderName(this.client, remote, this.profile.folders['dir:' + path] ?? this.profile.retiredFolders?.['dir:' + path], folderLocalName(path)) : { proof: null });
       folders.set(path, remote ? numericId(remote.id) : null);
     }
     for (const note of tree.notes) {
@@ -433,6 +437,7 @@ class Publisher {
     if (!remote) {
       await check?.();
       entry.creating = true;
+      if (kind === "folder") { entry.creatingTitle = title; entry.creatingParent = parent; }
       await this.save();
       let requested = false;
       try {
@@ -460,6 +465,17 @@ class Publisher {
       delete entry.creating;
       await this.save();
     }
+    if (kind === "folder" && entry.remoteKind !== "page") {
+      const naming = this.folderNames?.[key.slice(4)];
+      const ownerCheck = async () => {
+        await check();
+        const owners = this.client.config.folderOwners?.(entry.id);
+        if (this.profile.folders[key] !== entry || Object.values(this.profile.folders).filter(item => item.id === entry.id).length !== 1 ||
+            owners && (owners.length !== 1 || owners[0].target !== publicationTarget(this.client.config) || owners[0].path !== key || owners[0].retired)) throw new SyncError('This item has ambiguous ownership.');
+      };
+      await publishFolderName(this.client, entry, remote, naming?.localName ?? folderLocalName(key.slice(4)), this.save, ownerCheck, this.folderProofs?.get(key.slice(4)));
+    }
+    if (kind === "folder") this.folderProofs?.set(key.slice(4), { proof: entry.nameProof ?? null });
     catalog.set(entry.id, remote);
     return entry;
   }
@@ -476,7 +492,9 @@ class Publisher {
     for (const note of tree.notes) if (note.problem) throw note.problem;
     this.sourceHierarchy = tree.hierarchy;
     const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
-    if (namespaceError) throw namespaceError;
+    const scopedNamespaceError = publicationNamespaceForTree(namespaceError, tree);
+    if (scopedNamespaceError) throw scopedNamespaceError;
+    this.folderNames = tree.folderNames;
     this.beforeMutation = control.beforeMutation;
     const originalCheck = control.check;
     control = { ...control, check: async note => {
@@ -501,7 +519,7 @@ class Publisher {
       control.stage?.({ phase: "preparingPublication", current: path, done: linked++, total: tree.folders.length + tree.notes.length });
       await control.check?.();
       const entry = await this.claim("folder", this.profile.folders, "dir:" + path,
-        normalized(path.split("/").at(-1)), folders.get(parentPath(path)), catalog, () => control.check?.());
+        tree.folderNames[path].title, folders.get(parentPath(path)), catalog, () => control.check?.());
       folders.set(path, entry.id);
     }
     for (const note of tree.notes) {
@@ -720,7 +738,7 @@ async function checkedBody(client, item, version, suppliedTrail) {
     trail ??= pageTrails(await client.catalog(), client.config.folderId).get(String(item.id));
     scope();
     if (!trail) throw new Error("The selected page is unavailable in this folder.");
-    assertRemoteSyncIncluded(client.config, item.id, trail);
+    assertRemoteSyncIncluded(client.config, item.id, trail, undefined, await logicalTrailNames(client, trail));
   }
   if (trail) {
     const listed = trail.at(-1);
@@ -768,10 +786,15 @@ function attachmentName(entry) {
   return entry.id + "-v" + entry.version + "-" + (Array.from(name).slice(-100).join("").replace(/[. ]+$/g, "") || "attachment");
 }
 
-async function copyRemotePage(vault, client, page, trail, body, destination, mode = "full", check = () => client.check?.(), namedTrail) {
+async function copyRemotePage(vault, client, page, trail, body, destination, mode = "full", check = () => client.check?.(), namedTrail, approvedNames) {
   if (!["full", "text-only"].includes(mode)) throw new Error("Choose a valid snapshot mode.");
   const exclusionKey = syncExclusionKey(client.config), originalCheck = check;
-  check = async () => { assertSyncExclusionKey(client.config, exclusionKey); assertRemoteSyncIncluded(client.config, page.id, trail); await originalCheck?.(); assertSyncExclusionKey(client.config, exclusionKey); };
+  const nameProofs = approvedNames ?? await logicalTrailNames(client, trail);
+  if (!namedTrail && nameProofs.some(name => name.proof)) {
+    const names = snapshotNames(new Map(trail.map(item => [String(item.id), item])));
+    namedTrail = trail.map(item => nameProofs.find(name => name.id === String(item.id))?.localName ?? names.get(String(item.id)));
+  }
+  check = async () => { assertSyncExclusionKey(client.config, exclusionKey); await checkLogicalNames(client, nameProofs); assertRemoteSyncIncluded(client.config, page.id, trail, undefined, nameProofs); await originalCheck?.(); assertSyncExclusionKey(client.config, exclusionKey); };
   await check();
   const textOnly = mode === "text-only";
   const directory = namedTrail ? [destination, ...namedTrail.slice(0, -1)].join("/") : destination + "/" + trail.map(readableComponent).join("/");
@@ -825,8 +848,12 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
 async function remotePages(client, catalog, profile) {
   const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
   guard();
-  const allTrails = pageTrails(catalog, client.config.folderId);
-  const excludedIds = new Set([...allTrails].filter(([id, trail]) => remoteSyncExcluded(client.config, id, trail, profile)).map(([id]) => id));
+  const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map();
+  for (const [id, trail] of allTrails) {
+    try { logicalNames.set(id, await logicalTrailNames(client, trail, nameCache)); }
+    catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
+  }
+  const excludedIds = new Set([...allTrails].filter(([id, trail]) => remoteSyncExcluded(client.config, id, trail, profile, logicalNames.get(id))).map(([id]) => id));
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const pages = await client.currentPages(Array.from(trails.keys()));
   guard();
@@ -836,7 +863,7 @@ async function remotePages(client, catalog, profile) {
       throw new Error("A page moved during this run. Run the command again.");
     }
   }
-  return { trails, pages, exclusionKey, excludedIds };
+  return { trails, pages, exclusionKey, excludedIds, logicalNames, nameErrors };
 }
 
 function snapshotNames(items) {
@@ -871,9 +898,22 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
   const language = client.config.language ?? "en";
   const t = (message, values) => translate(language, message, values);
   const copies = [];
-  const items = new Map([...(remote.trails?.values() ?? [])].flat().map(item => [String(item.id), item]));
-  const names = snapshotNames(items);
   const selection = selectedId ? [[selectedId, remote.pages.get(selectedId)]] : Array.from(remote.pages);
+  if (selection.some(([, page]) => !page)) throw new Error("The selected page is unavailable in this folder.");
+  if (!selection.length) throw new Error("The selected folder contains no pages.");
+  const items = new Map(selection.flatMap(([id]) => remote.trails.get(id) ?? []).map(item => [String(item.id), item]));
+  const names = snapshotNames(items);
+  const siblingNames = new Map(), logicalById = new Map();
+  for (const proofs of remote.logicalNames?.values() ?? []) for (const proof of proofs) logicalById.set(proof.id, proof);
+  const parentIds = new Set([...items.values()].map(item => String(item.parentId)));
+  for (const item of items.values()) {
+    if (item.type === 'page' && !parentIds.has(String(item.id))) continue;
+    const proof = logicalById.get(String(item.id)), name = proof?.proof ? proof.localName : names.get(String(item.id));
+    if (proof?.proof && ['attachments', 'snapshot index.md'].includes(syncPathFold(name))) throw new SyncError('This folder name conflicts with snapshot support files: {name}. Use working-folder import instead.', { name });
+    const key = String(item.parentId) + '/' + syncPathFold(name), previous = siblingNames.get(key);
+    if (previous && previous !== String(item.id)) throw new SyncError(FOLDER_NAME_STALE);
+    siblingNames.set(key, String(item.id)); if (proof?.proof) names.set(String(item.id), proof.localName);
+  }
   for (const [id] of selection) assertRemoteSyncIncluded(client.config, id, remote.trails.get(id));
   if (selection.some(([, page]) => !page)) throw new Error("The selected page is unavailable in this folder.");
   if (!selection.length) throw new Error("The selected folder contains no pages.");
@@ -883,8 +923,10 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
     for (const [id, page] of selection) {
       await guard();
       const trail = remote.trails.get(id);
+      if (remote.nameErrors?.has(id)) throw remote.nameErrors.get(id);
+      await checkLogicalNames(client, remote.logicalNames?.get(id));
       const body = await checkedBody(client, page, undefined, trail);
-      const copy = await copyRemotePage(vault, client, page, trail, body, destination, mode, guard, trail.map(item => names.get(String(item.id))));
+      const copy = await copyRemotePage(vault, client, page, trail, body, destination, mode, guard, trail.map(item => names.get(String(item.id))), remote.logicalNames?.get(id));
       copies.push(copy.file);
       await guard();
     }
@@ -911,7 +953,7 @@ async function incoming(app, client, catalog, profile, save, importNew) {
   const language = client.config.language ?? "en";
   const t = (message, values) => translate(language, message, values);
   const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
-  const { trails, pages, excludedIds } = await remotePages(client, catalog, profile);
+  const { trails, pages, excludedIds, logicalNames, nameErrors } = await remotePages(client, catalog, profile);
   const linked = new Map(Object.entries(profile.pages).filter(([key, entry]) =>
     key.startsWith("file:" + client.config.source + "/") && entry.id).map(([key, entry]) =>
     [entry.id, { ...entry, path: key.slice(5) }]));
@@ -922,13 +964,15 @@ async function incoming(app, client, catalog, profile, save, importNew) {
   let baselines = 0;
   const remoteAttachments = new Map();
   if (!importNew) {
-    const trackedIds = Array.from(pages.keys()).filter(id => linked.has(id) || profile.imports[id]);
+    const trackedIds = Array.from(pages.keys()).filter(id => !nameErrors.has(id) && (linked.has(id) || profile.imports[id]));
     await mapConcurrent(trackedIds, async id => {
+      await checkLogicalNames(client, logicalNames.get(id));
+      assertRemoteSyncIncluded(client.config, id, trails.get(id), profile, logicalNames.get(id));
       remoteAttachments.set(id, attachmentInventory(await client.attachments(id)));
     });
   }
   for (const [id, page] of pages) {
-    guard(); assertRemoteSyncIncluded(client.config, id, trails.get(id), profile);
+    guard(); if (nameErrors.has(id)) throw nameErrors.get(id); await checkLogicalNames(client, logicalNames.get(id)); assertRemoteSyncIncluded(client.config, id, trails.get(id), profile, logicalNames.get(id));
     const local = linked.get(id) ?? profile.imports[id];
     const label = "[" + markdownText(page.title) + "](" + client.pageUrl(id) + ")";
     if (!local) {
@@ -936,7 +980,7 @@ async function incoming(app, client, catalog, profile, save, importNew) {
       if (importNew) {
         const body = await checkedBody(client, page, undefined, trails.get(id));
         const copy = await copyRemotePage(app.vault, client, page, trails.get(id), body,
-          client.config.inbox + "/Imported pages");
+          client.config.inbox + "/Imported pages", "full", () => client.check?.(), undefined, logicalNames.get(id));
         profile.imports[id] = { path: copy.file.path, version: page.version.number, title: page.title,
           parent: String(page.parentId), remoteAttachments: copy.inventory };
         await save();

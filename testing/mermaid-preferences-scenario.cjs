@@ -22,7 +22,11 @@ module.exports = async function mermaidPreferenceScenario(lib, plugin, options =
     ticket: crypto.randomUUID(), sourceHash: note.sourceHash, inputHash: note.inputHash,
     bodyHash: await lib.digest(body), outputHash: await lib.digest(body), remoteAttachments: [] };
   let reads = 0, writes = 0, saves = 0, accepted = true, confirmations = 0;
-  const client = { config, spaceId: '300', catalog: async () => { reads++; return new Map([['701', structuredClone(page)]]); },
+  const client = {
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+ config, spaceId: '300', catalog: async () => { reads++; return new Map([['701', structuredClone(page)]]); },
     currentPages: async ids => { reads++; return new Map(ids.map(id => [id, structuredClone(page)])); },
     page: async () => { reads++; return structuredClone(page); }, attachments: async () => { reads++; return []; },
     pageUrl: id => config.origin + '/wiki/pages/viewpage.action?pageId=' + id,

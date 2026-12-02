@@ -44,14 +44,15 @@ function syncMappedExclusionPaths(config, id, profile) {
   for (const path of config.exclusionMappedPaths?.(String(id)) ?? []) if (typeof path === "string") paths.push(path.startsWith("file:") ? path.slice(5) : path);
   return paths;
 }
-function remoteSyncExcluded(config, id, trail, profile) {
+function remoteSyncExcluded(config, id, trail, profile, names) {
   if (!syncExclusionKey(config)) return false;
   if (syncMappedExclusionPaths(config, id, profile).some(path => isSyncExcluded(config, path))) return true;
   if (!Array.isArray(trail) || !trail.length) return false;
+  if (names && remoteSyncExcluded(config, id, namedLogicalTrail(trail, names), profile)) return true;
   const titles = trail.map(item => item?.title);
   if (titles.some(title => typeof title !== "string")) return false;
   return isSyncExcluded(config, config.source + "/" + titles.slice(0, -1).join("/") + (titles.length > 1 ? "/" : "") + titles.at(-1) + ".md");
 }
-function assertRemoteSyncIncluded(config, id, trail, profile) {
-  if (remoteSyncExcluded(config, id, trail, profile)) throw new SyncError("This Confluence page is excluded from sync.");
+function assertRemoteSyncIncluded(config, id, trail, profile, names) {
+  if (remoteSyncExcluded(config, id, trail, profile, names)) throw new SyncError("This Confluence page is excluded from sync.");
 }

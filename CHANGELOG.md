@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.0
+
+- Keep local folder names. Distinguish duplicate folder names in Confluence and restore original names when downloading notes or snapshots.
+- Apply folder structure and name metadata without uploading document bodies, including empty local folders.
+- Preview and back up missing-path link repairs after offline folder changes; preserve page IDs, local text and comparison baselines. Choose renamed note paths explicitly.
+- Guard folder-name metadata, exclusions, partial selections and interrupted writes.
+
+
 ## 0.23.0
 
 - Add explicitly reviewed **Reload from Confluence** into the existing working folder after a hierarchy was rebuilt. Archive approved stale links and keep backups, unrelated local files, current mappings and other connections protected; no remote mutations or automatic local deletion.

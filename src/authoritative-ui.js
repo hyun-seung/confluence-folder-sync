@@ -15,14 +15,17 @@ class AuthoritativeModal extends ConnectionScopedModal {
     body.createEl('p', { cls: 'cfs-field-hint', text: t('Replace owned linked pages with the current PC content. Original local notes are never modified.') });
     if (this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
     mountReviewProgress(this, body);
+    new Setting(body).addButton(button => button.setButtonText(t('Repair local folder links')).setDisabled(this.busy).onClick(() => { this.close(); new LocalLinkRepairModal(this.plugin).open(); }));
     if (this.review) {
       body.createEl('p', { text: t('New {new} · Replace {replace} · Unchanged {same} · Blocked {blocked}', { new: this.review.rows.filter(row => row.status === 'New').length, replace: this.review.rows.filter(row => row.status === 'Changed').length, same: this.review.rows.filter(row => row.status === 'Unchanged').length, blocked: this.review.rows.filter(row => row.status === 'Conflict').length }) });
       body.createEl('p', { cls: 'cfs-field-hint', text: t('Blocked and unchecked items are omitted. Include required linked notes together.') });
       if (this.review.nameIssue) body.createEl("p", { cls: "cfs-name-alert", text: this.review.nameIssue, attr: { role: "alert" } });
       const folderRows = this.review.folderRows ?? [];
       new Setting(body).setName(t('Folder structure'))
-        .setDesc(t('New folders: {count}. Includes empty folders; no placeholder notes are created.', { count: folderRows.filter(row => row.status === 'New').length }))
-        .addButton(button => button.setButtonText(t('Create folder structure only')).setDisabled(this.busy || !this.canPublish() || !folderRows.some(row => row.status === 'New') || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
+        .setDesc(t('Folder changes: {count}. Includes empty folders; documents stay unchanged.', { count: folderRows.filter(row => row.needsWrite).length }))
+        .addButton(button => button.setButtonText(t('Apply folder structure only')).setDisabled(this.busy || !this.canPublish() || !folderRows.some(row => row.needsWrite) || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
+      const aliases = folderRows.filter(row => row.title !== row.localName && row.status !== 'Conflict');
+      if (aliases.length) { const names = body.createEl('details', { cls: 'cfs-folder-aliases' }); names.createEl('summary', { text: t('Confluence folder names: {count}', { count: aliases.length }) }); names.createEl('p', { cls: 'cfs-field-hint', text: t('Folder names are distinguished in Confluence only. Downloads restore the local names.') }); for (const row of aliases) names.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' → Confluence: ' + row.title }); }
       for (const row of folderRows.filter(row => row.status === 'Conflict' && row.reason !== this.review.nameIssue)) body.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' · ' + row.reason });
       if (this.review.rows.some(row => row.previousPublication)) body.createEl('p', { cls: 'cfs-field-hint', text: t('After an interruption, check the previous publication first. This reads Confluence only; current content needs a new review and approval.') });
       new Setting(body).setName(t('Force republish unchanged documents'))
@@ -129,14 +132,14 @@ class AuthoritativeModal extends ConnectionScopedModal {
   async createFolders() {
     if (this.busy || !this.opened || !this.review) return;
     this.busy = true; this.cancelled = false;
-    const review = this.review, paths = (review.folderRows ?? []).filter(row => row.status === 'New').map(row => row.path);
+    const review = this.review, paths = (review.folderRows ?? []).filter(row => row.needsWrite).map(row => row.path);
     this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
-      if (!await this.plugin.confirm(this.t('Create folder structure only'), this.t('Create {count} folders in Confluence? This includes empty folders and does not upload or change document bodies.', { count: paths.length }) + '\n' + review.destination + '\n' + paths.join('\n'), this.t('Create folders'))) return;
+      if (!await this.plugin.confirm(this.t('Apply folder structure only'), this.t('Apply {count} folder changes in Confluence? Document bodies stay unchanged.', { count: paths.length }) + '\n' + review.destination + '\n' + paths.join('\n'), this.t('Create folders'))) return;
       this.guard();
-      const count = await this.plugin.operation('Create folder structure only', ({ client, profile, save }) => publishFolderStructure(this.app, client, profile, save, review, () => this.guard()), { check: () => this.guard() });
-      this.review = null; this.status = this.t('Created {count} folders. Review the whole folder again.', { count });
+      const count = await this.plugin.operation('Apply folder structure only', ({ client, profile, save }) => publishFolderStructure(this.app, client, profile, save, review, () => this.guard()), { check: () => this.guard() });
+      this.review = null; this.status = this.t('Updated {count} folders and names. Review the whole folder again.', { count });
     } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
     finally { this.busy = false; if (this.opened) this.render(); }
   }

@@ -7,7 +7,11 @@ module.exports = async function authoritativeScenario(lib, plugin, options = {})
   for(const name of names)await app.vault.create(source+'/'+name+'.md','Original '+name);
   const config={...plugin.data.settings,origin:'https://example.atlassian.net',folderId:'100',folderUrl:'https://example.atlassian.net/wiki/spaces/DOC/folder/100',source,inbox,allowPublish:true,connectionMode:'publisher',mermaidMode:'code',language:plugin.language,excludedPaths:''};
   const records=new Map(),files=new Map();let next=801,writes=0,trashes=0,downloads=0,accepted=false;
-  const client={config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,p])=>[id,structuredClone(p)])),page:async id=>structuredClone(records.get(id)),
+  const client={
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,p])=>[id,structuredClone(p)])),page:async id=>structuredClone(records.get(id)),
     get:async route=>structuredClone(records.get(route.split('/').at(-1))),pageTitles:async title=>[...records.values()].filter(p=>p.title===title),pageUrl:id=>config.origin+'/wiki/pages/viewpage.action?pageId='+id,
     attachments:async id=>structuredClone(files.get(id)??[]),downloadAttachment:async()=>{downloads++;throw new Error('No binary archive required');},
     create:async(type,title,parentId,value)=>{writes++;const id=String(next++),p={id,type,title,parentId,status:'current',spaceId:'300',version:{number:1},body:{storage:{value}}};records.set(id,p);return structuredClone(p);},

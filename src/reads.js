@@ -59,6 +59,7 @@ class ReviewReads {
   catalog() { return this.read("catalog", []); }
   get(path, params = {}) { return this.read("get", [path, params]); }
   contentTitles(titles) { return typeof this.client.contentTitles === "function" ? this.read("contentTitles", [titles]) : Promise.resolve([]); }
+  folderNameProperty(id) { return this.read("folderNameProperty", [id]); }
   pageTitles(title) { return this.read("pageTitles", [title]); }
   attachments(id) { return this.read("attachments", [id]); }
   pageUrl(id) { return this.client.pageUrl(id); }

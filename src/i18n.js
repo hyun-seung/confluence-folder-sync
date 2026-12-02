@@ -1,5 +1,26 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "This folder name conflicts with snapshot support files: {name}. Use working-folder import instead.": "사본 지원 파일과 겹치는 폴더명입니다: {name}. 동기화할 폴더로 문서 가져오기를 사용해 주세요.",
+  "Keep existing local files and review their folder links before reloading original names.": "기존 로컬 파일은 유지합니다. 원래 이름으로 가져오기 전에 폴더 연결을 확인해 주세요.",
+  "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "원래 폴더명으로 복원하려면 Confluence 기준으로 다시 가져오기를 사용해 주세요. 기존 로컬 파일은 유지됩니다.",
+  "Confluence folder names: {count}": "Confluence에서 구분할 폴더명: {count}개",
+  "Folder names or their links changed. Review the folder structure again.": "폴더 이름이나 연결이 바뀌었습니다. 폴더 구조를 다시 확인해 주세요.",
+  "Save folder names": "폴더 이름 저장",
+  "A generated Confluence folder name is already used. Review its existing connection.": "자동 구분한 폴더명도 이미 사용 중입니다. 기존 연결을 확인해 주세요.",
+  "Folder names are distinguished in Confluence only. Downloads restore the local names.": "Confluence에서만 폴더명을 구분하며, 가져올 때 원래 이름으로 복원합니다.",
+  "Updated {count} folders and names. Review the whole folder again.": "폴더 {count}개의 구조·이름을 반영했습니다. 다시 확인해 주세요.",
+  "Local paths or their Confluence links changed. Preview local link repair again.": "로컬 경로나 연결이 바뀌었습니다. 연결 복구를 다시 미리보기해 주세요.",
+  "Finish pending moves or downloads before repairing local links.": "진행 중인 이동·가져오기를 먼저 완료해 주세요.",
+  "Create or choose the current local folder before repairing its links.": "현재 사용할 로컬 폴더를 먼저 만들거나 선택해 주세요.",
+  "Repair local folder links": "바뀐 로컬 경로 다시 연결",
+  "Match missing links to current local paths. Notes, Confluence pages and comparison baselines stay unchanged.": "없어진 경로의 연결을 현재 경로로 옮깁니다. 문서 내용과 비교 기준은 유지됩니다.",
+  "Preview local link repair": "연결 복구 미리보기",
+  "Apply local link repair": "검토한 경로로 다시 연결",
+  "Some paths are ambiguous. Use Connections and recovery to review them individually.": "구분하기 어려운 경로가 있습니다. 연결·복구에서 개별 확인해 주세요.",
+  "Links to repair: {count}": "다시 연결할 항목: {count}개",
+  "Back up and apply these local links? No documents will be changed.": "연결 정보를 백업한 뒤 검토한 경로로 다시 연결할까요? 문서 내용은 바뀌지 않습니다.",
+  "Repaired {count} links. Backup: {path}": "{count}개 항목을 다시 연결했습니다. 백업: {path}",
+
   "Select eligible changes": "반영 가능한 변경 선택",
   "Selected folders: {count}": "선택한 폴더: {count}",
   "Apply local folder structure": "로컬 폴더 구조 반영",
@@ -1034,13 +1055,13 @@ Object.assign(KOREAN, {
   "Folder": "폴더",
   "Backup and copies folder": "백업·사본 폴더",
   "Backup folders are created only when a backup, snapshot or report is saved. Editable documents go in the working folder.": "백업·사본·보고서를 저장할 때만 생성합니다. 편집할 문서는 동기화할 폴더에 저장합니다.",
-  "Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.": "Confluence는 폴더 위치가 달라도 같은 스페이스 안의 이름이 중복되면 만들 수 없습니다. 중복 이름: {title}\n{paths}\n02-01, 03-01처럼 상위 번호를 붙여 이름을 바꾼 뒤 다시 확인하세요. 아직 업로드하지 않았습니다.",
-  "A Confluence item already uses the name {title}.\nLocal path: {path}\nRename the local item using its parent number, or review its existing connection. Nothing was uploaded.": "Confluence에서 이미 사용 중인 이름입니다: {title}\nPC 경로: {path}\n상위 번호를 붙여 이름을 바꾸거나 기존 연결을 확인하세요. 아직 업로드하지 않았습니다.",
+  "Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nAdd a short topic or module name to the duplicate document titles, then review again. Nothing was uploaded.": "Confluence는 폴더 위치가 달라도 같은 스페이스 안의 이름이 중복되면 만들 수 없습니다. 중복 이름: {title}\n{paths}\n중복 문서명에 주제·모듈명을 짧게 붙인 뒤 다시 확인하세요. 아직 업로드하지 않았습니다.",
+  "A Confluence item already uses the name {title}.\nLocal path: {path}\nGive the document a distinct topic name, or review its existing connection. Nothing was uploaded.": "Confluence에서 이미 사용 중인 이름입니다: {title}\nPC 경로: {path}\n문서명에 주제를 구분하거나 기존 연결을 확인하세요. 아직 업로드하지 않았습니다.",
   "Folder structure": "폴더 구조",
-  "New folders: {count}. Includes empty folders; no placeholder notes are created.": "새 폴더 {count}개. 빈 폴더도 포함하며 빈 문서는 만들지 않습니다.",
-  "Create folder structure only": "폴더 구조만 만들기",
+  "Folder changes: {count}. Includes empty folders; documents stay unchanged.": "반영할 폴더 {count}개. 빈 폴더를 포함하며 문서 내용은 유지됩니다.",
+  "Apply folder structure only": "폴더 구조만 반영",
   "Create folders": "폴더 만들기",
-  "Create {count} folders in Confluence? This includes empty folders and does not upload or change document bodies.": "Confluence에 폴더 {count}개를 만들까요? 빈 폴더도 포함합니다. 문서 본문은 올리거나 변경하지 않습니다.",
+  "Apply {count} folder changes in Confluence? Document bodies stay unchanged.": "Confluence에 폴더 변경 {count}개를 반영할까요? 문서 본문은 바뀌지 않습니다.",
   "Created {count} folders. Review the whole folder again.": "폴더 {count}개를 만들었습니다. 전체 폴더를 다시 확인하세요.",
   "Review the folder conflicts before creating folders.": "폴더를 만들기 전에 이름·연결 충돌을 확인하세요.",
   "Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.": "문서를 모두 선택하면 포함된 빈 폴더도 만듭니다. 문서 없이 폴더만 만들려면 내 PC 기준으로 전체 올리기에서 확인하세요.",
@@ -1066,7 +1087,7 @@ Object.assign(KOREAN, {
 });
 Object.assign(KOREAN, {
   "Check existing names": "기존 이름 확인",
-  "Confluence rejected the item name or destination (HTTP 400). Check for a same-name page or folder anywhere in the space, add a parent-number prefix if needed, and review again. The status alone does not prove a token problem.": "Confluence가 이름 또는 대상 위치를 거절했습니다(HTTP 400). 같은 스페이스의 다른 위치에 동명 문서·폴더가 있는지 확인하고, 필요하면 상위 번호를 붙인 뒤 다시 확인하세요. 이 상태만으로 토큰 문제라고 판단할 수는 없습니다."
+  "Confluence rejected the item name or destination (HTTP 400). Check duplicate document titles or refresh the folder names, then review again. The status alone does not prove a token problem.": "Confluence가 이름 또는 대상 위치를 거절했습니다(HTTP 400). 문서명 중복을 확인하거나 폴더 이름을 새로 확인해 주세요. 이 상태만으로 토큰 문제라고 판단할 수는 없습니다."
 });
 Object.assign(KOREAN, {
   "A selected folder or its contents changed. Refresh the publication review.": "선택한 폴더 구조나 내용이 바뀌었습니다. 올리기 대상을 다시 확인하세요."

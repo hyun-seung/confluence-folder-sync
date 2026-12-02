@@ -131,7 +131,7 @@ async function applyStructure(app, client, profile, save, review, paths, cleanup
         if (expectedIds.has(key) && profile.pages[key]?.id !== expectedIds.get(key)) throw new SyncError(STRUCTURE_STALE);
         if (kind === 'page' && profile.pages[key]?.id) await structureSnapshot(client, profile, key, await client.catalog());
         else {
-          const path = key.slice(kind === 'page' ? 5 : 4), title = kind === 'page' ? subset.notes.find(note => note.path === path)?.title : normalized(path.split('/').at(-1));
+          const path = key.slice(kind === 'page' ? 5 : 4), title = kind === 'page' ? subset.notes.find(note => note.path === path)?.title : subset.folderNames[path].title;
           const parent = parentPath(path) === client.config.source ? client.config.folderId : profile.folders['dir:' + parentPath(path)]?.id;
           const matches = kind === 'page' ? await client.pageTitles(title) : [...(await client.catalog()).values()].filter(item => String(item.parentId) === parent && normalized(item.title).toLowerCase() === title.toLowerCase());
           if (matches.length) throw new SyncError(STRUCTURE_STALE);

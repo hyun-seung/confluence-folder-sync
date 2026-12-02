@@ -53,7 +53,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       if (folderNameError) throw folderNameError;
       if (parent?.error) throw parent.error;
       const remote = await publisher.inspect("folder", profile.folders, "dir:" + path,
-        normalized(path.split("/").at(-1)), parent?.id ?? null, catalog);
+        tree.folderNames[path].title, parent?.id ?? null, catalog);
+      if (remote) await reviewFolderName(client, remote, profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path], folderLocalName(path));
       folders.set(path, { id: remote?.id ?? null });
     } catch (error) {
       if (error.name === "AbortError") throw error;
@@ -123,7 +124,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     return row;
   });
   const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);
-  const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nRename these items using parent numbers, for example 02-01 and 03-01, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
+  const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nAdd a short topic or module name to the duplicate document titles, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
   const nameIssue = nameError || duplicateNotice;
   const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
   scope();

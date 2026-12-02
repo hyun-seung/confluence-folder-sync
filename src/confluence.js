@@ -360,6 +360,24 @@ class ConfluenceCloud {
     return [...found.values()];
   }
 
+  async folderNameProperty(id) {
+    id = numericId(id);
+    const matches = await this.list(API + '/folders/' + id + '/properties', { key: FOLDER_NAME_KEY, limit: 100 });
+    if (matches.some(item => item.key !== FOLDER_NAME_KEY) || matches.length > 1) throw new SyncError(FOLDER_NAME_STALE);
+    if (!matches.length) return null;
+    const item = matches[0];
+    const detail = Object.hasOwn(item, 'value') ? item : await this.get(API + '/folders/' + id + '/properties/' + numericId(item.id));
+    if (String(detail.id) !== String(item.id) || detail.key !== FOLDER_NAME_KEY) throw new SyncError(FOLDER_NAME_STALE);
+    return detail;
+  }
+
+  async writeFolderName(id, proof, value) {
+    const path = API + '/folders/' + numericId(id) + '/properties';
+    return confluenceJson(await this.call(proof ? 'PUT' : 'POST', path + (proof ? '/' + numericId(proof.id) : ''), {
+      json: { key: FOLDER_NAME_KEY, value, ...(proof ? { version: { number: proof.version + 1 } } : {}) },
+    }));
+  }
+
   async create(kind, title, parent, storage) {
     const json = { title, spaceId: this.spaceId, parentId: numericId(parent) };
     if (kind === "page") {

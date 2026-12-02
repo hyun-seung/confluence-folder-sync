@@ -33,7 +33,7 @@ async function largeFixture(lib, count = 1000, latency = 0) {
     records.set(id, { id, title, parentId, type: "page", status: "current", spaceId: "300", version: { number: 1 } });
     profile.pages["file:" + path] = { id, title, parent: parentId, version: 1, remoteAttachments: [] };
   }
-  const counters = { requests: 0, individualPages: 0, bulkPages: 0, attachments: 0, folders: 0, descendants: 0, writes: 0, active: 0, peak: 0 };
+  const counters = { requests: 0, individualPages: 0, bulkPages: 0, attachments: 0, folders: 0, folderProperties: 0, descendants: 0, writes: 0, active: 0, peak: 0 };
   const request = async options => {
     counters.requests++;
     counters.active++;
@@ -44,6 +44,7 @@ async function largeFixture(lib, count = 1000, latency = 0) {
       const url = new URL(options.url);
       const route = url.pathname.replace(/^\/ex\/confluence\/[a-f0-9-]+/i, "");
       if (options.method !== "GET") { counters.writes++; throw new Error("Read-only benchmark attempted a write"); }
+      if (/\/folders\/\d+\/properties$/.test(route)) { counters.folderProperties++; return { status: 200, json: { results: [] } }; }
       if (route === "/wiki/api/v2/pages") {
         counters.bulkPages++;
         const results = url.searchParams.getAll("id").map(id => records.get(id)).filter(Boolean);

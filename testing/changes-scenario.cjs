@@ -16,7 +16,11 @@ module.exports = async function changesScenario(lib, plugin, options = {}) {
   }
   let writes=0,binaries=0,uploads=0,accept=true,remoteReads=0;
   const assets=new Map();
-  const client={config,spaceId:'300',catalog:async()=>new Map(records),
+  const client={
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+config,spaceId:'300',catalog:async()=>new Map(records),
     currentPages:async ids=>{remoteReads++;return new Map(ids.map(id=>[id,structuredClone(records.get(id))]));},
     page:async id=>{remoteReads++;return structuredClone(records.get(id));},pageUrl:id=>config.origin+'/wiki/pages/viewpage.action?pageId='+id,
     pageTitles:async title=>[...records.values()].filter(row=>row.title===title),attachments:async id=>structuredClone(assets.get(id)??[]),
@@ -155,7 +159,11 @@ module.exports = async function changesScenario(lib, plugin, options = {}) {
     const recoveryProfile={pages:{},folders:{},imports:{}};
     const recoveryConfig={...config,source:recoverySource,allowPublish:true};
     const remote=new Map();let creates=0,updates=0,fail=true;
-    const recoveryClient={config:recoveryConfig,spaceId:'300',catalog:async()=>new Map(remote),
+    const recoveryClient={
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+config:recoveryConfig,spaceId:'300',catalog:async()=>new Map(remote),
       currentPages:async ids=>new Map(ids.map(id=>[id,structuredClone(remote.get(id))])),
       page:async id=>structuredClone(remote.get(id)),attachments:async()=>[],pageUrl:id=>config.origin+'/wiki/pages/viewpage.action?pageId='+id,
       pageTitles:async title=>[...remote.values()].filter(row=>row.title===title),

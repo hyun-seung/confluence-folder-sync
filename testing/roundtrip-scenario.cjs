@@ -17,7 +17,11 @@ module.exports = async function roundtripScenario(lib, plugin) {
   const clone=value=>structuredClone(value),newRemote=(type,title,parentId,value='')=>{
     const id=String(next++);records.set(id,{id,type,title,parentId,status:'current',spaceId:'300',version:{number:1},body:{storage:{value}}});return id;
   };
-  const client={config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,p])=>[id,clone(p)])),
+  const client={
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,p])=>[id,clone(p)])),
     currentPages:async ids=>new Map(ids.filter(id=>records.has(id)).map(id=>[id,clone(records.get(id))])),
     page:async id=>clone(records.get(id)),get:async route=>clone(records.get(route.split('/').at(-1))),
     pageTitles:async title=>[...records.values()].filter(p=>p.type==='page'&&p.title===title).map(clone),

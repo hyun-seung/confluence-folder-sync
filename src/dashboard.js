@@ -75,6 +75,7 @@ class SyncDashboard extends ConnectionScopedModal {
       .addButton(button("Open history", () => { this.close(); new HistoryModal(this.plugin).open(); }));
 
     new Setting(toolsEl).setName(t("Connections and recovery"))
+      .addButton(button("Repair local folder links", () => { this.close(); new LocalLinkRepairModal(this.plugin).open(); }))
       .addButton(button("Manage connections", () => { this.close(); new MappingModal(this.plugin).open(); }));
 
     if (!ready || !this.pages.length) return;

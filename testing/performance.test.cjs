@@ -187,7 +187,8 @@ test("one thousand notes and deep catalog pagination stay within the read-call b
   assert.equal(Object.keys(fixture.profile.folders).length, 110);
   assert.equal(fixture.counters.descendants, 12);
   assert.equal(fixture.counters.attachments, 1000);
-  assert.ok(fixture.counters.requests <= 1200);
+  assert.equal(fixture.counters.folderProperties, 110); // one extra official read per unique folder
+  assert.ok(fixture.counters.requests <= 1310);
   assert.equal(fixture.counters.writes, 0);
   assert.equal(fixture.counters.active, 0);
 });

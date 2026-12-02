@@ -47,7 +47,11 @@ module.exports = async function textOnlyScenario(lib, plugin, client, profile) {
   check(fullRejected && attachmentRequests === 1, "Default full mode silently skipped a blocked attachment");
   let cancelled = false;
   let pageReads = 0;
-  const cancelClient = { ...blocked, check: () => { if (cancelled) throw new Error("Synthetic cancellation"); },
+  const cancelClient = {
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+ ...blocked, check: () => { if (cancelled) throw new Error("Synthetic cancellation"); },
     page: async (...args) => { const result = await blocked.page(...args); if (++pageReads === 2) cancelled = true; return result; } };
   let interrupted = false;
   try { await lib.downloadSnapshot(vault, cancelClient, remote, undefined, "text-only"); }
@@ -59,7 +63,11 @@ module.exports = async function textOnlyScenario(lib, plugin, client, profile) {
   modalPlugin.confirm = async () => true;
   let modalReads = 0;
   let modal;
-  const modalClient = { ...blocked, page: async (...args) => {
+  const modalClient = {
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+ ...blocked, page: async (...args) => {
     const result = await blocked.page(...args);
     if (++modalReads === 2) modal.close();
     return result;

@@ -19,7 +19,11 @@ module.exports = async function previewScenario(lib, plugin, options = {}) {
   const profile = {pages:{},folders:{},imports:{}};
   let writes=0, saves=0, downloads=0;
   const forbidden = async()=>{writes++; throw new Error('Preview cannot write');};
-  const client = {config,spaceId:'300',check:async()=>{},catalog:async()=>new Map(),pageTitles:async()=>[],
+  const client = {
+    contentTitles: async function(titles) { return [...(await this.catalog()).values()].filter(item => titles.includes(item.title)); },
+    folderNameProperty: async function(id) { return structuredClone(this._folderProperties?.get(id) ?? null); },
+    writeFolderName: async function(id, proof, value) { this._folderProperties ??= new Map(); const old = this._folderProperties.get(id); if ((old?.version.number ?? null) !== (proof?.version ?? null)) throw Error('Synthetic property version changed'); const item = { id: old?.id ?? String(70000 + Number(id)), key: 'confluence-folder-sync.logical-folder-name', value: structuredClone(value), version: { number: (old?.version.number ?? 0) + 1 } }; this._folderProperties.set(id, item); return structuredClone(item); },
+config,spaceId:'300',check:async()=>{},catalog:async()=>new Map(),pageTitles:async()=>[],
     pageUrl:id=>config.origin+'/wiki/pages/'+id,create:forbidden,update:forbidden,upload:forbidden,
     downloadAttachment:async()=>{downloads++;throw new Error('Preview cannot download');}};
   const metadata = app.metadataCache ?? {}, lookup = metadata.getFirstLinkpathDest;

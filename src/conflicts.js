@@ -13,14 +13,18 @@ async function prepareConflict(app, client, profile, page) {
   if (!file) throw new SyncError("The linked local Markdown file is unavailable: {path}", { path });
   const original = await app.vault.read(file);
   scope(); assertSyncIncluded(client.config, path);
-  const latest = await checkedBody(reads, page);
-  const prior = await checkedBody(reads, page, entry.version);
+  const logical = await prepareLogicalPageRead(reads, page, profile);
+  const latest = await checkedBody(reads, page, undefined, logical.exclusionTrail);
+  await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
+  const prior = await checkedBody(reads, page, entry.version, logical.exclusionTrail);
   const url = client.pageUrl(page.id);
+  await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
   const files = await client.attachments(page.id);
   const imageRecords = conversionImageRecords(files);
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
   scope(); assertSyncIncluded(client.config, path);
-  return { id: String(page.id), exclusionKey, path, original, local: original, base: await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+  await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
+  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original, base: await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
     remote: await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords), version: page.version.number, baseVersion: entry.version,
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
     inventory: attachmentInventory(files), imageRecords,
@@ -28,6 +32,7 @@ async function prepareConflict(app, client, profile, page) {
 }
 
 async function resolveConflict(app, client, profile, save, review, text, recordBackup) {
+  if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (review.target !== publicationTarget(client.config) || typeof text !== "string") {
     throw new Error("The Confluence page or destination changed. Review the latest version again.");
@@ -43,16 +48,18 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   let exclusionTrail = review.exclusionTrail;
   const checkRemote = async () => {
     scope();
+    await checkReviewedLogicalRead(client, review, profile);
     if (syncExclusionKey(client.config)) {
       if (!exclusionTrail) {
         exclusionTrail = pageTrails(await client.catalog(), client.config.folderId).get(review.id);
         scope();
         if (!exclusionTrail) throw new Error("The selected page is unavailable in this folder.");
       }
-      assertRemoteSyncIncluded(client.config, review.id, exclusionTrail, profile);
+      assertRemoteSyncIncluded(client.config, review.id, exclusionTrail, profile, review.nameProofs);
     }
     const page = await client.page(review.id, undefined, true);
     scope();
+    await checkReviewedLogicalRead(client, review, profile);
     const files = await client.attachments(review.id);
     scope();
     if (String(page.id) !== review.id || page.status !== "current" || String(page.spaceId) !== client.spaceId || page.title !== review.title ||
@@ -62,6 +69,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
         review.imageRecords && JSON.stringify(conversionImageRecords(files)) !== JSON.stringify(review.imageRecords)) {
       throw new Error("The Confluence page changed. Review the conflict again.");
     }
+    await checkReviewedLogicalRead(client, review, profile);
   };
   await checkRemote();
   await client.check?.();

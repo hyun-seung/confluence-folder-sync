@@ -6,7 +6,9 @@ async function prepareConfluenceReload(app, client, profile) {
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null, scope = syncExclusionGuard(config, syncExclusionKey(config));
   scope();
   const catalog = await client.catalog(); scope();
-  const beforeHash = await digest(JSON.stringify(profile)), next = structuredClone(profile), changes = [];
+  const beforeHash = await digest(JSON.stringify(profile));
+  const projected = await projectMissingLogicalLinks(app, client, profile, catalog), next = projected.next, changes = projected.changes;
+  if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   if (profile.movedTo || profile.renameConflicts?.length) throw new SyncError('Finish or recover pending changes before reloading from Confluence.');
   if (next.reconnect && (next.reconnect.target !== target || next.reconnect.state !== 'pending')) throw new SyncError(RELOAD_STALE);
   for (const [kind, entries] of [['page', next.pages], ['folder', next.folders]]) {

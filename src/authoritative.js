@@ -27,7 +27,7 @@ async function authoritySnapshot(client, profile, key, catalog, kind = 'page') {
   const expectedParent = parentPath(path) === config.source ? config.folderId : profile.folders['dir:' + parentPath(path)]?.id;
   if (!expectedParent) throw new SyncError(AUTHORITY_STALE);
   const remote = kind === 'page' ? await client.page(entry.id, undefined, true) : await client.get(API + '/folders/' + entry.id);
-  const title = kind === 'page' ? entry.title : normalized(path.split('/').at(-1));
+  const title = entry.title ?? normalized(path.split('/').at(-1));
   confirmParent(kind, remote, entry, expectedParent, title, client.spaceId);
   const listed = catalog.get(entry.id);
   if (listed.type !== kind || String(listed.parentId) !== String(remote.parentId) || normalized(listed.title) !== normalized(remote.title)) throw new SyncError(AUTHORITY_STALE);

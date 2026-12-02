@@ -112,7 +112,7 @@ async function prepareMappingChange(app, client, data, request) {
     let parent = config.folderId;
     for (const folder of ancestors(path, config.source)) {
       const key = "dir:" + folder;
-      const title = normalized(folder.split("/").at(-1));
+      const title = folderActualTitle(destination, folder);
       const entry = destination.folders[key];
       const kind = entry?.remoteKind === "page" ? "page" : "folder";
       const matches = Array.from(catalog.values()).filter(item => item.type === kind &&

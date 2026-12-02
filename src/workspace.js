@@ -80,6 +80,8 @@ async function reviewWorkingFolder(app, client, profile) {
     reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "Reading page content" });
     const row = { id, title: page.title, version: page.version.number, parent: String(page.parentId), status: "Conflict" };
     try {
+      if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
+      row.nameProofs = remote.logicalNames.get(id) ?? [];
       const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
       if (owners.length > 1) throw new Error("The destination note already has a mapping.");
       const allOwners = client.config.workingOwners?.(id) ?? [];
@@ -97,8 +99,8 @@ async function reviewWorkingFolder(app, client, profile) {
       row.folders = [];
       let directory = source;
       for (const ancestor of trail.slice(0, -1)) {
-        directory += "/" + workingComponent(ancestor.title);
-        const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type };
+        directory += "/" + workingComponent(row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title);
+        const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type, ...(ancestor.type === "folder" ? { localName: row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title, nameProof: row.nameProofs.find(name => name.id === String(ancestor.id))?.proof ?? null } : {}) };
         const prior = profile.folders["dir:" + directory];
         const foldedDirectory = normalized(directory).toLowerCase();
         const reserved = plannedPaths.get(foldedDirectory);
@@ -112,6 +114,7 @@ async function reviewWorkingFolder(app, client, profile) {
         row.folders.push({ path: directory, mapping });
       }
       const newPath = directory + "/" + workingComponent(page.title) + ".md";
+      if (key && key.slice(5) !== newPath && row.nameProofs.some(name => name.proof)) throw new SyncError('Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.');
       row.path = key ? key.slice(5) : newPath;
       if (!visibleSourcePath(row.path, source) || !/\.md$/i.test(row.path)) throw new Error("The linked local Markdown file is unavailable.");
       assertSyncIncluded(client.config, row.path);
@@ -197,6 +200,7 @@ async function applyWorkingFolder(app, client, profile, save, review, selected, 
 }
 
 async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress) {
+  if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const guard = async () => {
     await client.check?.();
     if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) {
@@ -218,6 +222,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   await progress(0, rows.length);
   for (const row of rows) {
     await guard(); assertSyncIncluded(client.config, row.path);
+    await checkLogicalNames(client, row.nameProofs);
     for (const folder of row.folders) {
       const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
       confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
@@ -236,7 +241,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     if (row.status === "Remote changes" || row.status === "Formatting update") {
       const conflict = { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
         baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
-        imageRecords: row.imageRecords, target: review.target, exclusionKey: review.exclusionKey ?? "",
+        imageRecords: row.imageRecords, nameProofs: row.nameProofs, target: review.target, exclusionKey: review.exclusionKey ?? "",
         exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
           parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
       reportReview(client, { phase: "backups", current: row.path, total: null });
@@ -295,6 +300,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       }
       const journalGuard = async () => {
         await guard(); assertSyncIncluded(client.config, row.path);
+        await checkLogicalNames(client, row.nameProofs);
         workingOwnersCheck(client, profile, row.id, row.path);
         if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new Error("The Confluence page or its link changed. Review the latest version again.");
       };

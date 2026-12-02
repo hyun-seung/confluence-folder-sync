@@ -8,7 +8,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.23.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.23.0/confluence-folder-sync-0.23.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.24.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.24.0/confluence-folder-sync-0.24.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connect step by step** from the plugin settings or dashboard. The command palette has the same setup command.
@@ -69,7 +69,7 @@ With the plugin enabled, move notes or subfolders **within the currently linked 
 
 The Confluence root, unrelated content and local originals are kept. This workflow never deletes a remote page because its local note is missing. Nonempty, excluded, out-of-scope or ambiguously owned folders are protected.
 
-Creating destination containers still follows Confluence's space-wide title rules. If a moved subfolder keeps the same name as its old remote container, review the duplicate-name warning and use a distinct destination name before applying. A verified imported page that also serves as its child directory remains one remote page, not a second folder with the same title.
+If a moved subfolder shares a name with its old remote container, the new Confluence folder receives an automatic alias. Local folder names stay unchanged. A verified imported page that also serves as its child directory remains one remote page, not a second folder with the same title.
 
 For an imported `Parent.md` + `Parent/Child.md` hierarchy, move the containing folder that includes **both the parent note and its child directory**. Moving only one half is blocked. Moves made while the plugin was disabled, or source-root changes, need **Check document links** recovery first.
 
@@ -79,11 +79,11 @@ Before updates, backups preserve remote storage bodies and attachment inventorie
 
 ## Publish the whole folder from this PC
 
-Whole-folder publication includes empty local folders. To create hierarchy without uploading notes, review the whole folder and choose **Create folder structure only**. Check the folder count and destination before confirming. This also works when the source contains no Markdown files. Hidden and excluded folders remain outside the publication scope.
+Whole-folder publication includes empty local folders. To create hierarchy without uploading notes, review the whole folder and choose **Apply folder structure only**. Check the folder count and destination before confirming. This also works when the source contains no Markdown files. Hidden and excluded folders remain outside the publication scope.
 
 Folder cover banners belong to Confluence. Its [public folder-creation API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-folder/) has no header-visibility parameter, so this plugin does not promise banner-free creation. [Default/bulk header customization](https://jira.atlassian.com/browse/CONFCLOUD-84782) remains an Atlassian feature request; use Confluence's own header controls where available.
 
-Duplicate titles are checked before publication. Confluence requires unique names within a space, including folders at different depths ([Atlassian explanation](https://community.atlassian.com/forums/discussion/2755263/beta-folders-in-confluence)). The warning lists conflicting paths and suggests distinct names such as `02-01. Intake` and `03-01. Intake`. The plugin does not rename local files automatically. Visible destination content is checked too; a search cannot prove the absence of content hidden by permissions or not yet indexed.
+Duplicate titles are checked before publication. Confluence requires unique names within a space, including folders at different depths ([Atlassian explanation](https://community.atlassian.com/forums/discussion/2755263/beta-folders-in-confluence)). Duplicate folder names receive Confluence-only aliases; local folder names stay unchanged. Duplicate document titles need a short topic or module name to distinguish them. Visible destination content is checked too; a search cannot prove the absence of content hidden by permissions or not yet indexed.
 
 Open **Sync documents → Advanced → Publish entire folder from this PC**, or the same action in plugin settings. Choose and confirm **Manual sync access → Import and upload** in settings first; the dialog also links there. **Review whole folder** reads the configured source and current target. Check the full paths, new/replacement/unchanged/blocked counts and selected notes, then confirm **Back up and publish**. Blocked or unchecked notes are omitted; unpublished linked dependencies must be included. Existing IDs are preserved, including deliberately replacing remote edits on owned mapped pages. PC source notes are never saved or rewritten by this action. Normal sync and automation keep their conservative conflict rules.
 
@@ -323,3 +323,13 @@ Use synthetic notes and test identifiers in public materials. Keep personal conf
 See [CHANGELOG.md](CHANGELOG.md) for released changes and verification coverage, and [ROADMAP.md](ROADMAP.md) for proposed development and submission preparation. Release binaries are built from their exact tagged source.
 
 Supported internal-page links import as Confluence URLs with page IDs, not vault-relative links. Source notes are byte-preserved during review/publication; conversion is not a byte-perfect Markdown round trip or a guarantee of offline local-link navigation.
+
+### Folder names and offline moves
+
+Local folders can share names at different depths. Confluence Folder Sync automatically distinguishes new Confluence folder titles and stores the original basename with the official folder-properties API. Existing linked Confluence titles remain stable. Note downloads and snapshots restore the original local folder names; duplicate page titles still need distinct note names. These metadata calls use the existing `read:folder:confluence` and `write:folder:confluence` scopes.
+
+Use **Publish entire folder from this PC → Apply folder structure only** to apply empty folders and name metadata without sending document bodies. Expand **Confluence folder names** to inspect local and remote names. Remote-only empty folders are currently omitted when downloading notes.
+
+After moving folders while the plugin was inactive, open **Repair local folder links** from the dashboard or whole-folder review. Preview the old and current paths; choose a current note explicitly if its filename changed. Apply the reviewed repair, then review publication again. A mapping backup is saved under your configured backup folder. IDs and comparison baselines are preserved, so later content changes still need review. Ambiguous paths and unfinished create operations remain blocked. A lost folder-create response cannot be recovered from its name alone.
+
+[Official folder-properties API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/).
