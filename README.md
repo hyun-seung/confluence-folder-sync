@@ -11,7 +11,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.24.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.24.0/confluence-folder-sync-0.24.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
-2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connect step by step** from the plugin settings or dashboard. The command palette has the same setup command.
+2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection wizard** from the plugin settings or dashboard. The command palette has the same setup command.
 3. Complete the four steps below, run the read-only check, then select **Connect with these settings**.
 4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or the command palette. Choose **Sync documents → Check changes → To import**, select documents, then **Import selected** to download editable notes. Uploading is a separate opt-in under **Manual sync access → Import and upload**.
 
@@ -19,7 +19,7 @@ Use a new Confluence test folder on first setup. This plugin maintains its own I
 
 ## Connect for the first time
 
-Open the ribbon dashboard and choose **Connect Confluence**, or open **Connect step by step** in plugin settings / **Connect to Confluence** in the command palette. Fresh or incomplete connections show Connect first; remote commands also lead to setup until the current account, stored secret, target and local paths are configured. Enabling the plugin alone does not open setup. Start with a test Confluence folder.
+Open the ribbon dashboard and choose **Connect Confluence**, or open **Connection wizard** in plugin settings / **Connect to Confluence** in the command palette. Fresh or incomplete connections show Connect first; remote commands also lead to setup until the current account, stored secret, target and local paths are configured. Enabling the plugin alone does not open setup. Start with a test Confluence folder.
 
 1. **Confluence folder address**: paste the HTTPS folder URL from the Confluence sidebar. A page URL will not work.
 2. **Email and token**: enter your Atlassian email and select a token issued by that account. The settings link opens [Atlassian token management](https://id.atlassian.com/manage-profile/security/api-tokens).
@@ -47,7 +47,7 @@ Choose the active connection at the top of the dashboard or settings. Add a conn
 
 Open **Saved connections and sharing** from the dashboard, plugin settings or command palette. Save up to 32 named connections and select **Use this connection** to activate one. Each saves its Confluence folder, account/SecretStorage reference, source/import folders and publication preferences. Language stays global. Only the active connection runs. Switching, creating, importing, renaming or removing a connection turns background checks and automatic publication off; enable them again deliberately. Running commands and settings saves block switching, and older review windows must be reopened.
 
-Existing installations keep their current settings as **Default connection**, preserving page IDs, comparison baselines, history and secrets. This in-memory upgrade does not immediately rewrite `data.json`. Older releases do not manage named connections; keep a private copy of `data.json` before downgrading. Templates are not synchronization-state backups. Connections using the same source folder and Confluence destination share their existing page links, even when the account changes. Import folders cannot overlap any saved connection's source folder. Removing an inactive saved connection removes its configuration only; its notes, Confluence pages, links, history, backups and stored secret remain. Switch away from it first. This feature does not coordinate distributed publisher ownership: continue to designate one publishing PC per Confluence folder.
+Existing installations show the local working folder name for an unnamed default connection and retain custom connection names, preserving page IDs, comparison baselines, history and secrets. This in-memory upgrade does not immediately rewrite `data.json`. Older releases do not manage named connections; keep a private copy of `data.json` before downgrading. Templates are not synchronization-state backups. Connections using the same source folder and Confluence destination share their existing page links, even when the account changes. Import folders cannot overlap any saved connection's source folder. Removing an inactive saved connection removes its configuration only; its notes, Confluence pages, links, history, backups and stored secret remain. Switch away from it first. This feature does not coordinate distributed publisher ownership: continue to designate one publishing PC per Confluence folder.
 
 Fresh installations and newly created connections start **Import only**. They can preview and import copies; remote writes are blocked. For uploads, configure and verify your account/folders, then choose **Manual sync access → Import and upload** and confirm. The original account's Confluence permissions still apply. A template can select Publisher mode, but it never enables publishing or automation itself.
 
@@ -55,7 +55,7 @@ To share a template:
 
 1. On the active connection, select **Check shared settings**. The default contains only the template schema, access mode, Mermaid mode and check-interval preference. It excludes tokens, secret names, email, connection names, local paths, page mappings, hashes, history and document content.
 2. Optionally enable **Also include the Confluence address** and preview again. This intentionally includes organization site and space/folder IDs; query strings, fragments and trailing titles are removed. Share that file only with its intended recipients.
-3. Select **Save settings file** to save `confluence-folder-sync-template.json`. To use it, enter a **New connection name**, choose the file or paste its JSON, **Check settings file**, then **Add as a new connection** and confirm. It creates a new connection without replacing an existing one. Use **Connect step by step** to select your own account, secret and local folders.
+3. Select **Save settings file** to save `confluence-folder-sync-template.json`. To use it, enter a **New connection name**, choose the file or paste its JSON, **Check settings file**, then **Add as a new connection** and confirm. It creates a new connection without replacing an existing one. Use **Connection wizard** to select your own account, secret and local folders.
 
 Import/export validation runs locally without fetching notes, credentials or Confluence content. Templates use a strict versioned schema and an 8 KiB UTF-8 limit; unknown fields and unsupported values are rejected. They never contain credentials, so each person must authorize their own account. `data.json` remains private local synchronization state and is not a shareable template. Save failures preserve the prior connection with automation off; an uncertain rollback is reported explicitly.
 
@@ -197,7 +197,7 @@ Migrating from an external publisher requires verifying each page's ID, parent, 
 
 | Action | What it does |
 | --- | --- |
-| **Connect step by step** | Edit a draft connection, check read access, save explicitly with automation off, or copy redacted diagnostics. |
+| **Connection wizard** | Edit a draft connection, check read access, save explicitly with automation off, or copy redacted diagnostics. |
 | **Create change report** | Compare remote page and attachment versions with the recorded versions. Flag edits on both sides and attachment additions, changes, and removals even when page versions match. |
 | **Save new-page copies** | Save previously unlinked pages as Markdown with binary attachments under `Imported pages`. Use this on the first run to record imported versions for later previews. |
 | **Save all · with attachments** | Save every current page in a fresh subfolder under `Snapshots`. Use this for a one-time export or a fresh copy even if pages are already tracked. |

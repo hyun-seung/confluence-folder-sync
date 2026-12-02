@@ -4,7 +4,7 @@ class ConnectionsModal extends ConnectionScopedModal {
     this.t = (message, values) => plugin.t(message, values);
     this.onChanged = onChanged;
     this.selectedId = plugin.data.activeConnectionId;
-    this.renameName = plugin.data.connections[this.selectedId].name;
+    this.renameName = connectionDisplayName(plugin, this.selectedId);
     this.newName = "";
     this.importText = "";
     this.urls = new Set();
@@ -29,10 +29,10 @@ class ConnectionsModal extends ConnectionScopedModal {
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     new Setting(contentEl).setName(t("Saved connection")).addDropdown(dropdown => {
       dropdown.selectEl.setAttribute("aria-label", t("Saved connection"));
-      for (const [id, entry] of Object.entries(plugin.data.connections)) dropdown.addOption(id, entry.name === "Default connection" ? t(entry.name) : entry.name);
+      for (const id of Object.keys(plugin.data.connections)) dropdown.addOption(id, connectionDisplayName(plugin, id));
       dropdown.setValue(this.selectedId).setDisabled(this.busy).onChange(id => {
         this.selectedId = id;
-        this.renameName = plugin.data.connections[id].name;
+        this.renameName = connectionDisplayName(plugin, id);
         this.render();
       });
     }).addButton(button => button.setButtonText(t("Switch connection"))
@@ -176,7 +176,7 @@ class ConnectionsModal extends ConnectionScopedModal {
         if (!this.opened || this.plugin.unloaded) { const error = new Error(); error.name = "AbortError"; throw error; }
       });
       this.selectedId = this.plugin.data.activeConnectionId;
-      this.renameName = this.plugin.data.connections[this.selectedId].name;
+      this.renameName = connectionDisplayName(this.plugin, this.selectedId);
       this.newName = "";
       this.importText = "";
       this.importPreview = this.exportText = null;
@@ -199,7 +199,7 @@ function renderConnectionSelector(container, plugin, onChanged, check = () => {}
   const row = new Setting(container).setName(t('Connection')).setDesc(t('Each connection keeps its own account, folders and page links. Switch connections to work with another Confluence folder.'));
   row.addDropdown(dropdown => {
     picker = dropdown; dropdown.selectEl.setAttribute('aria-label', t('Active connection'));
-    for (const [id, entry] of Object.entries(book)) dropdown.addOption(id, entry.name === 'Default connection' ? t(entry.name) : entry.name);
+    for (const id of Object.keys(book)) dropdown.addOption(id, connectionDisplayName(plugin, id));
     dropdown.setValue(selected).setDisabled(isBusy()).onChange(id => { selected = id; switchButton?.setDisabled(switching || !plugin.data.connections || isBusy() || id === plugin.data.activeConnectionId); });
   }).addButton(button => {
     switchButton = button; button.setButtonText(t('Switch connection')).setDisabled(true).onClick(async () => {

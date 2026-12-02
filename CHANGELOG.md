@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.24.1
+
+- Use **Connection wizard / 연결 마법사** consistently in setup entry points and titles.
+- Show the working folder name for legacy default connections in the dashboard, selectors and name editor; preserve custom names and all saved synchronization state.
+- Clarify connection switching, allowed sync actions and separate backup-copy downloads; shorten the dashboard guidance.
+
+
 ## 0.24.0
 
 - Keep local folder names. Distinguish duplicate folder names in Confluence and restore original names when downloading notes or snapshots.

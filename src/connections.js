@@ -82,9 +82,19 @@ function syncActiveConnection(data) {
   if (active) active.settings = connectionSettings(data.settings);
 }
 
+function connectionDisplayName(plugin, id = plugin.data.activeConnectionId) {
+  const entry = plugin.data.connections?.[id];
+  if (entry?.name && entry.name !== "Default connection") return entry.name;
+  const settings = id === plugin.data.activeConnectionId ? plugin.data.settings : entry?.settings;
+  if (settings?.source === DEFAULT_SETTINGS.source && !settings.folderUrl) return plugin.t("New connection");
+  try {
+    if (settings?.source) return vaultPath(settings.source).split("/").pop();
+  } catch { /* An unfinished connection still needs a usable label. */ }
+  return plugin.t("Default connection");
+}
+
 function activeConnectionName(plugin) {
-  const name = plugin.data.connections?.[plugin.data.activeConnectionId]?.name;
-  return name === "Default connection" || !name ? plugin.t("Default connection") : name;
+  return connectionDisplayName(plugin);
 }
 
 function checkConnectionScopes(data, settings) {

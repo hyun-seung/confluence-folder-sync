@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const lib = new Function("require", "module", readFileSync(join(__dirname, "../main.js"), "utf8") +
-  "\nreturn { translate, HistoryModal, digest, publicationTarget, DEFAULT_SETTINGS, loadConnections, changeConnection, connectionContext, assertConnection, setupTemplate, parseSetupTemplate, checkConnectionScopes, verifySetup, ConfluenceFolderSync, ConfluenceCloud, Publisher, validatedConfig, publicationReview, publishSelection, preparedNotes }; ")(
+  "\nreturn { translate, HistoryModal, digest, publicationTarget, DEFAULT_SETTINGS, loadConnections, changeConnection, connectionDisplayName, activeConnectionName, connectionContext, assertConnection, setupTemplate, parseSetupTemplate, checkConnectionScopes, verifySetup, ConfluenceFolderSync, ConfluenceCloud, Publisher, validatedConfig, publicationReview, publishSelection, preparedNotes }; ")(
   () => ({ Plugin: class {}, Modal: class {}, Notice: class {}, PluginSettingTab: class {} }), { exports: {} });
 const { fixtureConfig, selectionFixture, fixtureFolder } = require("./fixtures.cjs");
 
@@ -388,4 +388,34 @@ test("restoring from a nondefault connection records its safety backup under the
   assert.equal(panel.status, "Backup restored locally.");
   assert.equal(files.get("Docs/One.md"), "before");
   assert.equal(f.plugin.data.backups.at(-1).connectionId, id);
+});
+
+
+test("legacy connection labels follow local folder names without rewriting saved sync state", () => {
+  const data = lib.loadConnections({ settings: { ...fixtureConfig, source: "Projects/📁 Team docs" } });
+  const plugin = { data, t: message => lib.translate("ko", message) };
+  const original = JSON.stringify(data);
+  assert.equal(lib.activeConnectionName(plugin), "📁 Team docs");
+  assert.equal(JSON.stringify(data), original);
+  data.settings.source = "Projects/새 이름";
+  assert.equal(lib.activeConnectionName(plugin), "새 이름");
+  data.connections.default.name = "My chosen name";
+  assert.equal(lib.activeConnectionName(plugin), "My chosen name");
+});
+
+test("inactive legacy labels use their own source and invalid drafts retain a usable fallback", () => {
+  const data = lib.loadConnections({ settings: { ...fixtureConfig, source: "Projects/First" } });
+  const other = crypto.randomUUID();
+  data.connections[other] = { name: "Default connection", settings: { ...data.settings, source: "Archive/Second" } };
+  const plugin = { data, t: message => lib.translate("ko", message) };
+  assert.equal(lib.connectionDisplayName(plugin, other), "Second");
+  data.settings.source = "../outside";
+  assert.equal(lib.activeConnectionName(plugin), "기본 연결");
+  data.connections[other].name = "Custom name";
+  assert.equal(lib.connectionDisplayName(plugin, other), "Custom name");
+});
+
+test("unconfigured default connection has a localized new-connection label", () => {
+  const data = lib.loadConnections({});
+  assert.equal(lib.activeConnectionName({ data, t: key => lib.translate("ko", key) }), "새 연결");
 });

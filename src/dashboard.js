@@ -33,7 +33,6 @@ class SyncDashboard extends ConnectionScopedModal {
     const ready = connectionReadiness(this.plugin).ready;
     renderConnectionSelector(contentEl, this.plugin, () => { this.connectionContext = connectionContext(this.plugin); this.connectionLabel = activeConnectionName(this.plugin); this.render(); }, () => this.checkConnection(), () => this.busy);
     if (ready) {
-      contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Connection details are complete. Read access is checked when you connect.") });
       new Setting(contentEl).setName(t("Working folder sync"))
         .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
         .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
