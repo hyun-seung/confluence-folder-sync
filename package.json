@@ -1,11 +1,11 @@
 {
   "name": "confluence-folder-sync",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "private": true,
   "license": "MIT",
   "scripts": {
     "build": "node build.cjs",
-    "test": "node build.cjs && node --test sync.test.cjs testing/native-runner.test.cjs testing/performance.test.cjs testing/onboarding.test.cjs testing/setup.test.cjs testing/markdown.test.cjs testing/connections.test.cjs testing/text-only.test.cjs testing/folder-picker.test.cjs testing/workspace.test.cjs testing/changes.test.cjs testing/mermaid-input.test.cjs testing/mermaid-preferences.test.cjs testing/missing-local.test.cjs testing/merge.test.cjs testing/preview.test.cjs testing/preview-renderer.test.cjs testing/exclusions.test.cjs testing/authoritative.test.cjs testing/access.test.cjs testing/progress.test.cjs testing/roundtrip.test.cjs testing/structure.test.cjs testing/reconnect-hierarchy.test.cjs testing/folder-names.test.cjs testing/local-paths.test.cjs testing/empty-folders.test.cjs testing/folder-name-alignment.test.cjs testing/settings-completion.test.cjs testing/fresh-folder.test.cjs testing/fresh-budget.test.cjs testing/fresh-safety.test.cjs",
+    "test": "node build.cjs && node --test sync.test.cjs testing/native-runner.test.cjs testing/performance.test.cjs testing/onboarding.test.cjs testing/setup.test.cjs testing/markdown.test.cjs testing/connections.test.cjs testing/text-only.test.cjs testing/folder-picker.test.cjs testing/workspace.test.cjs testing/changes.test.cjs testing/mermaid-input.test.cjs testing/mermaid-preferences.test.cjs testing/missing-local.test.cjs testing/merge.test.cjs testing/preview.test.cjs testing/preview-renderer.test.cjs testing/exclusions.test.cjs testing/authoritative.test.cjs testing/access.test.cjs testing/progress.test.cjs testing/roundtrip.test.cjs testing/structure.test.cjs testing/reconnect-hierarchy.test.cjs testing/folder-names.test.cjs testing/local-paths.test.cjs testing/empty-folders.test.cjs testing/folder-name-alignment.test.cjs testing/settings-completion.test.cjs testing/fresh-folder.test.cjs testing/fresh-budget.test.cjs testing/fresh-safety.test.cjs testing/mermaid-determinism.test.cjs",
     "benchmark": "node build.cjs && node testing/benchmark.cjs"
   },
   "devDependencies": {

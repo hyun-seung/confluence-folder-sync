@@ -5,6 +5,7 @@ const { tmpdir } = require("node:os");
 const { spawn, execFileSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const puppeteer = require("puppeteer-core");
+const {evidenceWriter}=require("./mermaid-evidence.cjs");
 const scenario = require("./native-scenario.cjs");
 const root = resolve(__dirname, "..");
 
@@ -57,7 +58,7 @@ const root = resolve(__dirname, "..");
       await delay(250);
     }
     if (!endpoint) throw new Error("Desktop CDP startup timed out.\n" + logs);
-    browser = await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null });
+    browser = await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null, protocolTimeout: 600000 });
     let page;
     while (Date.now() < deadline) {
       for (const candidate of await browser.pages()) {
@@ -188,6 +189,10 @@ const root = resolve(__dirname, "..");
       await owner.screenshot({path:join(process.env.CFS_NATIVE_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png')});
       await owner.setViewport({width:1280,height:900});
     });
+    const mermaidEvidence=evidenceWriter(process.env.CFS_MERMAID_CAPTURE);
+    console.log('Mermaid evidence directory: '+mermaidEvidence.root);
+    await page.exposeFunction('__cfsMermaidEvidence',mermaidEvidence.capture);
+    page.on('console',message=>{if(message.text().startsWith('Mermaid stage:'))console.log(message.text());});
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
@@ -202,6 +207,7 @@ const root = resolve(__dirname, "..");
       exclusionsScenario: readFileSync(join(__dirname, "exclusions-scenario.cjs"), "utf8"),
       previewScenario: readFileSync(join(__dirname, "preview-scenario.cjs"), "utf8"),
       rendererScenario: readFileSync(join(__dirname, "preview-renderer-scenario.cjs"), "utf8"),
+      determinismScenario: readFileSync(join(__dirname, 'mermaid-determinism-scenario.cjs'), 'utf8'),
       markdownScenario: readFileSync(join(__dirname, "markdown-scenario.cjs"), "utf8"),
       diffScenario: readFileSync(join(__dirname, "diff-scenario.cjs"), "utf8"),
       mergeScenario: readFileSync(join(__dirname, "merge-scenario.cjs"), "utf8"),

@@ -28,3 +28,7 @@ test('configuration cannot bypass source complexity or unsafe features',()=>{
  for(const source of [diagram+'\n click A "https://example.test"',diagram+'\n A["<img>"]','---\nconfig:{}\n---\n'+diagram])assert.throws(()=>parseMermaidInput('%%{init: {}}%%\n'+source));
  assert.throws(()=>parseMermaidInput('%%{init: {}}%%\nmindmap\n root'),e=>e.code==='TYPE');
 });
+
+test('per-shape rendering seed is internal and cannot be overridden by Mermaid input',()=>{
+ for(const value of [{handDrawnSeed:0},{handDrawnSeed:1},{flowchart:{seed:1}}])assert.throws(()=>parseMermaidInput(wrap(value)),e=>e.code==='SETTINGS');
+});

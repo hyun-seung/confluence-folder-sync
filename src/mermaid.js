@@ -1,4 +1,6 @@
-const MERMAID_RENDER_REVISION = "mermaid-tiny-12.3.0-local-v1";
+const MERMAID_RENDER_REVISION = "mermaid-tiny-12.3.0-local-v3";
+// Only the opaque rendering frame uses this reproducible non-security random stream.
+const MERMAID_RANDOM_SCRIPT = "(()=>{let state=305419896;Math.random=()=>{state=(state+1831565813)|0;let t=Math.imul(state^(state>>>15),state|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};})();";
 const MERMAID_ERROR = "Mermaid could not be rendered locally. Check the syntax and limits, or select source code mode.";
 const mermaidRenderers = new WeakMap();
 
@@ -67,7 +69,7 @@ class LocalMermaid {
       frame.onload = () => frame.contentWindow?.postMessage({ source }, "*", [channel.port2]);
       frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; script-src &apos;nonce-' + nonce +
         '&apos;; style-src &apos;unsafe-inline&apos;; img-src data: blob:; font-src &apos;none&apos;; connect-src &apos;none&apos;; object-src &apos;none&apos;; base-uri &apos;none&apos;; form-action &apos;none&apos;"><body><script nonce="' + nonce + '">' +
-        MERMAID_FRAME_SOURCE.replace(/<\/script/gi, "<\\/script") + '</script></body>';
+        (MERMAID_RANDOM_SCRIPT + MERMAID_FRAME_SOURCE).replace(/<\/script/gi, "<\\/script") + '</script></body>';
       document.body.append(frame);
     });
   }

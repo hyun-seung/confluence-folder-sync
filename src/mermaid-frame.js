@@ -29,8 +29,10 @@ window.addEventListener("message", async function receive(event) {
     const isolated = parentBlocked && ["require", "process", "app", "secretStorage"].every(name => typeof globalThis[name] === "undefined");
     if (!isolated) throw new Error("sandbox-unavailable");
     const { source, options } = parseMermaidInput(event.data.source);
+    // RoughJS uses this per-shape seed even for classic rounded paths.
+    // Keep geometry independent of unrelated calls to the frame-wide random stream.
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false,
-      theme: "default", layout: "dagre", fontFamily: "Arial, sans-serif", deterministicIds: true, deterministicIDSeed: "cfs-local-v1",
+      theme: "default", layout: "dagre", fontFamily: "Arial, sans-serif", handDrawnSeed: 1, deterministicIds: true, deterministicIDSeed: "cfs-local-v1",
       maxTextSize: 20_000, maxEdges: 200, suppressErrorRendering: true,
       flowchart: { htmlLabels: false, ...options.flowchart },
       themeVariables: { fontFamily: "Arial, sans-serif", ...options.themeVariables } });

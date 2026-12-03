@@ -21,7 +21,7 @@ async function simulate(owned) {
     workspace: { onLayoutReady: callback => callback() },
     plugins: { loadManifests: async () => { enabled = true; }, plugins: { "cfs-native-probe": {}, "confluence-folder-sync": {} } },
   };
-  const page = { exposeFunction: async (name, callback) => { assert.ok(["__cfsKeyboardToggle", "__cfsCapturePaths"].includes(name)); assert.equal(typeof callback, "function"); }, evaluate: async (fn, ...args) => fn(...args), waitForFunction: async (fn, _options, ...args) => assert.ok(fn(...args)) };
+  const page = { on: (event, callback) => { assert.equal(event, "console"); assert.equal(typeof callback, "function"); callback({ text: () => "Mermaid stage: synthetic" }); }, exposeFunction: async (name, callback) => { assert.ok(["__cfsKeyboardToggle", "__cfsCapturePaths", "__cfsMermaidEvidence"].includes(name)); assert.equal(typeof callback, "function"); }, evaluate: async (fn, ...args) => fn(...args), waitForFunction: async (fn, _options, ...args) => assert.ok(fn(...args)) };
   const fakeFs = {
     mkdtempSync: () => temp, mkdirSync() {}, writeFileSync() {}, copyFileSync() {}, rmSync() {},
     readFileSync: () => "", existsSync: filename => filename === "synthetic-executable",
@@ -32,6 +32,7 @@ async function simulate(owned) {
     "node:child_process": { spawn: () => child, execFileSync() {} },
     "node:timers/promises": { setTimeout: async () => {} },
     "puppeteer-core": { connect: async () => ({ pages: async () => [page], close: async () => { closed = true; }, disconnect: () => { disconnected = true; }, version: async () => "Synthetic host" }) },
+    "./mermaid-evidence.cjs": { evidenceWriter: () => ({root:"synthetic-evidence",capture:async()=>{}}) },
     "./native-scenario.cjs": async () => { scenarioRan = true; return { passed: true }; },
   };
   await vm.runInNewContext(readFileSync(path.join(__dirname, "native.cjs"), "utf8"), {

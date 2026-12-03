@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.1
+
+- Stabilize local Mermaid PNG bytes within the same rendering host, including long rounded nodes, fresh renderer instances and cache eviction. The opaque iframe receives a reproducible non-security random stream before Mermaid loads, and each RoughJS shape receives its own fixed internal seed so unrelated random calls cannot shift rounded-node geometry; host randomness, cryptographic APIs, CSP nonces and sandbox/network restrictions are unchanged.
+- Keep actual PNG hashes and every source/remote publication guard. This prevents unchanged diagrams from repeatedly invalidating review, conversion preview and selected publication. The existing 32-entry/32 MiB cache limit remains.
+- The renderer revision can cause a one-time reviewed output change for existing Mermaid notes. It does not publish extra notes automatically. Font or browser differences across devices may still produce different PNGs; image plus original Mermaid source is preserved.
+
 ## 0.28.0
 
 - Fresh downloads reuse reads within each independent review, then perform uncached root permission, hierarchy, logical-name, page-body and attachment checks directly before each local creation. The identical synthetic 58-document/43-folder operation uses 1,985 GETs, down from 7,689, with no Confluence writes; this is a request count, not a live-network speed claim.

@@ -1,5 +1,5 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, determinismScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
@@ -26,6 +26,8 @@ module.exports = async function nativeScenario({ expectedVault, source, onboardi
   const connectionsFixture = { exports: {} };
   new Function("module", connectionsScenario)(connectionsFixture);
   results.push({ conversion: await conversionFixture.exports(lib) });
+  const determinismFixture={exports:{}};new Function('module',determinismScenario)(determinismFixture);
+  results.push({mermaidDeterminism:await determinismFixture.exports(lib,plugin,{capture:record=>window.__cfsMermaidEvidence(record),environment:{obsidianApiVersion:api.apiVersion},stage:message=>console.log('Mermaid stage: '+message)})});
   for (const language of ["en", "ko"]) {
     plugin.data.settings = { ...plugin.data.settings, language, source: "Docs", inbox: "Incoming-" + language,
       folderUrl: "https://example.atlassian.net/wiki/spaces/DOC/folder/100", email: "fixture@example.com", secretId,
