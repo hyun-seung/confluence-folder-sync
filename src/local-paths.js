@@ -1,4 +1,5 @@
 const LOCAL_PATH_STALE = 'Local paths, Confluence or connection settings changed. Review folder changes again.';
+function stalePathChange(reason) { const error = new SyncError(LOCAL_PATH_STALE); error.pathChangeReason = reason; return error; }
 const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncing or changing this connection.';
 function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
 function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
@@ -96,8 +97,8 @@ function indexedPathState(app) {
 function assertPathJobWrite(app, client, profile, job, planState, indexedState, jobState) {
   client.config.checkLocalPathWrite?.();
   if (JSON.stringify(job) !== jobState || profile.localPathOperation !== job || JSON.stringify(job.plan) !== planState || job.unexpectedRenames?.length ||
-      JSON.stringify(localPathBase(profile)) !== job.plan.beforeState || pathSettingsProof(client.config) !== job.settingsProof ||
-      indexedState !== indexedPathState(app)) throw new SyncError(LOCAL_PATH_STALE);
+      JSON.stringify(localPathBase(profile)) !== job.plan.beforeState || pathSettingsProof(client.config) !== job.settingsProof) throw stalePathChange('The saved folder-change record or its connection settings changed during validation. Keep the recovery records.');
+  if (indexedState !== indexedPathState(app)) throw stalePathChange('PC files or open editors changed during validation. Save your editors, pause other edits, then choose Review saved change.');
   for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
   for (const row of job.plan.rows) {
     assertLocalPathOwnership(client.config, row.from, row.kind === 'page' ? 'page' : 'folder');
@@ -151,7 +152,9 @@ async function pathLinkProof(app, source, manifest, project, guard = () => {}, r
   return proof;
 }
 async function pathRemoteProof(client) {
+  reportReview(client, { phase: 'catalog' });
   const catalog = await client.catalog(), trails = contentTrails(catalog, client.config.folderId), proof = [];
+  reportReview(client, { phase: 'pathMetadata', done: 0, total: trails.size });
   for (const [id, trail] of [...trails].sort(([a], [b]) => a.localeCompare(b))) {
     const item = trail.at(-1);
     if (item.spaceId !== undefined && String(item.spaceId) !== client.spaceId) throw new SyncError(LOCAL_PATH_STALE);
@@ -160,6 +163,7 @@ async function pathRemoteProof(client) {
     proof.push([id, item.type, item.title, String(item.parentId), client.spaceId,
       item.type === 'folder' ? await client.folderNameProperty(id) : null]);
     await client.check?.();
+    reportReview(client, { phase: 'pathMetadata', done: proof.length, total: trails.size, current: item.title });
   }
   return { catalog, trails, proof };
 }
@@ -175,7 +179,9 @@ async function prepareStructureRecovery(app, client, profile) {
   const config = client.config, target = publicationTarget(config), before = localPathBase(profile), beforeHash = await digest(JSON.stringify(before));
   const scope = syncExclusionGuard(config), guard = async () => { scope(); await client.check?.(); scope(); };
   await guard();
-  const { catalog, trails, proof: remoteProof } = await pathRemoteProof(client), manifest = await localPathManifest(app, config.source, guard);
+  const { catalog, trails, proof: remoteProof } = await pathRemoteProof(client);
+  reportReview(client, { phase: 'local', current: config.source });
+  const manifest = await localPathManifest(app, config.source, guard);
   const names = new Map(), blocked = [], rows = [], next = structuredClone(before), moves = [], slots = new Map(), comparisons = [];
   const folderNames = async trail => {
     const result = [];
@@ -271,12 +277,13 @@ async function verifyPathBackup(app, config, job) {
 }
 async function validatePathJob(app, client, profile, job, check = () => {}) {
   await check(); await client.check?.();
-  if (job.unexpectedRenames?.length || job.kind !== job.plan.kind || !['prepared','files','committing'].includes(job.phase) || job.schema !== 1 || !/^[a-f0-9-]{36}$/.test(job.ticket) || job.target !== publicationTarget(client.config) ||
-      job.settingsProof !== pathSettingsProof(client.config) || await digest(JSON.stringify(localPathBase(profile))) !== job.plan.beforeHash) throw new SyncError(LOCAL_PATH_STALE);
+  if (job.unexpectedRenames?.length || job.kind !== job.plan.kind || !['prepared','files','committing'].includes(job.phase) || job.schema !== 1 || !/^[a-f0-9-]{36}$/.test(job.ticket)) throw stalePathChange('The saved folder-change record or an unexpected rename differs from its plan. Keep the recovery records and original files.');
+  if (job.target !== publicationTarget(client.config) || job.settingsProof !== pathSettingsProof(client.config)) throw stalePathChange('Connection settings differ from the saved folder-change plan. Keep the plan; do not create another connection to bypass it.');
+  if (await digest(JSON.stringify(localPathBase(profile))) !== job.plan.beforeHash) throw stalePathChange('Local document connections differ from the saved plan. Keep both paths and the recovery records.');
   for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
   await verifyPathBackup(app, client.config, job);
   const remote = await pathRemoteProof(client);
-  if (JSON.stringify(remote.proof) !== JSON.stringify(job.plan.remoteProof)) throw new SyncError(LOCAL_PATH_STALE);
+  if (JSON.stringify(remote.proof) !== JSON.stringify(job.plan.remoteProof)) throw stalePathChange('Confluence folder names, locations or name metadata differ from the saved plan. Keep the recovery records; this plan cannot be continued unchanged.');
   await check(); await client.check?.();
   return remote;
 }
@@ -287,6 +294,7 @@ async function reviewLocalPathResume(app, client, profile) {
   return { ...structuredClone(job.plan), resume: true, backup: job.backup.path, ticket: job.ticket };
 }
 async function structureJobState(app, client, job, check) {
+  reportReview(client, { phase: 'local', current: job.plan.fromSource });
   const moves = job.plan.moves, located = new Map();
   for (const move of moves) {
     const from = app.vault.getFileByPath(move.from), to = app.vault.getFileByPath(move.to);
@@ -319,6 +327,7 @@ async function applyStructureRecovery(app, client, profile, save, review, check 
   if (!job) {
     const fresh = await prepareStructureRecovery(app, client, profile);
     if (fresh.fingerprint !== review.fingerprint || fresh.blocked.length || !fresh.rows.some(row => row.action !== 'unchanged')) throw new SyncError(LOCAL_PATH_STALE);
+    reportReview(client, { phase: 'pathBackup' });
     const ticket = crypto.randomUUID(), backup = await mappingPathBackup(app, client.config,
       { schema: 'confluence-local-paths/v1', ticket, target: fresh.target, profile: localPathBase(profile), plan: fresh }, guard);
     if ((await prepareStructureRecovery(app, client, profile)).fingerprint !== fresh.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
@@ -339,12 +348,14 @@ async function applyStructureRecovery(app, client, profile, save, review, check 
     await boundary(); workingDestination(app.vault, move.to);
     if (app.vault.getAbstractFileByPath(move.to)) throw new SyncError(LOCAL_PATH_STALE);
     finalWrite(move.to);
+    reportReview(client, { phase: 'pathChange', current: move.to });
     client.config.expectedPathRename?.(move.from, move.to, job.ticket);
     try { await app.vault.rename(app.vault.getFileByPath(move.from), move.to); } finally { client.config.finishPathRename?.(job.ticket); }
     await boundary(); await save();
   }
   await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard);
   job.phase = 'committing'; await save(); await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard);
+  reportReview(client, { phase: 'pathCommit' });
   const next = structuredClone(job.plan.next);
   for (const entry of Object.values(next.folders)) if (entry.recoveredName && !entry.recoveredName.ticket) entry.recoveredName.ticket = job.ticket;
   next.lastLocalPathOperation = { ticket: job.ticket, kind: job.kind, backup: job.backup, completedAt: new Date().toISOString() };
@@ -393,6 +404,7 @@ async function prepareRootTransfer(app, client, profile, data, destination, mode
   const blocked = [], beforeHash = await digest(JSON.stringify(profile)), dataProof = await digest(rootDataProof(data, target)), guard = async () => { await client.check?.(); if (dataProof !== await digest(rootDataProof(data, target))) throw new SyncError(LOCAL_PATH_STALE); };
   let manifest = null, links = [], next = transferProfile(profile, from, to), inputRebases = [];
   const { proof: remoteProof } = await pathRemoteProof(client);
+  reportReview(client, { phase: 'local', current: from });
   try {
     to.split('/').forEach(workingComponent);
     rootTransferScopes(data, config, to);
@@ -459,6 +471,7 @@ async function rootTransferState(app, client, job, check) {
     if (from) throw new SyncError(LOCAL_PATH_STALE);
     currentSource = plan.toSource;
   }
+  reportReview(client, { phase: 'local', current: currentSource });
   const current = await localPathManifest(app, currentSource, check);
   if (plan.mode === 'missing') { if (current?.some(item => item.path)) throw new SyncError(LOCAL_PATH_STALE); }
   else if (JSON.stringify(current) !== JSON.stringify(plan.manifest)) throw new SyncError('The source tree changed. Keep all files and review the interrupted folder change.');
@@ -471,8 +484,8 @@ async function rootTransferState(app, client, job, check) {
 }
 async function validateRootTransfer(app, client, profile, data, job, check = () => {}) {
   await validatePathJob(app, client, profile, job, check);
-  if (await digest(rootDataProof(data, job.target)) !== job.plan.dataProof) throw new SyncError(LOCAL_PATH_STALE);
-  if (await digest(JSON.stringify(data.profiles[job.plan.newTarget] ?? null)) !== job.plan.destinationHash) throw new SyncError(LOCAL_PATH_STALE);
+  if (await digest(rootDataProof(data, job.target)) !== job.plan.dataProof) throw stalePathChange('Sync settings or connection records differ from the saved folder-change plan. Keep the recovery records.');
+  if (await digest(JSON.stringify(data.profiles[job.plan.newTarget] ?? null)) !== job.plan.destinationHash) throw stalePathChange('The destination folder now has different saved connections. Keep both folders and review their ownership.');
   rootTransferScopes(data, client.config, job.plan.toSource);
   workingDestination(app.vault, job.plan.toSource, true);
   await rootTransferState(app, client, job, check);
@@ -486,6 +499,7 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
   if (!job) {
     const fresh = await prepareRootTransfer(app, client, profile, data, review.toSource, review.mode);
     if (fresh.fingerprint !== review.fingerprint || fresh.blocked.length) throw new SyncError(LOCAL_PATH_STALE);
+    reportReview(client, { phase: 'pathBackup' });
     const ticket = crypto.randomUUID(), backup = await mappingPathBackup(app, config,
       { schema: 'confluence-local-paths/v1', ticket, target: fresh.target, profile: localPathBase(profile), settings: structuredClone(data.settings), connection: structuredClone(data.connections?.[data.activeConnectionId]), plan: fresh }, guard);
     if ((await prepareRootTransfer(app, client, profile, data, review.toSource, review.mode)).fingerprint !== fresh.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
@@ -507,12 +521,15 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
     await boundary();
     if (app.vault.getAbstractFileByPath(job.plan.toSource)) throw new SyncError(LOCAL_PATH_STALE);
     finalWrite(job.plan.toSource);
+    reportReview(client, { phase: 'pathChange', current: job.plan.toSource });
     config.expectedPathRename?.(job.plan.fromSource, job.plan.toSource, job.ticket);
     try { await app.vault.rename(app.vault.getFolderByPath(job.plan.fromSource), job.plan.toSource); } finally { config.finishPathRename?.(job.ticket); }
   } else if (job.plan.mode === 'missing') {
+    reportReview(client, { phase: 'pathChange', current: job.plan.toSource });
     await makeVaultFolders(app.vault, job.plan.toSource, job.plan.toSource, boundary, finalWrite);
   }
   await boundary(); job.phase = 'committing'; await save(); await boundary();
+  reportReview(client, { phase: 'pathCommit' });
   const pendingData = { profiles: structuredClone(data.profiles), settings: structuredClone(data.settings), connections: structuredClone(data.connections) };
   const next = structuredClone(job.plan.next);
   next.lastLocalPathOperation = { ticket: job.ticket, kind: 'root', backup: job.backup, completedAt: new Date().toISOString() };

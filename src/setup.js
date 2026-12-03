@@ -334,7 +334,7 @@ class SetupModal extends ConnectionScopedModal {
     this.plugin.connectionSetup = this;
     this.opened = true; this.contentEl.addClass("cfs-setup"); this.render();
   }
-  onClose() { this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; this.contentEl.empty(); }
+  onClose() { this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; stopReviewProgress(this); this.contentEl.empty(); }
 
   change(key, value) {
     this.draft[key] = value;
@@ -397,7 +397,7 @@ class SetupModal extends ConnectionScopedModal {
         .onClick(() => this.verify()));
       if (this.verified?.ok) contentEl.createEl("p", { text: t("Read access verified. {count} source Markdown notes found.", { count: this.verified.noteCount }) });
     }
-    if (this.busy) contentEl.createEl("p", { text: t("Checking or saving connection…"), attr: { role: "status" } });
+    mountReviewProgress(this, contentEl);
     if (this.issue) {
       this.issueContainer = contentEl.createDiv();
       this.issueContainer.createEl("p", { text: t(SETUP_ISSUES[this.issue][0]), attr: { role: "alert" } });
@@ -438,18 +438,18 @@ class SetupModal extends ConnectionScopedModal {
     this.busy = true;
     this.issue = null;
     this.verified = null;
-    this.render();
+    startReviewProgress(this); this.render();
     const fingerprint = setupFingerprint(this.draft);
     try {
       this.checkConnection();
-      const result = await this.plugin.testSetup(this.draft, () => this.guard(fingerprint));
+      const result = await this.plugin.testSetup(this.draft, () => this.guard(fingerprint), modalProgressOptions(this));
       this.guard(fingerprint);
       this.verified = result;
       this.issue = result.checks.find(item => item.status === "fail")?.code;
     } catch (error) { this.issue = setupIssueCode(error); }
     finally {
       this.report = setupDiagnostics(this.plugin, this.verified, this.issue);
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -475,7 +475,7 @@ class SetupModal extends ConnectionScopedModal {
   async save() {
     this.busy = true;
     this.issue = null;
-    this.render();
+    startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "pathCommit" }); this.render();
     const fingerprint = setupFingerprint(this.draft);
     try {
       this.checkConnection();
@@ -487,7 +487,7 @@ class SetupModal extends ConnectionScopedModal {
     } catch (error) { this.issue = setupIssueCode(error); this.verified = null; }
     finally {
       this.report = setupDiagnostics(this.plugin, this.verified, this.issue);
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }

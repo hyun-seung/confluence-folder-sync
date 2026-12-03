@@ -18,6 +18,7 @@ class SyncDashboard extends ConnectionScopedModal {
 
   onClose() {
     this.opened = false;
+    stopReviewProgress(this);
     this.contentEl.empty();
   }
 
@@ -46,6 +47,7 @@ class SyncDashboard extends ConnectionScopedModal {
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
     } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
+    mountReviewProgress(this, contentEl);
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
@@ -186,14 +188,14 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.busy || !this.opened) return;
     this.busy = true;
     this.status = this.t(message);
-    this.render();
+    startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      await this.plugin.operation(message, task);
+      await this.plugin.operation(message, modalProgressTask(this, task), modalProgressOptions(this));
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }

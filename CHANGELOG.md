@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.1
+
+- Show a live activity indicator, current phase, elapsed time and actual GET response timing during PC folder moves/reconnection, structure recovery, reload, snapshots, versions, diagnostics and mapping management. Extend the same status to setup, conversion preparation, legacy publication, conflict saves, exclusion review and backup restore. Counts reflect completed work only; observers and timers are cleared on success, failure and close.
+- Distinguish interrupted-plan blockers for changed remote names/locations, local mappings, settings, destination ownership and concurrent editor changes. Keep saved plans and all validation/write protections intact; do not automatically discard or rebase an interrupted operation.
+- Label folder application as **Apply folder change** and explain that recovery records are saved automatically. These records contain paths, saved connections and comparison state rather than a full document-file archive. Required backup verification and interrupted-operation protection remain unchanged.
+- 진행 상태가 없던 긴 작업에 단계·경과 시간·서버 응답 표시를 연결했습니다. 폴더 변경 버튼은 **폴더 변경 적용**으로 정리하고 복구용 연결 기록을 자동 보관함을 안내합니다.
+
 ## 0.26.0
 
 - Review old cumulative Confluence folder titles and prepare a selected, backed-up name plan. Copy the planned name, open that exact folder, edit its title in Confluence, then verify and reconcile its existing versioned logical-name property. All folder/page IDs, local paths, note bytes and content/attachment baselines remain stable.

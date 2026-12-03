@@ -6,6 +6,7 @@ async function prepareConfluenceReload(app, client, profile) {
   await client.check?.();
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null, scope = syncExclusionGuard(config, syncExclusionKey(config));
   scope();
+  reportReview(client, { phase: 'catalog' });
   const catalog = await client.catalog(); scope();
   const beforeHash = await digest(JSON.stringify(profile));
   const projected = await projectMissingLogicalLinks(app, client, profile, catalog), next = projected.next, changes = projected.changes;
@@ -83,6 +84,7 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
   const original = structuredClone(profile), ticket = profile.reconnect?.ticket ?? crypto.randomUUID();
   let backup = profile.reconnect?.backup;
   if (!backup) {
+    reportReview(client, { phase: 'pathBackup' });
     const path = client.config.inbox + '/Mappings/' + ticket + '.json', text = JSON.stringify({ schema: 'confluence-reload-links/v1', target: fresh.target, profile: original }, null, 2) + '\n';
     await makeVaultFolders(app.vault, parentPath(path), client.config.inbox, check);
     await check(); await client.check?.(); await app.vault.create(path, text);
@@ -126,13 +128,14 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
 class ReloadConfluenceModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); }
   onOpen() { this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
-  onClose() { this.opened = false; this.contentEl.empty(); }
+  onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened || this.plugin.unloaded) throw new SyncError(RELOAD_STALE); }
   render() {
     const { contentEl, t } = this; contentEl.empty(); contentEl.createEl('h2', { text: t('Reload from Confluence') });
     contentEl.createEl('p', { text: t('Rebuild old links in this working folder, then download current Confluence documents. Unrelated files and old local files are kept. Confluence is never modified.') });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: this.plugin.data.settings.source });
     if (this.status) contentEl.createEl('p', { text: this.status, attr: { role: 'status' } });
+    mountReviewProgress(this, contentEl);
     if (this.review) {
       contentEl.createEl('p', { text: t('Old links: {links} · Download: {notes} · Back up and replace: {replace}', { links: this.review.changes.length, notes: this.review.rows.filter(row => RELOAD_ELIGIBLE.includes(row.status)).length, replace: this.review.rows.filter(row => row.overwrite).length }) });
       const rows = contentEl.createDiv({ cls: 'cfs-reload-rows' });
@@ -143,20 +146,20 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
   }
   async load() {
-    if (this.busy) return; this.busy = true; this.render();
-    try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => prepareConfluenceReload(this.app, client, profile), { check: () => this.guard() }); this.status = ''; }
+    if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client, profile }) => prepareConfluenceReload(this.app, client, profile)), modalProgressOptions(this, { check: () => this.guard() })); this.status = ''; }
     catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async apply() {
     if (this.busy || !this.review) return; this.busy = true; const review = this.review; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       if (!await this.plugin.confirm(this.t('Reload from Confluence'), this.t('Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.', { source: this.plugin.data.settings.source }), this.t('Back up and reload'))) return;
-      this.guard();
-      const count = await this.plugin.operation('Reload from Confluence', ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard()), { check: () => this.guard() });
+      this.guard(); startReviewProgress(this); this.render();
+      const count = await this.plugin.operation('Reload from Confluence', modalProgressTask(this, ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard())), modalProgressOptions(this, { check: () => this.guard() }));
       this.review = null; this.status = this.t('Reloaded {count} documents. Check changes again.', { count });
     } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }

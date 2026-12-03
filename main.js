@@ -4124,6 +4124,25 @@ Object.assign(KOREAN, {
   'PC: {path}': 'PC: {path}',
   'Only local paths and connection records change. Note bytes and previous comparison baselines are kept. Confluence is never modified.': 'PC 경로와 연결 기록만 바꿉니다. 문서 내용·이전 비교 기준을 보존하며 Confluence는 변경하지 않습니다.',
   'Folder change': '변경 방식',
+  'Apply folder change': '폴더 변경 적용',
+  "The saved folder-change record or an unexpected rename differs from its plan. Keep the recovery records and original files.": "저장된 작업 기록이나 예상하지 못한 이름 변경이 확인됐습니다. 복구 기록과 원본 파일을 유지해 주세요.",
+  "Connection settings differ from the saved folder-change plan. Keep the plan; do not create another connection to bypass it.": "저장된 계획과 현재 연결 설정이 다릅니다. 작업 기록을 유지해 주세요. 새 연결을 만들어 우회하지 마세요.",
+  "Local document connections differ from the saved plan. Keep both paths and the recovery records.": "저장된 계획과 현재 문서 연결 기록이 다릅니다. 이전·새 폴더와 복구 기록을 유지해 주세요.",
+  "Confluence folder names, locations or name metadata differ from the saved plan. Keep the recovery records; this plan cannot be continued unchanged.": "작업 시작 후 Confluence 폴더 이름·위치 또는 이름 연결 정보가 달라졌습니다. 복구 기록을 유지해 주세요. 기존 계획을 그대로 이어갈 수 없는 상태입니다.",
+  "Sync settings or connection records differ from the saved folder-change plan. Keep the recovery records.": "저장된 계획과 동기화 설정 또는 연결 기록이 다릅니다. 복구 기록을 유지해 주세요.",
+  "The destination folder now has different saved connections. Keep both folders and review their ownership.": "새 폴더의 저장된 연결 정보가 달라졌습니다. 두 폴더를 유지하고 연결 대상을 확인해 주세요.",
+  "The saved folder-change record or its connection settings changed during validation. Keep the recovery records.": "확인 중 작업 기록 또는 연결 설정이 바뀌었습니다. 복구 기록을 유지해 주세요.",
+  "PC files or open editors changed during validation. Save your editors, pause other edits, then choose Review saved change.": "확인 중 PC 파일이나 열린 편집기 내용이 바뀌었습니다. 문서를 저장하고 다른 편집을 멈춘 뒤 저장된 변경 확인을 눌러 주세요.",
+
+  'Elapsed {time}': '경과 {time}',
+  'This step is taking longer. Progress and response times update while the operation continues.': '이 단계에 시간이 걸리고 있습니다. 처리 상태와 마지막 응답 시각을 확인해 주세요.',
+  'Connection records are saved automatically for interrupted changes. This does not copy your document files.': '중단 시 다시 연결할 수 있도록 연결 기록을 자동 보관합니다. 문서 파일을 복사하는 작업은 아닙니다.',
+  'Checking folder and document connections': '폴더·문서 연결을 확인하는 중',
+  'Saving connection recovery records': '복구용 연결 기록을 저장하는 중',
+  'Applying PC folder changes': 'PC 폴더 변경을 적용하는 중',
+  'Saving folder connections': '변경한 폴더 연결을 저장하는 중',
+  'Saving backup copies': '백업 사본을 저장하는 중',
+
   'Move current folder': '현재 폴더 이동',
   'Reconnect already moved folder': '이미 옮긴 폴더 다시 연결',
   'Choose new path for missing source': '없어진 폴더의 새 경로 지정',
@@ -4379,9 +4398,12 @@ const REVIEW_PHASES = {
   imports: "Saving imported documents",
   revalidation: "Rechecking selected changes", backups: "Saving verified remote backups", attachments: "Uploading attachments",
   updates: "Updating Confluence documents", finalChecks: "Checking saved results",
+  pathMetadata: "Checking folder and document connections", pathBackup: "Saving connection recovery records",
+  pathChange: "Applying PC folder changes", pathCommit: "Saving folder connections", snapshots: "Saving backup copies",
 };
 function startReviewProgress(modal) {
   stopReviewProgress(modal);
+  modal.progressLocalOnly = false;
   modal.scanProgress = new ReviewProgress();
   modal.scanTimer = setInterval(() => {
     if (!modal.opened || modal.plugin.unloaded) { stopReviewProgress(modal); return; }
@@ -4420,9 +4442,9 @@ function updateReviewProgress(modal) {
   set(elements.current, state.current + (state.detail ? (state.current ? " · " : "") + t(state.detail) : ""));
   elements.current.hidden = !state.current && !state.detail;
   const elapsed = Math.floor(state.elapsed / 60) + ":" + String(state.elapsed % 60).padStart(2, "0");
-  set(elements.timing, t("Elapsed {time} · Read responses {count}", { time: elapsed, count: state.responses }) + " · " +
+  set(elements.timing, modal.progressLocalOnly ? t("Elapsed {time}", { time: elapsed }) : t("Elapsed {time} · Read responses {count}", { time: elapsed, count: state.responses }) + " · " +
     t(state.responseAge === null ? "No server response yet" : "Last response {seconds}s ago", { seconds: state.responseAge }));
-  set(elements.hint, state.slow && !modal.cancelled ? t(state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
+  set(elements.hint, state.slow && !modal.cancelled ? t(modal.progressCanCancelReads === false ? "This step is taking longer. Progress and response times update while the operation continues." : state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
     "This step is taking longer. Check the document or diagram shown above.") : "");
   elements.hint.hidden = !elements.hint.textContent;
   elements.box.setAttribute("data-waiting", String(state.waiting || state.retry > 0 || modal.cancelled));
@@ -4432,6 +4454,20 @@ function reportReview(client, event) { client.reviewProgress?.(event); }
 function uploadPermissionReason(settings) {
   return settings.connectionMode === "read-only" ? "This connection allows imports only. Choose Import and upload in settings." :
     "Manual uploads are off. Choose Import and upload in settings to select upload documents.";
+}
+
+// Scope UI observers to one existing task; preserve its result, guards and prior observer.
+function modalProgressTask(modal, task) {
+  return async context => {
+    const client = context.client, previous = client.reviewProgress;
+    client.reviewProgress = event => { previous?.(event); modal.scanProgress?.report(event); updateReviewProgress(modal); };
+    try { return await task(context); }
+    finally { client.reviewProgress = previous; }
+  };
+}
+function modalProgressOptions(modal, options = {}) {
+  modal.progressCanCancelReads = false;
+  return { ...options, onProgress: event => { options.onProgress?.(event); modal.scanProgress?.report(event); updateReviewProgress(modal); }, onActivity: event => { options.onActivity?.(event); modal.scanProgress?.network(event); updateReviewProgress(modal); } };
 }
 
 const { Plugin, PluginSettingTab, Setting, SecretComponent, Notice, Modal, requestUrl, getLanguage, apiVersion } = require("obsidian");
@@ -6694,7 +6730,9 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
   const date = new Date().toISOString().replace(/[:.]/g, "-");
   const destination = client.config.inbox + "/Snapshots/" + date + " " + crypto.randomUUID().slice(0, 8);
   try {
+    reportReview(client, { phase: "snapshots", done: 0, total: selection.length });
     for (const [id, page] of selection) {
+      reportReview(client, { phase: "snapshots", done: copies.length, total: selection.length, current: page.title });
       await guard();
       const trail = remote.trails.get(id);
       if (remote.nameErrors?.has(id)) throw remote.nameErrors.get(id);
@@ -6702,6 +6740,7 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
       const body = await checkedBody(client, page, undefined, trail);
       const copy = await copyRemotePage(vault, client, page, trail, body, destination, mode, guard, trail.map(item => names.get(String(item.id))), remote.logicalNames?.get(id));
       copies.push(copy.file);
+      reportReview(client, { phase: "snapshots", done: copies.length, total: selection.length, current: page.title });
       await guard();
     }
     const summary = t(mode === "text-only" ? "{count} text-only copies saved" : "{count} current copies saved", { count: copies.length });
@@ -7630,7 +7669,7 @@ class PublicationModal extends ConnectionScopedModal {
   onClose() {
     this.opened = false;
     this.cancelled = true;
-    this.contentEl.empty();
+    stopReviewProgress(this); this.contentEl.empty();
   }
 
   render() {
@@ -7644,6 +7683,7 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.createEl("p", { text: counts.join(" · "), attr: { role: "status", "aria-live": "polite" } });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
+    mountReviewProgress(this, contentEl);
     if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
     if (this.scopePath) {
       contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Reviewing only the document you saved.") });
@@ -7701,25 +7741,25 @@ class PublicationModal extends ConnectionScopedModal {
 
   async openAll() {
     if (this.busy || !this.opened) return;
-    this.busy = true; this.render();
+    this.busy = true; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      const review = await this.plugin.preparePublication();
+      const review = await this.plugin.preparePublication(modalProgressOptions(this));
       assertRemoteConnection(this.plugin, this);
       if (!this.opened) return;
       const panel = new PublicationModal(this.plugin, review);
       this.close(); panel.open();
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 
   async refresh() {
     if (this.busy || !this.opened) return;
     this.busy = true;
-    this.render();
+    startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      const review = await this.plugin.preparePublication();
+      const review = await this.plugin.preparePublication(modalProgressOptions(this));
       assertRemoteConnection(this.plugin, this);
       this.review = review;
       this.noteSelection.clear();
@@ -7727,7 +7767,7 @@ class PublicationModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -7747,8 +7787,8 @@ class PublicationModal extends ConnectionScopedModal {
       if (!await this.plugin.confirm(this.t("Publish selected"),
         this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }) + "\n" + this.t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents."),
         this.t("Publish")) || !this.opened) return;
-      assertRemoteConnection(this.plugin, this);
-      const updated = await this.plugin.operation("Publish selected", ({ client, profile, save }) =>
+      assertRemoteConnection(this.plugin, this); startReviewProgress(this); this.render();
+      const updated = await this.plugin.operation("Publish selected", modalProgressTask(this, ({ client, profile, save }) =>
         publishSelection(this.app, client, profile, save, this.review, paths, {
           check: () => {
             assertRemoteConnection(this.plugin, this);
@@ -7762,18 +7802,19 @@ class PublicationModal extends ConnectionScopedModal {
               throw new Error("The publication destination changed. Refresh the review.");
             }
           },
+          stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           progress: (done, total, path) => {
             this.status = this.t("Publishing {done}/{total}: {path}", { done, total, path });
             if (this.opened) this.render();
           },
-        }));
+        })), modalProgressOptions(this));
       this.status = this.t("Published {count} selected notes.", { count: updated });
-      this.review = await this.plugin.preparePublication();
+      this.review = await this.plugin.preparePublication(modalProgressOptions(this));
       this.noteSelection.clear();
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -8106,7 +8147,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
 // Both review screens share the same read-only preparation and stale-window guard.
 async function openPublicationPreview(host, review, path) {
   if (host.busy || !host.opened) return;
-  host.busy = true; host.cancelled = false; host.render();
+  host.busy = true; host.cancelled = false; startReviewProgress(host); host.render();
   const guard = () => {
     assertRemoteConnection(host.plugin, host);
     if (!host.opened || host.cancelled || host.plugin.unloaded) {
@@ -8116,12 +8157,12 @@ async function openPublicationPreview(host, review, path) {
   try {
     activateRemoteConnection(host.plugin, host);
     guard();
-    const snapshot = await host.plugin.preparePublicationPreview(review, path, guard);
+    const snapshot = await host.plugin.preparePublicationPreview(review, path, guard, modalProgressOptions(host));
     guard(); snapshot.check();
     host.previewPanel = new PublicationPreviewModal(host.plugin, snapshot);
     host.previewPanel.open();
   } catch (error) { host.status = localizedError(error, host.plugin.language); }
-  finally { host.busy = false; if (host.opened) host.render(); }
+  finally { stopReviewProgress(host); host.busy = false; if (host.opened) host.render(); }
 }
 
 class PublicationPreviewModal extends ConnectionScopedModal {
@@ -8625,7 +8666,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
 
 // A successful local save and its later upload review are separate operations.
 // Recheck the saved file and connection on both sides of the fresh remote read.
-async function prepareResolutionPublication(plugin, conflict, saved, expectedContext, check = () => {}) {
+async function prepareResolutionPublication(plugin, conflict, saved, expectedContext, check = () => {}, options = {}) {
   const exclusionKey = syncExclusionKey(plugin.data.settings);
   const guard = () => {
     assertSyncExclusionKey(plugin.data.settings, exclusionKey); assertSyncIncluded(plugin.data.settings, conflict.path);
@@ -8655,7 +8696,7 @@ async function prepareResolutionPublication(plugin, conflict, saved, expectedCon
     return () => { stable(); if (!editorMatches(plugin.app, conflict.path, text)) stale(); };
   };
   (await unchanged())();
-  const review = await plugin.preparePublication();
+  const review = await plugin.preparePublication(options);
   guard();
   const checkSaved = await unchanged();
   checkSaved();
@@ -8689,7 +8730,7 @@ class ConflictModal extends ConnectionScopedModal {
 
   onClose() {
     this.opened = false;
-    this.modalEl.classList.remove("cfs-conflict-modal");
+    stopReviewProgress(this); this.modalEl.classList.remove("cfs-conflict-modal");
     this.contentEl.empty();
   }
 
@@ -8698,6 +8739,7 @@ class ConflictModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Compare both versions") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: review.path + " · Confluence v" + review.baseVersion + " → v" + review.version });
+    mountReviewProgress(this, contentEl);
     const middle = contentEl.createDiv({ cls: "cfs-conflict-scroll" });
     if (this.savedResult) {
       middle.createEl("p", { text: t("Saved on this PC. Open the upload review when ready.") });
@@ -8823,13 +8865,13 @@ class ConflictModal extends ConnectionScopedModal {
       if ((!this.savedResult && !await this.plugin.confirm(this.t("Save resolution locally"),
         this.t("Back up {path}, save the reviewed text, and accept Confluence v{version} as the new baseline?",
           { path: this.review.path, version: this.review.version }), this.t("Apply changes"))) || !this.opened) return;
-      this.checkConnection();
-      const result = this.savedResult ??= await this.plugin.operation("Resolve text conflict", ({ client, profile, save }) =>
-        resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt)));
+      this.checkConnection(); startReviewProgress(this); this.render();
+      const result = this.savedResult ??= await this.plugin.operation("Resolve text conflict", modalProgressTask(this, ({ client, profile, save }) =>
+        resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt))), modalProgressOptions(this));
       if (reviewUpload) {
         const prepared = await prepareResolutionPublication(this.plugin, this.review, result, this.connectionContext, () => {
           if (!this.opened) { const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error; }
-        });
+        }, modalProgressOptions(this));
         if (!this.opened) return result;
         this.checkConnection();
         if (!this.canUpload()) throw new Error("Enable publishing in the plugin settings first.");
@@ -8848,7 +8890,7 @@ class ConflictModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = (this.savedResult ? this.t("Saved locally. Could not open upload review.") + " " : "") + localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -8980,7 +9022,7 @@ class HistoryModal extends ConnectionScopedModal {
   }
 
   onOpen() {
-    this.contentEl.addClass("cfs-history");
+    this.opened = true; this.contentEl.addClass("cfs-history");
     this.render();
   }
 
@@ -8989,6 +9031,7 @@ class HistoryModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Activity and backups") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
+    mountReviewProgress(this, contentEl);
     contentEl.createEl("h3", { text: t("Recent operations") });
     for (const item of plugin.data.history.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
       const result = item.status === "Running" && !plugin.running ? "Interrupted" : item.status;
@@ -9026,7 +9069,7 @@ class HistoryModal extends ConnectionScopedModal {
       if (!await this.plugin.confirm(this.t("Restore backup"),
         this.t("Restore {path}? The current note will be backed up first.", { path: receipt.path }),
         this.t("Restore backup"))) return;
-      this.checkConnection();
+      this.checkConnection(); startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "backups" }); this.render();
       await this.plugin.exclusive(() => this.plugin.recordOperation("Restore backup", () => {
         const config = validatedConfig(this.plugin.data.settings);
         config.connectionId = this.plugin.data.activeConnectionId ?? "default";
@@ -9038,13 +9081,13 @@ class HistoryModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
-      this.render();
+      stopReviewProgress(this); this.busy = false;
+      if (this.opened) this.render();
     }
   }
 
   onClose() {
-    this.contentEl.empty();
+    this.opened = false; stopReviewProgress(this); this.contentEl.empty();
   }
 }
 
@@ -9115,7 +9158,7 @@ class AccessModal extends ConnectionScopedModal {
     this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-access'); this.render();
     this.poll = setInterval(() => { if (this.opened && !this.busy && this.session !== accessSession(this.plugin)) this.render(); }, 1000);
   }
-  onClose() { this.opened = false; clearInterval(this.poll); this.contentEl.empty(); }
+  onClose() { this.opened = false; clearInterval(this.poll); stopReviewProgress(this); this.contentEl.empty(); }
   render() {
     const { contentEl, plugin, t } = this; contentEl.empty(); const currentSession = accessSession(plugin); if (this.session && this.session !== currentSession) this.status = ''; this.session = currentSession;
     const state = accessSnapshot(plugin);
@@ -9125,6 +9168,7 @@ class AccessModal extends ConnectionScopedModal {
     body.createEl('p', { cls: 'cfs-field-hint', text: plugin.data.settings.folderUrl });
     body.createEl('p', { cls: 'cfs-field-hint', text: t('Atlassian account: {email}', { email: plugin.data.settings.email }) });
     if (this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+    mountReviewProgress(this, body);
     for (const [group, label] of [['read', 'Read'], ['publish', 'Publish'], ['trash', 'Move to trash (optional)']]) {
       const heading = new Setting(body).setName(t(label));
       const evidence = Object.keys(state.operations).some(operation => ACCESS_OPERATIONS[operation][1] === group);
@@ -9146,14 +9190,14 @@ class AccessModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Close')).setDisabled(this.busy).onClick(() => this.close()));
   }
   async verify() {
-    if (this.busy || !this.opened) return; this.busy = true; this.render();
+    if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); const session = accessSession(this.plugin);
-      const result = await this.plugin.withConnection(({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); }), { ephemeralProfile: true });
+      const result = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); })), modalProgressOptions(this, { ephemeralProfile: true }));
       if (accessSession(this.plugin) === session) session.read = result;
       this.status = this.t(result.complete ? 'Verified read for this connection' : 'Folder checked; page and attachment checks unverified');
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }
 
@@ -10052,10 +10096,10 @@ class StructureModal extends ConnectionScopedModal {
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async recover(key) {
-    if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.render();
-    try { activateRemoteConnection(this.plugin, this); this.guard(); await this.plugin.operation('Recover pending cleanup', ({ client, profile, save }) => recoverStructureTrash(this.app, client, profile, save, key), { check: () => this.guard() }); this.review = null; this.status = this.t('Recovery checked. Review the whole folder again.'); }
+    if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; startReviewProgress(this); this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); await this.plugin.operation('Recover pending cleanup', ({ client, profile, save }) => recoverStructureTrash(this.app, client, profile, save, key), modalProgressOptions(this, { check: () => this.guard() })); this.review = null; this.status = this.t('Recovery checked. Review the whole folder again.'); }
     catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }
 
@@ -10508,7 +10552,7 @@ class MappingModal extends ConnectionScopedModal {
   }
 
   onOpen() { this.opened = true; this.contentEl.addClass("cfs-management"); this.render(); }
-  onClose() { this.opened = false; this.contentEl.empty(); }
+  onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
 
   render() {
     const { contentEl, t } = this;
@@ -10518,6 +10562,7 @@ class MappingModal extends ConnectionScopedModal {
     contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Load connections")).setDisabled(this.busy)
       .onClick(() => this.load()));
+    mountReviewProgress(this, contentEl);
     if (!this.inventory) return;
     const select = (name, field, options) => {
       new Setting(contentEl).setName(t(name)).addDropdown(dropdown => {
@@ -10568,22 +10613,22 @@ class MappingModal extends ConnectionScopedModal {
 
   async perform(task) {
     if (this.busy || !this.opened) return;
-    this.busy = true; this.render();
+    this.busy = true; startReviewProgress(this); this.render();
     try { activateRemoteConnection(this.plugin, this); await task(); } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 
   load() {
     return this.perform(async () => {
       this.review = null;
-      await this.plugin.withConnection(async ({ client, profile }) => {
+      await this.plugin.withConnection(modalProgressTask(this, async ({ client, profile }) => {
         this.inventory = await mappingInventory(this.app, client, profile);
         this.sources = Object.entries(this.plugin.data.profiles).filter(([key, entry]) => {
           const parts = mappingProfileKey(key);
           return parts && parts[0] === client.config.origin && parts[1] === client.config.folderId &&
             parts[2] !== client.config.source && Object.keys(entry.pages ?? {}).length;
         }).map(([key]) => [key, mappingProfileKey(key)[2]]);
-      }, { management: true });
+      }), modalProgressOptions(this, { management: true }));
       this.status = this.t("{count} local mapping items loaded.", { count: this.inventory.rows.length });
     });
   }
@@ -10594,7 +10639,7 @@ class MappingModal extends ConnectionScopedModal {
         { action: this.action, path: this.path, from: this.from || null, id: this.id };
     return this.perform(async () => {
       this.review = null;
-      this.review = await this.plugin.withConnection(({ client }) => prepareMappingChange(this.app, client, this.plugin.data, request), { management: true });
+      this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => prepareMappingChange(this.app, client, this.plugin.data, request)), modalProgressOptions(this, { management: true }));
       this.status = this.t("Review the proposed links before applying. A local metadata backup will be retained.");
     });
   }
@@ -10606,12 +10651,12 @@ class MappingModal extends ConnectionScopedModal {
         this.t("Apply {count} reviewed link changes? Documents stay unchanged; automatic publication will be disabled.",
           { count: review.changes.length }), this.t("Apply mapping change")) || !this.opened) return;
       this.checkConnection();
-      await this.plugin.operation("Manage connections", ({ client, config, save }) =>
+      await this.plugin.operation("Manage connections", modalProgressTask(this, ({ client, config, save }) =>
         applyMappingChange(this.app, client, this.plugin.data, save, review, () => {
           if (!this.opened || this.plugin.unloaded || publicationTarget(validatedConfig(this.plugin.data.settings)) !== publicationTarget(config)) {
             throw new Error("The mapping changed. Preview it again.");
           }
-        }), { management: true });
+        })), modalProgressOptions(this, { management: true }));
       this.plugin.automatic?.configure();
       this.review = null; this.inventory = null;
       this.status = this.t("Connection metadata saved. Reload connections, then review publication manually.");
@@ -11234,7 +11279,7 @@ class SetupModal extends ConnectionScopedModal {
     this.plugin.connectionSetup = this;
     this.opened = true; this.contentEl.addClass("cfs-setup"); this.render();
   }
-  onClose() { this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; this.contentEl.empty(); }
+  onClose() { this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; stopReviewProgress(this); this.contentEl.empty(); }
 
   change(key, value) {
     this.draft[key] = value;
@@ -11297,7 +11342,7 @@ class SetupModal extends ConnectionScopedModal {
         .onClick(() => this.verify()));
       if (this.verified?.ok) contentEl.createEl("p", { text: t("Read access verified. {count} source Markdown notes found.", { count: this.verified.noteCount }) });
     }
-    if (this.busy) contentEl.createEl("p", { text: t("Checking or saving connection…"), attr: { role: "status" } });
+    mountReviewProgress(this, contentEl);
     if (this.issue) {
       this.issueContainer = contentEl.createDiv();
       this.issueContainer.createEl("p", { text: t(SETUP_ISSUES[this.issue][0]), attr: { role: "alert" } });
@@ -11338,18 +11383,18 @@ class SetupModal extends ConnectionScopedModal {
     this.busy = true;
     this.issue = null;
     this.verified = null;
-    this.render();
+    startReviewProgress(this); this.render();
     const fingerprint = setupFingerprint(this.draft);
     try {
       this.checkConnection();
-      const result = await this.plugin.testSetup(this.draft, () => this.guard(fingerprint));
+      const result = await this.plugin.testSetup(this.draft, () => this.guard(fingerprint), modalProgressOptions(this));
       this.guard(fingerprint);
       this.verified = result;
       this.issue = result.checks.find(item => item.status === "fail")?.code;
     } catch (error) { this.issue = setupIssueCode(error); }
     finally {
       this.report = setupDiagnostics(this.plugin, this.verified, this.issue);
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -11375,7 +11420,7 @@ class SetupModal extends ConnectionScopedModal {
   async save() {
     this.busy = true;
     this.issue = null;
-    this.render();
+    startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "pathCommit" }); this.render();
     const fingerprint = setupFingerprint(this.draft);
     try {
       this.checkConnection();
@@ -11387,7 +11432,7 @@ class SetupModal extends ConnectionScopedModal {
     } catch (error) { this.issue = setupIssueCode(error); this.verified = null; }
     finally {
       this.report = setupDiagnostics(this.plugin, this.verified, this.issue);
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -12017,6 +12062,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
 }
 
 const LOCAL_PATH_STALE = 'Local paths, Confluence or connection settings changed. Review folder changes again.';
+function stalePathChange(reason) { const error = new SyncError(LOCAL_PATH_STALE); error.pathChangeReason = reason; return error; }
 const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncing or changing this connection.';
 function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
 function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
@@ -12114,8 +12160,8 @@ function indexedPathState(app) {
 function assertPathJobWrite(app, client, profile, job, planState, indexedState, jobState) {
   client.config.checkLocalPathWrite?.();
   if (JSON.stringify(job) !== jobState || profile.localPathOperation !== job || JSON.stringify(job.plan) !== planState || job.unexpectedRenames?.length ||
-      JSON.stringify(localPathBase(profile)) !== job.plan.beforeState || pathSettingsProof(client.config) !== job.settingsProof ||
-      indexedState !== indexedPathState(app)) throw new SyncError(LOCAL_PATH_STALE);
+      JSON.stringify(localPathBase(profile)) !== job.plan.beforeState || pathSettingsProof(client.config) !== job.settingsProof) throw stalePathChange('The saved folder-change record or its connection settings changed during validation. Keep the recovery records.');
+  if (indexedState !== indexedPathState(app)) throw stalePathChange('PC files or open editors changed during validation. Save your editors, pause other edits, then choose Review saved change.');
   for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
   for (const row of job.plan.rows) {
     assertLocalPathOwnership(client.config, row.from, row.kind === 'page' ? 'page' : 'folder');
@@ -12169,7 +12215,9 @@ async function pathLinkProof(app, source, manifest, project, guard = () => {}, r
   return proof;
 }
 async function pathRemoteProof(client) {
+  reportReview(client, { phase: 'catalog' });
   const catalog = await client.catalog(), trails = contentTrails(catalog, client.config.folderId), proof = [];
+  reportReview(client, { phase: 'pathMetadata', done: 0, total: trails.size });
   for (const [id, trail] of [...trails].sort(([a], [b]) => a.localeCompare(b))) {
     const item = trail.at(-1);
     if (item.spaceId !== undefined && String(item.spaceId) !== client.spaceId) throw new SyncError(LOCAL_PATH_STALE);
@@ -12178,6 +12226,7 @@ async function pathRemoteProof(client) {
     proof.push([id, item.type, item.title, String(item.parentId), client.spaceId,
       item.type === 'folder' ? await client.folderNameProperty(id) : null]);
     await client.check?.();
+    reportReview(client, { phase: 'pathMetadata', done: proof.length, total: trails.size, current: item.title });
   }
   return { catalog, trails, proof };
 }
@@ -12193,7 +12242,9 @@ async function prepareStructureRecovery(app, client, profile) {
   const config = client.config, target = publicationTarget(config), before = localPathBase(profile), beforeHash = await digest(JSON.stringify(before));
   const scope = syncExclusionGuard(config), guard = async () => { scope(); await client.check?.(); scope(); };
   await guard();
-  const { catalog, trails, proof: remoteProof } = await pathRemoteProof(client), manifest = await localPathManifest(app, config.source, guard);
+  const { catalog, trails, proof: remoteProof } = await pathRemoteProof(client);
+  reportReview(client, { phase: 'local', current: config.source });
+  const manifest = await localPathManifest(app, config.source, guard);
   const names = new Map(), blocked = [], rows = [], next = structuredClone(before), moves = [], slots = new Map(), comparisons = [];
   const folderNames = async trail => {
     const result = [];
@@ -12289,12 +12340,13 @@ async function verifyPathBackup(app, config, job) {
 }
 async function validatePathJob(app, client, profile, job, check = () => {}) {
   await check(); await client.check?.();
-  if (job.unexpectedRenames?.length || job.kind !== job.plan.kind || !['prepared','files','committing'].includes(job.phase) || job.schema !== 1 || !/^[a-f0-9-]{36}$/.test(job.ticket) || job.target !== publicationTarget(client.config) ||
-      job.settingsProof !== pathSettingsProof(client.config) || await digest(JSON.stringify(localPathBase(profile))) !== job.plan.beforeHash) throw new SyncError(LOCAL_PATH_STALE);
+  if (job.unexpectedRenames?.length || job.kind !== job.plan.kind || !['prepared','files','committing'].includes(job.phase) || job.schema !== 1 || !/^[a-f0-9-]{36}$/.test(job.ticket)) throw stalePathChange('The saved folder-change record or an unexpected rename differs from its plan. Keep the recovery records and original files.');
+  if (job.target !== publicationTarget(client.config) || job.settingsProof !== pathSettingsProof(client.config)) throw stalePathChange('Connection settings differ from the saved folder-change plan. Keep the plan; do not create another connection to bypass it.');
+  if (await digest(JSON.stringify(localPathBase(profile))) !== job.plan.beforeHash) throw stalePathChange('Local document connections differ from the saved plan. Keep both paths and the recovery records.');
   for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
   await verifyPathBackup(app, client.config, job);
   const remote = await pathRemoteProof(client);
-  if (JSON.stringify(remote.proof) !== JSON.stringify(job.plan.remoteProof)) throw new SyncError(LOCAL_PATH_STALE);
+  if (JSON.stringify(remote.proof) !== JSON.stringify(job.plan.remoteProof)) throw stalePathChange('Confluence folder names, locations or name metadata differ from the saved plan. Keep the recovery records; this plan cannot be continued unchanged.');
   await check(); await client.check?.();
   return remote;
 }
@@ -12305,6 +12357,7 @@ async function reviewLocalPathResume(app, client, profile) {
   return { ...structuredClone(job.plan), resume: true, backup: job.backup.path, ticket: job.ticket };
 }
 async function structureJobState(app, client, job, check) {
+  reportReview(client, { phase: 'local', current: job.plan.fromSource });
   const moves = job.plan.moves, located = new Map();
   for (const move of moves) {
     const from = app.vault.getFileByPath(move.from), to = app.vault.getFileByPath(move.to);
@@ -12337,6 +12390,7 @@ async function applyStructureRecovery(app, client, profile, save, review, check 
   if (!job) {
     const fresh = await prepareStructureRecovery(app, client, profile);
     if (fresh.fingerprint !== review.fingerprint || fresh.blocked.length || !fresh.rows.some(row => row.action !== 'unchanged')) throw new SyncError(LOCAL_PATH_STALE);
+    reportReview(client, { phase: 'pathBackup' });
     const ticket = crypto.randomUUID(), backup = await mappingPathBackup(app, client.config,
       { schema: 'confluence-local-paths/v1', ticket, target: fresh.target, profile: localPathBase(profile), plan: fresh }, guard);
     if ((await prepareStructureRecovery(app, client, profile)).fingerprint !== fresh.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
@@ -12357,12 +12411,14 @@ async function applyStructureRecovery(app, client, profile, save, review, check 
     await boundary(); workingDestination(app.vault, move.to);
     if (app.vault.getAbstractFileByPath(move.to)) throw new SyncError(LOCAL_PATH_STALE);
     finalWrite(move.to);
+    reportReview(client, { phase: 'pathChange', current: move.to });
     client.config.expectedPathRename?.(move.from, move.to, job.ticket);
     try { await app.vault.rename(app.vault.getFileByPath(move.from), move.to); } finally { client.config.finishPathRename?.(job.ticket); }
     await boundary(); await save();
   }
   await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard);
   job.phase = 'committing'; await save(); await validatePathJob(app, client, profile, job, guard); await structureJobState(app, client, job, guard);
+  reportReview(client, { phase: 'pathCommit' });
   const next = structuredClone(job.plan.next);
   for (const entry of Object.values(next.folders)) if (entry.recoveredName && !entry.recoveredName.ticket) entry.recoveredName.ticket = job.ticket;
   next.lastLocalPathOperation = { ticket: job.ticket, kind: job.kind, backup: job.backup, completedAt: new Date().toISOString() };
@@ -12411,6 +12467,7 @@ async function prepareRootTransfer(app, client, profile, data, destination, mode
   const blocked = [], beforeHash = await digest(JSON.stringify(profile)), dataProof = await digest(rootDataProof(data, target)), guard = async () => { await client.check?.(); if (dataProof !== await digest(rootDataProof(data, target))) throw new SyncError(LOCAL_PATH_STALE); };
   let manifest = null, links = [], next = transferProfile(profile, from, to), inputRebases = [];
   const { proof: remoteProof } = await pathRemoteProof(client);
+  reportReview(client, { phase: 'local', current: from });
   try {
     to.split('/').forEach(workingComponent);
     rootTransferScopes(data, config, to);
@@ -12477,6 +12534,7 @@ async function rootTransferState(app, client, job, check) {
     if (from) throw new SyncError(LOCAL_PATH_STALE);
     currentSource = plan.toSource;
   }
+  reportReview(client, { phase: 'local', current: currentSource });
   const current = await localPathManifest(app, currentSource, check);
   if (plan.mode === 'missing') { if (current?.some(item => item.path)) throw new SyncError(LOCAL_PATH_STALE); }
   else if (JSON.stringify(current) !== JSON.stringify(plan.manifest)) throw new SyncError('The source tree changed. Keep all files and review the interrupted folder change.');
@@ -12489,8 +12547,8 @@ async function rootTransferState(app, client, job, check) {
 }
 async function validateRootTransfer(app, client, profile, data, job, check = () => {}) {
   await validatePathJob(app, client, profile, job, check);
-  if (await digest(rootDataProof(data, job.target)) !== job.plan.dataProof) throw new SyncError(LOCAL_PATH_STALE);
-  if (await digest(JSON.stringify(data.profiles[job.plan.newTarget] ?? null)) !== job.plan.destinationHash) throw new SyncError(LOCAL_PATH_STALE);
+  if (await digest(rootDataProof(data, job.target)) !== job.plan.dataProof) throw stalePathChange('Sync settings or connection records differ from the saved folder-change plan. Keep the recovery records.');
+  if (await digest(JSON.stringify(data.profiles[job.plan.newTarget] ?? null)) !== job.plan.destinationHash) throw stalePathChange('The destination folder now has different saved connections. Keep both folders and review their ownership.');
   rootTransferScopes(data, client.config, job.plan.toSource);
   workingDestination(app.vault, job.plan.toSource, true);
   await rootTransferState(app, client, job, check);
@@ -12504,6 +12562,7 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
   if (!job) {
     const fresh = await prepareRootTransfer(app, client, profile, data, review.toSource, review.mode);
     if (fresh.fingerprint !== review.fingerprint || fresh.blocked.length) throw new SyncError(LOCAL_PATH_STALE);
+    reportReview(client, { phase: 'pathBackup' });
     const ticket = crypto.randomUUID(), backup = await mappingPathBackup(app, config,
       { schema: 'confluence-local-paths/v1', ticket, target: fresh.target, profile: localPathBase(profile), settings: structuredClone(data.settings), connection: structuredClone(data.connections?.[data.activeConnectionId]), plan: fresh }, guard);
     if ((await prepareRootTransfer(app, client, profile, data, review.toSource, review.mode)).fingerprint !== fresh.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
@@ -12525,12 +12584,15 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
     await boundary();
     if (app.vault.getAbstractFileByPath(job.plan.toSource)) throw new SyncError(LOCAL_PATH_STALE);
     finalWrite(job.plan.toSource);
+    reportReview(client, { phase: 'pathChange', current: job.plan.toSource });
     config.expectedPathRename?.(job.plan.fromSource, job.plan.toSource, job.ticket);
     try { await app.vault.rename(app.vault.getFolderByPath(job.plan.fromSource), job.plan.toSource); } finally { config.finishPathRename?.(job.ticket); }
   } else if (job.plan.mode === 'missing') {
+    reportReview(client, { phase: 'pathChange', current: job.plan.toSource });
     await makeVaultFolders(app.vault, job.plan.toSource, job.plan.toSource, boundary, finalWrite);
   }
   await boundary(); job.phase = 'committing'; await save(); await boundary();
+  reportReview(client, { phase: 'pathCommit' });
   const pendingData = { profiles: structuredClone(data.profiles), settings: structuredClone(data.settings), connections: structuredClone(data.connections) };
   const next = structuredClone(job.plan.next);
   next.lastLocalPathOperation = { ticket: job.ticket, kind: 'root', backup: job.backup, completedAt: new Date().toISOString() };
@@ -12711,7 +12773,7 @@ class LocalPathsModal extends ConnectionScopedModal {
     if (job?.kind === 'root') { this.kind = 'root'; this.mode = job.plan.mode; this.destination = job.plan.toSource; }
     this.render();
   }
-  onClose() { this.opened = false; this.contentEl.empty(); }
+  onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { this.checkConnection(); if (!this.opened || this.plugin.unloaded) { const error = new Error('The operation was cancelled. Completed changes are preserved.'); error.name = 'AbortError'; throw error; } }
   render() {
     const { contentEl, t } = this, root = this.kind === 'root', pending = activePathProfile(this.plugin)?.localPathOperation;
@@ -12723,6 +12785,7 @@ class LocalPathsModal extends ConnectionScopedModal {
     body.createEl('p', { cls: 'cfs-path-pair', text: '↔ Confluence: ' + remote });
     body.createEl('p', { text: t('Only local paths and connection records change. Note bytes and previous comparison baselines are kept. Confluence is never modified.') });
     if (this.completed && this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+    mountReviewProgress(this, body);
     if (root && !this.completed) {
       let fields = body;
       if (this.review) {
@@ -12752,6 +12815,7 @@ class LocalPathsModal extends ConnectionScopedModal {
     if (pending) body.createEl('p', { text: t('Completed moves are kept. Continue only the saved plan.'), attr: { role: 'status' } });
     if (this.status && !this.completed) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
     if (this.review) {
+      body.createEl('p', { cls: 'cfs-field-hint', text: t('Connection records are saved automatically for interrupted changes. This does not copy your document files.') });
       const review = this.review, moved = review.rows.filter(row => row.action === 'move').length, relink = review.rows.filter(row => ['relink', 'relink-missing', 'relink-existing', 'identity-only'].includes(row.action)).length;
       body.createEl('p', { text: t('Move: {move} · Relink: {relink} · Needs attention: {blocked}', { move: root && review.mode === 'move' ? 1 : moved, relink, blocked: review.blocked.length }) });
       body.createEl('p', { cls: 'cfs-field-hint', text: t('Connection and path backup: {path}', { path: review.backup ?? settings.inbox + '/Mappings/<ticket>.json' }) });
@@ -12774,7 +12838,7 @@ class LocalPathsModal extends ConnectionScopedModal {
     }
     new Setting(footer).addButton(button => button.setButtonText(t('Cancel')).setDisabled(this.busy).onClick(() => this.close()))
       .addButton(button => button.setButtonText(t(pending ? 'Review saved change' : 'Review folder change')).setDisabled(this.busy).onClick(() => this.load()))
-      .addButton(button => button.setButtonText(t(pending ? 'Continue interrupted folder change' : 'Back up and apply folder change')).setCta()
+      .addButton(button => button.setButtonText(t(pending ? 'Continue interrupted folder change' : 'Apply folder change')).setCta()
         .setDisabled(this.busy || !this.review || Boolean(this.review.blocked.length) || !root && !pending && this.review.rows.every(row => row.action === 'unchanged')).onClick(() => this.apply()));
   }
   pick(parent) {
@@ -12788,27 +12852,27 @@ class LocalPathsModal extends ConnectionScopedModal {
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
   }
   async load() {
-    if (this.busy) return; this.busy = true; this.render();
+    if (this.busy || !this.opened) return; this.busy = true; this.status = ''; startReviewProgress(this); this.render();
     try {
-      this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => this.kind === 'root' ?
-        prepareRootTransfer(this.app, client, profile, this.plugin.data, this.destination, this.mode) : prepareStructureRecovery(this.app, client, profile), { localPaths: true, check: () => this.guard() }); this.status = '';
-    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+      this.guard(); this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client, profile }) => this.kind === 'root' ?
+        prepareRootTransfer(this.app, client, profile, this.plugin.data, this.destination, this.mode) : prepareStructureRecovery(this.app, client, profile)), modalProgressOptions(this, { localPaths: true, check: () => this.guard() })); this.status = '';
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language) + (error.pathChangeReason ? "\n" + this.t(error.pathChangeReason) : ""); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async apply() {
     if (this.busy || !this.review || this.review.blocked.length) return;
     const review = this.review; this.busy = true; this.render();
     try {
       this.guard();
-      if (!await this.plugin.confirm(this.t('Back up and apply folder change'), this.t('Keep note bytes and local edits, back up connection records and apply only these reviewed paths? Automatic checking and uploads will be off.'), this.t('Apply changes'))) return;
-      this.guard();
-      const result = await this.plugin.operation('Folder connection change', ({ client, profile, save }) => this.kind === 'root' ?
-        applyRootTransfer(this.plugin, client, profile, save, review, () => this.guard()) : applyStructureRecovery(this.app, client, profile, save, review, () => this.guard()), { localPaths: true, check: () => this.guard() });
+      if (!await this.plugin.confirm(this.t('Apply folder change'), this.t('Keep note bytes and local edits, back up connection records and apply only these reviewed paths? Automatic checking and uploads will be off.'), this.t('Apply changes'))) return;
+      this.guard(); startReviewProgress(this); this.render();
+      const result = await this.plugin.operation('Folder connection change', modalProgressTask(this, ({ client, profile, save }) => this.kind === 'root' ?
+        applyRootTransfer(this.plugin, client, profile, save, review, () => this.guard()) : applyStructureRecovery(this.app, client, profile, save, review, () => this.guard())), modalProgressOptions(this, { localPaths: true, check: () => this.guard() }));
       this.connectionContext = connectionContext(this.plugin); this.review = null;
       this.status = this.t('Folder connection updated. Check document changes next. Backup: {path}', { path: result.backup });
       this.completed = true; this.plugin.data.settings.autoCheck = this.plugin.data.settings.autoPublish = false; await this.plugin.persist(); this.plugin.automatic?.configure();
-    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language) + (error.pathChangeReason ? "\n" + this.t(error.pathChangeReason) : ""); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }
 class RootTransferModal extends LocalPathsModal { constructor(plugin, destination) { super(plugin, 'root', destination); } }
@@ -13149,6 +13213,7 @@ async function prepareConfluenceReload(app, client, profile) {
   await client.check?.();
   const config = client.config, target = publicationTarget(config), context = config.connectionContext ?? null, scope = syncExclusionGuard(config, syncExclusionKey(config));
   scope();
+  reportReview(client, { phase: 'catalog' });
   const catalog = await client.catalog(); scope();
   const beforeHash = await digest(JSON.stringify(profile));
   const projected = await projectMissingLogicalLinks(app, client, profile, catalog), next = projected.next, changes = projected.changes;
@@ -13226,6 +13291,7 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
   const original = structuredClone(profile), ticket = profile.reconnect?.ticket ?? crypto.randomUUID();
   let backup = profile.reconnect?.backup;
   if (!backup) {
+    reportReview(client, { phase: 'pathBackup' });
     const path = client.config.inbox + '/Mappings/' + ticket + '.json', text = JSON.stringify({ schema: 'confluence-reload-links/v1', target: fresh.target, profile: original }, null, 2) + '\n';
     await makeVaultFolders(app.vault, parentPath(path), client.config.inbox, check);
     await check(); await client.check?.(); await app.vault.create(path, text);
@@ -13269,13 +13335,14 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
 class ReloadConfluenceModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); }
   onOpen() { this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
-  onClose() { this.opened = false; this.contentEl.empty(); }
+  onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened || this.plugin.unloaded) throw new SyncError(RELOAD_STALE); }
   render() {
     const { contentEl, t } = this; contentEl.empty(); contentEl.createEl('h2', { text: t('Reload from Confluence') });
     contentEl.createEl('p', { text: t('Rebuild old links in this working folder, then download current Confluence documents. Unrelated files and old local files are kept. Confluence is never modified.') });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: this.plugin.data.settings.source });
     if (this.status) contentEl.createEl('p', { text: this.status, attr: { role: 'status' } });
+    mountReviewProgress(this, contentEl);
     if (this.review) {
       contentEl.createEl('p', { text: t('Old links: {links} · Download: {notes} · Back up and replace: {replace}', { links: this.review.changes.length, notes: this.review.rows.filter(row => RELOAD_ELIGIBLE.includes(row.status)).length, replace: this.review.rows.filter(row => row.overwrite).length }) });
       const rows = contentEl.createDiv({ cls: 'cfs-reload-rows' });
@@ -13286,21 +13353,21 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
   }
   async load() {
-    if (this.busy) return; this.busy = true; this.render();
-    try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(({ client, profile }) => prepareConfluenceReload(this.app, client, profile), { check: () => this.guard() }); this.status = ''; }
+    if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client, profile }) => prepareConfluenceReload(this.app, client, profile)), modalProgressOptions(this, { check: () => this.guard() })); this.status = ''; }
     catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async apply() {
     if (this.busy || !this.review) return; this.busy = true; const review = this.review; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       if (!await this.plugin.confirm(this.t('Reload from Confluence'), this.t('Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.', { source: this.plugin.data.settings.source }), this.t('Back up and reload'))) return;
-      this.guard();
-      const count = await this.plugin.operation('Reload from Confluence', ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard()), { check: () => this.guard() });
+      this.guard(); startReviewProgress(this); this.render();
+      const count = await this.plugin.operation('Reload from Confluence', modalProgressTask(this, ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard())), modalProgressOptions(this, { check: () => this.guard() }));
       this.review = null; this.status = this.t('Reloaded {count} documents. Check changes again.', { count });
     } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }
 
@@ -13947,6 +14014,7 @@ class SyncDashboard extends ConnectionScopedModal {
 
   onClose() {
     this.opened = false;
+    stopReviewProgress(this);
     this.contentEl.empty();
   }
 
@@ -13975,6 +14043,7 @@ class SyncDashboard extends ConnectionScopedModal {
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
     } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
+    mountReviewProgress(this, contentEl);
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
@@ -14115,14 +14184,14 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.busy || !this.opened) return;
     this.busy = true;
     this.status = this.t(message);
-    this.render();
+    startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      await this.plugin.operation(message, task);
+      await this.plugin.operation(message, modalProgressTask(this, task), modalProgressOptions(this));
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -14344,7 +14413,7 @@ class SyncExclusionsModal extends ConnectionScopedModal {
     try { this.candidates = exclusionSourceEntries(this.app, this.source); } catch (error) { this.candidates = []; this.status = localizedError(error, this.plugin.language); }
     this.render();
   }
-  onClose() { this.opened = false; this.cancelled = true; this.contentEl.empty(); }
+  onClose() { this.opened = false; this.cancelled = true; stopReviewProgress(this); this.contentEl.empty(); }
   guard() {
     this.checkConnection();
     if (!this.opened || this.cancelled || this.plugin.unloaded) { const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error; }
@@ -14363,6 +14432,7 @@ class SyncExclusionsModal extends ConnectionScopedModal {
     const { contentEl, t } = this; contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync exclusions") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working folder: {path}", { path: this.source }) });
+    mountReviewProgress(this, contentEl);
     const scroll = contentEl.createDiv({ cls: "cfs-exclusions-scroll" });
     scroll.createEl("p", { cls: "cfs-field-hint", text: t("Excluded items and their document links are kept. Folder rules include all children.") });
     if (this.status) scroll.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
@@ -14437,25 +14507,25 @@ class SyncExclusionsModal extends ConnectionScopedModal {
   }
   async loadPreview() {
     if (this.busy) return;
-    this.busy = true; this.cancelled = false; this.preview = null; this.status = ""; this.render();
+    this.busy = true; this.cancelled = false; this.preview = null; this.status = ""; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard(); const text = this.rulesText(); let preview = localSyncExclusionPreview(this.plugin, text);
-      try { preview.remote = await this.plugin.previewSyncExclusions(text, this.connectionContext, () => this.guard()); }
+      try { preview.remote = await this.plugin.previewSyncExclusions(text, this.connectionContext, () => this.guard(), modalProgressOptions(this)); }
       catch { this.guard(); preview = { ...localSyncExclusionPreview(this.plugin, text), remoteError: true }; }
       this.guard(); this.preview = preview;
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) { this.render(); if (this.preview) this.previewEl?.scrollIntoView({block:"nearest"}); } }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) { this.render(); if (this.preview) this.previewEl?.scrollIntoView({block:"nearest"}); } }
   }
   async save() {
     if (this.busy || !this.preview) return;
-    this.busy = true; this.render();
+    this.busy = true; startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "pathCommit" }); this.render();
     try {
       this.guard(); const changed = await saveSyncExclusions(this.plugin, this.rulesText(), this.preview, this.connectionContext, () => this.guard());
       if (changed) this.onSaved(); this.close();
     } catch (error) {
       if (error.exclusionRolledBack) this.connectionContext = connectionContext(this.plugin);
       this.preview = null; this.status = localizedError(error, this.plugin.language);
-    } finally { this.busy = false; if (this.opened) this.render(); }
+    } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }
 
@@ -14796,9 +14866,9 @@ class ConfluenceFolderSync extends Plugin {
     return new Promise(resolve => new Confirmation(this.app, title, summary, button, this.t("Cancel"), resolve).open());
   }
 
-  testSetup(draft, check) {
+  testSetup(draft, check, options = {}) {
     return this.exclusive(() => verifySetup(this.app, draft,
-      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { check: guard }), check));
+      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { check: guard, activity: options.onActivity }), check));
   }
 
   saveSetup(draft, verified, baseline, check) {
@@ -14939,14 +15009,17 @@ class ConfluenceFolderSync extends Plugin {
     await this.persist();
   }
 
-  preparePublication() {
+  preparePublication(options = {}) {
     return this.withConnection(async ({ client, profile }) => {
-      const tree = await preparedNotes(this.app, client.config, () => client.check?.(), undefined, profile);
-      return publicationReview(this.app, client, profile, tree, await client.catalog());
-    });
+      const previous = client.reviewProgress; client.reviewProgress = options.onProgress;
+      try {
+        const tree = await preparedNotes(this.app, client.config, () => client.check?.(), undefined, profile, undefined, options.onProgress);
+        return await publicationReview(this.app, client, profile, tree, await client.catalog());
+      } finally { client.reviewProgress = previous; }
+    }, options);
   }
 
-  previewSyncExclusions(text, expected = connectionContext(this), check = () => {}) {
+  previewSyncExclusions(text, expected = connectionContext(this), check = () => {}, options = {}) {
     return this.withConnection(async ({client, profile}) => {
       assertConnection(this, expected); check();
       const previous = client.check;
@@ -14958,11 +15031,11 @@ class ConfluenceFolderSync extends Plugin {
         return [...trails].filter(([id, trail]) => remoteSyncExcluded(config, id, trail, profile)).map(([id, trail]) =>
           ({id, path: trail.map(item => item.title).join(" / ")}));
       } finally { client.check = previous; }
-    }, {ephemeralProfile:true});
+    }, { ...options, ephemeralProfile: true });
   }
 
-  preparePublicationPreview(review, path, check) {
-    return this.withConnection(({ client, profile }) => preparePublicationPreview(this.app, client, profile, review, path, check));
+  preparePublicationPreview(review, path, check, options = {}) {
+    return this.withConnection(({ client, profile }) => preparePublicationPreview(this.app, client, profile, review, path, check), options);
   }
 
   async run(action) {

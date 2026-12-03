@@ -323,7 +323,7 @@ class MappingModal extends ConnectionScopedModal {
   }
 
   onOpen() { this.opened = true; this.contentEl.addClass("cfs-management"); this.render(); }
-  onClose() { this.opened = false; this.contentEl.empty(); }
+  onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
 
   render() {
     const { contentEl, t } = this;
@@ -333,6 +333,7 @@ class MappingModal extends ConnectionScopedModal {
     contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     new Setting(contentEl).addButton(button => button.setButtonText(t("Load connections")).setDisabled(this.busy)
       .onClick(() => this.load()));
+    mountReviewProgress(this, contentEl);
     if (!this.inventory) return;
     const select = (name, field, options) => {
       new Setting(contentEl).setName(t(name)).addDropdown(dropdown => {
@@ -383,22 +384,22 @@ class MappingModal extends ConnectionScopedModal {
 
   async perform(task) {
     if (this.busy || !this.opened) return;
-    this.busy = true; this.render();
+    this.busy = true; startReviewProgress(this); this.render();
     try { activateRemoteConnection(this.plugin, this); await task(); } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 
   load() {
     return this.perform(async () => {
       this.review = null;
-      await this.plugin.withConnection(async ({ client, profile }) => {
+      await this.plugin.withConnection(modalProgressTask(this, async ({ client, profile }) => {
         this.inventory = await mappingInventory(this.app, client, profile);
         this.sources = Object.entries(this.plugin.data.profiles).filter(([key, entry]) => {
           const parts = mappingProfileKey(key);
           return parts && parts[0] === client.config.origin && parts[1] === client.config.folderId &&
             parts[2] !== client.config.source && Object.keys(entry.pages ?? {}).length;
         }).map(([key]) => [key, mappingProfileKey(key)[2]]);
-      }, { management: true });
+      }), modalProgressOptions(this, { management: true }));
       this.status = this.t("{count} local mapping items loaded.", { count: this.inventory.rows.length });
     });
   }
@@ -409,7 +410,7 @@ class MappingModal extends ConnectionScopedModal {
         { action: this.action, path: this.path, from: this.from || null, id: this.id };
     return this.perform(async () => {
       this.review = null;
-      this.review = await this.plugin.withConnection(({ client }) => prepareMappingChange(this.app, client, this.plugin.data, request), { management: true });
+      this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => prepareMappingChange(this.app, client, this.plugin.data, request)), modalProgressOptions(this, { management: true }));
       this.status = this.t("Review the proposed links before applying. A local metadata backup will be retained.");
     });
   }
@@ -421,12 +422,12 @@ class MappingModal extends ConnectionScopedModal {
         this.t("Apply {count} reviewed link changes? Documents stay unchanged; automatic publication will be disabled.",
           { count: review.changes.length }), this.t("Apply mapping change")) || !this.opened) return;
       this.checkConnection();
-      await this.plugin.operation("Manage connections", ({ client, config, save }) =>
+      await this.plugin.operation("Manage connections", modalProgressTask(this, ({ client, config, save }) =>
         applyMappingChange(this.app, client, this.plugin.data, save, review, () => {
           if (!this.opened || this.plugin.unloaded || publicationTarget(validatedConfig(this.plugin.data.settings)) !== publicationTarget(config)) {
             throw new Error("The mapping changed. Preview it again.");
           }
-        }), { management: true });
+        })), modalProgressOptions(this, { management: true }));
       this.plugin.automatic?.configure();
       this.review = null; this.inventory = null;
       this.status = this.t("Connection metadata saved. Reload connections, then review publication manually.");

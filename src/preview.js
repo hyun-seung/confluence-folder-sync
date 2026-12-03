@@ -92,7 +92,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
 // Both review screens share the same read-only preparation and stale-window guard.
 async function openPublicationPreview(host, review, path) {
   if (host.busy || !host.opened) return;
-  host.busy = true; host.cancelled = false; host.render();
+  host.busy = true; host.cancelled = false; startReviewProgress(host); host.render();
   const guard = () => {
     assertRemoteConnection(host.plugin, host);
     if (!host.opened || host.cancelled || host.plugin.unloaded) {
@@ -102,12 +102,12 @@ async function openPublicationPreview(host, review, path) {
   try {
     activateRemoteConnection(host.plugin, host);
     guard();
-    const snapshot = await host.plugin.preparePublicationPreview(review, path, guard);
+    const snapshot = await host.plugin.preparePublicationPreview(review, path, guard, modalProgressOptions(host));
     guard(); snapshot.check();
     host.previewPanel = new PublicationPreviewModal(host.plugin, snapshot);
     host.previewPanel.open();
   } catch (error) { host.status = localizedError(error, host.plugin.language); }
-  finally { host.busy = false; if (host.opened) host.render(); }
+  finally { stopReviewProgress(host); host.busy = false; if (host.opened) host.render(); }
 }
 
 class PublicationPreviewModal extends ConnectionScopedModal {

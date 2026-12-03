@@ -120,7 +120,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
 
 // A successful local save and its later upload review are separate operations.
 // Recheck the saved file and connection on both sides of the fresh remote read.
-async function prepareResolutionPublication(plugin, conflict, saved, expectedContext, check = () => {}) {
+async function prepareResolutionPublication(plugin, conflict, saved, expectedContext, check = () => {}, options = {}) {
   const exclusionKey = syncExclusionKey(plugin.data.settings);
   const guard = () => {
     assertSyncExclusionKey(plugin.data.settings, exclusionKey); assertSyncIncluded(plugin.data.settings, conflict.path);
@@ -150,7 +150,7 @@ async function prepareResolutionPublication(plugin, conflict, saved, expectedCon
     return () => { stable(); if (!editorMatches(plugin.app, conflict.path, text)) stale(); };
   };
   (await unchanged())();
-  const review = await plugin.preparePublication();
+  const review = await plugin.preparePublication(options);
   guard();
   const checkSaved = await unchanged();
   checkSaved();
@@ -184,7 +184,7 @@ class ConflictModal extends ConnectionScopedModal {
 
   onClose() {
     this.opened = false;
-    this.modalEl.classList.remove("cfs-conflict-modal");
+    stopReviewProgress(this); this.modalEl.classList.remove("cfs-conflict-modal");
     this.contentEl.empty();
   }
 
@@ -193,6 +193,7 @@ class ConflictModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Compare both versions") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: review.path + " · Confluence v" + review.baseVersion + " → v" + review.version });
+    mountReviewProgress(this, contentEl);
     const middle = contentEl.createDiv({ cls: "cfs-conflict-scroll" });
     if (this.savedResult) {
       middle.createEl("p", { text: t("Saved on this PC. Open the upload review when ready.") });
@@ -318,13 +319,13 @@ class ConflictModal extends ConnectionScopedModal {
       if ((!this.savedResult && !await this.plugin.confirm(this.t("Save resolution locally"),
         this.t("Back up {path}, save the reviewed text, and accept Confluence v{version} as the new baseline?",
           { path: this.review.path, version: this.review.version }), this.t("Apply changes"))) || !this.opened) return;
-      this.checkConnection();
-      const result = this.savedResult ??= await this.plugin.operation("Resolve text conflict", ({ client, profile, save }) =>
-        resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt)));
+      this.checkConnection(); startReviewProgress(this); this.render();
+      const result = this.savedResult ??= await this.plugin.operation("Resolve text conflict", modalProgressTask(this, ({ client, profile, save }) =>
+        resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt))), modalProgressOptions(this));
       if (reviewUpload) {
         const prepared = await prepareResolutionPublication(this.plugin, this.review, result, this.connectionContext, () => {
           if (!this.opened) { const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error; }
-        });
+        }, modalProgressOptions(this));
         if (!this.opened) return result;
         this.checkConnection();
         if (!this.canUpload()) throw new Error("Enable publishing in the plugin settings first.");
@@ -343,7 +344,7 @@ class ConflictModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = (this.savedResult ? this.t("Saved locally. Could not open upload review.") + " " : "") + localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }

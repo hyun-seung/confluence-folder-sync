@@ -8,7 +8,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.26.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.26.0/confluence-folder-sync-0.26.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.26.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.26.1/confluence-folder-sync-0.26.1.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection wizard** from the plugin settings or dashboard. The command palette has the same setup command.
@@ -362,3 +362,5 @@ For readers with an older download:
 5. Open working-folder sync, review **Incoming** items and select wanted empty folders and actual incoming document edits. Resolve two-sided content conflicts separately.
 
 During manual title changes and before metadata reconciliation, clients may block on mismatched name metadata. Wait for the maintainer to finish. Folder IDs, parents and page IDs stay stable.
+
+During folder moves/reconnection, reload, snapshots, versions and diagnostics, a live indicator shows the current phase, elapsed time and actual GET response timing. Unknown totals stay indeterminate. **Review folder change → Apply folder change** automatically retains verified connection/path recovery records under `Mappings`; these required records are not a full document-file archive. Existing write guards and interrupted-change recovery remain in effect.

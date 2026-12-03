@@ -335,9 +335,9 @@ class ConfluenceFolderSync extends Plugin {
     return new Promise(resolve => new Confirmation(this.app, title, summary, button, this.t("Cancel"), resolve).open());
   }
 
-  testSetup(draft, check) {
+  testSetup(draft, check, options = {}) {
     return this.exclusive(() => verifySetup(this.app, draft,
-      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { check: guard }), check));
+      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { check: guard, activity: options.onActivity }), check));
   }
 
   saveSetup(draft, verified, baseline, check) {
@@ -478,14 +478,17 @@ class ConfluenceFolderSync extends Plugin {
     await this.persist();
   }
 
-  preparePublication() {
+  preparePublication(options = {}) {
     return this.withConnection(async ({ client, profile }) => {
-      const tree = await preparedNotes(this.app, client.config, () => client.check?.(), undefined, profile);
-      return publicationReview(this.app, client, profile, tree, await client.catalog());
-    });
+      const previous = client.reviewProgress; client.reviewProgress = options.onProgress;
+      try {
+        const tree = await preparedNotes(this.app, client.config, () => client.check?.(), undefined, profile, undefined, options.onProgress);
+        return await publicationReview(this.app, client, profile, tree, await client.catalog());
+      } finally { client.reviewProgress = previous; }
+    }, options);
   }
 
-  previewSyncExclusions(text, expected = connectionContext(this), check = () => {}) {
+  previewSyncExclusions(text, expected = connectionContext(this), check = () => {}, options = {}) {
     return this.withConnection(async ({client, profile}) => {
       assertConnection(this, expected); check();
       const previous = client.check;
@@ -497,11 +500,11 @@ class ConfluenceFolderSync extends Plugin {
         return [...trails].filter(([id, trail]) => remoteSyncExcluded(config, id, trail, profile)).map(([id, trail]) =>
           ({id, path: trail.map(item => item.title).join(" / ")}));
       } finally { client.check = previous; }
-    }, {ephemeralProfile:true});
+    }, { ...options, ephemeralProfile: true });
   }
 
-  preparePublicationPreview(review, path, check) {
-    return this.withConnection(({ client, profile }) => preparePublicationPreview(this.app, client, profile, review, path, check));
+  preparePublicationPreview(review, path, check, options = {}) {
+    return this.withConnection(({ client, profile }) => preparePublicationPreview(this.app, client, profile, review, path, check), options);
   }
 
   async run(action) {

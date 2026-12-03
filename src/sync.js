@@ -929,7 +929,9 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
   const date = new Date().toISOString().replace(/[:.]/g, "-");
   const destination = client.config.inbox + "/Snapshots/" + date + " " + crypto.randomUUID().slice(0, 8);
   try {
+    reportReview(client, { phase: "snapshots", done: 0, total: selection.length });
     for (const [id, page] of selection) {
+      reportReview(client, { phase: "snapshots", done: copies.length, total: selection.length, current: page.title });
       await guard();
       const trail = remote.trails.get(id);
       if (remote.nameErrors?.has(id)) throw remote.nameErrors.get(id);
@@ -937,6 +939,7 @@ async function downloadSnapshot(vault, client, remote, selectedId, mode = "full"
       const body = await checkedBody(client, page, undefined, trail);
       const copy = await copyRemotePage(vault, client, page, trail, body, destination, mode, guard, trail.map(item => names.get(String(item.id))), remote.logicalNames?.get(id));
       copies.push(copy.file);
+      reportReview(client, { phase: "snapshots", done: copies.length, total: selection.length, current: page.title });
       await guard();
     }
     const summary = t(mode === "text-only" ? "{count} text-only copies saved" : "{count} current copies saved", { count: copies.length });

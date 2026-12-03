@@ -45,7 +45,7 @@ class HistoryModal extends ConnectionScopedModal {
   }
 
   onOpen() {
-    this.contentEl.addClass("cfs-history");
+    this.opened = true; this.contentEl.addClass("cfs-history");
     this.render();
   }
 
@@ -54,6 +54,7 @@ class HistoryModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Activity and backups") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
+    mountReviewProgress(this, contentEl);
     contentEl.createEl("h3", { text: t("Recent operations") });
     for (const item of plugin.data.history.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
       const result = item.status === "Running" && !plugin.running ? "Interrupted" : item.status;
@@ -91,7 +92,7 @@ class HistoryModal extends ConnectionScopedModal {
       if (!await this.plugin.confirm(this.t("Restore backup"),
         this.t("Restore {path}? The current note will be backed up first.", { path: receipt.path }),
         this.t("Restore backup"))) return;
-      this.checkConnection();
+      this.checkConnection(); startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "backups" }); this.render();
       await this.plugin.exclusive(() => this.plugin.recordOperation("Restore backup", () => {
         const config = validatedConfig(this.plugin.data.settings);
         config.connectionId = this.plugin.data.activeConnectionId ?? "default";
@@ -103,12 +104,12 @@ class HistoryModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
-      this.render();
+      stopReviewProgress(this); this.busy = false;
+      if (this.opened) this.render();
     }
   }
 
   onClose() {
-    this.contentEl.empty();
+    this.opened = false; stopReviewProgress(this); this.contentEl.empty();
   }
 }

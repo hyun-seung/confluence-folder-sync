@@ -39,9 +39,12 @@ const REVIEW_PHASES = {
   imports: "Saving imported documents",
   revalidation: "Rechecking selected changes", backups: "Saving verified remote backups", attachments: "Uploading attachments",
   updates: "Updating Confluence documents", finalChecks: "Checking saved results",
+  pathMetadata: "Checking folder and document connections", pathBackup: "Saving connection recovery records",
+  pathChange: "Applying PC folder changes", pathCommit: "Saving folder connections", snapshots: "Saving backup copies",
 };
 function startReviewProgress(modal) {
   stopReviewProgress(modal);
+  modal.progressLocalOnly = false;
   modal.scanProgress = new ReviewProgress();
   modal.scanTimer = setInterval(() => {
     if (!modal.opened || modal.plugin.unloaded) { stopReviewProgress(modal); return; }
@@ -80,9 +83,9 @@ function updateReviewProgress(modal) {
   set(elements.current, state.current + (state.detail ? (state.current ? " · " : "") + t(state.detail) : ""));
   elements.current.hidden = !state.current && !state.detail;
   const elapsed = Math.floor(state.elapsed / 60) + ":" + String(state.elapsed % 60).padStart(2, "0");
-  set(elements.timing, t("Elapsed {time} · Read responses {count}", { time: elapsed, count: state.responses }) + " · " +
+  set(elements.timing, modal.progressLocalOnly ? t("Elapsed {time}", { time: elapsed }) : t("Elapsed {time} · Read responses {count}", { time: elapsed, count: state.responses }) + " · " +
     t(state.responseAge === null ? "No server response yet" : "Last response {seconds}s ago", { seconds: state.responseAge }));
-  set(elements.hint, state.slow && !modal.cancelled ? t(state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
+  set(elements.hint, state.slow && !modal.cancelled ? t(modal.progressCanCancelReads === false ? "This step is taking longer. Progress and response times update while the operation continues." : state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
     "This step is taking longer. Check the document or diagram shown above.") : "");
   elements.hint.hidden = !elements.hint.textContent;
   elements.box.setAttribute("data-waiting", String(state.waiting || state.retry > 0 || modal.cancelled));
@@ -92,4 +95,18 @@ function reportReview(client, event) { client.reviewProgress?.(event); }
 function uploadPermissionReason(settings) {
   return settings.connectionMode === "read-only" ? "This connection allows imports only. Choose Import and upload in settings." :
     "Manual uploads are off. Choose Import and upload in settings to select upload documents.";
+}
+
+// Scope UI observers to one existing task; preserve its result, guards and prior observer.
+function modalProgressTask(modal, task) {
+  return async context => {
+    const client = context.client, previous = client.reviewProgress;
+    client.reviewProgress = event => { previous?.(event); modal.scanProgress?.report(event); updateReviewProgress(modal); };
+    try { return await task(context); }
+    finally { client.reviewProgress = previous; }
+  };
+}
+function modalProgressOptions(modal, options = {}) {
+  modal.progressCanCancelReads = false;
+  return { ...options, onProgress: event => { options.onProgress?.(event); modal.scanProgress?.report(event); updateReviewProgress(modal); }, onActivity: event => { options.onActivity?.(event); modal.scanProgress?.network(event); updateReviewProgress(modal); } };
 }

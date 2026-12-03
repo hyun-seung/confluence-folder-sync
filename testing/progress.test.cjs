@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {ReviewProgress,uploadPermissionReason,ConfluenceCloud,validatedConfig,preparedNotes,publicationReview,publishSelection,prepareSyncChanges,authoritativeReview,stopReviewProgress};')(
+const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {ReviewProgress,uploadPermissionReason,ConfluenceCloud,validatedConfig,preparedNotes,publicationReview,publishSelection,prepareSyncChanges,authoritativeReview,stopReviewProgress,modalProgressTask,modalProgressOptions};')(
   ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const {fixtureConfig} = require('./fixtures.cjs');
 const {authorityFixture} = require('./authoritative-fixture.cjs');
@@ -67,4 +67,22 @@ test('read-only mode and separate manual-publish gate have distinct explanations
 test('finishing or closing a scan clears its timer and element references',()=>{
   const panel={scanTimer:setInterval(()=>{},1000),scanProgress:{},scanElements:{}};
   lib.stopReviewProgress(panel);assert.equal(panel.scanTimer,undefined);assert.equal(panel.scanProgress,null);assert.equal(panel.scanElements,null);
+});
+
+test('modal task progress preserves return values, existing observers and guarded context across success and failure',async()=>{
+  for(const fails of [false,true]){
+    const previousEvents=[],events=[],old=event=>previousEvents.push(event),client={reviewProgress:old},context={client,profile:{original:true},save:()=>{}};
+    const modal={scanProgress:{report:event=>events.push(event)}};
+    const run=lib.modalProgressTask(modal,async received=>{assert.equal(received,context);client.reviewProgress({phase:'folders',done:1,total:2});await Promise.resolve();if(fails)throw Error('read unavailable');return 27;});
+    if(fails)await assert.rejects(run(context),/read unavailable/);else assert.equal(await run(context),27);
+    assert.equal(client.reviewProgress,old);assert.deepEqual(events,previousEvents);assert.deepEqual(context.profile,{original:true});
+  }
+});
+test('modal options preserve checks, write modes and real network events without saving progress in settings',()=>{
+  const seen=[],reports=[],guard=()=>{},settings={original:true},modal={plugin:{data:{settings}},scanProgress:{network:e=>seen.push(e),report:e=>reports.push(e)}};
+  const prior=[],options=lib.modalProgressOptions(modal,{localPaths:true,ephemeralProfile:true,check:guard,onActivity:e=>prior.push(e)});
+  assert.equal(options.check,guard);assert.equal(options.localPaths,true);assert.equal(options.ephemeralProfile,true);
+  const event={type:'response'};options.onActivity(event);options.onProgress({phase:'pathMetadata',done:1,total:3});
+  assert.deepEqual(seen,[event]);assert.deepEqual(prior,[event]);assert.deepEqual(reports,[{phase:'pathMetadata',done:1,total:3}]);assert.deepEqual(settings,{original:true});
+  modal.scanProgress=null;options.onActivity({type:'error'});options.onProgress({phase:'folders'});assert.equal(seen.length,1);
 });

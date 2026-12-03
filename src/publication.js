@@ -258,7 +258,7 @@ class PublicationModal extends ConnectionScopedModal {
   onClose() {
     this.opened = false;
     this.cancelled = true;
-    this.contentEl.empty();
+    stopReviewProgress(this); this.contentEl.empty();
   }
 
   render() {
@@ -272,6 +272,7 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.createEl("p", { text: counts.join(" · "), attr: { role: "status", "aria-live": "polite" } });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
+    mountReviewProgress(this, contentEl);
     if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
     if (this.scopePath) {
       contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Reviewing only the document you saved.") });
@@ -329,25 +330,25 @@ class PublicationModal extends ConnectionScopedModal {
 
   async openAll() {
     if (this.busy || !this.opened) return;
-    this.busy = true; this.render();
+    this.busy = true; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      const review = await this.plugin.preparePublication();
+      const review = await this.plugin.preparePublication(modalProgressOptions(this));
       assertRemoteConnection(this.plugin, this);
       if (!this.opened) return;
       const panel = new PublicationModal(this.plugin, review);
       this.close(); panel.open();
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 
   async refresh() {
     if (this.busy || !this.opened) return;
     this.busy = true;
-    this.render();
+    startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      const review = await this.plugin.preparePublication();
+      const review = await this.plugin.preparePublication(modalProgressOptions(this));
       assertRemoteConnection(this.plugin, this);
       this.review = review;
       this.noteSelection.clear();
@@ -355,7 +356,7 @@ class PublicationModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }
@@ -375,8 +376,8 @@ class PublicationModal extends ConnectionScopedModal {
       if (!await this.plugin.confirm(this.t("Publish selected"),
         this.t("Publish {count} selected notes to {destination}?", { count: paths.length, destination: this.review.destination }) + "\n" + this.t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents."),
         this.t("Publish")) || !this.opened) return;
-      assertRemoteConnection(this.plugin, this);
-      const updated = await this.plugin.operation("Publish selected", ({ client, profile, save }) =>
+      assertRemoteConnection(this.plugin, this); startReviewProgress(this); this.render();
+      const updated = await this.plugin.operation("Publish selected", modalProgressTask(this, ({ client, profile, save }) =>
         publishSelection(this.app, client, profile, save, this.review, paths, {
           check: () => {
             assertRemoteConnection(this.plugin, this);
@@ -390,18 +391,19 @@ class PublicationModal extends ConnectionScopedModal {
               throw new Error("The publication destination changed. Refresh the review.");
             }
           },
+          stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           progress: (done, total, path) => {
             this.status = this.t("Publishing {done}/{total}: {path}", { done, total, path });
             if (this.opened) this.render();
           },
-        }));
+        })), modalProgressOptions(this));
       this.status = this.t("Published {count} selected notes.", { count: updated });
-      this.review = await this.plugin.preparePublication();
+      this.review = await this.plugin.preparePublication(modalProgressOptions(this));
       this.noteSelection.clear();
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      this.busy = false;
+      stopReviewProgress(this); this.busy = false;
       if (this.opened) this.render();
     }
   }

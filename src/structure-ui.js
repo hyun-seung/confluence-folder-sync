@@ -109,9 +109,9 @@ class StructureModal extends ConnectionScopedModal {
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   async recover(key) {
-    if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.render();
-    try { activateRemoteConnection(this.plugin, this); this.guard(); await this.plugin.operation('Recover pending cleanup', ({ client, profile, save }) => recoverStructureTrash(this.app, client, profile, save, key), { check: () => this.guard() }); this.review = null; this.status = this.t('Recovery checked. Review the whole folder again.'); }
+    if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; startReviewProgress(this); this.render();
+    try { activateRemoteConnection(this.plugin, this); this.guard(); await this.plugin.operation('Recover pending cleanup', ({ client, profile, save }) => recoverStructureTrash(this.app, client, profile, save, key), modalProgressOptions(this, { check: () => this.guard() })); this.review = null; this.status = this.t('Recovery checked. Review the whole folder again.'); }
     catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }

@@ -81,7 +81,7 @@ class SyncExclusionsModal extends ConnectionScopedModal {
     try { this.candidates = exclusionSourceEntries(this.app, this.source); } catch (error) { this.candidates = []; this.status = localizedError(error, this.plugin.language); }
     this.render();
   }
-  onClose() { this.opened = false; this.cancelled = true; this.contentEl.empty(); }
+  onClose() { this.opened = false; this.cancelled = true; stopReviewProgress(this); this.contentEl.empty(); }
   guard() {
     this.checkConnection();
     if (!this.opened || this.cancelled || this.plugin.unloaded) { const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error; }
@@ -100,6 +100,7 @@ class SyncExclusionsModal extends ConnectionScopedModal {
     const { contentEl, t } = this; contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync exclusions") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Working folder: {path}", { path: this.source }) });
+    mountReviewProgress(this, contentEl);
     const scroll = contentEl.createDiv({ cls: "cfs-exclusions-scroll" });
     scroll.createEl("p", { cls: "cfs-field-hint", text: t("Excluded items and their document links are kept. Folder rules include all children.") });
     if (this.status) scroll.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
@@ -174,24 +175,24 @@ class SyncExclusionsModal extends ConnectionScopedModal {
   }
   async loadPreview() {
     if (this.busy) return;
-    this.busy = true; this.cancelled = false; this.preview = null; this.status = ""; this.render();
+    this.busy = true; this.cancelled = false; this.preview = null; this.status = ""; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard(); const text = this.rulesText(); let preview = localSyncExclusionPreview(this.plugin, text);
-      try { preview.remote = await this.plugin.previewSyncExclusions(text, this.connectionContext, () => this.guard()); }
+      try { preview.remote = await this.plugin.previewSyncExclusions(text, this.connectionContext, () => this.guard(), modalProgressOptions(this)); }
       catch { this.guard(); preview = { ...localSyncExclusionPreview(this.plugin, text), remoteError: true }; }
       this.guard(); this.preview = preview;
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) { this.render(); if (this.preview) this.previewEl?.scrollIntoView({block:"nearest"}); } }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) { this.render(); if (this.preview) this.previewEl?.scrollIntoView({block:"nearest"}); } }
   }
   async save() {
     if (this.busy || !this.preview) return;
-    this.busy = true; this.render();
+    this.busy = true; startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "pathCommit" }); this.render();
     try {
       this.guard(); const changed = await saveSyncExclusions(this.plugin, this.rulesText(), this.preview, this.connectionContext, () => this.guard());
       if (changed) this.onSaved(); this.close();
     } catch (error) {
       if (error.exclusionRolledBack) this.connectionContext = connectionContext(this.plugin);
       this.preview = null; this.status = localizedError(error, this.plugin.language);
-    } finally { this.busy = false; if (this.opened) this.render(); }
+    } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }

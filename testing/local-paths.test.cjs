@@ -154,3 +154,31 @@ test('physical hidden descendants are hashed even when Vault omits them; unowned
  const g=fixture(['Docs'],{'Docs/.hidden.txt':'before'});await own(g,'Docs/One.md','201');const review=await lib.prepareRootTransfer(g.app,g.client,g.profile,g.data,'Moved','move');let once=true;
  await assert.rejects(lib.applyRootTransfer(g.plugin,g.client,g.profile,async()=>{await g.save();if(once){once=false;g.bodies.set('Docs/.hidden.txt','after');}},review));assert.equal(g.events.length,0);
 });
+
+test('path progress reports real reads and keeps exact review fingerprints, source files and settings',async()=>{
+ const f=await changedFixture(true,true),before=JSON.stringify(f.profile),settings=JSON.stringify(f.data.settings),plain=await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move'),events=[];
+ f.client.reviewProgress=e=>events.push(e);const observed=await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move');
+ assert.deepEqual(observed,plain);assert.equal(JSON.stringify(f.profile),before);assert.equal(JSON.stringify(f.data.settings),settings);assert.equal(f.events.length,0);
+ const counts=events.filter(e=>e.phase==='pathMetadata');assert.equal(counts[0].done,0);assert.equal(counts.at(-1).done,counts.at(-1).total);assert.ok(counts.at(-1).total>0);assert.ok(events.some(e=>e.phase==='local'));assert.equal(f.client.stats.updates,0);
+});
+test('required connection backup failure stops a root change before any original file or connection mutation',async()=>{
+ const f=fixture(['Docs']);await own(f,'Docs/One.md','201');const plan=await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move'),before=structuredClone(f.data),create=f.vault.create;
+ f.vault.create=async(path,text)=>{if(path.includes('/Mappings/'))throw Error('Synthetic backup unavailable');return create(path,text);};
+ await assert.rejects(lib.applyRootTransfer(f.plugin,f.client,f.profile,f.save,plan),/backup unavailable/);
+ assert.deepEqual(f.data,before);assert.equal(f.events.length,0);assert.equal(f.bodies.get('Docs/One.md'),'Base\n');assert.equal(f.dirs.has('Moved'),false);
+});
+
+test('interrupted root resume distinguishes changed remote, local links and connection settings while retaining intent',async()=>{
+ for(const kind of ['remote','links','settings','destination']){
+  const f=fixture(['Docs']);await own(f,'Docs/One.md','201');const plan=await lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move'),rename=f.vault.rename;
+  f.vault.rename=async(...args)=>{await rename(...args);throw Error('Synthetic rename response lost');};await assert.rejects(lib.applyRootTransfer(f.plugin,f.client,f.profile,f.save,plan),/response lost/);
+  const job=f.profile.localPathOperation;assert.ok(job);
+  if(kind==='remote')f.client.records.get('201').title='Renamed remotely';
+  if(kind==='links')f.profile.pages['file:Docs/One.md'].version++;
+  if(kind==='settings')f.config.email='changed@example.com';
+  if(kind==='destination')f.data.profiles[plan.newTarget]={pages:{},folders:{},unexpected:true};
+  const expected={remote:/Confluence folder names/,links:/Local document connections/,settings:/Connection settings differ/,destination:/destination folder now/}[kind];
+  await assert.rejects(lib.prepareRootTransfer(f.app,f.client,f.profile,f.data,'Moved','move'),error=>{assert.match(error.pathChangeReason,expected);return true;});
+  assert.equal(f.profile.localPathOperation,job);assert.equal(f.events.length,1);assert.equal(f.bodies.get('Moved/One.md'),'Base\n');assert.equal(f.client.stats.updates,0);
+ }
+});

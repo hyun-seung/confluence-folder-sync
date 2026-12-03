@@ -4,7 +4,7 @@ class AccessModal extends ConnectionScopedModal {
     this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-access'); this.render();
     this.poll = setInterval(() => { if (this.opened && !this.busy && this.session !== accessSession(this.plugin)) this.render(); }, 1000);
   }
-  onClose() { this.opened = false; clearInterval(this.poll); this.contentEl.empty(); }
+  onClose() { this.opened = false; clearInterval(this.poll); stopReviewProgress(this); this.contentEl.empty(); }
   render() {
     const { contentEl, plugin, t } = this; contentEl.empty(); const currentSession = accessSession(plugin); if (this.session && this.session !== currentSession) this.status = ''; this.session = currentSession;
     const state = accessSnapshot(plugin);
@@ -14,6 +14,7 @@ class AccessModal extends ConnectionScopedModal {
     body.createEl('p', { cls: 'cfs-field-hint', text: plugin.data.settings.folderUrl });
     body.createEl('p', { cls: 'cfs-field-hint', text: t('Atlassian account: {email}', { email: plugin.data.settings.email }) });
     if (this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+    mountReviewProgress(this, body);
     for (const [group, label] of [['read', 'Read'], ['publish', 'Publish'], ['trash', 'Move to trash (optional)']]) {
       const heading = new Setting(body).setName(t(label));
       const evidence = Object.keys(state.operations).some(operation => ACCESS_OPERATIONS[operation][1] === group);
@@ -35,13 +36,13 @@ class AccessModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Close')).setDisabled(this.busy).onClick(() => this.close()));
   }
   async verify() {
-    if (this.busy || !this.opened) return; this.busy = true; this.render();
+    if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); const session = accessSession(this.plugin);
-      const result = await this.plugin.withConnection(({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); }), { ephemeralProfile: true });
+      const result = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); })), modalProgressOptions(this, { ephemeralProfile: true }));
       if (accessSession(this.plugin) === session) session.read = result;
       this.status = this.t(result.complete ? 'Verified read for this connection' : 'Folder checked; page and attachment checks unverified');
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 }
