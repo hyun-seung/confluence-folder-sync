@@ -1,0 +1,1221 @@
+{
+  "schema": 1,
+  "synthetic": true,
+  "generatedBy": "Unmodified Confluence Folder Sync 0.27.1 runtime, generic in-memory Vault and remote fixture",
+  "runtimeHash": "865a771e644a5eb1d2f118bb29a5f054f431ff52cf6afd57642f42b069165a0d",
+  "states": {
+    "prepared": {
+      "data": {
+        "settings": {
+          "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+          "source": "Docs",
+          "inbox": "Incoming",
+          "email": "test@example.com",
+          "secretId": "fixture",
+          "allowPublish": true,
+          "language": "en",
+          "autoCheck": false,
+          "autoPublish": false,
+          "autoMinutes": 5,
+          "mermaidMode": "code",
+          "connectionMode": "publisher",
+          "excludedPaths": ""
+        },
+        "profiles": {
+          "[\"https://example.atlassian.net\",\"100\",\"Docs\"]": {
+            "pages": {},
+            "folders": {},
+            "imports": {}
+          }
+        },
+        "activeConnectionId": "default",
+        "connections": {
+          "default": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Docs",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        },
+        "connectionSchema": 1,
+        "history": [],
+        "backups": [],
+        "mappingBackups": [],
+        "freshPersistence": 1,
+        "freshFolderImport": {
+          "schema": 1,
+          "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+          "phase": "prepared",
+          "connectionId": "default",
+          "oldTarget": "[\"https://example.atlassian.net\",\"100\",\"Docs\"]",
+          "newTarget": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+          "destination": "Fresh",
+          "remote": {
+            "pages": [
+              [
+                "501",
+                "Fresh/Sub/Page.md",
+                "Page",
+                "502",
+                1,
+                "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                [],
+                [],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ],
+            "folders": [
+              [
+                "folder:502",
+                "Fresh/Sub",
+                {
+                  "id": "502",
+                  "title": "Sub",
+                  "parent": "100",
+                  "remoteKind": "folder",
+                  "localName": "Sub",
+                  "nameProof": null
+                },
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parent": "100",
+                    "remoteKind": "folder",
+                    "path": "Fresh/Sub"
+                  }
+                ],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ]
+          },
+          "endpoints": [
+            "Docs"
+          ],
+          "settings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Docs",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "connection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Docs",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          },
+          "profileHash": "faa54d71bff8279b8c236285efbbc11a9847d2a42c6b8c930e5713e2a0cbd33b",
+          "archivePath": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "archiveText": "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n",
+          "archiveHash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54",
+          "retained": false,
+          "journalObservation": [],
+          "ancestors": [],
+          "rootReady": false
+        }
+      },
+      "dirs": [
+        "Docs"
+      ],
+      "bodies": [
+        [
+          "Docs/Original.md",
+          "Original independent draft\n"
+        ]
+      ]
+    },
+    "importing": {
+      "data": {
+        "settings": {
+          "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+          "source": "Fresh",
+          "inbox": "Incoming",
+          "email": "test@example.com",
+          "secretId": "fixture",
+          "allowPublish": true,
+          "language": "en",
+          "autoCheck": false,
+          "autoPublish": false,
+          "autoMinutes": 5,
+          "mermaidMode": "code",
+          "connectionMode": "publisher",
+          "excludedPaths": ""
+        },
+        "profiles": {
+          "[\"https://example.atlassian.net\",\"100\",\"Docs\"]": {
+            "movedTo": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+            "freshArchive": {
+              "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+              "path": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+              "hash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54"
+            }
+          },
+          "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]": {
+            "pages": {},
+            "folders": {},
+            "imports": {}
+          }
+        },
+        "activeConnectionId": "default",
+        "connections": {
+          "default": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        },
+        "connectionSchema": 1,
+        "history": [],
+        "backups": [],
+        "mappingBackups": [],
+        "freshPersistence": 1,
+        "freshFolderImport": {
+          "schema": 1,
+          "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+          "phase": "importing",
+          "connectionId": "default",
+          "oldTarget": "[\"https://example.atlassian.net\",\"100\",\"Docs\"]",
+          "newTarget": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+          "destination": "Fresh",
+          "remote": {
+            "pages": [
+              [
+                "501",
+                "Fresh/Sub/Page.md",
+                "Page",
+                "502",
+                1,
+                "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                [],
+                [],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ],
+            "folders": [
+              [
+                "folder:502",
+                "Fresh/Sub",
+                {
+                  "id": "502",
+                  "title": "Sub",
+                  "parent": "100",
+                  "remoteKind": "folder",
+                  "localName": "Sub",
+                  "nameProof": null
+                },
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parent": "100",
+                    "remoteKind": "folder",
+                    "path": "Fresh/Sub"
+                  }
+                ],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ]
+          },
+          "endpoints": [
+            "Docs"
+          ],
+          "settings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Docs",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "connection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Docs",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          },
+          "profileHash": "faa54d71bff8279b8c236285efbbc11a9847d2a42c6b8c930e5713e2a0cbd33b",
+          "archivePath": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "archiveText": "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n",
+          "archiveHash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54",
+          "retained": false,
+          "journalObservation": [],
+          "ancestors": [],
+          "rootReady": false,
+          "archiveVerified": true,
+          "nextSettings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Fresh",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "nextConnection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        }
+      },
+      "dirs": [
+        "Docs",
+        "Incoming",
+        "Incoming/Mappings"
+      ],
+      "bodies": [
+        [
+          "Docs/Original.md",
+          "Original independent draft\n"
+        ],
+        [
+          "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n"
+        ]
+      ]
+    },
+    "root": {
+      "data": {
+        "settings": {
+          "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+          "source": "Fresh",
+          "inbox": "Incoming",
+          "email": "test@example.com",
+          "secretId": "fixture",
+          "allowPublish": true,
+          "language": "en",
+          "autoCheck": false,
+          "autoPublish": false,
+          "autoMinutes": 5,
+          "mermaidMode": "code",
+          "connectionMode": "publisher",
+          "excludedPaths": ""
+        },
+        "profiles": {
+          "[\"https://example.atlassian.net\",\"100\",\"Docs\"]": {
+            "movedTo": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+            "freshArchive": {
+              "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+              "path": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+              "hash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54"
+            }
+          },
+          "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]": {
+            "pages": {},
+            "folders": {},
+            "imports": {},
+            "workingRootImport": {
+              "ticket": "2aea9fbb-a802-41ad-a73a-9c47c3b8a5e3",
+              "target": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+              "path": "Fresh",
+              "id": "100",
+              "identity": [],
+              "nameProofs": [],
+              "reuse": false,
+              "phase": "prepared"
+            }
+          }
+        },
+        "activeConnectionId": "default",
+        "connections": {
+          "default": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        },
+        "connectionSchema": 1,
+        "history": [],
+        "backups": [],
+        "mappingBackups": [],
+        "freshPersistence": 1,
+        "freshFolderImport": {
+          "schema": 1,
+          "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+          "phase": "importing",
+          "connectionId": "default",
+          "oldTarget": "[\"https://example.atlassian.net\",\"100\",\"Docs\"]",
+          "newTarget": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+          "destination": "Fresh",
+          "remote": {
+            "pages": [
+              [
+                "501",
+                "Fresh/Sub/Page.md",
+                "Page",
+                "502",
+                1,
+                "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                [],
+                [],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ],
+            "folders": [
+              [
+                "folder:502",
+                "Fresh/Sub",
+                {
+                  "id": "502",
+                  "title": "Sub",
+                  "parent": "100",
+                  "remoteKind": "folder",
+                  "localName": "Sub",
+                  "nameProof": null
+                },
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parent": "100",
+                    "remoteKind": "folder",
+                    "path": "Fresh/Sub"
+                  }
+                ],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ]
+          },
+          "endpoints": [
+            "Docs"
+          ],
+          "settings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Docs",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "connection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Docs",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          },
+          "profileHash": "faa54d71bff8279b8c236285efbbc11a9847d2a42c6b8c930e5713e2a0cbd33b",
+          "archivePath": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "archiveText": "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n",
+          "archiveHash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54",
+          "retained": false,
+          "journalObservation": [],
+          "ancestors": [],
+          "rootReady": false,
+          "archiveVerified": true,
+          "nextSettings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Fresh",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "nextConnection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        }
+      },
+      "dirs": [
+        "Docs",
+        "Incoming",
+        "Incoming/Mappings"
+      ],
+      "bodies": [
+        [
+          "Docs/Original.md",
+          "Original independent draft\n"
+        ],
+        [
+          "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n"
+        ]
+      ]
+    },
+    "folder": {
+      "data": {
+        "settings": {
+          "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+          "source": "Fresh",
+          "inbox": "Incoming",
+          "email": "test@example.com",
+          "secretId": "fixture",
+          "allowPublish": true,
+          "language": "en",
+          "autoCheck": false,
+          "autoPublish": false,
+          "autoMinutes": 5,
+          "mermaidMode": "code",
+          "connectionMode": "publisher",
+          "excludedPaths": ""
+        },
+        "profiles": {
+          "[\"https://example.atlassian.net\",\"100\",\"Docs\"]": {
+            "movedTo": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+            "freshArchive": {
+              "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+              "path": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+              "hash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54"
+            }
+          },
+          "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]": {
+            "pages": {},
+            "folders": {
+              "dir:Fresh/Sub": {
+                "id": "502",
+                "title": "Sub",
+                "parent": "100",
+                "remoteKind": "folder",
+                "localName": "Sub",
+                "nameProof": null,
+                "workingFolderImport": {
+                  "ticket": "01bbf114-8a0d-4271-9324-1177c656912a",
+                  "target": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+                  "path": "Fresh/Sub",
+                  "id": "502",
+                  "identity": [
+                    {
+                      "id": "502",
+                      "title": "Sub",
+                      "parent": "100",
+                      "remoteKind": "folder",
+                      "path": "Fresh/Sub"
+                    }
+                  ],
+                  "nameProofs": [
+                    {
+                      "id": "502",
+                      "title": "Sub",
+                      "parentId": "100",
+                      "localName": "Sub",
+                      "proof": null
+                    }
+                  ],
+                  "reuse": false,
+                  "phase": "prepared"
+                }
+              }
+            },
+            "imports": {}
+          }
+        },
+        "activeConnectionId": "default",
+        "connections": {
+          "default": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        },
+        "connectionSchema": 1,
+        "history": [],
+        "backups": [],
+        "mappingBackups": [],
+        "freshPersistence": 1,
+        "freshFolderImport": {
+          "schema": 1,
+          "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+          "phase": "importing",
+          "connectionId": "default",
+          "oldTarget": "[\"https://example.atlassian.net\",\"100\",\"Docs\"]",
+          "newTarget": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+          "destination": "Fresh",
+          "remote": {
+            "pages": [
+              [
+                "501",
+                "Fresh/Sub/Page.md",
+                "Page",
+                "502",
+                1,
+                "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                [],
+                [],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ],
+            "folders": [
+              [
+                "folder:502",
+                "Fresh/Sub",
+                {
+                  "id": "502",
+                  "title": "Sub",
+                  "parent": "100",
+                  "remoteKind": "folder",
+                  "localName": "Sub",
+                  "nameProof": null
+                },
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parent": "100",
+                    "remoteKind": "folder",
+                    "path": "Fresh/Sub"
+                  }
+                ],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ]
+          },
+          "endpoints": [
+            "Docs"
+          ],
+          "settings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Docs",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "connection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Docs",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          },
+          "profileHash": "faa54d71bff8279b8c236285efbbc11a9847d2a42c6b8c930e5713e2a0cbd33b",
+          "archivePath": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "archiveText": "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n",
+          "archiveHash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54",
+          "retained": false,
+          "journalObservation": [],
+          "ancestors": [],
+          "rootReady": true,
+          "archiveVerified": true,
+          "nextSettings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Fresh",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "nextConnection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        }
+      },
+      "dirs": [
+        "Docs",
+        "Incoming",
+        "Incoming/Mappings",
+        "Fresh"
+      ],
+      "bodies": [
+        [
+          "Docs/Original.md",
+          "Original independent draft\n"
+        ],
+        [
+          "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n"
+        ]
+      ]
+    },
+    "page": {
+      "data": {
+        "settings": {
+          "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+          "source": "Fresh",
+          "inbox": "Incoming",
+          "email": "test@example.com",
+          "secretId": "fixture",
+          "allowPublish": true,
+          "language": "en",
+          "autoCheck": false,
+          "autoPublish": false,
+          "autoMinutes": 5,
+          "mermaidMode": "code",
+          "connectionMode": "publisher",
+          "excludedPaths": ""
+        },
+        "profiles": {
+          "[\"https://example.atlassian.net\",\"100\",\"Docs\"]": {
+            "movedTo": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+            "freshArchive": {
+              "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+              "path": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+              "hash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54"
+            }
+          },
+          "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]": {
+            "pages": {
+              "file:Fresh/Sub/Page.md": {
+                "id": "501",
+                "title": "Page",
+                "parent": "502",
+                "version": 1,
+                "requiresReview": true,
+                "workingImport": {
+                  "ticket": "82e58247-ff76-41f4-9d41-ea1a0fe95e89",
+                  "target": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+                  "bodyHash": "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                  "sourceHash": "37a0e3df39059e23e407bf033fa4b04c031cf4f67d43959bbd3c6d6c3640766a",
+                  "inventory": [],
+                  "imageRecords": [],
+                  "importFormatRevision": 3
+                }
+              }
+            },
+            "folders": {
+              "dir:Fresh/Sub": {
+                "id": "502",
+                "title": "Sub",
+                "parent": "100",
+                "remoteKind": "folder",
+                "localName": "Sub",
+                "nameProof": null
+              }
+            },
+            "imports": {}
+          }
+        },
+        "activeConnectionId": "default",
+        "connections": {
+          "default": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        },
+        "connectionSchema": 1,
+        "history": [],
+        "backups": [],
+        "mappingBackups": [],
+        "freshPersistence": 1,
+        "freshFolderImport": {
+          "schema": 1,
+          "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+          "phase": "importing",
+          "connectionId": "default",
+          "oldTarget": "[\"https://example.atlassian.net\",\"100\",\"Docs\"]",
+          "newTarget": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+          "destination": "Fresh",
+          "remote": {
+            "pages": [
+              [
+                "501",
+                "Fresh/Sub/Page.md",
+                "Page",
+                "502",
+                1,
+                "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                [],
+                [],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ],
+            "folders": [
+              [
+                "folder:502",
+                "Fresh/Sub",
+                {
+                  "id": "502",
+                  "title": "Sub",
+                  "parent": "100",
+                  "remoteKind": "folder",
+                  "localName": "Sub",
+                  "nameProof": null
+                },
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parent": "100",
+                    "remoteKind": "folder",
+                    "path": "Fresh/Sub"
+                  }
+                ],
+                [
+                  {
+                    "id": "502",
+                    "title": "Sub",
+                    "parentId": "100",
+                    "localName": "Sub",
+                    "proof": null
+                  }
+                ]
+              ]
+            ]
+          },
+          "endpoints": [
+            "Docs"
+          ],
+          "settings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Docs",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "connection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Docs",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          },
+          "profileHash": "faa54d71bff8279b8c236285efbbc11a9847d2a42c6b8c930e5713e2a0cbd33b",
+          "archivePath": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "archiveText": "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n",
+          "archiveHash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54",
+          "retained": false,
+          "journalObservation": [],
+          "ancestors": [],
+          "rootReady": true,
+          "archiveVerified": true,
+          "nextSettings": {
+            "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+            "source": "Fresh",
+            "inbox": "Incoming",
+            "email": "test@example.com",
+            "secretId": "fixture",
+            "allowPublish": true,
+            "language": "en",
+            "autoCheck": false,
+            "autoPublish": false,
+            "autoMinutes": 5,
+            "mermaidMode": "code",
+            "connectionMode": "publisher",
+            "excludedPaths": ""
+          },
+          "nextConnection": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        }
+      },
+      "dirs": [
+        "Docs",
+        "Incoming",
+        "Incoming/Mappings",
+        "Fresh",
+        "Fresh/Sub"
+      ],
+      "bodies": [
+        [
+          "Docs/Original.md",
+          "Original independent draft\n"
+        ],
+        [
+          "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n"
+        ]
+      ]
+    },
+    "complete": {
+      "data": {
+        "settings": {
+          "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+          "source": "Fresh",
+          "inbox": "Incoming",
+          "email": "test@example.com",
+          "secretId": "fixture",
+          "allowPublish": true,
+          "language": "en",
+          "autoCheck": false,
+          "autoPublish": false,
+          "autoMinutes": 5,
+          "mermaidMode": "code",
+          "connectionMode": "publisher",
+          "excludedPaths": ""
+        },
+        "profiles": {
+          "[\"https://example.atlassian.net\",\"100\",\"Docs\"]": {
+            "movedTo": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+            "freshArchive": {
+              "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+              "path": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+              "hash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54"
+            }
+          },
+          "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]": {
+            "pages": {
+              "file:Fresh/Sub/Page.md": {
+                "id": "501",
+                "title": "Page",
+                "parent": "502",
+                "version": 1,
+                "requiresReview": true,
+                "bodyHash": "604a204a22d72aa2a2199e75cb4d6b991da5f7dfb984443e832d434d0f414421",
+                "sourceHash": "37a0e3df39059e23e407bf033fa4b04c031cf4f67d43959bbd3c6d6c3640766a",
+                "migratedInputHash": "1d5ea4e3ceaa0b8297fc5e5ffa0ed620ace5ba53b96cfe60b5816a5a6cb381b8",
+                "remoteAttachments": [],
+                "importImages": [],
+                "importFormatRevision": 3,
+                "workingCopy": true
+              }
+            },
+            "folders": {
+              "dir:Fresh/Sub": {
+                "id": "502",
+                "title": "Sub",
+                "parent": "100",
+                "remoteKind": "folder",
+                "localName": "Sub",
+                "nameProof": null
+              }
+            },
+            "imports": {}
+          }
+        },
+        "activeConnectionId": "default",
+        "connections": {
+          "default": {
+            "name": "Docs",
+            "settings": {
+              "folderUrl": "https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test",
+              "source": "Fresh",
+              "inbox": "Incoming",
+              "email": "test@example.com",
+              "secretId": "fixture",
+              "allowPublish": true,
+              "autoCheck": false,
+              "autoPublish": false,
+              "autoMinutes": 5,
+              "mermaidMode": "code",
+              "connectionMode": "publisher",
+              "excludedPaths": ""
+            }
+          }
+        },
+        "connectionSchema": 1,
+        "history": [],
+        "backups": [],
+        "mappingBackups": [],
+        "freshPersistence": 1,
+        "freshFolderReceipts": [
+          {
+            "schema": 1,
+            "ticket": "c17e5e72-3721-4057-be13-77796676021b",
+            "outcome": "complete",
+            "oldTarget": "[\"https://example.atlassian.net\",\"100\",\"Docs\"]",
+            "newTarget": "[\"https://example.atlassian.net\",\"100\",\"Fresh\"]",
+            "archivePath": "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+            "archiveHash": "d0c93c9a27b36a8fe3f88db6399b91c49170fe6e954035bfea5dada828b81e54",
+            "profileHash": "782613d78f6252863b1b85779ae592b4f6278608e5e3b592d928a57668c18fd2"
+          }
+        ]
+      },
+      "dirs": [
+        "Docs",
+        "Incoming",
+        "Incoming/Mappings",
+        "Fresh",
+        "Fresh/Sub"
+      ],
+      "bodies": [
+        [
+          "Docs/Original.md",
+          "Original independent draft\n"
+        ],
+        [
+          "Incoming/Mappings/fresh-c17e5e72-3721-4057-be13-77796676021b.json",
+          "{\n  \"schema\": \"confluence-fresh-folder/v1\",\n  \"ticket\": \"c17e5e72-3721-4057-be13-77796676021b\",\n  \"target\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Docs\\\"]\",\n  \"connectionId\": \"default\",\n  \"destination\": \"Fresh\",\n  \"newTarget\": \"[\\\"https://example.atlassian.net\\\",\\\"100\\\",\\\"Fresh\\\"]\",\n  \"remoteHash\": \"38ba26c70093cd5e738f6e878016d1f86de124cab3a5b3151be9b5f3bacae2c4\",\n  \"ancestors\": [],\n  \"connection\": {\n    \"name\": \"Docs\",\n    \"settings\": {\n      \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n      \"source\": \"Docs\",\n      \"inbox\": \"Incoming\",\n      \"email\": \"test@example.com\",\n      \"secretId\": \"fixture\",\n      \"allowPublish\": true,\n      \"autoCheck\": false,\n      \"autoPublish\": false,\n      \"autoMinutes\": 5,\n      \"mermaidMode\": \"code\",\n      \"connectionMode\": \"publisher\",\n      \"excludedPaths\": \"\"\n    }\n  },\n  \"settings\": {\n    \"folderUrl\": \"https://example.atlassian.net/wiki/spaces/DOC/folder/100/Test\",\n    \"source\": \"Docs\",\n    \"inbox\": \"Incoming\",\n    \"email\": \"test@example.com\",\n    \"secretId\": \"fixture\",\n    \"allowPublish\": true,\n    \"language\": \"en\",\n    \"autoCheck\": false,\n    \"autoPublish\": false,\n    \"autoMinutes\": 5,\n    \"mermaidMode\": \"code\",\n    \"connectionMode\": \"publisher\",\n    \"excludedPaths\": \"\"\n  },\n  \"profile\": {\n    \"pages\": {},\n    \"folders\": {},\n    \"imports\": {}\n  },\n  \"originalBackup\": null,\n  \"journalObservation\": []\n}\n"
+        ],
+        [
+          "Fresh/Sub/Page.md",
+          "---\nconfluence-sync-import: 82e58247-ff76-41f4-9d41-ea1a0fe95e89\n---\n\nRemote text\n"
+        ]
+      ]
+    }
+  }
+}

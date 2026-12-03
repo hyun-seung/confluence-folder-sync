@@ -255,10 +255,14 @@ class ConfluenceFolderSync extends Plugin {
     this.applyingRenames = (async () => {
       while (this.renameEvents.length) {
         const event = this.renameEvents[0];
-        const previous = structuredClone(this.data.profiles);
+        let previous;
         try {
           if (freshPending(this.data)) throw new SyncError(FRESH_PENDING);
+          const retirementFence=await prepareRenameRetirements(this,event);
+          const retired=retirementFence();
+          previous=structuredClone(this.data.profiles);
           for (const [key, profile] of Object.entries(this.data.profiles)) {
+            if(retired.has(key))continue;
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
             const sourceRoot = mappingProfileKey(key)?.[2];
@@ -280,9 +284,10 @@ class ConfluenceFolderSync extends Plugin {
             }
           }
           await this.persist();
+          if(this.renameEvents[0]!==event)throw new SyncError(RENAME_RECOVERY);
           this.renameEvents.shift();
         } catch (error) {
-          if (!this.data.freshPersistence && !this.freshSavingScopes && !this.persistenceHold) this.data.profiles = previous;
+          if (previous && !this.data.freshPersistence && !this.freshSavingScopes && !this.persistenceHold) this.data.profiles = previous;
           throw error;
         }
       }

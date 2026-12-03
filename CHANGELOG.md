@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0
+
+- Fresh downloads reuse reads within each independent review, then perform uncached root permission, hierarchy, logical-name, page-body and attachment checks directly before each local creation. The identical synthetic 58-document/43-folder operation uses 1,985 GETs, down from 7,689, with no Confluence writes; this is a request count, not a live-network speed claim.
+- English and Korean progress show documents and logical folders saved after confirmed persistence. Source containers do not count; final validation remains incomplete until the completion receipt is confirmed. Errors retain the last verified counts.
+- Fix ordinary Import/Upload change review after a completed fresh download and local rename. Verify historical retirement archives before skipping retired profiles, preserve live rename semantics and unknown-save blockers, and keep malformed records queued with a recovery explanation.
+- Preserve 0.27.1 intent/archive formats, partial-finish and cancellation, automatic-sync defaults and existing source/peer files. New synthetic budget, drift, save/readback, serialized-restart and browser/native scenarios cover the changed boundaries.
+
 ## 0.27.1
 
 - Keep everyday sync and fresh-folder download on the main screen. Move current-folder reload and quiescent path recovery into Advanced tools, while keeping interrupted operations visible with explicit resume actions. Remove a duplicate connection-management entry.

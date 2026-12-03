@@ -316,3 +316,7 @@
 .cfs-fresh-folder > .cfs-advanced-footer { flex-shrink:0; max-height:32vh; overflow:auto; }
 .cfs-fresh-status { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; flex-shrink:0; max-height:18vh; overflow:auto; }
 @media(max-width:600px) { .cfs-fresh-folder .setting-item { flex-wrap:wrap; } .cfs-fresh-folder input { max-width:100%; } }
+
+.cfs-fresh-counts { order: -1; font-weight: var(--font-semibold, 600); font-variant-numeric: tabular-nums; }
+.cfs-fresh-validation { overflow-wrap: anywhere; min-width: 0; }
+.cfs-scan-progress[data-fresh="true"] .cfs-scan-heading { font-weight: 400; font-size: var(--font-ui-small, 13px); }

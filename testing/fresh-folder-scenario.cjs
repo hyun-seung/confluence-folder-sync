@@ -10,7 +10,7 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const ui=Object.create(plugin);ui.data={settings,activeConnectionId:'default',connectionSchema:1,connections:{default:{name:'Synthetic fresh',settings:lib.connectionSettings(settings)}},profiles:{[lib.publicationTarget(lib.validatedConfig(settings))]:{pages:{},folders:{},imports:{}}},history:[],backups:[],mappingBackups:[]};ui.connectionEpoch=0;ui.saving=Promise.resolve();ui.renameEvents=[];ui.expectedPathRenames=[];ui.confirmedFreshData=null;ui.persistenceHold=null;ui.running=false;
  ui.app=Object.create(app);Object.defineProperty(ui.app,'secretStorage',{value:{getSecret:()=> 'synthetic-fresh-not-a-credential'}});ui.automatic={clearTimers(){},configure(){}};
  ui.saveData=async value=>{disk=clone(value);};ui.loadData=async()=>clone(disk);disk=clone(ui.data);ui.persist=lib.ConfluenceFolderSync.prototype.persist;ui.exclusive=lib.ConfluenceFolderSync.prototype.exclusive;ui.applyRenames=lib.ConfluenceFolderSync.prototype.applyRenames;ui.previewFreshFolder=lib.ConfluenceFolderSync.prototype.previewFreshFolder;ui.downloadFreshFolder=lib.ConfluenceFolderSync.prototype.downloadFreshFolder;ui.endFreshFolder=lib.ConfluenceFolderSync.prototype.endFreshFolder;ui.confirm=async()=>accepted;ui.recordBackup=async()=>{};
- const client={spaceId:'300',check:async()=>{},catalog:async()=>new Map([...records].map(([id,r])=>[id,clone(r)])),get:async route=>clone(records.get(route.split('/').at(-1))),page:async(id,version)=>{const page=clone(records.get(id));if(typeof version==='number')page.version.number=version;return page;},currentPages:async ids=>new Map(ids.map(id=>[id,clone(records.get(id))])),attachments:async()=>[],folderNameProperty:async()=>null,contentTitles:async()=>[],pageTitles:async()=>[],pageUrl:id=>'https://example.atlassian.net/wiki/pages/viewpage.action?pageId='+id,create:async()=>{writes++;throw Error('Forbidden remote write');},update:async()=>{writes++;throw Error('Forbidden remote write');}};
+ const client={spaceId:'300',check:async()=>{},catalog:async()=>new Map([...records].map(([id,r])=>[id,clone(r)])),get:async (route,params={})=>route.endsWith('/folders/100')?{id:'100',type:'folder',title:'Root',parentId:'99',spaceId:'300',status:'current'}:route.endsWith('/folders/100/descendants')?{results:clone([...records.values()].slice(0,params.limit??100))}:clone(records.get(route.split('/').at(-1))),page:async(id,version)=>{const page=clone(records.get(id));if(typeof version==='number')page.version.number=version;return page;},currentPages:async ids=>new Map(ids.map(id=>[id,clone(records.get(id))])),attachments:async()=>[],folderNameProperty:async()=>null,contentTitles:async()=>[],pageTitles:async()=>[],pageUrl:id=>'https://example.atlassian.net/wiki/pages/viewpage.action?pageId='+id,create:async()=>{writes++;throw Error('Forbidden remote write');},update:async()=>{writes++;throw Error('Forbidden remote write');}};
  ui.withConnection=(task,opts={})=>ui.exclusive(async()=>{
   if(ui.data.freshFolderImport&&!opts.fresh)throw Error('Fresh pending');opts.check?.();
   const config={...lib.validatedConfig(ui.data.settings),language,connectionId:'default',connectionContext:lib.connectionContext(ui)};client.config=config;
@@ -64,7 +64,28 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  await ui.withConnection(({client,profile,save})=>lib.recoverWorkingImport(app,client,profile,save,'802'));
  check(!ui.data.profiles[lib.publicationTarget(client.config)].pages['file:'+to+'/Current document.md'].workingImport,'ordinary import recovery did not run');
  // A second fresh import is now clean and completes through the same entry.
- const complete=new lib.FreshFolderModal(ui);complete.open();complete.destination=to+' again';await complete.load();check(complete.review,'second preview failed: '+complete.status);await complete.download();check(complete.completed&&!ui.data.freshFolderImport,'second download failed: '+complete.status);await options.capture?.('fresh-complete',complete);complete.close();
+ const complete=new lib.FreshFolderModal(ui);complete.open();complete.destination=to+' again';await complete.load();check(complete.review,'second preview failed: '+complete.status);
+ const saveForCounts=ui.saveData,catalogForCounts=client.catalog,getForCounts=client.get;
+ let savedRelease,savedEntered,finalRelease,finalEntered,failFinal=true;
+ const savedGate=new Promise(r=>savedRelease=r),savedReady=new Promise(r=>savedEntered=r),finalGate=new Promise(r=>finalRelease=r),finalReady=new Promise(r=>finalEntered=r);let savedStopped=false;
+ ui.saveData=async value=>{const intent=value.freshFolderImport,p=intent&&value.profiles[intent.newTarget];
+   if(!savedStopped&&p&&Object.values(p.pages).some(e=>e.workingImport)){savedStopped=true;savedEntered();await savedGate;}
+   return saveForCounts(value);
+ };
+ client.catalog=async()=>{if(complete.scanProgress?.fresh?.validation==='running'){finalEntered();await finalGate;}return catalogForCounts();};
+ client.get=async (...args)=>{if(failFinal&&complete.scanProgress?.fresh?.validation==='running'&&args[0].endsWith('/folders/100')){failFinal=false;throw Error('Synthetic final root permission denied');}return getForCounts(...args);};
+ const downloading=complete.download();await savedReady;
+ check(complete.scanProgress.fresh.documents.done===0&&complete.scanProgress.fresh.folders.done===1,'journal counted as a saved document or root counted as a folder');
+ await options.capture?.('fresh-saved-partial',complete);
+ complete.scanProgress.network({type:'retry',milliseconds:15000});lib.updateReviewProgress(complete);await options.capture?.('fresh-saved-waiting',complete);complete.scanProgress.retryUntil=0;
+ savedRelease();await finalReady;
+ check(complete.scanProgress.fresh.documents.done===1&&complete.scanProgress.fresh.folders.done===1&&complete.scanProgress.fresh.validation==='running','all saved final validation state absent');
+ check(!complete.contentEl.querySelector('progress').hasAttribute('value'),'all saved displayed completed bar before final validation');await options.capture?.('fresh-final-pending',complete);
+ finalRelease();await downloading;ui.saveData=saveForCounts;client.catalog=catalogForCounts;client.get=getForCounts;
+ check(!complete.completed&&ui.data.freshFolderImport&&complete.lastFreshProgress.fresh.documents.done===1,'failed final validation lost saved counters');await options.capture?.('fresh-final-failed',complete);complete.close();
+ const completed=new lib.FreshFolderModal(ui);completed.open();
+ client.catalog=async()=>{if(completed.scanProgress?.fresh?.validation==='running'){check(completed.scanProgress.fresh.documents.done===1&&completed.scanProgress.fresh.folders.done===1,'resumed counts not initialized from verified rows');await options.capture?.('fresh-counts-resumed',completed);}return catalogForCounts();};
+ await completed.download();client.catalog=catalogForCounts;check(completed.completed&&!ui.data.freshFolderImport,'second download failed: '+completed.status);await options.capture?.('fresh-complete',completed);completed.close();
  // Persist a no-file page intent, then acknowledge its exact local-only archival on the next fresh run.
  const absentRoot=to+' missing',absent=new lib.FreshFolderModal(ui);absent.open();absent.destination=absentRoot;await absent.load();
  app.vault.create=async function(path,text){if(path===absentRoot+'/Current document.md')throw Error('Synthetic permission denied');return create.call(this,path,text);};
@@ -74,7 +95,14 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const download=()=>[...retire.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Download'));check(download()?.disabled,'local journals silently retired');
  const toggle=retire.contentEl.querySelector('input[type=checkbox],.checkbox-container');check(toggle,'acknowledgement control absent');toggle.click();check(retire.acknowledged&&!download()?.disabled,'acknowledgement did not enable download');await options.capture?.('fresh-local-only-retirement',retire);
  await retire.download();check(retire.completed&&!ui.data.freshFolderImport,'acknowledged fresh failed: '+retire.status);retire.close();
+ // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
+ const renamedFrom=ui.data.settings.source+'/Current document.md',renamedTo=ui.data.settings.source+'/Renamed document.md';
+ const retired=Object.entries(ui.data.profiles).filter(([,p])=>p.freshArchive).map(([key,p])=>[key,JSON.stringify(p)]);
+ await app.vault.rename(app.vault.getFileByPath(renamedFrom),renamedTo);ui.renameEvents.push({oldPath:renamedFrom,newPath:renamedTo});await ui.applyRenames();
+ for(const[key,text]of retired)check(JSON.stringify(ui.data.profiles[key])===text,'rename changed historical retirement evidence');
+ const renamedReview=new lib.SyncChangesModal(ui);renamedReview.open();await renamedReview.load();check(renamedReview.review&&!/Cannot convert/.test(renamedReview.status??''),'fresh rename ordinary review failed: '+renamedReview.status);await options.capture?.('fresh-rename-review',renamedReview);renamedReview.close();
+
  check(await app.vault.read(app.vault.getFileByPath(from+'/Previous.md'))===original,'original bytes changed');check(writes===0,'remote mutation');check(JSON.stringify(disk.connections[peerId])===JSON.stringify(peerConnection)&&JSON.stringify(disk.profiles[peerTarget])===JSON.stringify(peerProfile),'peer metadata changed');
  check(await readHidden()===hiddenText,'hidden metadata changed after downloading');
- return {occupiedHiddenExplained:true,createAndChooseChild:true,hiddenMetadataKept:true,diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
+ return {occupiedHiddenExplained:true,createAndChooseChild:true,hiddenMetadataKept:true,diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,durableCounts:true,finalValidationCounts:true,finalFailureCounts:true,renameOrdinaryReview:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
 };

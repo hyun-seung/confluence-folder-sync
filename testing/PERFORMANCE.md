@@ -54,3 +54,27 @@ The retry policy follows [Atlassian's rate-limit guidance](https://developer.atl
 연결당 REST 요청은 최대 4개입니다. GET만 최대 4회 시도하고 429 또는 유효한 Retry-After가 있는 503에 대기·재시도를 적용합니다. 서버가 지정한 최소 시간을 줄이지 않고 지수 대기와 임의 지연을 추가합니다. 누적 경과 시간을 포함한 60초 대기 한도를 넘기면 기다릴 시간을 안내하며 조기 재시도하지 않습니다. 취소는 대기 중 최대 250ms 간격으로 확인하지만 이미 보낸 요청은 중단할 수 없습니다.
 
 POST·PUT·응답 불명 쓰기는 자동 재전송하지 않습니다. 기존 중단·완료 여부 확인을 통한 복구 절차를 유지합니다. 요청 제한은 연결 단위이며 여러 기기·설치의 한도를 함께 관리하지는 않습니다. 서버를 실제로 제한 상태로 만드는 시험이나 원본 업무 문서 변경은 수행하지 않았습니다.
+
+
+## Fresh download request budget — 0.28.0
+
+The identical synthetic 58-page/43-logical-folder absent-destination fixture completes preview, start/handoff, resume and final validation using **1,985 actual GETs** versus **7,689** with the unmodified 0.27.1 runtime on the same adapter/topology. Both issue zero remote writes. Root metadata is returned outside the descendant catalog; only bounded permission reads honor `limit=1&depth=1`, leaving the old full catalog unchanged. These are local synthetic request counts, not measurements of Confluence latency or throughput.
+
+| Whole operation category | Actual GETs |
+| --- | ---: |
+| Full descendant catalogs (pagination included) | 12 |
+| Bounded hierarchy permission | 102 |
+| Folder/root metadata | 572 |
+| Logical-name properties | 469 |
+| Batched page metadata | 18 |
+| Page bodies/metadata | 406 |
+| Attachment lists | 406 |
+| Total | 1,985 |
+
+Preview is 207; start/handoff is 414; resume including its apply review, create fences and final validation is 1,364. Each of six independent complete reviews owns its own copied read view. Every actual filesystem create uses an uncached full rooted proof after its final durable journal save; final completion additionally reads raw root metadata. No cache crosses those phases, a command or resume. Ordinary unified reviews retain their existing single shared read owner.
+
+For a no-retry, no-property-detail fixture, the conservative bound is `6*(C+2F+M+2P+Q) + 2E + H + 2P + 2W + 1`: C counts actual catalog pages, F distinct folders, M actual metadata batches, P pages, Q extra ancestor-page metadata, E folder proof edges across creates, H page proof edges and W actual source/scaffold/folder/page creates. Replace the simple property/attachment terms with actual pagination/detail counts on richer fixtures. Page-parent metadata coalescing may use fewer reads than this bound. For the fixed reference case E=211 and W=102; the bound is exactly 1,985. A depth-D chain grows with the sum of path depths, potentially quadratic in node count. Tests assert weighted bounds for larger flat, folder-only, deep and mixed page-parent shapes; retries add actual attempts beyond the no-retry budget.
+
+Run `npm test` or `node --test testing/fresh-budget.test.cjs testing/fresh-safety.test.cjs` after building. The public synthetic adapter exports `performanceFixture().run(runtime)` so a separately supplied unmodified public 0.27.1 runtime can reproduce the old count without storing an old binary in this repository. Local/remote mutations after their final observation remain possible without server or filesystem locks; late observed drift blocks completion and keeps resumable files rather than claiming an atomic snapshot.
+
+한국어: 위 수치는 미리보기부터 최종 확인까지 동일 가상 자료로 실제 수행한 GET 횟수입니다. 원격 쓰기와 실제 계정 접근은 없으며 실서비스 속도 향상 수치가 아닙니다. 저장 개수는 확인한 저장 완료만 집계하고, 최종 확인은 별도로 표시합니다. 권한·이름·본문·첨부 검증은 쓰기 직전 새로 읽으며, 깊은 경로의 검증 비용은 조상 경로 길이 합으로 계산합니다.

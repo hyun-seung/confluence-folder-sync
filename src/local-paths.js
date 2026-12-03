@@ -615,7 +615,7 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     await client.check?.(); await check(); assertNoLocalPathJob(profile);
     assertLocalPathOwnership(config, approved.path, 'folder');
     workingDestination(app.vault, approved.path, true);
-    if (!isRoot) {
+    if (!isRoot && !FRESH_WRITES.has(client)) {
       assertSyncIncluded(config, approved.path + '/'); await checkLogicalNames(client, approved.nameProofs);
       const trails = contentTrails(await client.catalog(), config.folderId), trail = trails.get(approved.id);
       if (!trail || JSON.stringify(trail.map(item => [String(item.id), item.type, item.title, String(item.parentId)])) !== JSON.stringify(approved.ancestors.map(item => [item.id, item.remoteKind, item.title, item.parent]))) throw new SyncError(LOCAL_PATH_STALE);
@@ -627,7 +627,13 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
       const owners = config.folderOwners?.(approved.id);
       if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
     }
-    if (!isRoot) { await checkLogicalNames(client, approved.nameProofs); assertSyncIncluded(config, approved.path + '/'); }
+    if (!isRoot) {
+      if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, approved.nameProofs);
+      assertSyncIncluded(config, approved.path + '/');
+      const owners = config.folderOwners?.(approved.id);
+      if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError(LOCAL_PATH_STALE);
+      if (approved.ancestors.some(a => a.remoteKind === 'page' && !folderPageDependency(profile, a.id, config.source, a))) throw new SyncError(LOCAL_PATH_STALE);
+    }
     workingDestination(app.vault, approved.path, true);
     await client.check?.(); await check();
   };
@@ -647,6 +653,7 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
   }
   const fingerprint = JSON.stringify(intent), settingsState = pathSettingsProof(config); let indexedState;
   const finalWrite = path => {
+    FRESH_WRITES.get(client)?.local();
     config.checkLocalPathWrite?.(); assertNoLocalPathJob(profile);
     assertLocalPathOwnership(config, approved.path, 'folder'); assertLocalPathOwnership(config, path, 'folder');
     if (getIntent() !== intent || pathSettingsProof(config) !== settingsState || indexedPathState(app) !== indexedState) throw new SyncError(LOCAL_PATH_STALE);
@@ -665,13 +672,15 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     if (parentPath(approved.path) && !app.vault.getFolderByPath(parentPath(approved.path))) {
       // Only the source container may scaffold its vault parents. Descendant ancestors are separate reviewed rows.
       if (!isRoot) throw new SyncError('Import the parent folder first.');
-      await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary, finalWrite);
+      await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary, finalWrite,
+        async () => { await FRESH_WRITES.get(client)?.fence(approved); });
     }
     await boundary(); intent.phase = 'creating'; await save(); indexedState = indexedPathState(app); await guard();
     if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
     if (JSON.stringify(intent) !== JSON.stringify({ ...JSON.parse(fingerprint), phase: 'creating' })) throw new SyncError(LOCAL_PATH_STALE);
-    finalWrite(approved.path);
     reportReview(client,{phase:'imports',current:approved.path,total:null});
+    await FRESH_WRITES.get(client)?.fence(approved);
+    finalWrite(approved.path);
     await app.vault.createFolder(approved.path);
   }
   await guard();
@@ -679,4 +688,5 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
   const pending = isRoot ? structuredClone(profile.workingRootImport) : structuredClone(profile.folders[key]);
   if (isRoot) { delete profile.workingRootImport; config.freshRootComplete?.(); } else delete profile.folders[key].workingFolderImport;
   try { await save(); } catch (error) { if (isRoot) profile.workingRootImport = pending; else profile.folders[key] = pending; throw error; }
+  FRESH_WRITES.get(client)?.committed(approved);
 }

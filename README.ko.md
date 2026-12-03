@@ -20,7 +20,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스를 엽니다.
-2. [confluence-folder-sync-0.27.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.27.1/confluence-folder-sync-0.27.1.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.28.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.28.0/confluence-folder-sync-0.28.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
@@ -378,3 +378,8 @@ CI는 설치 스크립트를 끄고 고정한 빌드 의존성을 설치하며 L
 5. 동기화에서 **가져올 항목**을 검토하고 필요한 빈 폴더와 실제 변경 문서를 선택하세요. 양쪽 내용 충돌은 별도로 해결하세요.
 
 제목 변경 후 이름 속성 갱신 전에는 클라이언트가 불일치로 중단될 수 있으므로 관리자 완료를 기다리세요. 폴더 ID·상위 폴더·페이지 ID는 유지합니다.
+
+
+새 폴더 내려받기는 연결 정보의 저장이 확인된 뒤 **저장한 문서**와 **저장한 폴더**를 표시합니다. 선택한 최상위 폴더와 상위 경로를 만들기 위한 폴더는 개수에서 제외합니다. 항목을 모두 저장해도 **최종 확인**이 끝나야 완료입니다. 오류가 나면 확인한 개수와 이어받기 기록을 유지하며, 원격 권한이 없어져도 **받은 파일 유지하고 종료**할 수 있습니다.
+
+내려받기를 완료한 뒤 로컬 이름을 바꾸면 일반 가져오기/업로드 검토가 이전 연결의 보관 기록을 확인하고 현재 연결에 이름 변경을 적용합니다. 복구 기록이 없거나 변경됐으면 설명과 함께 중단합니다. 파일은 유지하고 검증된 복구 기록을 복원해 주세요. 이름 변경 이벤트는 메모리에 보관하므로 플러그인이 꺼진 동안 놓친 이벤트를 자동 복구하는 기능은 추가되지 않습니다.

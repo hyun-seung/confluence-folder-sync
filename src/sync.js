@@ -774,7 +774,7 @@ function readableComponent(item) {
   return (title || "Confluence") + " -- " + numericId(item.id);
 }
 
-async function makeVaultFolders(vault, target, inbox, check = () => {}, beforeCreate = () => {}) {
+async function makeVaultFolders(vault, target, inbox, check = () => {}, beforeCreate = () => {}, writeFence = async () => {}) {
   if (!pathIn(target, inbox)) throw new Error("The import path is outside the configured import folder.");
   const parts = target.split("/");
   let folder;
@@ -783,6 +783,7 @@ async function makeVaultFolders(vault, target, inbox, check = () => {}, beforeCr
     folder = folder ? folder + "/" + part : part;
     if (vault.getFolderByPath(folder)) continue;
     if (vault.getAbstractFileByPath(folder)) throw new SyncError("A file occupies the import folder path: {path}", { path: folder });
+    await writeFence(folder);
     beforeCreate(folder);
     try {
       await vault.createFolder(folder);

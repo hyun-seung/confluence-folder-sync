@@ -167,7 +167,7 @@ const root = resolve(__dirname, "..");
     }
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
-      const selector=kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      const selector=kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
       let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
@@ -184,7 +184,7 @@ const root = resolve(__dirname, "..");
         await owner.evaluate(()=>document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true'));
         await owner.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}if(!reached)throw Error('Path native footer keyboard unreachable');
       }
-      if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
+      if(kind==='fresh-rename-review'){if(!geometry.horizontal)throw Error('Ordinary rename horizontal overflow');console.log('Ordinary rename review geometry '+JSON.stringify({language,width,...geometry}));}else if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
       await owner.screenshot({path:join(process.env.CFS_NATIVE_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png')});
       await owner.setViewport({width:1280,height:900});
     });
@@ -223,7 +223,11 @@ const root = resolve(__dirname, "..");
       try { execFileSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
     } else if (child.exitCode === null) child.kill("SIGTERM");
     for (let attempt = 0; attempt < 20 && child.exitCode === null; attempt++) await delay(100);
-    if (child.exitCode === null) child.kill("SIGKILL");
+    if (child.exitCode === null) {
+      child.kill("SIGKILL");
+      for (let attempt = 0; attempt < 20 && child.exitCode === null && child.signalCode === null; attempt++) await delay(100);
+    }
     rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    console.log("Native disposable cleanup: " + JSON.stringify({ownedInstance,profileRemoved:!existsSync(temp),childExited:child.exitCode!==null||child.signalCode!==null}));
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

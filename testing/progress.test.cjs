@@ -86,3 +86,8 @@ test('modal options preserve checks, write modes and real network events without
   assert.deepEqual(seen,[event]);assert.deepEqual(prior,[event]);assert.deepEqual(reports,[{phase:'pathMetadata',done:1,total:3}]);assert.deepEqual(settings,{original:true});
   modal.scanProgress=null;options.onActivity({type:'error'});options.onProgress({phase:'folders'});assert.equal(seen.length,1);
 });
+test('fresh durable counters survive phase changes without completing final validation; old operation observers stay detached',()=>{
+ const p=new lib.ReviewProgress(()=>0);p.report({fresh:{documents:{done:1,total:2},folders:{done:3,total:3},validation:'pending'}});p.report({phase:'catalog',done:0,total:null});p.report({fresh:{validation:'running'}});
+ assert.deepEqual(p.snapshot().fresh,{documents:{done:1,total:2},folders:{done:3,total:3},validation:'running'});
+ const events=[],old={report:e=>events.push(e),network:e=>events.push(e)},modal={opened:true,scanProgress:old};const options=lib.modalProgressOptions(modal);modal.scanProgress={report:()=>{throw Error('late report reached replacement');},network:()=>{throw Error('late response reached replacement');}};options.onProgress({fresh:{validation:'complete'}});options.onActivity({type:'response'});assert.deepEqual(events,[]);
+});

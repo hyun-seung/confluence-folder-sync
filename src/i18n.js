@@ -1,5 +1,12 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "Saved documents {done}/{total} · Saved folders {folders}/{folderTotal}": "저장한 문서 {done}/{total} · 저장한 폴더 {folders}/{folderTotal}",
+  "Final validation pending": "최종 확인 대기",
+  "Final validation in progress": "최종 확인 중",
+  "Final validation complete": "최종 확인 완료",
+  "Saved files kept; validation incomplete": "받은 파일 유지 · 최종 확인 미완료",
+  "Download complete": "내려받기 완료",
+  "A connection recovery record could not be verified. Keep the records and files, restore the verified archive, then review changes again.": "연결 복구 기록을 확인하지 못했습니다. 기록과 파일을 유지하고 검증된 보관 파일을 복원한 뒤 변경 사항을 다시 확인해 주세요.",
   "Switch to the saved download connection to resume or finish.": "내려받기를 저장한 연결로 전환한 뒤 계속하거나 종료해 주세요.",
   "About connection recovery records": "연결 복구 기록 안내",
   "Download to a new folder": "새 폴더에 다시 받기",

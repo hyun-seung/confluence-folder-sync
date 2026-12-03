@@ -19,7 +19,7 @@ Reopen the same entry to **Resume download**. Before source handoff you can **Ca
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.27.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.27.1/confluence-folder-sync-0.27.1.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.28.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.28.0/confluence-folder-sync-0.28.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection settings** from the plugin settings or dashboard. The command palette has the same setup command.
@@ -375,3 +375,8 @@ For readers with an older download:
 During manual title changes and before metadata reconciliation, clients may block on mismatched name metadata. Wait for the maintainer to finish. Folder IDs, parents and page IDs stay stable.
 
 During folder moves/reconnection, reload, snapshots, versions and diagnostics, a live indicator shows the current phase, elapsed time and actual GET response timing. Unknown totals stay indeterminate. **Review folder change → Apply folder change** automatically retains verified connection/path recovery records under `Mappings`; these required records are not a full document-file archive. Existing write guards and interrupted-change recovery remain in effect.
+
+
+Fresh downloads show **Saved documents** and **Saved folders** after their mapping saves have been confirmed. The chosen source container and any scaffolding are excluded. Full item counts still require **Final validation**; an error keeps those counts and the resumable download. **Keep downloaded files and finish** remains available if remote access is revoked.
+
+Completed fresh downloads preserve historical mapping archives. Ordinary Import/Upload review validates those archives before applying queued local renames to current mappings. A missing or changed recovery record stops review with an explanation; keep the files and restore the verified record. Rename events are held in memory, so this release does not add automatic recovery of events missed while the plugin was disabled.

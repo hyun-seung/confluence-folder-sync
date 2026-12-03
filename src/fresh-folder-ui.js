@@ -6,7 +6,7 @@ function renderFreshFolderEntry(container,plugin,busy=false,before=()=>{}) {
 class FreshFolderModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin);this.t=(k,v)=>plugin.t(k,v);this.destination=plugin.data.freshFolderImport?.destination??''; }
   onOpen(){this.opened=true;this.contentEl.addClass('cfs-fresh-folder');this.contentEl.addClass('cfs-management');this.render();}
-  onClose(){this.opened=false;stopReviewProgress(this);this.contentEl.empty();}
+  onClose(){this.opened=false;stopReviewProgress(this);this.lastFreshProgress=null;this.contentEl.empty();}
   guard(){this.checkConnection();if(!this.opened){const e=new Error('The operation was cancelled. Completed changes are preserved.');e.name='AbortError';throw e;}}
   render(){
     const {contentEl,t}=this;contentEl.empty();contentEl.createEl('h2',{text:t('Download to a new folder')});
@@ -38,7 +38,7 @@ class FreshFolderModal extends ConnectionScopedModal {
     if(this.busy)return;this.busy=true;this.status='';startReviewProgress(this);this.render();
     try{await task();}catch(error){this.status=localizedError(error,this.plugin.language);}finally{this.busy=false;stopReviewProgress(this);if(this.opened)this.render();}
   }
-  options(){return {check:()=>this.guard(),onHandoff:()=>{this.connectionContext=connectionContext(this.plugin);},onActivity:event=>{this.scanProgress?.network(event);updateReviewProgress(this);},onProgress:event=>{this.scanProgress?.report(event);updateReviewProgress(this);}};}
+  options(){const tracker=this.scanProgress;return {check:()=>this.guard(),onHandoff:()=>{this.connectionContext=connectionContext(this.plugin);},onActivity:event=>{if(!this.opened||this.scanProgress!==tracker)return;tracker?.network(event);updateReviewProgress(this);},onProgress:event=>{if(!this.opened||this.scanProgress!==tracker)return;tracker?.report(event);updateReviewProgress(this);}};}
   async load(){this.review=null;await this.run(async()=>{this.guard();this.review=await this.plugin.previewFreshFolder(this.destination,this.options());this.status=this.t('Ready to download. Previous files will be kept.');});}
   async download(){await this.run(async()=>{
     this.guard();const pending=Boolean(this.plugin.data.freshFolderImport);if(!pending&&!this.review)return;

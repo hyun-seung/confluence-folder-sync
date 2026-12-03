@@ -9,7 +9,8 @@ class ReviewProgress {
     const changed = ["phase", "done", "total", "current", "detail"].some(key => event[key] !== undefined && event[key] !== this[key]);
     if (event.phase !== undefined && event.phase !== this.phase) { this.done = 0; this.total = null; this.current = ""; this.detail = ""; }
     for (const key of ["phase", "done", "total", "current", "detail"]) if (event[key] !== undefined) this[key] = event[key];
-    if (changed) this.advanced = this.now();
+    if (event.fresh) this.fresh = { ...this.fresh, ...structuredClone(event.fresh) };
+    if (changed || event.fresh) this.advanced = this.now();
   }
   network(event) {
     const now = this.now();
@@ -24,6 +25,7 @@ class ReviewProgress {
   snapshot() {
     const now = this.now(), age = time => Math.max(0, Math.floor((now - time) / 1000));
     return { phase: this.phase, done: this.done, total: this.total, current: this.current, detail: this.detail,
+      ...(this.fresh ? {fresh: structuredClone(this.fresh)} : {}),
       elapsed: age(this.started), responses: this.responses, responseAge: this.lastResponse === null ? null : age(this.lastResponse),
       pending: this.pending, retry: Math.max(0, Math.ceil((this.retryUntil - now) / 1000)),
       waiting: this.pending > 0 && age(Math.max(this.pendingSince, this.lastResponse ?? this.pendingSince)) >= 10,
@@ -44,6 +46,7 @@ const REVIEW_PHASES = {
 };
 function startReviewProgress(modal) {
   stopReviewProgress(modal);
+  modal.lastFreshProgress = null;
   modal.progressLocalOnly = false;
   modal.scanProgress = new ReviewProgress();
   modal.scanTimer = setInterval(() => {
@@ -53,42 +56,55 @@ function startReviewProgress(modal) {
 }
 function stopReviewProgress(modal) {
   if (modal.scanTimer !== undefined) clearInterval(modal.scanTimer);
+  if (modal.scanProgress?.fresh) modal.lastFreshProgress=modal.scanProgress.snapshot();
   modal.scanTimer = undefined; modal.scanProgress = null; modal.scanElements = null;
 }
 function mountReviewProgress(modal, host) {
   modal.scanElements = null;
-  if (!modal.scanProgress) return;
+  if (!modal.scanProgress && !modal.lastFreshProgress) return;
   const box = host.createDiv({ cls: "cfs-scan-progress" });
   const heading = box.createDiv({ cls: "cfs-scan-heading", attr: { role: "status", "aria-live": "polite" } });
   heading.createSpan({ cls: "cfs-scan-indicator", attr: { "aria-hidden": "true" } });
   const state = heading.createSpan();
+  const saved = box.createDiv({ cls: "cfs-scan-phase cfs-fresh-counts", attr: { role: "status", "aria-live": "polite" } });
+  const validation = box.createDiv({ cls: "cfs-fresh-validation", attr: { role: "status", "aria-live": "polite" } });
   const phase = box.createDiv({ cls: "cfs-scan-phase", attr: { role: "status", "aria-live": "polite" } });
   const bar = box.createEl("progress", { attr: { "aria-label": modal.t("Progress in this step") } });
   const current = box.createDiv({ cls: "cfs-scan-current" });
   const timing = box.createDiv({ cls: "cfs-field-hint", attr: { "aria-live": "off" } });
   const hint = box.createDiv({ cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
-  modal.scanElements = { box, state, phase, bar, current, timing, hint };
+  modal.scanElements = { box, state, saved, validation, phase, bar, current, timing, hint };
   updateReviewProgress(modal);
 }
 function updateReviewProgress(modal) {
   const elements = modal.scanElements, tracker = modal.scanProgress;
-  if (!elements || !tracker) return;
-  const { t } = modal, state = tracker.snapshot();
+  if (!elements || !tracker && !modal.lastFreshProgress) return;
+  const { t } = modal, state = tracker?.snapshot() ?? modal.lastFreshProgress;
   const set = (element, text) => { if (element.textContent !== text) element.textContent = text; };
   const mode = modal.cancelled ? "Stopping reads; waiting for any active write…" : state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Operation in progress";
-  set(elements.state, t(mode, { seconds: state.retry }));
+  set(elements.state, t(!tracker ? state.fresh?.validation === 'complete' ? 'Download complete' : 'Saved files kept; validation incomplete' : mode, { seconds: state.retry }));
+  if(state.fresh) {
+    const f=state.fresh;
+    set(elements.saved,t('Saved documents {done}/{total} · Saved folders {folders}/{folderTotal}',{
+      done:f.documents.done,total:f.documents.total,folders:f.folders.done,folderTotal:f.folders.total}));
+    set(elements.validation,t(f.validation==='complete'?'Final validation complete':tracker&&f.validation==='running'?'Final validation in progress':'Final validation pending'));
+  }
+  elements.saved.hidden=!state.fresh;elements.validation.hidden=!state.fresh;
+  elements.box.setAttribute('data-fresh',String(Boolean(state.fresh)));
+  elements.state.previousElementSibling.hidden=!tracker;
   set(elements.phase, t(REVIEW_PHASES[state.phase] ?? REVIEW_PHASES.connection) + (state.total === null ? "" : " · " + state.done + "/" + state.total));
-  if (state.total !== null && state.total > 0) { elements.bar.max = state.total; elements.bar.value = Math.min(state.total, state.done); }
+  if (state.fresh && state.fresh.validation !== 'complete') elements.bar.removeAttribute('value');
+  else if (state.total !== null && state.total > 0) { elements.bar.max = state.total; elements.bar.value = Math.min(state.total, state.done); }
   else elements.bar.removeAttribute("value");
   set(elements.current, state.current + (state.detail ? (state.current ? " · " : "") + t(state.detail) : ""));
   elements.current.hidden = !state.current && !state.detail;
   const elapsed = Math.floor(state.elapsed / 60) + ":" + String(state.elapsed % 60).padStart(2, "0");
   set(elements.timing, modal.progressLocalOnly ? t("Elapsed {time}", { time: elapsed }) : t("Elapsed {time} · Read responses {count}", { time: elapsed, count: state.responses }) + " · " +
     t(state.responseAge === null ? "No server response yet" : "Last response {seconds}s ago", { seconds: state.responseAge }));
-  set(elements.hint, state.slow && !modal.cancelled ? t(modal.progressCanCancelReads === false ? "This step is taking longer. Progress and response times update while the operation continues." : state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
+  set(elements.hint, tracker && state.slow && !modal.cancelled ? t(modal.progressCanCancelReads === false ? "This step is taking longer. Progress and response times update while the operation continues." : state.pending ? "You can stop waiting for reads. Active network requests may continue; late read results are ignored." :
     "This step is taking longer. Check the document or diagram shown above.") : "");
   elements.hint.hidden = !elements.hint.textContent;
-  elements.box.setAttribute("data-waiting", String(state.waiting || state.retry > 0 || modal.cancelled));
+  elements.box.setAttribute("data-waiting", String(Boolean(tracker && (state.waiting || state.retry > 0 || modal.cancelled))));
 }
 function reportReview(client, event) { client.reviewProgress?.(event); }
 
@@ -100,13 +116,14 @@ function uploadPermissionReason(settings) {
 // Scope UI observers to one existing task; preserve its result, guards and prior observer.
 function modalProgressTask(modal, task) {
   return async context => {
-    const client = context.client, previous = client.reviewProgress;
-    client.reviewProgress = event => { previous?.(event); modal.scanProgress?.report(event); updateReviewProgress(modal); };
+    const client = context.client, previous = client.reviewProgress, tracker=modal.scanProgress;
+    client.reviewProgress = event => { previous?.(event); if(modal.scanProgress!==tracker||modal.opened===false)return; tracker?.report(event); updateReviewProgress(modal); };
     try { return await task(context); }
     finally { client.reviewProgress = previous; }
   };
 }
 function modalProgressOptions(modal, options = {}) {
   modal.progressCanCancelReads = false;
-  return { ...options, onProgress: event => { options.onProgress?.(event); modal.scanProgress?.report(event); updateReviewProgress(modal); }, onActivity: event => { options.onActivity?.(event); modal.scanProgress?.network(event); updateReviewProgress(modal); } };
+  const tracker=modal.scanProgress;
+  return { ...options, onProgress: event => { options.onProgress?.(event); if(modal.scanProgress!==tracker||modal.opened===false)return; tracker?.report(event); updateReviewProgress(modal); }, onActivity: event => { options.onActivity?.(event); if(modal.scanProgress!==tracker||modal.opened===false)return; tracker?.network(event); updateReviewProgress(modal); } };
 }

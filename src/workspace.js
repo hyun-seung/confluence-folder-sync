@@ -60,7 +60,9 @@ function workingRestorationCount(rows) {
   }).length;
 }
 
-async function reviewWorkingFolder(app, client, profile) {
+async function reviewWorkingFolder(app, client, profile, freshReads = false) {
+  // A new read owner for this invocation only. Writers always retain the raw client.
+  if (freshReads) client = new ReviewReads(client instanceof ReviewReads ? client.client : client);
   assertNoLocalPathJob(profile);
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   scope();
@@ -211,7 +213,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     }
   };
   await guard();
-  const current = await reviewWorkingFolder(app, client, profile);
+  const current = await reviewWorkingFolder(app, client, profile, FRESH_WRITES.has(client));
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
   const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
@@ -261,6 +263,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   await progress(0, rows.length);
   for (const row of rows) {
     await guard(); assertSyncIncluded(client.config, row.path);
+    if (!FRESH_WRITES.has(client)) {
     await checkLogicalNames(client, row.nameProofs);
     for (const folder of row.folders) {
       const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
@@ -273,6 +276,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         JSON.stringify(attachmentInventory(files)) !== JSON.stringify(row.inventory) ||
         JSON.stringify(conversionImageRecords(files)) !== JSON.stringify(row.imageRecords)) {
       throw new Error("The Confluence page or destination changed. Review the latest version again.");
+    }
     }
     const key = "file:" + row.path;
     const prior = profile.pages[key];
@@ -339,7 +343,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       }
       const journalGuard = async () => {
         await guard(); assertSyncIncluded(client.config, row.path);
-        await checkLogicalNames(client, row.nameProofs);
+        if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, row.nameProofs);
         workingOwnersCheck(client, profile, row.id, row.path);
         if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new Error("The Confluence page or its link changed. Review the latest version again.");
       };
@@ -350,11 +354,24 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         if (row.original === null && file) throw new Error("The local note changed after review. Review it again.");
       };
       await localGuard();
-      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard);
+      const fresh = FRESH_WRITES.get(client);
+      const boundary = async () => { await localGuard(); if (fresh) await fresh.fence(row); };
+      const finalWrite = path => {
+        if (!fresh) return;
+        fresh.local(); client.config.checkLocalPathWrite?.();
+        assertSyncIncluded(client.config, row.path); workingOwnersCheck(client, profile, row.id, row.path);
+        if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new SyncError(LOCAL_PATH_STALE);
+        workingDestination(app.vault, path, path !== row.path);
+        if (row.original === null && app.vault.getAbstractFileByPath(row.path)) throw new SyncError(LOCAL_PATH_STALE);
+      };
+      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, async () => { if (fresh) await fresh.fence(row); });
       await localGuard();
       let file = app.vault.getFileByPath(row.path);
       reportReview(client, { phase: "imports", current: row.path, done: completed, total: rows.length });
-      if (!file) file = await app.vault.create(row.path, text);
+      if (!file) {
+        await boundary(); finalWrite(row.path);
+        file = await app.vault.create(row.path, text);
+      }
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await journalGuard();
       reportReview(client, { phase: "finalChecks", current: row.path, total: null });
@@ -374,6 +391,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       delete entry.workingImport;
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
+    FRESH_WRITES.get(client)?.committed(row);
     completed++;
     await progress(completed, rows.length);
     await guard();
