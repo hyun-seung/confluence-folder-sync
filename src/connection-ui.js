@@ -24,6 +24,9 @@ class ConnectionsModal extends ConnectionScopedModal {
     const { contentEl, plugin, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Saved connections and templates") });
+    const connectionLock=freshConnectionWriteReason(plugin);
+    if(connectionLock){contentEl.createEl('p',{text:t(connectionLock),attr:{role:'status'}});renderFreshFolderEntry(contentEl,plugin);new Setting(contentEl).addButton(b=>b.setButtonText(t('Close')).onClick(()=>this.close()));return;}
+
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: activeConnectionName(plugin) }) });
     contentEl.createEl("p", { text: t("Connections with the same source and Confluence target share page links. Removing a saved connection keeps its links, history and stored secret.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
@@ -194,6 +197,7 @@ class ConnectionsModal extends ConnectionScopedModal {
 // Prominent selector; switching remains deliberate and invalidates older reviews.
 function renderConnectionSelector(container, plugin, onChanged, check = () => {}, isBusy = () => false) {
   const t = (key, values) => plugin.t(key, values), context = connectionContext(plugin);
+  const baseBusy=isBusy;isBusy=()=>baseBusy()||Boolean(freshConnectionWriteReason(plugin));
   const book = plugin.data.connections ?? { default: { name: 'Default connection' } };
   let selected = plugin.data.activeConnectionId ?? 'default', switching = false, switchButton, picker;
   const row = new Setting(container).setName(t('Connection')).setDesc(t('Each connection keeps its own account, folders and page links. Switch connections to work with another Confluence folder.'));

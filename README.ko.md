@@ -6,10 +6,19 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 
 [GitHub](https://github.com/hyun-seung/confluence-folder-sync)에서 소스와 개발 이력을 확인할 수 있으며 [MIT 라이선스](LICENSE)로 배포합니다. 개발자는 **hyunseung**입니다. 2026-11-26 [공식 Obsidian 커뮤니티](https://community.obsidian.md/plugins/confluence-folder-sync)에 등록 요청과 공개 처리를 완료했습니다. 현재 자동 검토 결과와 설치 가능 여부는 해당 페이지에서 확인하세요.
 
+## 새 폴더에 다시 받기
+
+대시보드에서 **새 폴더에 다시 받기**를 선택합니다. 보관함 안의 비어 있거나 아직 없는 폴더 경로를 입력하고 **받을 내용 확인** → **내려받기**를 확인합니다. 현재 Confluence 문서와 빈 폴더를 포함한 구조를 편집 가능한 작업 사본으로 받으며 현재 비교 기준을 저장합니다. 이전 폴더가 없거나 알려진 로컬 폴더 변경이 중단되어 있어도 먼저 복원할 필요가 없습니다. 기존 계정·토큰의 읽기 권한으로 사용할 수 있습니다.
+
+이전 파일은 그대로 유지합니다. 새 위치로 연결하기 전에 이전 설정·연결·알려진 로컬 작업 기록을 복구 기록으로 자동 보관합니다. 이 기록에는 이전 문서 파일의 사본은 포함하지 않습니다. 다른 연결, 파일이 있는 대상과 불확실한 외부 쓰기 작업은 보호하며 새 위치의 자동 확인·업로드는 꺼집니다.
+
+중단되면 같은 메뉴의 **내려받기 계속**을 사용합니다. 연결 전환 전에는 **준비된 내려받기 취소**, 전환 후에는 **받은 파일 유지하고 종료**를 선택할 수 있습니다. 종료해도 파일과 미완료 항목 기록을 그대로 보존하며 일반 폴더 동기화·연결 복구를 다시 사용할 수 있습니다. 다음 새 내려받기에서 알려진 로컬 기록을 보관할 때는 **이전 파일을 유지하고 새로 받기**를 확인합니다. 취소·종료 전에는 연결 설정과 연결 전환을 잠급니다. 첫 쓰기 전 다른 곳에서 저장한 연결 정보가 바뀌면 창을 다시 열어 받을 내용을 확인하며, 저장된 다른 연결은 유지합니다. 저장 상태가 확인되지 않으면 창을 다시 열어 상태를 확인합니다. 파일이나 복구 기록을 지워 보류 상태를 우회하지 마세요.
+
+
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스를 엽니다.
-2. [confluence-folder-sync-0.26.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.26.1/confluence-folder-sync-0.26.1.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.27.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.27.0/confluence-folder-sync-0.27.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 

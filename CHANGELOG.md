@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.26.1
+## 0.27.0
+
+- Add **Download to a new folder / 새 폴더에 다시 받기**: choose an empty or absent vault folder, review current documents and empty folder hierarchy, then explicitly download editable working copies using the existing account and read scopes. Previous local files are kept; known interrupted local folder changes do not need to be repaired first.
+- Archive the exact previous selected connection, mappings and understood local-only journals before a recoverable source/ownership handoff. Preserve other connections and reject ambiguous ownership, hidden/occupied destinations, missing backup proof and unknown external writes. The archive contains settings and link metadata; it is not a copy of previous document files.
+- Resume the same durable download after interruption. Cancel a prepared download, or **Keep downloaded files and finish** after handoff to make ordinary sync/recovery available while retaining every file and unfinished item journal. A later fresh download explicitly acknowledges archival of understood local-only journals. Unknown save outcomes are reconciled by exact readback and globally hold writers when storage cannot be proved.
+- Verify the initial durable data base before any fresh write, including startup defaults and legacy settings. An untouched external change is retained and reconciled on reopening. Keep pending settings/switches immutable until cancel/finish, including manual access and verified setup saves.
+- Keep automatic checks/uploads off after handoff; ordinary review-before-upload remains available. Reuse existing Markdown/Mermaid conversion and linked attachments; no binary snapshot or Confluence mutation is added.
+- 아래 진행 표시 개선은 미배포 내부 0.26.1 검증본을 통합한 것이며, 0.26.1 별도 배포는 없습니다.
 
 - Show a live activity indicator, current phase, elapsed time and actual GET response timing during PC folder moves/reconnection, structure recovery, reload, snapshots, versions, diagnostics and mapping management. Extend the same status to setup, conversion preparation, legacy publication, conflict saves, exclusion review and backup restore. Counts reflect completed work only; observers and timers are cleared on success, failure and close.
 - Distinguish interrupted-plan blockers for changed remote names/locations, local mappings, settings, destination ownership and concurrent editor changes. Keep saved plans and all validation/write protections intact; do not automatically discard or rebase an interrupted operation.

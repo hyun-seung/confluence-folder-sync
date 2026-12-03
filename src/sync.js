@@ -87,6 +87,7 @@ function checkNoteMermaidMode(note, config, profile) {
 
 async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmedCode = false, check = () => {}, expectedId) {
   return plugin.exclusive(async () => {
+    assertFreshConnectionWrite(plugin);
     assertConnection(plugin, expected);
     check();
     if (!["inherit", "image", "code"].includes(mode)) throw new SyncError("Choose a supported Mermaid publication mode.");
@@ -113,6 +114,7 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
     if ((next ?? config.mermaidMode) === "code" && !confirmedCode) {
       throw new SyncError("Confirm source-only publication before changing this note's Mermaid mode.");
     }
+    assertFreshConnectionWrite(plugin);
     const previous = structuredClone(entry);
     if (next === undefined) delete entry.mermaidMode;
     else entry.mermaidMode = next;

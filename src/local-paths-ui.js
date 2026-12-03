@@ -33,14 +33,15 @@ class LocalPathsModal extends ConnectionScopedModal {
   render() {
     const { contentEl, t } = this, root = this.kind === 'root', pending = activePathProfile(this.plugin)?.localPathOperation;
     contentEl.empty(); contentEl.createEl('h2', { text: t(root ? 'Move or reconnect PC folder' : 'Folder and document connection recovery') });
+    if (this.status) contentEl.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live':'polite' } });
+    mountReviewProgress(this, contentEl);
     const body = contentEl.createDiv({ cls: 'cfs-advanced-body' }), footer = contentEl.createDiv({ cls: 'cfs-advanced-footer' });
     const settings = this.plugin.data.settings;
     body.createEl('p', { cls: 'cfs-path-pair', text: t('PC: {path}', { path: settings.source }) });
     let remote; try { const config = validatedConfig(settings); remote = new URL(config.origin).hostname + ' / ' + config.folderId; } catch { remote = settings.folderUrl; }
     body.createEl('p', { cls: 'cfs-path-pair', text: '↔ Confluence: ' + remote });
     body.createEl('p', { text: t('Only local paths and connection records change. Note bytes and previous comparison baselines are kept. Confluence is never modified.') });
-    if (this.completed && this.status) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
-    mountReviewProgress(this, body);
+
     if (root && !this.completed) {
       let fields = body;
       if (this.review) {
@@ -68,7 +69,7 @@ class LocalPathsModal extends ConnectionScopedModal {
       }).addButton(button => button.setButtonText(t(this.mode === 'move' ? 'Choose parent folder' : 'Choose folder')).setDisabled(this.busy || Boolean(pending)).onClick(() => this.pick(this.mode === 'move')));
     }
     if (pending) body.createEl('p', { text: t('Completed moves are kept. Continue only the saved plan.'), attr: { role: 'status' } });
-    if (this.status && !this.completed) body.createEl('p', { text: this.status, attr: { role: 'status', 'aria-live': 'polite' } });
+
     if (this.review) {
       body.createEl('p', { cls: 'cfs-field-hint', text: t('Connection records are saved automatically for interrupted changes. This does not copy your document files.') });
       const review = this.review, moved = review.rows.filter(row => row.action === 'move').length, relink = review.rows.filter(row => ['relink', 'relink-missing', 'relink-existing', 'identity-only'].includes(row.action)).length;

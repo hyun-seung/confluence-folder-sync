@@ -1,0 +1,67 @@
+// Shared synthetic remote + real DOM/Vault. Never consults a user vault or credential.
+module.exports=async function freshFolderScenario(lib,plugin,options={}) {
+ const check=(v,m)=>{if(!v)throw Error('Fresh folder: '+m);},app=plugin.app,language=plugin.language,width=options.width??innerWidth,clone=v=>structuredClone(v);
+ const from='Fresh old-'+language+'-'+width,to='Fresh new-'+language+'-'+width,inbox='Fresh records-'+language+'-'+width;
+ if(!app.vault.getFolderByPath(from))await app.vault.createFolder(from);
+ const original='An independent previous local draft\n';await app.vault.create(from+'/Previous.md',original);
+ const records=new Map([['801',{id:'801',type:'folder',title:'Empty folder',parentId:'100',spaceId:'300',status:'current'}],['802',{id:'802',type:'page',title:'Current document',parentId:'100',spaceId:'300',status:'current',version:{number:1},body:{storage:{value:'<p>Current editable document</p><ac:structured-macro ac:name="code"><ac:parameter ac:name="language">mermaid</ac:parameter><ac:plain-text-body><![CDATA[flowchart LR\n A[Source] --> B[Stored]]]></ac:plain-text-body></ac:structured-macro><p><a href="https://example.atlassian.net/wiki/pages/viewpage.action?pageId=802">Source</a></p>'}}}]]);
+ let writes=0,accepted=false,disk;
+ const settings={...plugin.data.settings,source:from,inbox,folderUrl:'https://example.atlassian.net/wiki/spaces/DOC/folder/100',email:'fixture@example.com',secretId:'synthetic-fresh',connectionMode:'read-only',allowPublish:false,autoCheck:false,autoPublish:false,mermaidMode:'code',excludedPaths:'',language};
+ const ui=Object.create(plugin);ui.data={settings,activeConnectionId:'default',connectionSchema:1,connections:{default:{name:'Synthetic fresh',settings:lib.connectionSettings(settings)}},profiles:{[lib.publicationTarget(lib.validatedConfig(settings))]:{pages:{},folders:{},imports:{}}},history:[],backups:[],mappingBackups:[]};ui.connectionEpoch=0;ui.saving=Promise.resolve();ui.renameEvents=[];ui.expectedPathRenames=[];ui.confirmedFreshData=null;ui.persistenceHold=null;ui.running=false;
+ ui.app=Object.create(app);Object.defineProperty(ui.app,'secretStorage',{value:{getSecret:()=> 'synthetic-fresh-not-a-credential'}});ui.automatic={clearTimers(){},configure(){}};
+ ui.saveData=async value=>{disk=clone(value);};ui.loadData=async()=>clone(disk);disk=clone(ui.data);ui.persist=lib.ConfluenceFolderSync.prototype.persist;ui.exclusive=lib.ConfluenceFolderSync.prototype.exclusive;ui.applyRenames=lib.ConfluenceFolderSync.prototype.applyRenames;ui.previewFreshFolder=lib.ConfluenceFolderSync.prototype.previewFreshFolder;ui.downloadFreshFolder=lib.ConfluenceFolderSync.prototype.downloadFreshFolder;ui.endFreshFolder=lib.ConfluenceFolderSync.prototype.endFreshFolder;ui.confirm=async()=>accepted;ui.recordBackup=async()=>{};
+ const client={spaceId:'300',check:async()=>{},catalog:async()=>new Map([...records].map(([id,r])=>[id,clone(r)])),get:async route=>clone(records.get(route.split('/').at(-1))),page:async(id,version)=>{const page=clone(records.get(id));if(typeof version==='number')page.version.number=version;return page;},currentPages:async ids=>new Map(ids.map(id=>[id,clone(records.get(id))])),attachments:async()=>[],folderNameProperty:async()=>null,contentTitles:async()=>[],pageTitles:async()=>[],pageUrl:id=>'https://example.atlassian.net/wiki/pages/viewpage.action?pageId='+id,create:async()=>{writes++;throw Error('Forbidden remote write');},update:async()=>{writes++;throw Error('Forbidden remote write');}};
+ ui.withConnection=(task,opts={})=>ui.exclusive(async()=>{
+  if(ui.data.freshFolderImport&&!opts.fresh)throw Error('Fresh pending');opts.check?.();
+  const config={...lib.validatedConfig(ui.data.settings),language,connectionId:'default',connectionContext:lib.connectionContext(ui)};client.config=config;
+  config.checkLocalPathWrite=()=>opts.check?.();config.workingOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.pages??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
+  config.folderOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.folders??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
+  config.localPathOwners=(path,kind)=>lib.physicalPathOwners(ui.data.profiles,path,kind);config.localPathConnections=()=>[];
+  const profile=ui.data.profiles[lib.publicationTarget(config)]??{pages:{},folders:{},imports:{}};
+  return task({client,profile,config,save:()=>ui.persist()});
+ });ui.operation=(_action,task,opts)=>ui.withConnection(task,opts);
+ let modal=new lib.FreshFolderModal(ui);modal.open();
+ const dashboard=new lib.SyncDashboard(ui);dashboard.open();check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Download to a new folder')),'dashboard main entry absent');dashboard.close();
+ modal.destination=to;modal.render();
+ const catalog=client.catalog;let release,entered;const enteredP=new Promise(r=>entered=r),gate=new Promise(r=>release=r);client.catalog=async()=>{entered();await gate;return catalog();};
+ const pending=modal.load();await enteredP;check(modal.scanProgress&&modal.busy,'live progress absent');modal.scanProgress.network({type:'start'});modal.scanProgress.now=()=>modal.scanProgress.started+31000;lib.updateReviewProgress(modal);await options.capture?.('fresh-progress',modal);release();client.catalog=catalog;await pending;
+ check(modal.review&&modal.review.remote.pages.length===1&&modal.review.remote.folders.length===1,'preview failed: '+modal.status);check(ui.data.settings.source===from&&!app.vault.getFolderByPath(to),'preview wrote destination');await options.capture?.('fresh-preview',modal);
+ await modal.download();check(ui.data.settings.source===from&&!ui.data.freshFolderImport,'declined confirmation wrote state');accepted=true;
+ const peerId='22222222-2222-2222-2222-222222222222',peerTarget=JSON.stringify(['https://example.atlassian.net','999','Independent peer-'+language+'-'+width]);
+ disk.connections[peerId]={name:'Independent saved peer',settings:{...lib.connectionSettings(settings),source:'Independent peer-'+language+'-'+width,inbox:'Independent records-'+language+'-'+width}};
+ disk.profiles[peerTarget]={pages:{['file:Independent peer-'+language+'-'+width+'/Keep.md']:{id:'899'}},folders:{},imports:{}};
+ const peerConnection=clone(disk.connections[peerId]),peerProfile=clone(disk.profiles[peerTarget]);
+ await modal.download();check(ui.persistenceHold&&!ui.data.freshFolderImport&&!app.vault.getFolderByPath(to),'external disk divergence was overwritten');await options.capture?.('fresh-disk-refresh',modal);modal.close();
+ modal=new lib.FreshFolderModal(ui);modal.open();modal.destination=to;await modal.load();check(modal.review&&!ui.persistenceHold,'reopen did not reconcile untouched disk: '+modal.status);check(JSON.stringify(disk.connections[peerId])===JSON.stringify(peerConnection),'reopen lost peer connection');
+
+ const create=app.vault.create;let fail=true;
+ app.vault.create=async function(path,text){const file=await create.call(this,path,text);if(fail&&path===to+'/Current document.md'){fail=false;throw Error('Synthetic create response lost');}return file;};
+ try{await modal.download();}finally{app.vault.create=create;}
+ check(ui.data.freshFolderImport&&app.vault.getFileByPath(to+'/Current document.md'),'partial write lost intent: '+modal.status);check(!modal.scanTimer,'partial failure timer leaked');await options.capture?.('fresh-resumed',modal);modal.close();
+ records.get('802').version.number=2;
+ let resumed=new lib.FreshFolderModal(ui);resumed.open();await resumed.download();check(ui.data.freshFolderImport&&resumed.status,'changed remote should stop');
+ const status=resumed.contentEl.querySelector('[role=status]'),body=resumed.contentEl.querySelector('.cfs-advanced-body');check(status&&status.compareDocumentPosition(body)&Node.DOCUMENT_POSITION_FOLLOWING,'error is below fields');await options.capture?.('fresh-blocked',resumed);
+ resumed.close();const locked=new lib.FreshFolderModal(ui);locked.open();locked.contentEl.empty();const settingsTab=new lib.SyncSettings(ui);settingsTab.containerEl=locked.contentEl;settingsTab.display();
+ const manual=locked.contentEl.querySelector('select[aria-label="'+ui.t('Manual sync access')+'"]');check(manual?.disabled,'pending manual settings dropdown enabled');check([...locked.contentEl.querySelectorAll('select')].every(el=>el.disabled),'pending connection/source selector enabled: '+JSON.stringify([...locked.contentEl.querySelectorAll('select')].map(el=>[el.getAttribute('aria-label'),el.value,el.disabled])));check([...locked.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Download to a new folder')&&!b.disabled),'pending settings has no recovery entry');
+ const pinned=JSON.stringify(disk);check(await lib.ConfluenceFolderSync.prototype.configureManualPublication.call(ui,'publisher')===false,'pending mode change succeeded');check(JSON.stringify(disk)===pinned,'pending mode change persisted');await options.capture?.('fresh-settings-locked',locked);locked.close();const priorStatus=resumed.status;resumed=new lib.FreshFolderModal(ui);resumed.status=priorStatus;resumed.open();
+
+ const beforeProfile=clone(ui.data.profiles[lib.publicationTarget(client.config)]),beforeText=await app.vault.read(app.vault.getFileByPath(to+'/Current document.md'));check(beforeText.includes('```mermaid')&&beforeText.includes('A[Source] --> B[Stored]')&&beforeText.includes('https://example.atlassian.net/wiki/pages/viewpage.action?pageId=802'),'fresh Markdown/Mermaid/link conversion changed');
+ await resumed.finish();check(!ui.data.freshFolderImport&&ui.data.freshFolderReceipts.at(-1).outcome==='finished-partial','finish did not clear orchestration');check(JSON.stringify(ui.data.profiles[lib.publicationTarget(client.config)])===JSON.stringify(beforeProfile),'finish changed item journals');check(await app.vault.read(app.vault.getFileByPath(to+'/Current document.md'))===beforeText,'finish changed bytes');await options.capture?.('fresh-finished-partial',resumed);resumed.close();
+ // Serialized reload, then execute the existing ordinary recovery routine and UI review.
+ ui.data=clone(disk);ui.confirmedFreshData=clone(disk);ui.saving=Promise.resolve();const ordinary=new lib.SyncChangesModal(ui);ordinary.open();await ordinary.load();check(ordinary.review,'ordinary sync unavailable after finish: '+ordinary.status);ordinary.close();
+ await ui.withConnection(({client,profile,save})=>lib.recoverWorkingImport(app,client,profile,save,'802'));
+ check(!ui.data.profiles[lib.publicationTarget(client.config)].pages['file:'+to+'/Current document.md'].workingImport,'ordinary import recovery did not run');
+ // A second fresh import is now clean and completes through the same entry.
+ const complete=new lib.FreshFolderModal(ui);complete.open();complete.destination=to+' again';await complete.load();check(complete.review,'second preview failed: '+complete.status);await complete.download();check(complete.completed&&!ui.data.freshFolderImport,'second download failed: '+complete.status);await options.capture?.('fresh-complete',complete);complete.close();
+ // Persist a no-file page intent, then acknowledge its exact local-only archival on the next fresh run.
+ const absentRoot=to+' missing',absent=new lib.FreshFolderModal(ui);absent.open();absent.destination=absentRoot;await absent.load();
+ app.vault.create=async function(path,text){if(path===absentRoot+'/Current document.md')throw Error('Synthetic permission denied');return create.call(this,path,text);};
+ try{await absent.download();}finally{app.vault.create=create;}
+ check(ui.data.freshFolderImport&&!app.vault.getFileByPath(absentRoot+'/Current document.md'),'no-file intent fixture failed');await absent.finish();absent.close();records.get('802').version.number++;
+ const retire=new lib.FreshFolderModal(ui);retire.open();retire.destination=to+' refreshed';await retire.load();check(retire.review?.retained,'local-only acknowledgement absent: '+retire.status);
+ const download=()=>[...retire.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Download'));check(download()?.disabled,'local journals silently retired');
+ const toggle=retire.contentEl.querySelector('input[type=checkbox],.checkbox-container');check(toggle,'acknowledgement control absent');toggle.click();check(retire.acknowledged&&!download()?.disabled,'acknowledgement did not enable download');await options.capture?.('fresh-local-only-retirement',retire);
+ await retire.download();check(retire.completed&&!ui.data.freshFolderImport,'acknowledged fresh failed: '+retire.status);retire.close();
+ check(await app.vault.read(app.vault.getFileByPath(from+'/Previous.md'))===original,'original bytes changed');check(writes===0,'remote mutation');check(JSON.stringify(disk.connections[peerId])===JSON.stringify(peerConnection)&&JSON.stringify(disk.profiles[peerTarget])===JSON.stringify(peerProfile),'peer metadata changed');
+ return {diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
+};

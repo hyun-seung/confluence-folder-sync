@@ -99,6 +99,8 @@ function activeConnectionName(plugin) {
 
 function checkConnectionScopes(data, settings) {
   const current = configuredFolders(settings.source, settings.inbox);
+  const fresh=data.freshFolderImport;
+  if(fresh && data.activeConnectionId !== fresh.connectionId && [current.source,current.inbox].some(path=>[fresh.destination,...fresh.endpoints].some(endpoint=>freshOverlap(path,endpoint)))) throw new SyncError(FRESH_PENDING);
   const scopePath = value => { try { return vaultPath(value).toLowerCase(); } catch { return null; } };
   for (const [id, entry] of Object.entries(data.connections ?? {})) {
     if (id === data.activeConnectionId) continue;
@@ -156,7 +158,9 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
   if (plugin.setupSaving || plugin.connectionSaving) throw new SyncError("Wait until connection settings finish saving.");
   return plugin.exclusive(async () => {
     assertConnection(plugin, expected);
+    assertFreshConnectionWrite(plugin);
     check();
+    assertFreshConnectionWrite(plugin);
     let affectedProfile;
     try { const settings = plugin.data.connections[action.id]?.settings; if (settings) affectedProfile = plugin.data.profiles[publicationTarget(validatedConfig(settings))]; } catch { /* Incomplete inactive connections have no target profile. */ }
     if (['rename', 'remove'].includes(action.kind)) assertLocalPathWritersReady(affectedProfile);

@@ -1,0 +1,21 @@
+const fs=require('node:fs');
+const {fixture,remote,own,metadata}=require('./local-paths-fixture.cjs');
+const lib=new Function('require','module',fs.readFileSync('main.js','utf8')+'\nfromStorage = async body => body.replace(/<[^>]+>/g, "") + "\\n"; return {verifySetup,commitSetup,saveSyncExclusions,localSyncExclusionPreview,loadPluginData,freshValidateBase,freshPending,assertFreshConnectionWrite,ConfluenceCloud,prepareFreshFolder,startFreshFolder,resumeFreshFolder,finishFreshFolder,freshPersist,freshReconcile,freshOutputProof,freshAdmission,ConfluenceFolderSync,AutomaticSync,FreshFolderModal,freshVerifyIntent};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
+function freshFixture(paths=['Docs'],text={}) {
+ const f=fixture(paths,text);Object.assign(f.data,lib.loadPluginData({...f.data,connectionSchema:1}));let disk=structuredClone(f.data);const plugin=f.plugin;
+ plugin.saving=Promise.resolve();plugin.renameEvents=[];plugin.expectedPathRenames=[];plugin.loadData=async()=>structuredClone(disk);plugin.saveData=async next=>{disk=structuredClone(next);};
+ plugin.persist=lib.ConfluenceFolderSync.prototype.persist;
+ plugin.exclusive=lib.ConfluenceFolderSync.prototype.exclusive;
+ plugin.applyRenames=lib.ConfluenceFolderSync.prototype.applyRenames;
+ plugin.t=s=>s;Object.defineProperty(plugin,'language',{value:'en'});
+ const syncDisk=()=>{disk=structuredClone(plugin.data);};
+ const rebind=()=>{
+  const config=f.lib.validatedConfig({...plugin.data.settings,language:'en'});config.connectionId='default';config.connectionContext=f.lib.connectionContext(plugin);
+  Object.assign(f.config,config);f.client.config=f.config;
+  f.config.checkLocalPathWrite=()=>{};
+ };
+ rebind();
+ return {...f,lib:{...f.lib,...lib},plugin,syncDisk,rebind,get disk(){return disk;},set disk(v){disk=structuredClone(v);}};
+}
+async function begin(f,destination='Fresh') {f.syncDisk();const preview=await lib.prepareFreshFolder(f.plugin,f.client,destination);await lib.startFreshFolder(f.plugin,f.client,preview,true);f.rebind();return preview;}
+module.exports={freshFixture,begin,lib,remote,own,metadata};

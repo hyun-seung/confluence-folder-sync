@@ -671,11 +671,12 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
     if (JSON.stringify(intent) !== JSON.stringify({ ...JSON.parse(fingerprint), phase: 'creating' })) throw new SyncError(LOCAL_PATH_STALE);
     finalWrite(approved.path);
+    reportReview(client,{phase:'imports',current:approved.path,total:null});
     await app.vault.createFolder(approved.path);
   }
   await guard();
   if (getIntent() !== intent || !app.vault.getFolderByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
   const pending = isRoot ? structuredClone(profile.workingRootImport) : structuredClone(profile.folders[key]);
-  if (isRoot) delete profile.workingRootImport; else delete profile.folders[key].workingFolderImport;
+  if (isRoot) { delete profile.workingRootImport; config.freshRootComplete?.(); } else delete profile.folders[key].workingFolderImport;
   try { await save(); } catch (error) { if (isRoot) profile.workingRootImport = pending; else profile.folders[key] = pending; throw error; }
 }

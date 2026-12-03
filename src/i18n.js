@@ -1,5 +1,29 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "Switch to the saved download connection to resume or finish.": "내려받기를 저장한 연결로 전환한 뒤 계속하거나 종료해 주세요.",
+  "About connection recovery records": "연결 복구 기록 안내",
+  "Download to a new folder": "새 폴더에 다시 받기",
+  "Download current documents and folders. Previous files are kept.": "현재 문서와 폴더를 새 위치에 받습니다. 이전 파일은 그대로 유지합니다.",
+  "Destination folder": "내려받을 폴더",
+  "Preview download": "받을 내용 확인",
+  "Resume download": "이어서 가져오기 가능",
+  "Download": "내려받기",
+  "Cancel prepared download": "준비된 내려받기 취소",
+  "Keep downloaded files and finish": "받은 파일 유지하고 종료",
+  "Download preview: {pages} documents, {folders} folders.": "내려받기 미리보기: 문서 {pages}개, 폴더 {folders}개",
+  "Exclusions: {paths}": "제외 경로: {paths}",
+  "Keep previous files and start a new download": "이전 파일을 유지하고 새로 받기",
+  "The previous local download journals will be preserved in the connection recovery record.": "이전 로컬 내려받기 기록을 연결 복구 기록에 보존합니다.",
+  "Connection recovery records preserve settings and links, rather than copies of previous document files. Automatic sync stays off; review working-folder sync after downloading.": "연결 복구 기록에는 설정과 연결 정보가 보존되며 이전 문서 파일의 사본은 포함하지 않습니다. 자동 동기화는 꺼집니다. 내려받은 뒤 동기화할 폴더를 검토해 주세요.",
+  "Ready to download. Previous files will be kept.": "내려받을 준비가 되었습니다. 이전 파일은 유지됩니다.",
+  "Download current Confluence documents and folders here. Previous files are kept and connection recovery records are saved automatically.": "현재 Confluence 문서와 폴더를 이 위치에 내려받습니다. 이전 파일은 그대로 두며 연결 복구 기록을 자동 저장합니다.",
+  "Download complete. Review working-folder sync before uploading.": "내려받기를 완료했습니다. 업로드 전 동기화할 폴더를 검토해 주세요.",
+  "Downloaded files kept. Working-folder sync and connection recovery are available.": "받은 파일을 유지하고 종료했습니다. 폴더 동기화와 연결 복구를 사용할 수 있습니다.",
+  "Finish or resume the download to a new folder before changing this connection.": "이 연결을 변경하기 전에 새 폴더 내려받기를 계속하거나 종료해 주세요.",
+  "Saved download state could not be confirmed. Reopen this window to reconcile storage before continuing.": "저장된 내려받기 상태를 확인하지 못했습니다. 창을 다시 열어 저장 상태를 확인한 뒤 계속해 주세요.",
+  "Confluence changed since preview. Keep downloaded files and finish, then review sync again.": "미리보기 이후 Confluence가 바뀌었습니다. 받은 파일을 유지하고 종료한 뒤 동기화를 다시 검토해 주세요.",
+  "Choose an empty or absent destination folder.": "비어 있거나 아직 없는 폴더를 선택해 주세요.",
+  "A downloaded file changed. Keep downloaded files and finish before reviewing sync.": "받은 파일이 바뀌었습니다. 받은 파일을 유지하고 종료한 뒤 동기화를 검토해 주세요.",
   "This folder name conflicts with snapshot support files: {name}. Use working-folder import instead.": "사본 지원 파일과 겹치는 폴더명입니다: {name}. 동기화할 폴더로 문서 가져오기를 사용해 주세요.",
   "Keep existing local files and review their folder links before reloading original names.": "기존 로컬 파일은 유지합니다. 원래 이름으로 가져오기 전에 폴더 연결을 확인해 주세요.",
   "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "원래 폴더명으로 복원하려면 Confluence 기준으로 다시 가져오기를 사용해 주세요. 기존 로컬 파일은 유지됩니다.",
@@ -866,6 +890,7 @@ function syncLanguage(setting, appLanguage = "en") {
 }
 
 const ENGLISH_DISPLAY = {
+  "Resume fresh download": "Resume download",
   "Enable publishing in the plugin settings first.": "Choose Import and upload under Manual sync access in settings first.",
   "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "Manual uploads are off, so upload documents cannot be selected. Turn on Allow uploads to Confluence in settings.",
   "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "In plugin settings, choose Import and upload, enable Allow uploads to Confluence, then reopen this review.",
@@ -1224,3 +1249,21 @@ Object.assign(KOREAN, { 'Resolve the listed folder issues before preparing name 
 Object.assign(KOREAN, { 'The connection save could not be confirmed. Verify the saved plan before changing this folder again.':'연결 정보 저장 결과를 확인하지 못했습니다. 폴더를 다시 변경하지 말고 저장된 계획을 확인하세요.' });
 
 Object.assign(KOREAN, { 'Completed': '완료' });
+
+Object.assign(KOREAN, {
+  "Resume fresh download": "내려받기 계속",
+  "The download state was not saved. Resume the same download.": "내려받기 상태가 저장되지 않았습니다. 같은 내려받기를 계속해 주세요.",
+  "Resolve unknown or external pending operations before a new download.": "알 수 없거나 외부 쓰기가 미완료인 작업을 먼저 확인해 주세요.",
+  "An unknown local download journal cannot be retired.": "알 수 없는 로컬 내려받기 기록은 보관 전환할 수 없습니다.",
+  "The interrupted note ownership ticket or editor cannot be verified.": "중단된 문서의 소유 표식이나 편집 상태를 확인할 수 없습니다.",
+  "An unexplained file or folder prevents retiring this local download.": "연결을 확인할 수 없는 파일이나 폴더가 있어 이전 내려받기 기록을 보관 전환할 수 없습니다.",
+  "Another connection owns the previous source folder.": "다른 연결이 이전 원본 폴더를 사용하고 있습니다.",
+  "The destination overlaps a protected previous folder.": "받을 위치가 보호 중인 이전 폴더와 겹칩니다.",
+  "The destination overlaps recovery records.": "받을 위치가 연결 복구 기록 폴더와 겹칩니다.",
+  "Another connection owns this destination.": "다른 연결이 받을 위치를 사용하고 있습니다.",
+  "Another folder change owns this destination.": "다른 폴더 변경 작업이 받을 위치를 사용하고 있습니다.",
+  "An unexplained file or folder appeared in the download destination.": "받을 위치에 이번 내려받기에서 만든 것이 아닌 파일이나 폴더가 있습니다.",
+  "Review and acknowledge the previous local download records before downloading.": "이전 로컬 내려받기 기록 보관을 확인한 뒤 내려받아 주세요."
+});
+
+Object.assign(KOREAN, {'Saved connections changed. Reopen this window and preview again. No download was started.':'저장된 연결 정보가 바뀌었습니다. 창을 다시 열어 받을 내용을 확인해 주세요. 내려받기는 시작하지 않았습니다.'});

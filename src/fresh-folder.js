@@ -1,0 +1,321 @@
+const FRESH_PENDING = 'Finish or resume the download to a new folder before changing this connection.';
+const FRESH_HOLD = 'Saved download state could not be confirmed. Reopen this window to reconcile storage before continuing.';
+const FRESH_REFRESH = 'Saved connections changed. Reopen this window and preview again. No download was started.';
+const FRESH_CHANGED = 'Confluence changed since preview. Keep downloaded files and finish, then review sync again.';
+function freshEqual(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function freshPending(data) { return Object.hasOwn(data, 'freshFolderImport'); }
+function freshConnectionWriteReason(plugin) { return plugin.persistenceHold ? FRESH_HOLD : freshPending(plugin.data) ? FRESH_PENDING : null; }
+function assertFreshConnectionWrite(plugin) { const reason=freshConnectionWriteReason(plugin); if(reason) throw new SyncError(reason); }
+function freshActive(plugin) { return Boolean(plugin.data.freshFolderImport && plugin.data.freshFolderImport.connectionId === plugin.data.activeConnectionId); }
+function freshAssertReady(plugin) { if (plugin.persistenceHold) throw new SyncError(FRESH_HOLD); }
+// Compare only the explicit startup/default normalization; retain unknown fields and all peers.
+function freshDataProof(value) {
+  const sort=value=>Array.isArray(value)?value.map(sort):plainRecord(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,sort(value[key])])):value;
+  return JSON.stringify(sort(loadPluginData(value ?? {})));
+}
+function freshInstallConfirmed(plugin,disk) {
+  plugin.storageEpoch=(plugin.storageEpoch??0)+1;
+  replacePathRecord(plugin.data,loadPluginData(disk ?? {}));
+  plugin.confirmedFreshData=structuredClone(disk);
+  plugin.freshBaseConfirmed=true;
+}
+function freshRefreshUnwritten(plugin,disk) {
+  // No save was attempted. The read disk is the known untouched authority, not a guessed rollback.
+  freshInstallConfirmed(plugin,disk);
+  plugin.connectionEpoch=(plugin.connectionEpoch??0)+1;
+  plugin.automatic?.clearTimers();
+  plugin.persistenceHold={before:structuredClone(disk),after:structuredClone(disk)};
+  throw new SyncError(FRESH_REFRESH);
+}
+async function freshValidateBase(plugin) {
+  freshAssertReady(plugin);
+  let disk;try{disk=await plugin.loadData();}catch{plugin.persistenceHold={before:plugin.confirmedFreshData,after:null};throw new SyncError(FRESH_HOLD);}
+  let equal;try{equal=freshDataProof(disk)===freshDataProof(plugin.data);}catch{plugin.persistenceHold={before:plugin.confirmedFreshData,after:null};throw new SyncError(FRESH_HOLD);}
+  if(!equal){
+    if(!freshPending(plugin.data)&&!freshPending(disk??{}))freshRefreshUnwritten(plugin,disk);
+    plugin.persistenceHold={before:plugin.confirmedFreshData,after:null};throw new SyncError(FRESH_HOLD);
+  }
+  plugin.confirmedFreshData=structuredClone(disk);plugin.freshBaseConfirmed=true;
+}
+// All data is compared, including peers. Never merge a guessed rollback after an unknown save.
+async function freshReconcile(plugin) {
+  if (!plugin.persistenceHold) return;
+  const held = plugin.persistenceHold;
+  let disk; try { disk = await plugin.loadData(); } catch { throw new SyncError(FRESH_HOLD); }
+  if (!freshEqual(disk, held.before) && !freshEqual(disk, held.after)) throw new SyncError(FRESH_HOLD);
+  if (freshEqual(disk,held.after) && (!freshEqual(held.before?.settings,held.after?.settings) || held.before?.activeConnectionId!==held.after?.activeConnectionId)) plugin.connectionEpoch=(plugin.connectionEpoch??0)+1;
+  freshInstallConfirmed(plugin,disk);
+  plugin.persistenceHold = null;
+}
+async function freshPersist(plugin, snapshot) {
+  freshAssertReady(plugin);
+  let before;
+  try { before = await plugin.loadData(); } catch { plugin.persistenceHold = { before: plugin.confirmedFreshData, after: snapshot }; throw new SyncError(FRESH_HOLD); }
+  if (!plugin.freshBaseConfirmed && plugin.confirmedFreshData === undefined) { plugin.persistenceHold={before:null,after:snapshot};throw new SyncError(FRESH_HOLD); }
+  if (!freshEqual(before, plugin.confirmedFreshData)) {
+    if((plugin.freshSavingScopes || snapshot.freshFolderImport?.phase==='prepared') && !freshPending(plugin.confirmedFreshData??{}) && !freshPending(before??{})){
+      try{loadPluginData(before??{});}catch{plugin.persistenceHold={before:plugin.confirmedFreshData,after:snapshot};throw new SyncError(FRESH_HOLD);}
+      freshRefreshUnwritten(plugin,before);
+    }
+    plugin.persistenceHold = { before: plugin.confirmedFreshData, after: snapshot }; throw new SyncError(FRESH_HOLD);
+  }
+  let failure; try { await plugin.saveData(snapshot); } catch (error) { failure = error; }
+  let disk;
+  try { disk = await plugin.loadData(); } catch { plugin.persistenceHold = { before, after: snapshot }; throw new SyncError(FRESH_HOLD); }
+  if (freshEqual(disk, snapshot)) { plugin.confirmedFreshData = structuredClone(disk); return; }
+  if (freshEqual(disk, before)) {
+    freshInstallConfirmed(plugin,before);
+    throw failure ?? new SyncError('The download state was not saved. Resume the same download.');
+  }
+  plugin.persistenceHold = { before, after: snapshot }; throw new SyncError(FRESH_HOLD);
+}
+function freshOverlap(a, b) { a = syncPathFold(a); b = syncPathFold(b); return pathIn(a,b) || pathIn(b,a); }
+function freshOwnerProfiles(profiles, oldTarget) { return Object.fromEntries(Object.entries(profiles).filter(([key,p]) => key !== oldTarget)); }
+function freshClient(client, source, profiles, oldTarget) {
+  const projected = Object.create(client), config = { ...client.config, source };
+  projected.config = config;
+  config.workingOwners = id => mappingOwners(profiles, config, id);
+  config.folderOwners = id => Object.entries(profiles).filter(([target]) => mappingProfileKey(target)?.[0] === config.origin).flatMap(([target,p]) => ['folders','retiredFolders'].flatMap(group => Object.entries(p[group] ?? {}).filter(([,e]) => e.id === id).map(([path]) => ({target,path,retired:group==='retiredFolders'}))));
+  config.localPathOwners = (path,kind) => physicalPathOwners(profiles,path,kind);
+  config.folderNameOwner = id => { const owners=config.folderOwners(id), o=owners[0]; return o && {...o,unique:owners.length===1,entry:profiles[o.target]?.folders[o.path]}; };
+  // Selected old profile alone is projected out; all physical/connection peers remain.
+  return projected;
+}
+function freshRemoteProof(review) {
+  return {
+    pages: review.rows.map(r => [r.id,r.path,r.title,r.parent,r.version,r.bodyHash,r.inventory,r.imageRecords,r.nameProofs]).sort(([a],[b])=>a.localeCompare(b)),
+    folders: review.folderRows.filter(r=>r.key!=='folder:root').map(r=>[r.key,r.path,r.mapping,r.ancestors,r.nameProofs]).sort(([a],[b])=>a.localeCompare(b)),
+  };
+}
+async function freshEmpty(app, path) {
+  workingDestination(app.vault,path,true);
+  const stat=await app.vault.adapter.stat(path);
+  if (!stat) { if (app.vault.getAbstractFileByPath(path)) throw new SyncError(LOCAL_PATH_STALE); return 'absent'; }
+  if (stat.type!=='folder' || !app.vault.getFolderByPath(path)) throw new SyncError('Choose an empty or absent destination folder.');
+  const list=await app.vault.adapter.list(path);
+  if(list.files.length || list.folders.length) throw new SyncError('Choose an empty or absent destination folder.');
+  return 'empty';
+}
+function freshUnknown(profile) {
+  const fail=()=>{throw new SyncError('Resolve unknown or external pending operations before a new download.');};
+  const keys=(value,allowed)=>plainRecord(value)&&Object.keys(value).every(k=>allowed.includes(k));
+  const ticket=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
+  const top=['pages','folders','imports','retiredFolders','localPathOperation','workingRootImport','lastLocalPathOperation','lastReconnect','lastLinkRepair','lastFolderNameOperation','structureRuns','trashed'];
+  if(!keys(profile,top))fail();
+  const receipts={lastLocalPathOperation:['ticket','kind','backup','completedAt'],lastReconnect:['ticket','target','backup','completedAt','count'],lastLinkRepair:['state','ticket','backup','before','changes','reservations','after'],lastFolderNameOperation:['ticket','backup','result','completed','total','completedAt']};
+  for(const [name,allowed] of Object.entries(receipts))if(profile[name]){
+    const value=profile[name];if(!keys(value,allowed)||!ticket(value.ticket))fail();
+    if(name==='lastLocalPathOperation'&&!['root','structure'].includes(value.kind)||name==='lastLinkRepair'&&value.state!=='complete'||name==='lastFolderNameOperation'&&!['ended','completed'].includes(value.result))fail();
+  }
+  if(profile.structureRuns!==undefined&&(!Array.isArray(profile.structureRuns)||profile.structureRuns.some(run=>!keys(run,['id','target','paths','cleanup','backups','state'])||run.state!=='complete'||!ticket(run.id))))fail();
+  for(const [id,value] of Object.entries(profile.imports??{}))if(!/^\d+$/.test(id)||!keys(value,['path','version','title','parent','remoteAttachments']))fail();
+  for(const [group,entries] of [['pages',profile.pages],['folders',profile.folders],['retiredFolders',profile.retiredFolders],['trashed',profile.trashed]]) {
+    const ids=new Set();
+    for(const [key,e] of Object.entries(entries??{})) {
+      const allowed=['id','title','parent','version','bodyHash','outputHash','sourceHash','inputHash','migratedInputHash','remoteAttachments','importImages','importFormatRevision','formatRevision','workingCopy','requiresReview','ticket','remoteKind','localName','nameProof','workingImport','workingFolderImport','lastLocalRestore','mermaidMode','creatingParent','creatingTitle','repairedFrom','recoveredName'];
+      if(group==='trashed')allowed.push('trashPending');
+      if(!(group==='pages'?key.startsWith('file:'):group==='trashed'?/^(?:file:|dir:)/.test(key):key.startsWith('dir:'))||!e.id||!keys(e,allowed)||ids.has(e.id))fail();ids.add(e.id);
+      if(e.recoveredName&&!keys(e.recoveredName,['propertyHash','identityHash','localName','ticket']))fail();
+      if(group==='trashed'&&(!keys(e.trashPending,['backup','remote','state'])||e.trashPending.state!=='confirmed'))fail();
+    }
+  }
+}
+async function freshJournalObservation(plugin, profile, target) {
+  let retained=false; const observations=[];
+  for(const [key,e] of Object.entries(profile.pages??{})) if(e.workingImport) {
+    retained=true; const i=e.workingImport,path=key.slice(5);
+    const allowed=['ticket','target','id','path','version','bodyHash','sourceHash','inventory','imageRecords','importFormatRevision','restoreMissing','previous'];
+    if(i.id!==undefined&&i.id!==e.id || i.path!==undefined&&i.path!==path || Object.keys(i).some(k=>!allowed.includes(k)) || !/^[a-f0-9-]{36}$/.test(i.ticket) || i.target!==target || !/^[a-f0-9]{64}$/.test(i.sourceHash) || !Array.isArray(i.inventory)) throw new SyncError('An unknown local download journal cannot be retired.');
+    const indexed=plugin.app.vault.getAbstractFileByPath(path),stat=await plugin.app.vault.adapter.stat(path);
+    if(!indexed && !stat) { if(plugin.app.workspace.getLeavesOfType('markdown').some(({view})=>view.file?.path===path)) throw new SyncError('Save the open editor before publication.'); observations.push([path,null]); }
+    else {
+      const file=plugin.app.vault.getFileByPath(path),text=file && await plugin.app.vault.read(file);
+      if(!file || stat?.type!=='file' || !text.startsWith('---\nconfluence-sync-import: '+i.ticket+'\n---\n\n') || !editorMatches(plugin.app,path,text)) throw new SyncError('The interrupted note ownership ticket or editor cannot be verified.');
+      observations.push([path,await digest(text)]);
+    }
+  }
+  for(const [key,e] of [...Object.entries(profile.folders??{}),...(profile.workingRootImport?[['root',{workingFolderImport:profile.workingRootImport}]]:[])]) if(e.workingFolderImport) {
+    retained=true; const i=e.workingFolderImport;
+    const root=key==='root',parts=mappingProfileKey(target);
+    if(!parts || i.path!==(root?parts[2]:key.slice(4)) || i.id!==(root?parts[1]:e.id) || !Array.isArray(i.identity) || !Array.isArray(i.nameProofs) || typeof i.reuse!=='boolean' || Object.keys(i).some(k=>!['ticket','target','path','id','identity','nameProofs','reuse','phase'].includes(k)) || !/^[a-f0-9-]{36}$/.test(i.ticket) || i.target!==target || !['prepared','creating'].includes(i.phase)) throw new SyncError('An unknown local download journal cannot be retired.');
+    const stat=await plugin.app.vault.adapter.stat(i.path);
+    if(stat && (stat.type!=='folder' || !plugin.app.vault.getFolderByPath(i.path))) throw new SyncError(LOCAL_PATH_STALE);
+    if(stat) {
+      const inspect=async directory=>{const list=await plugin.app.vault.adapter.list(directory);
+        for(const path of list.files)if(!profile.pages?.['file:'+path])throw new SyncError('An unexplained file or folder prevents retiring this local download.');
+        for(const path of list.folders){if(!profile.folders?.['dir:'+path])throw new SyncError('An unexplained file or folder prevents retiring this local download.');await inspect(path);}
+      };await inspect(i.path);
+    }
+    observations.push([key,stat?'folder':null]);
+  }
+  return {retained,observations};
+}
+async function freshAdmission(plugin, client) {
+  const config=client.config,target=publicationTarget(config),profile=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
+  freshUnknown(profile);
+  if(!freshEqual(plugin.data.connections?.[plugin.data.activeConnectionId]?.settings,connectionSettings(plugin.data.settings)))throw new SyncError(LOCAL_PATH_STALE);
+  for(const [group,prefix] of [['pages','file:'],['folders','dir:'],['retiredFolders','dir:']])for(const key of Object.keys(profile[group]??{}))if(!visibleSourcePath(key.slice(prefix.length),config.source))throw new SyncError(LOCAL_PATH_STALE);
+  for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==plugin.data.activeConnectionId) {
+    let peer; try {peer=publicationTarget(validatedConfig(c.settings));} catch {continue;}
+    if(peer===target || freshOverlap(c.settings.source,config.source)) throw new SyncError('Another connection owns the previous source folder.');
+  }
+  const job=profile.localPathOperation;
+  if(job) {
+    if(Object.keys(job).some(k=>!['schema','ticket','kind','target','settingsProof','phase','backup','plan','unexpectedRenames'].includes(k)) || job.schema!==1 || !['root','structure'].includes(job.kind) || !['prepared','files','committing'].includes(job.phase) || !/^[a-f0-9-]{36}$/.test(job.ticket) || job.unexpectedRenames?.length || job.target!==target || job.kind!==job.plan?.kind || job.settingsProof!==pathSettingsProof(config)) throw new SyncError(LOCAL_PATH_STALE);
+    const plan=structuredClone(job.plan),fingerprint=plan.fingerprint; delete plan.fingerprint;
+    if(await digest(JSON.stringify(plan))!==fingerprint || await digest(job.plan.beforeState)!==job.plan.beforeHash || !freshEqual(JSON.parse(job.plan.beforeState),localPathBase(profile))) {
+      // Only established baseline/import fields can differ; identity, keys and original backup stay exact.
+      if(await digest(JSON.stringify(plan))!==fingerprint || await digest(job.plan.beforeState)!==job.plan.beforeHash) throw new SyncError(LOCAL_PATH_STALE);
+      const original=JSON.parse(job.plan.beforeState),current=localPathBase(profile); freshUnknown(original);
+      for(const group of ['pages','folders']) {
+        if(!freshEqual(Object.keys(original[group]??{}).sort(),Object.keys(current[group]??{}).sort())) throw new SyncError(LOCAL_PATH_STALE);
+        for(const [key,e] of Object.entries(original[group]??{})) for(const field of ['id','title','parent','remoteKind','localName','nameProof']) if(!freshEqual(e[field],current[group][key][field])) throw new SyncError(LOCAL_PATH_STALE);
+      }
+    }
+    await verifyPathBackup(plugin.app,config,job);
+  }
+  const journals=await freshJournalObservation(plugin,profile,target);
+  return {target,profile,journals,endpoints:[config.source,...(job?[job.plan.fromSource,job.plan.toSource]:[])].filter(Boolean)};
+}
+async function freshDestination(plugin, config, admission, destination) {
+  if(vaultPath(destination)!==destination || destination.split('/').some(p=>workingComponent(p)!==p)) throw new SyncError('Choose an empty or absent destination folder.');
+  const job=admission.profile.localPathOperation,exception=job?.kind==='root' && destination===job.plan.toSource && !freshOverlap(destination,config.source) && !freshOverlap(destination,job.plan.fromSource);
+  for(const endpoint of admission.endpoints) if(freshOverlap(destination,endpoint) && !(exception && endpoint===destination)) throw new SyncError('The destination overlaps a protected previous folder.');
+  if(freshOverlap(destination,config.inbox)) throw new SyncError('The destination overlaps recovery records.');
+  for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==plugin.data.activeConnectionId) for(const p of [c.settings.source,c.settings.inbox]) if(freshOverlap(destination,p)) throw new SyncError('Another connection owns this destination.');
+  for(const [target,p] of Object.entries(plugin.data.profiles)) {
+    if(physicalPathOwners({[target]:p},destination,'folder').length || mappingProfileKey(target)?.[2] && !p.freshArchive && freshOverlap(mappingProfileKey(target)[2],destination)) throw new SyncError('Another connection owns this destination.');
+    const j=p.localPathOperation;
+    if(target!==admission.target && j && [j.plan?.fromSource,j.plan?.toSource].filter(Boolean).some(path=>freshOverlap(destination,path))) throw new SyncError('Another folder change owns this destination.');
+  }
+  return freshEmpty(plugin.app,destination);
+}
+async function prepareFreshFolder(plugin, client, destination) {
+  if(freshPending(plugin.data)) throw new SyncError(FRESH_PENDING);
+  await freshValidateBase(plugin);
+  const admission=await freshAdmission(plugin,client);
+  const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
+  const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
+  const review=await reviewWorkingFolder(plugin.app,projected,profile);
+  const blockers=[...review.rows,...review.folderRows].filter(r=>r.status==='Conflict').map(r=>r.reason);
+  if(blockers.length) throw new SyncError(blockers.join('\n'));
+  await client.check?.();
+  if(state!==JSON.stringify(plugin.data) || destinationState!==await freshDestination(plugin,client.config,admission,destination)) throw new SyncError(LOCAL_PATH_STALE);
+  return {schema:1,destination,destinationState,stateHash:await digest(state),oldTarget:admission.target,newTarget:publicationTarget(projected.config),remote:freshRemoteProof(review),retained:admission.journals.retained,journalObservation:admission.journals.observations,review};
+}
+async function freshArchiveProof(plugin, intent) {
+  if(await digest(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
+  const file=plugin.app.vault.getFileByPath(intent.archivePath);
+  if(!file || await plugin.app.vault.read(file)!==intent.archiveText) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
+}
+async function freshVerifyIntent(plugin, intent) {
+  if(plugin.data.freshPersistence!==1 || !intent || intent.schema!==1 || !['prepared','importing'].includes(intent.phase) || !/^[a-f0-9-]{36}$/.test(intent.ticket) || intent.connectionId!==plugin.data.activeConnectionId || intent!==plugin.data.freshFolderImport || await digest(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
+  let archive;try{archive=JSON.parse(intent.archiveText);}catch{throw new SyncError(LOCAL_PATH_STALE);}
+  const oldConfig=validatedConfig(intent.settings),newConfig={...oldConfig,source:intent.destination};
+  if(archive.destination!==intent.destination || archive.newTarget!==intent.newTarget || archive.remoteHash!==await digest(JSON.stringify(intent.remote)) || !freshEqual(archive.ancestors,intent.ancestors) || archive.schema!=='confluence-fresh-folder/v1'||archive.ticket!==intent.ticket||archive.target!==intent.oldTarget||archive.connectionId!==intent.connectionId||!freshEqual(archive.settings,intent.settings)||!freshEqual(archive.connection,intent.connection)||await digest(JSON.stringify(archive.profile))!==intent.profileHash||publicationTarget(oldConfig)!==intent.oldTarget||publicationTarget(newConfig)!==intent.newTarget||intent.archivePath!==oldConfig.inbox+'/Mappings/fresh-'+intent.ticket+'.json'||!freshEqual(intent.endpoints,[oldConfig.source,...(archive.profile.localPathOperation?[archive.profile.localPathOperation.plan.fromSource,archive.profile.localPathOperation.plan.toSource]:[])].filter(Boolean)))throw new SyncError(LOCAL_PATH_STALE);
+  if(intent.phase==='prepared') {
+    if(await digest(JSON.stringify(plugin.data.profiles[intent.oldTarget]??{pages:{},folders:{},imports:{}}))!==intent.profileHash || !freshEqual(plugin.data.connections[intent.connectionId],intent.connection) || !freshEqual(plugin.data.settings,intent.settings)) throw new SyncError(LOCAL_PATH_STALE);
+  } else {
+    const tomb=plugin.data.profiles[intent.oldTarget];
+    if(tomb?.freshArchive?.ticket!==intent.ticket || tomb.movedTo!==intent.newTarget || publicationTarget(validatedConfig(plugin.data.settings))!==intent.newTarget || !freshEqual(plugin.data.connections[intent.connectionId],intent.nextConnection) || !freshEqual(plugin.data.settings,intent.nextSettings)) throw new SyncError(LOCAL_PATH_STALE);
+    await freshArchiveProof(plugin,intent);
+  }
+}
+async function freshOutputProof(plugin,intent) {
+  for(const path of intent.ancestors??[]) {
+    const stat=await plugin.app.vault.adapter.stat(path); if(!stat) continue;
+    if(stat.type!=='folder'||!plugin.app.vault.getFolderByPath(path)) throw new SyncError(LOCAL_PATH_STALE);
+    const list=await plugin.app.vault.adapter.list(path);
+    if(list.files.length || list.folders.some(child=>child!==intent.destination && !(intent.ancestors??[]).includes(child))) throw new SyncError('An unexplained file or folder appeared in the download destination.');
+  }
+  const profile=plugin.data.profiles[intent.newTarget],allowedFiles=new Map(),allowedDirs=new Set([intent.destination]);
+  for(const row of intent.remote.pages) { const path=row[1]; let p=parentPath(path); while(pathIn(p,intent.destination)) {allowedDirs.add(p); if(p===intent.destination) break; p=parentPath(p);} }
+  for(const row of intent.remote.folders) allowedDirs.add(row[1]);
+  for(const [key,e] of Object.entries(profile?.pages??{})) allowedFiles.set(key.slice(5),e.workingImport?.sourceHash??e.sourceHash);
+  const visit=async path=>{
+    const stat=await plugin.app.vault.adapter.stat(path); if(!stat) return;
+    if(stat.type!=='folder' || !allowedDirs.has(path) || !plugin.app.vault.getFolderByPath(path) || (path===intent.destination ? !intent.rootReady && !profile?.workingRootImport : !profile?.folders?.['dir:'+path])) throw new SyncError('An unexplained file or folder appeared in the download destination.');
+    const list=await plugin.app.vault.adapter.list(path);
+    for(const filePath of list.files) {
+      const file=plugin.app.vault.getFileByPath(filePath),text=file&&await plugin.app.vault.read(file);
+      if(!allowedFiles.has(filePath) || !file || await digest(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
+    }
+    for(const folder of list.folders) await visit(folder);
+  };
+  await visit(intent.destination);
+  for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==intent.connectionId && [c.settings.source,c.settings.inbox].some(p=>freshOverlap(p,intent.destination))) throw new SyncError('Another connection owns this destination.');
+}
+async function startFreshFolder(plugin, client, preview, acknowledge=false, check=()=>{}) {
+  const current=await prepareFreshFolder(plugin,client,preview.destination);
+  if(!freshEqual({...current,review:null},{...preview,review:null}) || current.retained && !acknowledge) throw new SyncError('Review and acknowledge the previous local download records before downloading.');
+  await check();
+  const ticket=crypto.randomUUID(),admission=await freshAdmission(plugin,client),settings=structuredClone(plugin.data.settings),connection=structuredClone(plugin.data.connections[plugin.data.activeConnectionId]);
+  const ancestors=[]; let parent=parentPath(preview.destination); while(parent && !plugin.app.vault.getFolderByPath(parent)){ancestors.unshift(parent);parent=parentPath(parent);}
+  const archive={schema:'confluence-fresh-folder/v1',ticket,target:admission.target,connectionId:plugin.data.activeConnectionId,destination:preview.destination,newTarget:preview.newTarget,remoteHash:await digest(JSON.stringify(preview.remote)),ancestors,connection,settings,profile:structuredClone(admission.profile),originalBackup:admission.profile.localPathOperation?.backup??null,journalObservation:admission.journals.observations};
+  const archiveText=JSON.stringify(archive,null,2)+'\n',archivePath=client.config.inbox+'/Mappings/fresh-'+ticket+'.json';
+  plugin.data.freshPersistence=1;
+  plugin.data.freshFolderImport={schema:1,ticket,phase:'prepared',connectionId:plugin.data.activeConnectionId,oldTarget:preview.oldTarget,newTarget:preview.newTarget,destination:preview.destination,remote:preview.remote,endpoints:admission.endpoints,settings,connection,profileHash:await digest(JSON.stringify(admission.profile)),archivePath,archiveText,archiveHash:await digest(archiveText),retained:current.retained,journalObservation:current.journalObservation,ancestors,rootReady:preview.destinationState==='empty'};
+  plugin.automatic?.clearTimers();
+  await plugin.persist();
+  return resumeFreshFolder(plugin,client,check);
+}
+async function resumeFreshFolder(plugin, client, check=()=>{}) {
+  const intent=plugin.data.freshFolderImport; await freshVerifyIntent(plugin,intent); await check();
+  if(intent.phase==='prepared') {
+    const admission=await freshAdmission(plugin,client);
+    if(!freshEqual(admission.journals.observations,intent.journalObservation)) throw new SyncError(LOCAL_PATH_STALE);
+    await freshDestination(plugin,client.config,admission,intent.destination);
+    const projected=freshClient(client,intent.destination,freshOwnerProfiles(plugin.data.profiles,intent.oldTarget),intent.oldTarget),review=await reviewWorkingFolder(plugin.app,projected,{pages:{},folders:{},imports:{}});
+    if(!freshEqual(freshRemoteProof(review),intent.remote) || [...review.rows,...review.folderRows].some(r=>r.status==='Conflict')) throw new SyncError(FRESH_CHANGED);
+    reportReview(client,{phase:'pathBackup',total:null});
+    await makeVaultFolders(plugin.app.vault,parentPath(intent.archivePath),client.config.inbox,async()=>{await check();await client.check?.();await freshVerifyIntent(plugin,intent);assertLocalPathOwnership(client.config,intent.archivePath,'folder');});
+    let file=plugin.app.vault.getAbstractFileByPath(intent.archivePath);
+    if(!file) {await check(); await plugin.app.vault.create(intent.archivePath,intent.archiveText);}
+    await freshArchiveProof(plugin,intent); intent.archiveVerified=true; await plugin.persist();
+    await check(); await client.check?.(); await freshVerifyIntent(plugin,intent);
+    if(!freshEqual((await freshJournalObservation(plugin,admission.profile,intent.oldTarget)).observations,intent.journalObservation)) throw new SyncError(LOCAL_PATH_STALE);
+    await freshDestination(plugin,client.config,admission,intent.destination);
+    const nextSettings={...intent.settings,source:intent.destination,autoCheck:false,autoPublish:false};
+    const nextConnection={...intent.connection,settings:connectionSettings(nextSettings)};
+    Object.assign(intent,{phase:'importing',nextSettings:structuredClone(nextSettings),nextConnection:structuredClone(nextConnection)});
+    plugin.data.profiles[intent.oldTarget]={movedTo:intent.newTarget,freshArchive:{ticket:intent.ticket,path:intent.archivePath,hash:intent.archiveHash}};
+    plugin.data.profiles[intent.newTarget]={pages:{},folders:{},imports:{}};
+    plugin.data.settings=nextSettings;plugin.data.connections[intent.connectionId]=nextConnection;
+    await plugin.persist(); plugin.connectionEpoch=(plugin.connectionEpoch??0)+1;
+    // A new authenticated connection binds the new source and epoch. Never reuse old write guards.
+    return {handoff:true};
+  }
+  const profile=plugin.data.profiles[intent.newTarget];
+  client.config.freshRootComplete=()=>{intent.rootReady=true;};
+  await freshOutputProof(plugin,intent);
+  const previous=client.check;
+  const guard=async()=>{await check();await freshVerifyIntent(plugin,intent);await freshOutputProof(plugin,intent);};
+  client.check=async()=>{await previous?.();await guard();};
+  try {
+    const review=await reviewWorkingFolder(plugin.app,client,profile);
+    if(!freshEqual(freshRemoteProof(review),intent.remote)) throw new SyncError(FRESH_CHANGED);
+    const bad=[...review.rows,...review.folderRows].find(r=>!['New remote page','Resume download','Unchanged','New remote folder','Resume folder import'].includes(r.status));
+    if(bad) throw new SyncError(bad.reason??FRESH_CHANGED);
+    const selected=[...review.rows.filter(r=>r.status!=='Unchanged').map(r=>r.id),...review.folderRows.filter(r=>r.status!=='Unchanged').map(r=>r.key)];
+    const saveImport=async()=>{await plugin.persist();const done=Object.values(profile.pages).filter(e=>e.workingCopy&&!e.workingImport).length+Object.values(profile.folders).filter(e=>!e.workingFolderImport).length;reportReview(client,{phase:'imports',done,total:intent.remote.pages.length+intent.remote.folders.length});};
+    if(selected.length) await applyWorkingFolder(plugin.app,client,profile,saveImport,review,selected,()=>{},guard);
+    await guard();
+    const finalReview=await reviewWorkingFolder(plugin.app,client,profile);
+    if(!freshEqual(freshRemoteProof(finalReview),intent.remote) || [...finalReview.rows,...finalReview.folderRows].some(r=>r.status!=='Unchanged')) throw new SyncError(FRESH_CHANGED);
+    if(Object.values(profile.pages).some(e=>e.workingImport) || pendingFolderImports(profile) || profile.workingRootImport || intent.remote.pages.some(([id,path,,parent,version,bodyHash,inventory])=>{const e=profile.pages['file:'+path];return !e||e.id!==id||e.parent!==parent||e.version!==version||e.bodyHash!==bodyHash||!freshEqual(e.remoteAttachments,inventory);}) || intent.remote.folders.some(([,path])=>!profile.folders['dir:'+path] || !plugin.app.vault.getFolderByPath(path))) throw new SyncError(LOCAL_PATH_STALE);
+    return finishFreshFolder(plugin,'complete');
+  } finally {client.check=previous;}
+}
+async function finishFreshFolder(plugin, outcome) {
+  freshAssertReady(plugin); const intent=plugin.data.freshFolderImport;
+  await freshVerifyIntent(plugin,intent);
+  const disk=await plugin.loadData();
+  if(!freshEqual(disk,plugin.confirmedFreshData??plugin.data)) {plugin.persistenceHold={before:plugin.confirmedFreshData,after:structuredClone(plugin.data)};throw new SyncError(FRESH_HOLD);}
+  if(intent.phase==='prepared') {
+    if(outcome!=='cancelled') throw new SyncError(LOCAL_PATH_STALE);
+    if(intent.archiveVerified || plugin.app.vault.getAbstractFileByPath(intent.archivePath)) await freshArchiveProof(plugin,intent);
+  } else if(!['complete','finished-partial'].includes(outcome)) throw new SyncError(LOCAL_PATH_STALE);
+  const receipt={schema:1,ticket:intent.ticket,outcome,oldTarget:intent.oldTarget,newTarget:intent.newTarget,archivePath:intent.archivePath,archiveHash:intent.archiveHash,profileHash:await digest(JSON.stringify(plugin.data.profiles[intent.phase==='prepared'?intent.oldTarget:intent.newTarget]??null))};
+  (plugin.data.freshFolderReceipts??=[]).push(receipt); delete plugin.data.freshFolderImport;
+  await plugin.persist();plugin.automatic?.configure();return receipt;
+}

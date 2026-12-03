@@ -275,6 +275,7 @@ function requireSetupProof(draft, verified) {
 }
 
 async function commitSetup(plugin, draft, verified, baseline, check = async () => {}) {
+  assertFreshConnectionWrite(plugin);
   assertNoLocalPathJob(activePathProfile(plugin));
   if (plugin.setupSaving) throw new SetupIssue("BUSY");
   plugin.setupSaving = true;
@@ -292,6 +293,7 @@ async function commitSetup(plugin, draft, verified, baseline, check = async () =
     const current = inspectSetup(plugin.app, draft);
     if (!current.ok) throw new SetupIssue(current.checks.find(item => item.status === "fail").code);
     if (plugin.app.secretStorage.getSecret(draft.secretId) !== token) throw new SetupIssue("STALE");
+    assertFreshConnectionWrite(plugin);
     const previous = structuredClone(plugin.data.settings);
     plugin.data.settings = { ...previous, ...setupDraft({ ...draft, ...current.values }), folderUrl: draft.folderUrl.trim(),
       allowPublish: false, autoCheck: false, autoPublish: false };
@@ -358,6 +360,9 @@ class SetupModal extends ConnectionScopedModal {
     this.reportContainer = null;
     this.issueContainer = null;
     contentEl.createEl("h2", { text: t("Connection setup and diagnostics") });
+    const connectionLock=freshConnectionWriteReason(plugin);
+    if(connectionLock){contentEl.createEl('p',{text:t(connectionLock),attr:{role:'status'}});renderFreshFolderEntry(contentEl,plugin);new Setting(contentEl).addButton(b=>b.setButtonText(t('Close')).onClick(()=>this.close()));return;}
+
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: activeConnectionName(plugin) }) });
     if (this.saved) {
       contentEl.createEl("p", { text: t("Connection saved. Publishing and automatic sync are off.") });

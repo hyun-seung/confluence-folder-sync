@@ -45,6 +45,15 @@ class SyncSettings extends PluginSettingTab {
     containerEl.empty();
     containerEl.addClass("cfs-settings");
     const settings = plugin.data.settings;
+    const connectionLock = freshConnectionWriteReason(plugin);
+    if(connectionLock){
+      containerEl.createEl("p",{text:plugin.t(connectionLock),attr:{role:"status"}});
+      renderConnectionSelector(containerEl,plugin,()=>this.display());
+      new Setting(containerEl).setName(plugin.t("Source vault folder")).addDropdown(d=>d.addOption(settings.source,settings.source).setValue(settings.source).setDisabled(true));
+      new Setting(containerEl).setName(plugin.t("Manual sync access")).addDropdown(d=>{d.selectEl.setAttribute('aria-label',plugin.t('Manual sync access'));d.addOption('read-only',plugin.t('Import only')).addOption('publisher',plugin.t('Import and upload')).setValue(settings.allowPublish&&settings.connectionMode!=='read-only'?'publisher':'read-only').setDisabled(true);});
+      renderFreshFolderEntry(containerEl,plugin);
+      for(const select of containerEl.querySelectorAll('select'))select.disabled=true;return;
+    }
     const t = (message, values) => plugin.t(message, values);
     let context = connectionContext(plugin);
     const configure = (key, value, expected = context) => {
@@ -149,17 +158,27 @@ class SyncSettings extends PluginSettingTab {
   }
 }
 
+function loadPluginData(stored = {}) {
+  const data={...stored,...loadConnections(stored),profiles:stored.profiles??{},
+    history:Array.isArray(stored.history)?stored.history:[],backups:Array.isArray(stored.backups)?stored.backups:[],
+    mappingBackups:Array.isArray(stored.mappingBackups)?stored.mappingBackups:[]};
+  // These fields are not startup defaults: preserve unrecognized peer metadata exactly.
+  for(const [id,entry] of Object.entries(stored.connections??{})) {
+    for(const [key,value] of Object.entries(entry))if(!['name','settings'].includes(key))data.connections[id][key]=structuredClone(value);
+    for(const [key,value] of Object.entries(entry.settings??{}))if(!CONNECTION_KEYS.includes(key))data.connections[id].settings[key]=structuredClone(value);
+  }
+  data.settings.autoCheck=data.settings.autoCheck===true;
+  data.settings.autoPublish=data.settings.autoPublish===true&&data.settings.autoCheck&&data.settings.allowPublish===true;
+  return data;
+}
+
 class ConfluenceFolderSync extends Plugin {
   async onload() {
     mermaidRenderers.set(this.app, new LocalMermaid());
     const stored = await this.loadData() ?? {};
     this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
-    this.data = { ...loadConnections(stored), profiles: stored.profiles ?? {},
-      history: Array.isArray(stored.history) ? stored.history : [], backups: Array.isArray(stored.backups) ? stored.backups : [],
-      mappingBackups: Array.isArray(stored.mappingBackups) ? stored.mappingBackups : [] };
-    this.data.settings.autoCheck = this.data.settings.autoCheck === true;
-    this.data.settings.autoPublish = this.data.settings.autoPublish === true && this.data.settings.autoCheck &&
-      this.data.settings.allowPublish === true;
+    this.data = loadPluginData(stored);
+    if (stored.freshPersistence === 1) { this.confirmedFreshData=structuredClone(stored); this.freshBaseConfirmed=true; }
     this.saving = Promise.resolve();
     this.renameEvents = [];
     this.expectedPathRenames = [];
@@ -220,14 +239,17 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   persist() {
+    freshAssertReady(this);
     syncActiveConnection(this.data);
-    const snapshot = structuredClone(this.data);
-    const saved = this.saving.catch(() => {}).then(() => this.saveData(snapshot));
+    const snapshot = structuredClone(this.data), storageEpoch=this.storageEpoch??0;
+    const guarded=snapshot.freshPersistence===1||this.freshSavingScopes>0;
+    const saved = this.saving.catch(() => {}).then(() => { freshAssertReady(this); if(storageEpoch!==(this.storageEpoch??0))throw new SyncError(FRESH_REFRESH);return guarded ? freshPersist(this, snapshot) : this.saveData(snapshot); });
     this.saving = saved;
     return saved;
   }
 
   applyRenames() {
+    freshAssertReady(this);
     if (this.applyingRenames) return this.applyingRenames;
     if (!this.renameEvents.length) return Promise.resolve();
     this.applyingRenames = (async () => {
@@ -235,6 +257,7 @@ class ConfluenceFolderSync extends Plugin {
         const event = this.renameEvents[0];
         const previous = structuredClone(this.data.profiles);
         try {
+          if (freshPending(this.data)) throw new SyncError(FRESH_PENDING);
           for (const [key, profile] of Object.entries(this.data.profiles)) {
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
@@ -259,7 +282,7 @@ class ConfluenceFolderSync extends Plugin {
           await this.persist();
           this.renameEvents.shift();
         } catch (error) {
-          this.data.profiles = previous;
+          if (!this.data.freshPersistence && !this.freshSavingScopes && !this.persistenceHold) this.data.profiles = previous;
           throw error;
         }
       }
@@ -274,6 +297,7 @@ class ConfluenceFolderSync extends Plugin {
       return false;
     }
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
+    if (freshConnectionWriteReason(this)) { new Notice(this.t(freshConnectionWriteReason(this))); return false; }
     const pathProfile = activePathProfile(this);
     if (pathProfile?.folderNameOperation) { new Notice(this.t(FOLDER_NAMES_PENDING)); return false; }
     if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }
@@ -285,6 +309,7 @@ class ConfluenceFolderSync extends Plugin {
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
         (["allowPublish", "autoPublish"].includes(key) && value && this.data.settings.connectionMode === "read-only") ||
         (key === "autoPublish" && value && (!this.data.settings.allowPublish || !this.data.settings.autoCheck))) return false;
+    if (this.data.freshFolderImport && ["source","inbox"].includes(key)) { try { checkConnectionScopes(this.data,{...this.data.settings,[key]:value}); } catch(error) { new Notice(localizedError(error,this.language)); return false; } }
     this.data.settings[key] = value;
     if (CONNECTION_KEYS.includes(key)) this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
     if (this.data.settings.connectionMode === "read-only") this.data.settings.allowPublish = this.data.settings.autoPublish = false;
@@ -307,6 +332,7 @@ class ConfluenceFolderSync extends Plugin {
     if (!["publisher", "read-only"].includes(mode)) return false;
     const check = () => {
       assertConnection(this, expected);
+      assertFreshConnectionWrite(this);
       assertLocalPathWritersReady(activePathProfile(this));
       if (this.setupSaving || this.connectionSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
     };
@@ -342,38 +368,51 @@ class ConfluenceFolderSync extends Plugin {
 
   saveSetup(draft, verified, baseline, check) {
     return this.exclusive(async () => {
+      assertFreshConnectionWrite(this);
       const profile = activePathProfile(this);
       assertNoLocalPathJob(profile);
       if (pendingFolderImports(profile) || profile?.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
       if (draft.source !== this.data.settings.source && ownedSetupSource(this, draft)) throw new SyncError('Use Move or reconnect PC folder to change an owned source.');
       checkConnectionScopes(this.data, { ...this.data.settings, ...draft });
-      const result = await commitSetup(this, draft, verified, baseline, check);
+      const result = await commitSetup(this, draft, verified, baseline, async (...args)=>{assertFreshConnectionWrite(this);await check?.(...args);assertFreshConnectionWrite(this);});
       this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
       return result;
     });
   }
 
-  async exclusive(task) {
+  async exclusive(task, options = {}) {
     const context = connectionContext(this);
+    if (this.persistenceHold) await freshReconcile(this);
     if (this.unloaded) throw new Error("The plugin is disabled. Reopen it before continuing.");
     if (this.running) throw new Error("A Confluence command is already running in this vault.");
-    await this.applyRenames();
-    assertConnection(this, context);
-    if (this.running) throw new Error("A Confluence command is already running in this vault.");
-    this.running = true;
+    if(options.fresh)this.freshSavingScopes=(this.freshSavingScopes??0)+1;
     try {
-      await this.saving.catch(() => this.persist());
+      if(options.fresh){
+        await this.saving.catch(()=>{});
+        assertConnection(this,context);
+        if(this.running)throw new Error("A Confluence command is already running in this vault.");
+        await freshValidateBase(this);
+      }
+      await this.applyRenames();
       assertConnection(this, context);
-      return await task();
-    } finally {
-      try { await this.applyRenames(); } finally { this.running = false; }
-    }
+      if (this.running) throw new Error("A Confluence command is already running in this vault.");
+      this.running = true;
+      try {
+        await this.saving.catch(async error => { if (this.data.freshPersistence || options.fresh) { await freshReconcile(this); return; } return this.persist(); });
+        freshAssertReady(this);
+        assertConnection(this, context);
+        return await task();
+      } finally {
+        try { if(!this.persistenceHold)await this.applyRenames(); } finally { this.running = false; }
+      }
+    } finally {if(options.fresh)this.freshSavingScopes--;}
   }
 
   withConnection(task, options = {}) {
     if (!connectionReadiness(this).ready) return Promise.reject(new SyncError("Connect Confluence before reviewing documents."));
     return this.exclusive(async () => {
       if (!connectionReadiness(this).ready) throw new SyncError("Connect Confluence before reviewing documents.");
+      if (freshPending(this.data) && !options.fresh) throw new SyncError(FRESH_PENDING);
       const config = validatedConfig({ ...this.data.settings, language: this.language });
       checkConnectionScopes(this.data, config);
       const context = connectionContext(this);
@@ -436,14 +475,26 @@ class ConfluenceFolderSync extends Plugin {
         this.expectedPathRenames.push(...paths.map(path => ({ from: path, to: to + path.slice(from.length), ticket })));
       };
       config.finishPathRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
-      if (profile.folderNameOperation && !options.folderNames) throw new SyncError(FOLDER_NAMES_PENDING);
-      if (profile.localPathOperation && !options.localPaths) throw new SyncError(LOCAL_PATH_PENDING);
+      if (profile.folderNameOperation && !options.folderNames && !options.fresh) throw new SyncError(FOLDER_NAMES_PENDING);
+      if (profile.localPathOperation && !options.localPaths && !options.fresh) throw new SyncError(LOCAL_PATH_PENDING);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");
       return task({ client, folder, config, profile, save: () => this.persist() });
-    });
+    }, {fresh:Boolean(options.fresh)});
   }
+
+  previewFreshFolder(destination, options = {}) {
+    return this.withConnection(({client}) => { client.reviewProgress=options.onProgress; return prepareFreshFolder(this,client,destination); }, {...options,fresh:true,ephemeralProfile:true});
+  }
+
+  async downloadFreshFolder(preview, acknowledge, options = {}) {
+    let result = await this.withConnection(({client}) => { client.reviewProgress=options.onProgress; return preview ? startFreshFolder(this,client,preview,acknowledge,options.check) : resumeFreshFolder(this,client,options.check); }, {...options,fresh:true,ephemeralProfile:true});
+    if (result?.handoff) { options.onHandoff?.(); result=await this.downloadFreshFolder(null,false,options); }
+    return result;
+  }
+
+  endFreshFolder() { return this.exclusive(() => finishFreshFolder(this,this.data.freshFolderImport?.phase === "prepared" ? "cancelled" : "finished-partial")); }
 
   async recordOperation(action, task) {
     const item = { id: crypto.randomUUID(), time: new Date().toISOString(), action, status: "Running",
