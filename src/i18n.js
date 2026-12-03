@@ -1203,3 +1203,5 @@ Object.assign(KOREAN, {
 Object.assign(KOREAN, { 'Resolve the listed folder issues before preparing name changes.':'이름 정리 전에 표시된 폴더 문제를 먼저 해결하세요.' });
 
 Object.assign(KOREAN, { 'The connection save could not be confirmed. Verify the saved plan before changing this folder again.':'연결 정보 저장 결과를 확인하지 못했습니다. 폴더를 다시 변경하지 말고 저장된 계획을 확인하세요.' });
+
+Object.assign(KOREAN, { 'Completed': '완료' });

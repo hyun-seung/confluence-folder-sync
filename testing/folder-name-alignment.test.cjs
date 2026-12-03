@@ -45,3 +45,38 @@ test('pending name jobs do not rekey mappings on source Vault rename events; res
 });
 test('legacy mapping root migration cannot remove a pending name job in its inactive source profile',async()=>{const f=await setup();await f.start();const target=lib.publicationTarget(f.config),config={...f.config,source:'Moved'},client={...f.client,config};f.data.profiles[lib.publicationTarget(config)]={pages:{},folders:{},imports:{}};await assert.rejects(lib.prepareMappingChange(f.app,client,f.data,{action:'migrate',fromTarget:target}),/Continue name/);assert.ok(f.profile.folderNameOperation);});
 test('unrelated connection Vault renames continue normally while name jobs retain source and ancestor event protection',async()=>{const f=await setup();await f.start();const before=JSON.stringify(f.profile);const peerKey=lib.publicationTarget({...f.config,source:'HR'});f.data.profiles[peerKey]={pages:{'file:HR/One.md':{id:'901',title:'One',parent:'100',bodyHash:'preserve'}},folders:{}};Object.assign(f.plugin,{renameEvents:[{oldPath:'HR/One.md',newPath:'HR/Two.md'}],expectedPathRenames:[]});await lib.ConfluenceFolderSync.prototype.applyRenames.call(f.plugin);assert.equal(JSON.stringify(f.profile),before);assert.equal(f.data.profiles[peerKey].pages['file:HR/Two.md'].id,'901');assert.equal(f.data.profiles[peerKey].pages['file:HR/One.md'],undefined);});
+test('completed ancestors must retain their planned title before descendant writes, receipts and finish',async()=>{
+ for(const timing of ['before-child-write','after-child-write']){
+  const f=await setup([['Docs/A','201','00-01. A','100'],['Docs/A/B','202','00-01-01. B','201']]);
+  await f.start();f.client.records.get('201').title='A';await check(f);assert.equal(f.writes,1);f.client.records.get('202').title='B';
+  const catalog=f.client.catalog,write=f.client.writeFolderName;let calls=0;
+  if(timing==='before-child-write')f.client.catalog=async()=>{if(++calls===2)f.client.records.get('201').title='00-01. A';return catalog();};
+  else f.client.writeFolderName=async(...args)=>{const result=await write(...args);if(args[0]==='202')f.client.records.get('201').title='00-01. A';return result;};
+  await assert.rejects(check(f));assert.equal(f.writes,timing==='before-child-write'?1:2);assert.equal(Boolean(f.profile.folderNameOperation.rows.find(row=>row.id==='202').receipt),false);
+  await assert.rejects(lib.finishFolderNames(f.app,f.client,f.profile,f.save,{endRemaining:true}));assert.ok(f.profile.folderNameOperation);
+  f.client.catalog=catalog;f.client.writeFolderName=write;f.client.records.get('201').title='A';await check(f);assert.equal(f.writes,2);assert.ok(f.profile.folderNameOperation.rows.every(row=>row.receipt));
+  f.client.records.get('201').title='00-01. A';await assert.rejects(lib.finishFolderNames(f.app,f.client,f.profile,f.save));assert.ok(f.profile.folderNameOperation);
+ }
+});
+test('authoritative PUT authentication denials survive restart and allow a fresh explicit confirmation after exact proof',async()=>{
+ for(const status of [401,403]){
+  const f=await setup();await f.start();f.client.records.get('201').title='01. Child';const write=f.client.writeFolderName;let denied=0;
+  const cloud=new lib.ConfluenceCloud(f.config,'synthetic-old-credential',async()=>({status,headers:{},json:{}}));cloud.gateway='https://synthetic.invalid';
+  f.client.writeFolderName=async(...args)=>{denied++;return cloud.writeFolderName(...args);};await assert.rejects(check(f));
+  assert.equal(f.profile.folderNameOperation.rows[0].intent,undefined);assert.equal(f.profile.folderNameOperation.rows[0].state,'blocked');
+  Object.assign(f.data,JSON.parse(JSON.stringify(f.disk)));const profile=f.data.profiles[lib.publicationTarget(f.config)];f.config.connectionContext='fresh-credential-session';f.client.writeFolderName=write;
+  await lib.checkFolderNames(f.app,f.client,profile,f.save);assert.equal(profile.folderNameOperation.rows[0].state,'ready-to-confirm');assert.equal(f.writes,0);assert.equal(denied,1);
+  await lib.checkFolderNames(f.app,f.client,profile,f.save,{reconcile:true});assert.equal(f.writes,1);assert.ok(profile.folderNameOperation.rows[0].receipt);assert.equal(profile.folders['dir:Docs/01. Child'].nameProof.version,2);
+ }
+});
+test('post-PUT read authentication errors and uncertain PUT responses retain their intent and never authorize a blind retry',async()=>{
+ for(const status of [401,403]){
+  const f=await setup();await f.start();f.client.records.get('201').title='01. Child';const read=f.client.folderNameProperty;let once=true;
+  f.client.folderNameProperty=async id=>{if(f.writes&&once){once=false;throw new lib.ApiError('GET',status);}return read(id);};
+  await assert.rejects(check(f));assert.ok(f.profile.folderNameOperation.rows[0].intent);assert.equal(f.profile.folderNameOperation.rows[0].state,'unknown');assert.equal(f.writes,1);
+  f.client.folderNameProperty=read;await check(f);assert.ok(f.profile.folderNameOperation.rows[0].receipt);assert.equal(f.writes,1);
+ }
+ const f=await setup();await f.start();f.client.records.get('201').title='01. Child';let requests=0;
+ const cloud=new lib.ConfluenceCloud(f.config,'synthetic',async()=>{requests++;return{status:503,headers:{},json:{}};});cloud.gateway='https://synthetic.invalid';f.client.writeFolderName=(...args)=>cloud.writeFolderName(...args);
+ await assert.rejects(check(f));assert.ok(f.profile.folderNameOperation.rows[0].intent);await check(f);assert.equal(requests,1);assert.equal(f.profile.folderNameOperation.rows[0].state,'unknown');
+});

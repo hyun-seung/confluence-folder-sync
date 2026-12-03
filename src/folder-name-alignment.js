@@ -151,7 +151,7 @@ async function observeNameRow(client, profile, job, row) {
   for (let index = 0; index < trail.length; index++) {
     const item = trail[index], prior = row.ancestry[index], selected = job.rows.find(candidate=>candidate.id === String(item.id));
     const actual = await client.get(API + '/folders/' + prior.id);
-    const allowed = selected ? [selected.oldTitle,selected.plannedTitle] : [prior.title];
+    const allowed = selected?.receipt ? [selected.plannedTitle] : selected ? [selected.oldTitle,selected.plannedTitle] : [prior.title];
     if (item.type !== 'folder' || String(item.id) !== prior.id || String(item.parentId) !== prior.parent || !allowed.includes(item.title) ||
         !actual || actual.status !== 'current' || String(actual.id) !== prior.id || String(actual.parentId) !== prior.parent || actual.title !== item.title || String(actual.spaceId) !== client.spaceId) throw new SyncError(FOLDER_NAMES_STALE);
     if (index < trail.length - 1) {
@@ -191,7 +191,16 @@ async function checkFolderNames(app, client, profile, save, { reconcile = false,
           if (observed.state!=='unknown' || !nameSame(observed.proof,row.propertyBefore)) throw new SyncError(FOLDER_NAMES_STALE);
           row.state='unknown'; await save(); boundary();
           reportReview(client,{phase:'folders',done:index,total:job.rows.length,current:row.plannedTitle,detail:'Saving connection'});
-          await client.writeFolderName(row.id,row.propertyBefore,row.intent.desired); boundary();
+          // Only an authoritative denial of THIS PUT proves it did not run.
+          // Read/guard/save errors after a successful PUT remain uncertain.
+          try { await client.writeFolderName(row.id,row.propertyBefore,row.intent.desired); }
+          catch (error) {
+            if (error instanceof ApiError && error.method === 'PUT' && [401,403].includes(error.status)) {
+              boundary(); delete row.intent; row.state = 'blocked';
+            }
+            throw error;
+          }
+          boundary();
           await verifyNameJob(app,client,profile,job); boundary();
           observed=await observeNameRow(client,profile,job,row); boundary();
         }
