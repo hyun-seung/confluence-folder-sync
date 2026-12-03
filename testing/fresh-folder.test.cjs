@@ -1,5 +1,18 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {freshFixture,begin,lib,remote,own,metadata}=require('./fresh-folder-fixture.cjs');
+test('occupied fresh destination identifies hidden files and folders without changing them',async()=>{
+ for(const kind of ['file','folder']){
+  const f=freshFixture(kind==='folder'?['Docs','Fresh','Fresh/.space']:['Docs','Fresh'],kind==='file'?{'Fresh/.space':'keep metadata'}:{});f.syncDisk();
+  const before=JSON.stringify(f.data),bytes=[...f.bodies],dirs=[...f.dirs];
+  await assert.rejects(lib.prepareFreshFolder(f.plugin,f.client,'Fresh'),error=>error.message.includes('.space'+(kind==='folder'?'/':''))&&error.values.count===1);
+  assert.equal(JSON.stringify(f.data),before);assert.deepEqual([...f.bodies],bytes);assert.deepEqual([...f.dirs],dirs);
+ }
+});
+test('occupied destination error bounds its item list while retaining the total count',async()=>{
+ const text=Object.fromEntries(Array.from({length:8},(_,i)=>['Fresh/.space-'+i,'keep']));const f=freshFixture(['Docs','Fresh'],text);f.syncDisk();
+ await assert.rejects(lib.prepareFreshFolder(f.plugin,f.client,'Fresh'),error=>error.values.count===8&&error.values.items.includes('.space-0')&&!error.values.items.includes('.space-7')&&error.values.items.endsWith(' …'));
+ assert.deepEqual(Object.fromEntries(f.bodies),text);
+});
 test('fresh read-only download never reads old tree, preserves originals and imports logical empty hierarchy with baseline',async()=>{
  const f=freshFixture(['Docs'],{'Docs/Old.md':'Old private draft\n'});await own(f,'Docs/Old.md','501');remote(f,'502','folder','Remote alias');metadata(f,'502','Empty local');remote(f,'503','page','New','100','<p>New</p>');
  f.data.settings.connectionMode='read-only';f.data.settings.allowPublish=false;f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);f.rebind();

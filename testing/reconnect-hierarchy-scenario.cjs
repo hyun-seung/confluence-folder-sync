@@ -17,6 +17,12 @@ config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,item])=>[id,
   const dashboard=new lib.SyncDashboard(ui);dashboard.open();
   check(dashboard.contentEl.querySelector('[aria-label="'+ui.t('Active connection')+'"]'),'Prominent connection selector absent');
   check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Add or manage connections')),'Prominent connection management absent');
+  const reloadButton=()=>[...dashboard.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Review reload'));
+  check(reloadButton()?.closest('details')&&!dashboard.contentEl.querySelector('.cfs-advanced').open,'quiescent reload not tucked into advanced tools');
+  profile.reconnect={state:'pending'};dashboard.render();
+  check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Continue folder reload')&&!b.closest('details')),'pending reload hidden in advanced tools');delete profile.reconnect;
+  profile.localPathOperation={kind:'root'};dashboard.render();
+  check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Continue interrupted folder change')&&!b.closest('details')),'pending folder recovery hidden');delete profile.localPathOperation;dashboard.render();
   await options.onConnections?.(dashboard);dashboard.close();
   const heldCatalog=()=>{const previous=client.catalog;let release,enter;const gate=new Promise(r=>release=r),started=new Promise(r=>enter=r);client.catalog=async()=>{enter();await gate;return previous();};return {started,release:()=>{client.catalog=previous;release();}};};
   const reload=new lib.ReloadConfluenceModal(ui);reload.open();const waitReview=heldCatalog(),pendingReview=reload.load();await waitReview.started;try{check(reload.busy&&reload.contentEl.querySelector('.cfs-scan-indicator'),'Pending reload review invisible');check(!app.vault.getFileByPath(source+'/01. Group/Current note.md'),'Pending review wrote a note');}finally{waitReview.release();}await pendingReview;check(!reload.scanTimer&&!reload.scanProgress,'Reload review timer leaked');

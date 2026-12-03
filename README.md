@@ -8,7 +8,9 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Download again into a new folder
 
-Choose **Download to a new folder** on the dashboard. Enter a vault-relative empty or absent destination, select **Preview download**, then confirm **Download**. The current Confluence documents and hierarchy, including empty folders, become editable working copies with current comparison baselines. Existing local files are kept, even when the old folder is missing or a known local folder-change plan is stale. The existing account/token and read permissions are sufficient.
+Choose **Download to a new folder** on the dashboard. Enter a vault-relative empty or absent destination, or use **Choose or create a folder** to create a new subfolder. Select **Preview download**, then confirm **Download**. The current Confluence documents and hierarchy, including empty folders, become editable working copies with current comparison baselines. Existing local files are kept, even when the old folder is missing or a known local folder-change plan is stale. The existing account/token and read permissions are sufficient.
+
+Hidden items such as `.space` count as existing content. An occupied-folder error shows the items found; keep those files and create a new subfolder.
 
 Connection recovery records are saved automatically before changing the source. They preserve the exact previous settings and mappings, including understood local-only pending work; they do not contain copies of previous document files. Other connections, occupied destinations and unknown external-write intents remain protected. Automatic checking and publication are switched off for the new source.
 
@@ -17,10 +19,10 @@ Reopen the same entry to **Resume download**. Before source handoff you can **Ca
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.27.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.27.0/confluence-folder-sync-0.27.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.27.1.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.27.1/confluence-folder-sync-0.27.1.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
-2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection wizard** from the plugin settings or dashboard. The command palette has the same setup command.
+2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection settings** from the plugin settings or dashboard. The command palette has the same setup command.
 3. Complete the four steps below, run the read-only check, then select **Connect with these settings**.
 4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or the command palette. Choose **Sync documents → Check changes → To import**, select documents, then **Import selected** to download editable notes. Uploading is a separate opt-in under **Manual sync access → Import and upload**.
 
@@ -28,7 +30,7 @@ Use a new Confluence test folder on first setup. This plugin maintains its own I
 
 ## Recover remote structure and change the PC folder
 
-Use **Folder and document connection recovery** in **Sync changes**, **Reload from Confluence** or the dashboard after an existing Confluence folder/page was renamed or reparented. Review the old/new PC paths and blockers, then apply. Existing IDs and all previous content/attachment comparison baselines are kept; local drafts stay byte for byte intact. Check document changes afterwards: independent local and remote edits remain a conflict. Existing old directories and unrelated files are kept. Links in all source notes are checked against the complete projected move graph; changed or unprovable targets block the move. Fix those links first; this feature does not rewrite note bodies.
+Use **Folder and document connection recovery** in **Sync changes**, **Advanced tools → Repair and reload current folder** or the dashboard after an existing Confluence folder/page was renamed or reparented. Review the old/new PC paths and blockers, then apply. Existing IDs and all previous content/attachment comparison baselines are kept; local drafts stay byte for byte intact. Check document changes afterwards: independent local and remote edits remain a conflict. Existing old directories and unrelated files are kept. Links in all source notes are checked against the complete projected move graph; changed or unprovable targets block the move. Fix those links first; this feature does not rewrite note bodies.
 
 Use **Move or reconnect PC folder** to change an owned source. The destination is a draft until reviewed apply. For **Move current folder**, choose an existing parent plus a new folder name, or enter an absent path. One Obsidian `Vault.rename` moves the complete source tree, including local edits, attachments and hidden files. **Reconnect already moved folder** accepts only provable exact baseline input; modified/unowned copies without identity proof are blocked. Restore those copies to the old path and use the move action. **Choose new path for missing source** changes the missing working-copy location before a later download. Shared or overlapping saved connections are listed and blocked; other connections, history and backup locations are retained. Automatic checking and uploads stay off after apply.
 
@@ -40,7 +42,7 @@ A verified JSON connection/path backup is stored under the configured backup fol
 
 ## Connect for the first time
 
-Open the ribbon dashboard and choose **Connect Confluence**, or open **Connection wizard** in plugin settings / **Connect to Confluence** in the command palette. Fresh or incomplete connections show Connect first; remote commands also lead to setup until the current account, stored secret, target and local paths are configured. Enabling the plugin alone does not open setup. Start with a test Confluence folder.
+Open the ribbon dashboard and choose **Connect Confluence**, or open **Connection settings** in plugin settings / **Connect to Confluence** in the command palette. Fresh or incomplete connections show Connect first; remote commands also lead to setup until the current account, stored secret, target and local paths are configured. Enabling the plugin alone does not open setup. Start with a test Confluence folder.
 
 1. **Confluence folder address**: paste the HTTPS folder URL from the Confluence sidebar. A page URL will not work.
 2. **Email and token**: enter your Atlassian email and select a token issued by that account. The settings link opens [Atlassian token management](https://id.atlassian.com/manage-profile/security/api-tokens).
@@ -76,7 +78,7 @@ To share a template:
 
 1. On the active connection, select **Check shared settings**. The default contains only the template schema, access mode, Mermaid mode and check-interval preference. It excludes tokens, secret names, email, connection names, local paths, page mappings, hashes, history and document content.
 2. Optionally enable **Also include the Confluence address** and preview again. This intentionally includes organization site and space/folder IDs; query strings, fragments and trailing titles are removed. Share that file only with its intended recipients.
-3. Select **Save settings file** to save `confluence-folder-sync-template.json`. To use it, enter a **New connection name**, choose the file or paste its JSON, **Check settings file**, then **Add as a new connection** and confirm. It creates a new connection without replacing an existing one. Use **Connection wizard** to select your own account, secret and local folders.
+3. Select **Save settings file** to save `confluence-folder-sync-template.json`. To use it, enter a **New connection name**, choose the file or paste its JSON, **Check settings file**, then **Add as a new connection** and confirm. It creates a new connection without replacing an existing one. Use **Connection settings** to select your own account, secret and local folders.
 
 Import/export validation runs locally without fetching notes, credentials or Confluence content. Templates use a strict versioned schema and an 8 KiB UTF-8 limit; unknown fields and unsupported values are rejected. They never contain credentials, so each person must authorize their own account. `data.json` remains private local synchronization state and is not a shareable template. Save failures preserve the prior connection with automation off; an uncertain rollback is reported explicitly.
 
@@ -149,7 +151,7 @@ URL and email fields now wrap and grow to display their complete values. Other l
 
 ## Reload into the same working folder
 
-Deleting a local file does not remove its saved page link. Normal import restores missing notes when those Confluence page IDs still exist. If the Confluence hierarchy was rebuilt with new IDs, choose **Reload from Confluence** in the dashboard or working-folder review.
+Deleting a local file does not remove its saved page link. Normal import restores missing notes when those Confluence page IDs still exist. If the Confluence hierarchy was rebuilt with new IDs, choose **Advanced tools → Repair and reload current folder** in the dashboard or working-folder review.
 
 1. Check the active connection, target and existing sync folder.
 2. Review the current Confluence documents and the stale links to be archived. Reviewing changes nothing.
@@ -218,7 +220,7 @@ Migrating from an external publisher requires verifying each page's ID, parent, 
 
 | Action | What it does |
 | --- | --- |
-| **Connection wizard** | Edit a draft connection, check read access, save explicitly with automation off, or copy redacted diagnostics. |
+| **Connection settings** | Edit a draft connection, check read access, save explicitly with automation off, or copy redacted diagnostics. |
 | **Create change report** | Compare remote page and attachment versions with the recorded versions. Flag edits on both sides and attachment additions, changes, and removals even when page versions match. |
 | **Save new-page copies** | Save previously unlinked pages as Markdown with binary attachments under `Imported pages`. Use this on the first run to record imported versions for later previews. |
 | **Save all · with attachments** | Save every current page in a fresh subfolder under `Snapshots`. Use this for a one-time export or a fresh copy even if pages are already tracked. |

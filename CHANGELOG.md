@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.1
+
+- Keep everyday sync and fresh-folder download on the main screen. Move current-folder reload and quiescent path recovery into Advanced tools, while keeping interrupted operations visible with explicit resume actions. Remove a duplicate connection-management entry.
+- Show the real occupied items, including hidden files such as `.space`, when a fresh destination is not empty. Keep every existing item protected. Create and select a new subfolder directly in the folder picker; keep errors above its scrollable content and actions reachable.
+- Add persistent vault-relative destination examples, distinguish current-folder recovery from a fresh download and separate backup-copy wording. Align English/Korean connection settings and upload-permission instructions with the actual single allowed-actions control.
+
 ## 0.27.0
 
 - Add **Download to a new folder / 새 폴더에 다시 받기**: choose an empty or absent vault folder, review current documents and empty folder hierarchy, then explicitly download editable working copies using the existing account and read scopes. Previous local files are kept; known interrupted local folder changes do not need to be repaired first.

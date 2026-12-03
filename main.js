@@ -3032,13 +3032,13 @@ const KOREAN = {
   "Download complete. Review working-folder sync before uploading.": "내려받기를 완료했습니다. 업로드 전 동기화할 폴더를 검토해 주세요.",
   "Downloaded files kept. Working-folder sync and connection recovery are available.": "받은 파일을 유지하고 종료했습니다. 폴더 동기화와 연결 복구를 사용할 수 있습니다.",
   "Finish or resume the download to a new folder before changing this connection.": "이 연결을 변경하기 전에 새 폴더 내려받기를 계속하거나 종료해 주세요.",
-  "Saved download state could not be confirmed. Reopen this window to reconcile storage before continuing.": "저장된 내려받기 상태를 확인하지 못했습니다. 창을 다시 열어 저장 상태를 확인한 뒤 계속해 주세요.",
+  "Saved download state could not be confirmed. Reopen this window to reconcile storage before continuing.": "내려받기 기록을 확인하지 못했습니다. 창을 다시 열어 확인하세요. 저장소 오류가 해결돼도 계속 멈춰 있다면 플러그인을 껐다 켜세요. 파일이나 복구 기록은 유지하세요.",
   "Confluence changed since preview. Keep downloaded files and finish, then review sync again.": "미리보기 이후 Confluence가 바뀌었습니다. 받은 파일을 유지하고 종료한 뒤 동기화를 다시 검토해 주세요.",
   "Choose an empty or absent destination folder.": "비어 있거나 아직 없는 폴더를 선택해 주세요.",
   "A downloaded file changed. Keep downloaded files and finish before reviewing sync.": "받은 파일이 바뀌었습니다. 받은 파일을 유지하고 종료한 뒤 동기화를 검토해 주세요.",
   "This folder name conflicts with snapshot support files: {name}. Use working-folder import instead.": "사본 지원 파일과 겹치는 폴더명입니다: {name}. 동기화할 폴더로 문서 가져오기를 사용해 주세요.",
   "Keep existing local files and review their folder links before reloading original names.": "기존 로컬 파일은 유지합니다. 원래 이름으로 가져오기 전에 폴더 연결을 확인해 주세요.",
-  "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "원래 폴더명으로 복원하려면 Confluence 기준으로 다시 가져오기를 사용해 주세요. 기존 로컬 파일은 유지됩니다.",
+  "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "고급 도구 → 현재 폴더 연결 복구·다시 받기에서 원래 폴더명으로 복원하세요. 기존 로컬 파일은 유지됩니다.",
   "Confluence folder names: {count}": "Confluence에서 구분할 폴더명: {count}개",
   "Folder names or their links changed. Review the folder structure again.": "폴더 이름이나 연결이 바뀌었습니다. 폴더 구조를 다시 확인해 주세요.",
   "Save folder names": "폴더 이름 저장",
@@ -3097,7 +3097,7 @@ const KOREAN = {
   "Publish Mermaid source code without rendering images.": "이미지로 변환하지 않고 Mermaid 원본 코드를 올립니다.",
   "Preparing publication links": "올리기 연결 준비",
   "Operation in progress": "작업 진행 중",
-  "Manual sync access": "가져오기·올리기 허용",
+  "Manual sync access": "허용할 동기화 작업",
   "Uploads require your confirmation. Automatic publication is a separate opt-in below.": "올리기는 확인 후 실행합니다. 자동 올리기는 아래에서 별도로 허용하세요.",
   "Import only": "가져오기만",
   "Import and upload": "가져오기·올리기",
@@ -3129,8 +3129,8 @@ const KOREAN = {
   "You can stop waiting for reads. Active network requests may continue; late read results are ignored.": "읽기 대기를 중단할 수 있습니다. 진행 중인 네트워크 요청은 계속될 수 있으며 늦은 읽기 결과는 무시합니다.",
 
   "Open upload settings": "올리기 설정 열기",
-  "This connection allows imports only. Choose Import and upload in settings, then enable uploads.": "가져오기만 가능한 연결입니다. 설정에서 가져오기·올리기를 선택하고 Confluence에 올리기 허용을 켜세요.",
-  "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "올리기 허용이 꺼져 있어 문서를 선택할 수 없습니다. 설정에서 Confluence에 올리기 허용을 켜세요.",
+  "This connection allows imports only. Choose Import and upload in settings, then enable uploads.": "가져오기만 가능한 연결입니다. 설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택하세요.",
+  "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "가져오기 전용이라 올릴 문서를 선택할 수 없습니다. 설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택하세요.",
   "Select documents in To upload first.": "올릴 문서 탭에서 먼저 문서를 선택하세요.",
   "Reading the Confluence folder list": "Confluence 폴더 목록 확인",
   "Reading Confluence page details": "Confluence 문서 정보 확인",
@@ -3181,7 +3181,7 @@ const KOREAN = {
   "Recover pending cleanup": "보류된 정리 확인",
   "Backups and operation scope": "백업·작업 범위",
   "Storage bodies and attachment inventories are saved outside the source folder before overwrite or trash. Attachment binaries are not archived. Cleanup never permanently purges content; nonempty folders need another review after page cleanup.": "교체·휴지통 이동 전에 본문과 첨부 목록을 원본 밖에 백업합니다. 첨부파일 자체는 보관하지 않습니다. 영구 삭제하지 않으며, 내용이 있는 폴더는 문서 정리 후 다시 검토해야 합니다.",
-  "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "플러그인 설정에서 가져오기·올리기를 선택하고 Confluence에 올리기를 허용한 뒤 다시 확인하세요.",
+  "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택한 뒤 문서 변경을 다시 확인하세요.",
   "Open plugin settings": "플러그인 설정 열기",
   "Back up and publish": "백업 후 올리기",
   "Publish {count} notes and move {trash} items to trash?": "문서 {count}개를 올리고 {trash}개를 휴지통으로 옮길까요?",
@@ -3444,7 +3444,7 @@ const KOREAN = {
   "Select root": "맨 위 선택",
   "Selected folder: {path}": "선택한 폴더: {path}",
   "New folder name": "새 폴더 이름",
-  "Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.": "예: 📥 Confluence · 선택 위치에 빈 폴더 생성. 설정 취소 시에도 남습니다.",
+  "Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.": "예: Confluence 문서 · 선택한 위치 안에 만듭니다. 취소해도 만든 폴더는 남습니다.",
   "Create folder here": "여기에 폴더 만들기",
   "Use selected folder": "이 폴더 사용하기",
   "Folder created. Select Use selected folder to fill the setting.": "폴더를 만들었습니다. 이 폴더 사용하기를 눌러 선택하세요.",
@@ -3464,7 +3464,7 @@ const KOREAN = {
   "Use / between folder names, including on Windows. Enter a vault-relative path, not the full location shown below.": "Windows에서도 /로 폴더를 구분하세요. 전체 위치 대신 보관함 안의 경로만 입력합니다.",
   "Preparing a text-only Confluence snapshot…": "첨부파일 없이 문서 사본을 준비하는 중…",
   "Choose a valid snapshot mode.": "올바른 사본 다운로드 방식을 선택하세요.",
-  "Download text-only snapshot": "전체 사본 · 본문과 링크",
+  "Download text-only snapshot": "본문·링크 사본 저장",
   "Download text-only copy": "이 문서 저장 · 본문만",
   "If attachment downloads are restricted, use body and links only.": "첨부파일을 받을 수 없다면 본문만 저장하세요. 이미지·파일은 원본 링크로 남습니다.",
   "Save {count} pages from {folder} as text-only copies under {inbox}? Images and attachment files will not be downloaded; existing notes and page links are retained.": "{folder}의 문서 {count}개를 {inbox} 안에 본문 사본으로 저장할까요? 이미지·첨부파일은 다운로드하지 않으며 기존 문서와 페이지 연결은 유지합니다.",
@@ -3537,9 +3537,9 @@ const KOREAN = {
   "Source code": "원본 코드",
   "Local image and source": "이미지와 원본 코드",
   "Mermaid could not be rendered locally. Check the syntax and limits, or select source code mode.": "Mermaid를 PC에서 렌더링하지 못했습니다. 문법·제한을 확인하거나 원본 코드 방식을 선택하세요.",
-  "Connection setup and diagnostics": "Confluence 연결 마법사",
+  "Connection setup and diagnostics": "Confluence 연결 설정",
   "Set up and test a connection.": "연결을 단계별로 설정하고 검사합니다.",
-  "Open setup wizard": "연결 마법사",
+  "Open setup wizard": "연결 설정",
   "Wait until connection settings finish saving.": "연결 설정 저장이 끝날 때까지 기다려 주세요.",
   "Check the Confluence folder URL.": "Confluence 폴더 URL을 확인하세요.",
   "Copy an HTTPS folder URL from the Confluence sidebar, including /folder/ and its numeric ID.": "Confluence 사이드바에서 /folder/와 숫자 ID가 포함된 HTTPS 폴더 URL을 복사하세요.",
@@ -3761,7 +3761,7 @@ const KOREAN = {
   "Publish folder": "폴더 올리기",
   "Download the full folder": "전체 폴더 내려받기",
   "Save every current page as a new snapshot under the import folder.": "현재 문서를 백업·사본 폴더에 별도 사본으로 저장합니다.",
-  "Download snapshot": "전체 사본 · 첨부 포함",
+  "Download snapshot": "첨부 포함 사본 저장",
   "Page versions": "이전 버전 비교",
   "Load pages": "문서 목록 보기",
   "Confluence page": "Confluence 문서",
@@ -3825,7 +3825,7 @@ const KOREAN = {
   "Recorded current attachment versions for {count} previously tracked pages.": "기존 추적 페이지 {count}개의 현재 첨부파일 버전을 기록했습니다.",
   "A Confluence command is already running in this vault.": "이 보관함에서 다른 Confluence 명령을 실행 중입니다.",
   "Choose a valid token in the plugin settings.": "플러그인 설정에서 유효한 토큰을 선택하세요.",
-  "Enable publishing in the plugin settings first.": "설정의 수동 동기화 권한에서 가져오기·올리기를 선택하세요.",
+  "Enable publishing in the plugin settings first.": "설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택하세요.",
   "The selected folder contains no Markdown notes.": "선택한 폴더에 Markdown 문서가 없습니다.",
   "The operation failed.": "작업을 마치지 못했습니다.",
   "The Confluence action failed.": "Confluence 작업을 마치지 못했습니다.",
@@ -3902,10 +3902,18 @@ function syncLanguage(setting, appLanguage = "en") {
 }
 
 const ENGLISH_DISPLAY = {
+  "Saved download state could not be confirmed. Reopen this window to reconcile storage before continuing.": "Could not verify the saved download. Reopen the window to check. If it stays held after storage recovers, reload the plugin. Keep the files and recovery records.",
+  "Manual sync access": "Allowed sync actions",
+  "Reload from Confluence": "Repair and reload current folder",
+  "Review reload": "Review links and documents",
+  "Use after deleting local copies or when the remote folder was rebuilt.": "Repair missing document links in the current PC folder and download again. Use Download to a new folder for a new location.",
+  "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "Use Advanced tools → Repair and reload current folder to restore original folder names. Existing local files are kept.",
+  "This connection allows imports only. Choose Import and upload in settings, then enable uploads.": "In settings, choose Import and upload under Allowed sync actions.",
+  "Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.": "Example: Confluence documents · create inside the selected folder. Created folders remain if you cancel.",
   "Resume fresh download": "Resume download",
-  "Enable publishing in the plugin settings first.": "Choose Import and upload under Manual sync access in settings first.",
-  "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "Manual uploads are off, so upload documents cannot be selected. Turn on Allow uploads to Confluence in settings.",
-  "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "In plugin settings, choose Import and upload, enable Allow uploads to Confluence, then reopen this review.",
+  "Enable publishing in the plugin settings first.": "In settings, choose Import and upload under Allowed sync actions.",
+  "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "Import-only mode is selected. In settings, choose Import and upload under Allowed sync actions.",
+  "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "In settings, choose Import and upload under Allowed sync actions, then check document changes again.",
   "Select visible changes": "Select visible eligible items",
   "Working folder sync": "Sync documents",
   "Open working-folder sync": "Import / upload",
@@ -3925,8 +3933,8 @@ const ENGLISH_DISPLAY = {
   "Attachments and formatting": "Images and attachments",
   "Backup copies": "Download backup copies",
   "Backup copies do not update working notes or page links.": "Copies are for separate storage. Use document sync above to import editable notes.",
-  "Download snapshot": "Copy all · with attachments",
-  "Download text-only snapshot": "Copy all · body and links",
+  "Download snapshot": "Save copies with attachments",
+  "Download text-only snapshot": "Save body and link copies",
   "Download latest copy": "Save this page · with attachments",
   "Download text-only copy": "Save this page · text only",
   "Choose or create a vault folder": "Choose or create a folder",
@@ -3957,8 +3965,8 @@ const ENGLISH_DISPLAY = {
   "Read-only in Confluence": "Import only",
   "Publisher": "Import and upload",
   "Read-only allows downloads. Publishing also requires Enable publish.": "To upload, also turn on Allow uploads to Confluence below.",
-  "Connection setup and diagnostics": "Confluence connection wizard",
-  "Open setup wizard": "Connection wizard",
+  "Connection setup and diagnostics": "Confluence connection settings",
+  "Open setup wizard": "Connection settings",
   "Confluence target": "Confluence folder address",
   "Account and token": "Email and token",
   "Local folders": "Folders on this PC",
@@ -4102,16 +4110,16 @@ Object.assign(KOREAN, {
   "Created {count} folders. Review the whole folder again.": "폴더 {count}개를 만들었습니다. 전체 폴더를 다시 확인하세요.",
   "Review the folder conflicts before creating folders.": "폴더를 만들기 전에 이름·연결 충돌을 확인하세요.",
   "Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.": "문서를 모두 선택하면 포함된 빈 폴더도 만듭니다. 문서 없이 폴더만 만들려면 내 PC 기준으로 전체 올리기에서 확인하세요.",
-  "Reload from Confluence": "Confluence 기준으로 다시 가져오기",
-  "Review reload": "다시 받을 문서 확인",
-  "Back up and reload": "백업 후 다시 가져오기",
-  "Use after deleting local copies or when the remote folder was rebuilt.": "PC 사본을 삭제했거나 Confluence 폴더가 새로 구성됐을 때 사용합니다.",
+  "Reload from Confluence": "현재 폴더 연결 복구·다시 받기",
+  "Review reload": "연결과 받을 문서 확인",
+  "Back up and reload": "백업하고 다시 받기",
+  "Use after deleting local copies or when the remote folder was rebuilt.": "현재 PC 폴더에서 끊어진 문서 연결을 복구하고 다시 받습니다. 새 위치로 받으려면 새 폴더에 다시 받기를 사용하세요.",
   "Rebuild old links in this working folder, then download current Confluence documents. Unrelated files and old local files are kept. Confluence is never modified.": "현재 동기화 폴더의 이전 연결을 정리한 뒤 최신 문서를 가져옵니다. 관련 없는 파일과 이전 PC 파일은 유지하며 Confluence는 변경하지 않습니다.",
   "Old links: {links} · Download: {notes} · Back up and replace: {replace}": "이전 연결 {links}개 · 가져오기 {notes}개 · 백업 후 교체 {replace}개",
   "Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.": "확인한 문서를 {source}에 다시 가져올까요? 기존 연결 문서를 교체할 때는 먼저 백업합니다. 관련 없는 파일과 이전 파일은 유지하고 이전 연결은 보관합니다. Confluence는 변경하지 않습니다.",
   "Reloaded {count} documents. Check changes again.": "문서 {count}개를 다시 가져왔습니다. 변경사항을 다시 확인하세요.",
   "The connection, local files or Confluence changed. Review Reload from Confluence again.": "연결·PC 파일·Confluence 내용이 바뀌었습니다. 다시 가져오기를 새로 확인하세요.",
-  "Finish Reload from Confluence before publishing.": "진행 중인 Confluence 기준으로 다시 가져오기를 마친 뒤 올리세요.",
+  "Finish Reload from Confluence before publishing.": "진행 중인 현재 폴더 다시 받기를 마친 뒤 올리세요.",
   "Finish or recover pending changes before reloading from Confluence.": "진행 중인 변경을 완료하거나 복구한 뒤 다시 가져오세요.",
   "An old linked item is still current outside this folder. Review its move before reloading.": "이전 연결 항목이 다른 Confluence 위치에 남아 있습니다. 이동한 항목을 먼저 확인하세요.",
   "A local note changed during the interrupted reload. Keep it and review the conflict before resuming.": "중단된 가져오기 이후 PC 문서가 수정됐습니다. 파일을 유지하고 차이를 확인한 뒤 재개하세요.",
@@ -4279,6 +4287,16 @@ Object.assign(KOREAN, {
 });
 
 Object.assign(KOREAN, {'Saved connections changed. Reopen this window and preview again. No download was started.':'저장된 연결 정보가 바뀌었습니다. 창을 다시 열어 받을 내용을 확인해 주세요. 내려받기는 시작하지 않았습니다.'});
+
+Object.assign(KOREAN, {
+  "Choose an existing folder.": "기존 폴더를 선택하세요.",
+  "Continue folder reload": "현재 폴더 다시 받기 계속",
+  "Example: Work/Confluence documents · inside this vault. A missing folder is created when downloading.": "예: 업무자료/Confluence 문서 · 보관함 안의 경로입니다. 없는 폴더는 내려받을 때 만듭니다.",
+  "Choose an empty folder, or create a subfolder inside an existing folder. Hidden files also count as content.": "빈 폴더를 고르거나 기존 폴더 안에 새 하위 폴더를 만드세요. 숨김 파일이 있어도 빈 폴더가 아닙니다.",
+  "Folder is not empty: {path}\nFound {count} items: {items}\nChoose an empty folder or create a subfolder. Existing files are kept.": "비어 있지 않은 폴더입니다: {path}\n발견한 항목 {count}개: {items}\n빈 폴더를 고르거나 새 하위 폴더를 만드세요. 기존 파일은 유지합니다.",
+  "A file already uses this path: {path}. Choose a different folder name.": "같은 경로에 파일이 있습니다: {path}. 다른 폴더 이름을 입력하세요.",
+  "This folder is not available in Obsidian yet: {path}. Wait for it to appear in the file list, then choose it again.": "Obsidian에서 아직 이 폴더를 찾지 못했습니다: {path}. 파일 목록에 나타나면 다시 선택하세요."
+});
 
 const REQUEST_CONCURRENCY = 4;
 const RETRY_WAIT_BUDGET = 60_000;
@@ -10909,7 +10927,7 @@ class VaultFolderPicker extends ConnectionScopedModal {
     this.t = (message, values) => plugin.t(message, values);
   }
 
-  onOpen() { this.opened = true; this.contentEl.addClass("cfs-folder-picker"); this.render(); }
+  onOpen() { this.opened = true; this.contentEl.addClass("cfs-folder-picker"); this.contentEl.addClass('cfs-management'); this.render(); }
   onClose() { this.opened = false; this.contentEl.empty(); }
   guard() {
     this.checkConnection();
@@ -10921,14 +10939,22 @@ class VaultFolderPicker extends ConnectionScopedModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Choose or create a vault folder") });
-    contentEl.createEl("p", { text: t("Current vault: {name}", { name: this.app.vault.getName?.() || "Vault" }) });
-    contentEl.createEl("p", { text: t("Choose a folder, or select a parent to create one inside it.") });
+    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", 'aria-live':'polite' } });
+    const body=contentEl.createDiv({cls:'cfs-advanced-body'}),footer=contentEl.createDiv({cls:'cfs-advanced-footer'});
+    body.createEl("p", { text: t("Current vault: {name}", { name: this.app.vault.getName?.() || "Vault" }) });
+    body.createEl("p", { text: t(this.selectOnly ? 'Choose an existing folder.' : "Choose a folder, or select a parent to create one inside it.") });
     const paths = visibleVaultFolders(this.app.vault, this.selected);
     if (!paths.includes(this.selected)) this.selected = "";
-    const tree = contentEl.createDiv({ cls: "cfs-folder-tree" });
+    body.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
+    if (!this.selectOnly) {
+    new Setting(body).setName(t("New folder name")).addText(input => { input.inputEl.setAttribute('aria-label',t('New folder name')); return input.setValue(this.name ?? "")
+      .setDisabled(this.busy).onChange(value => { this.name = value; }); }).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy).onClick(() => this.create()));
+    body.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
+    }
+    const tree = body.createDiv({ cls: "cfs-folder-tree" });
     const root = new Setting(tree).setName(t("Vault root (for creating a folder)"));
     root.addButton(button => button.setButtonText(t("Select root")).setDisabled(this.busy)
-      .onClick(() => { this.selected = ""; this.render(); }));
+      .onClick(() => { this.selected = ""; this.status = null; this.render(); }));
     const branches = new Map([["", tree.createEl("ul")]]);
     for (const path of paths) {
       const parent = parentPath(path);
@@ -10937,19 +10963,10 @@ class VaultFolderPicker extends ConnectionScopedModal {
       const button = item.createEl("button", { text: path.split("/").at(-1),
         attr: { type: "button", "aria-pressed": String(path === this.selected), "data-folder-path": path } });
       button.disabled = Boolean(this.busy);
-      button.addEventListener("click", () => { this.selected = path; this.render(); });
+      button.addEventListener("click", () => { this.selected = path; this.status = null; this.render(); });
       branches.set(path, item.createEl("ul"));
     }
-    contentEl.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
-    if (!this.selectOnly) {
-    new Setting(contentEl).setName(t("New folder name")).addText(input => input.setValue(this.name ?? "")
-      .setDisabled(this.busy).onChange(value => { this.name = value; }));
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy)
-      .onClick(() => this.create()));
-    }
-    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
-    new Setting(contentEl)
+    new Setting(footer)
       .addButton(button => button.setButtonText(t("Cancel")).onClick(() => this.close()))
       .addButton(button => button.setButtonText(t("Use selected folder")).setCta().setDisabled(this.busy || !this.selected && !this.allowRoot)
         .onClick(() => this.use()));
@@ -13028,9 +13045,11 @@ async function freshEmpty(app, path) {
   workingDestination(app.vault,path,true);
   const stat=await app.vault.adapter.stat(path);
   if (!stat) { if (app.vault.getAbstractFileByPath(path)) throw new SyncError(LOCAL_PATH_STALE); return 'absent'; }
-  if (stat.type!=='folder' || !app.vault.getFolderByPath(path)) throw new SyncError('Choose an empty or absent destination folder.');
+  if (stat.type!=='folder') throw new SyncError('A file already uses this path: {path}. Choose a different folder name.', {path});
+  if (!app.vault.getFolderByPath(path)) throw new SyncError('This folder is not available in Obsidian yet: {path}. Wait for it to appear in the file list, then choose it again.', {path});
   const list=await app.vault.adapter.list(path);
-  if(list.files.length || list.folders.length) throw new SyncError('Choose an empty or absent destination folder.');
+  const items=[...list.files.map(p=>p.split('/').at(-1)),...list.folders.map(p=>p.split('/').at(-1)+'/')].sort();
+  if(items.length) throw new SyncError('Folder is not empty: {path}\nFound {count} items: {items}\nChoose an empty folder or create a subfolder. Existing files are kept.', {path,count:items.length,items:items.slice(0,5).join(', ')+(items.length>5?' …':'')});
   return 'empty';
 }
 function freshUnknown(profile) {
@@ -13260,7 +13279,7 @@ async function finishFreshFolder(plugin, outcome) {
 function renderFreshFolderEntry(container,plugin,busy=false,before=()=>{}) {
   new Setting(container).setName(plugin.t('Download to a new folder'))
     .setDesc(plugin.t(plugin.data.freshFolderImport&&!freshActive(plugin)?'Switch to the saved download connection to resume or finish.':'Download current documents and folders. Previous files are kept.'))
-    .addButton(b=>b.setButtonText(plugin.t('Download to a new folder')).setDisabled(busy||Boolean(plugin.data.freshFolderImport&&!freshActive(plugin))).onClick(()=>{before();new FreshFolderModal(plugin).open();}));
+    .addButton(b=>b.setButtonText(plugin.t(freshActive(plugin)?'Resume fresh download':'Download to a new folder')).setDisabled(busy||Boolean(plugin.data.freshFolderImport&&!freshActive(plugin))).onClick(()=>{before();new FreshFolderModal(plugin).open();}));
 }
 class FreshFolderModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin);this.t=(k,v)=>plugin.t(k,v);this.destination=plugin.data.freshFolderImport?.destination??''; }
@@ -13276,7 +13295,9 @@ class FreshFolderModal extends ConnectionScopedModal {
     if(!this.review&&!intent&&!this.completed)body.createEl('p',{text:t('Download current documents and folders. Previous files are kept.')});
     if(!intent&&!this.completed){
       new Setting(body).setName(t('Destination folder')).addText(input=>{input.inputEl.setAttribute('aria-label',t('Destination folder'));input.setValue(this.destination).setDisabled(this.busy).onChange(v=>{this.destination=v;this.review=null;this.acknowledged=false;this.status='';const button=this.contentEl.querySelector('.mod-cta');if(button)button.disabled=true;});})
-        .addButton(b=>b.setButtonText(t('Choose folder')).setDisabled(this.busy).onClick(()=>{const picker=new VaultFolderPicker(this.plugin,this.destination,async path=>{this.guard();await freshEmpty(this.app,path);},path=>{this.destination=path;this.review=null;this.render();},()=>this.guard());picker.selectOnly=true;picker.open();}));
+        .addButton(b=>b.setButtonText(t('Browse or create folder')).setDisabled(this.busy).onClick(()=>{const picker=new VaultFolderPicker(this.plugin,this.destination,async path=>{this.guard();await freshEmpty(this.app,path);},path=>{this.destination=path;this.review=null;this.status='';this.render();},()=>this.guard());picker.open();}));
+      body.createEl('p',{cls:'cfs-field-hint',text:t('Example: Work/Confluence documents · inside this vault. A missing folder is created when downloading.')});
+      body.createEl('p',{cls:'cfs-field-hint',text:t('Choose an empty folder, or create a subfolder inside an existing folder. Hidden files also count as content.')});
     }else body.createEl('p',{text:t('New PC folder: {path}',{path:intent?.destination??this.destination})});
     if(this.review){
       body.createEl('p',{text:t('Download preview: {pages} documents, {folders} folders.',{pages:this.review.remote.pages.length,folders:this.review.remote.folders.length})});
@@ -14461,9 +14482,9 @@ class SyncDashboard extends ConnectionScopedModal {
     };
     const ready = connectionReadiness(this.plugin).ready;
     renderConnectionSelector(contentEl, this.plugin, () => { this.connectionContext = connectionContext(this.plugin); this.connectionLabel = activeConnectionName(this.plugin); this.render(); }, () => this.checkConnection(), () => this.busy);
-    const pendingNames=Boolean(activePathProfile(this.plugin)?.folderNameOperation);
+    const profile=activePathProfile(this.plugin),pendingNames=Boolean(profile?.folderNameOperation),pendingPaths=Boolean(profile?.localPathOperation),pendingReload=Boolean(profile?.reconnect);
+    const renderReload=container=>new Setting(container).setName(t('Reload from Confluence')).setDesc(t('Use after deleting local copies or when the remote folder was rebuilt.')).addButton(button=>button.setButtonText(t(pendingReload?'Continue folder reload':'Review reload')).setDisabled(this.busy||pendingNames||freshActive(this.plugin)).onClick(action(()=>{this.close();new ReloadConfluenceModal(this.plugin).open();})));
     if(pendingNames){renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});contentEl.createEl('p',{cls:'cfs-field-hint',text:t(FOLDER_NAMES_PENDING)});}
-    if (ready) renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
     if (ready) {
       new Setting(contentEl).setName(t("Working folder sync"))
         .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
@@ -14471,7 +14492,8 @@ class SyncDashboard extends ConnectionScopedModal {
           if (!requireConnectionEntry(this.plugin, this)) return;
           this.close(); new SyncChangesModal(this.plugin).open();
         })));
-      new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy || pendingNames || freshActive(this.plugin)).onClick(action(() => { this.close(); new ReloadConfluenceModal(this.plugin).open(); })));
+      renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
+      if(pendingReload)renderReload(contentEl);
       new Setting(contentEl).setName(t("Connection setup and diagnostics"))
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
     } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
@@ -14480,17 +14502,15 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
-    renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
+    if(pendingPaths)renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced" });
     advanced.open = Boolean(this.advancedOpen);
     advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
     advanced.createEl("summary", { text: t("Advanced tools") });
     const toolsEl = advanced.createDiv();
+    if(ready&&!pendingReload)renderReload(toolsEl);
+    if(!pendingPaths)renderLocalPathEntries(toolsEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
     if(!pendingNames)renderFolderNameEntry(toolsEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
-    new Setting(toolsEl).setName(t("Saved connections and templates"))
-      .addButton(button => button.setButtonText(t("Manage saved connections")).onClick(action(() => {
-        this.close(); new ConnectionsModal(this.plugin).open();
-      })));
     if (ready && !pendingNames) {
     new Setting(toolsEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button("Review folder structure", () => { if (!requireConnectionEntry(this.plugin, this)) return; this.close(); new StructureModal(this.plugin).open(); }));
     new Setting(toolsEl).setName(t("Backup copies"))

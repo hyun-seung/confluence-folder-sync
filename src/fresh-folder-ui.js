@@ -1,7 +1,7 @@
 function renderFreshFolderEntry(container,plugin,busy=false,before=()=>{}) {
   new Setting(container).setName(plugin.t('Download to a new folder'))
     .setDesc(plugin.t(plugin.data.freshFolderImport&&!freshActive(plugin)?'Switch to the saved download connection to resume or finish.':'Download current documents and folders. Previous files are kept.'))
-    .addButton(b=>b.setButtonText(plugin.t('Download to a new folder')).setDisabled(busy||Boolean(plugin.data.freshFolderImport&&!freshActive(plugin))).onClick(()=>{before();new FreshFolderModal(plugin).open();}));
+    .addButton(b=>b.setButtonText(plugin.t(freshActive(plugin)?'Resume fresh download':'Download to a new folder')).setDisabled(busy||Boolean(plugin.data.freshFolderImport&&!freshActive(plugin))).onClick(()=>{before();new FreshFolderModal(plugin).open();}));
 }
 class FreshFolderModal extends ConnectionScopedModal {
   constructor(plugin) { super(plugin);this.t=(k,v)=>plugin.t(k,v);this.destination=plugin.data.freshFolderImport?.destination??''; }
@@ -17,7 +17,9 @@ class FreshFolderModal extends ConnectionScopedModal {
     if(!this.review&&!intent&&!this.completed)body.createEl('p',{text:t('Download current documents and folders. Previous files are kept.')});
     if(!intent&&!this.completed){
       new Setting(body).setName(t('Destination folder')).addText(input=>{input.inputEl.setAttribute('aria-label',t('Destination folder'));input.setValue(this.destination).setDisabled(this.busy).onChange(v=>{this.destination=v;this.review=null;this.acknowledged=false;this.status='';const button=this.contentEl.querySelector('.mod-cta');if(button)button.disabled=true;});})
-        .addButton(b=>b.setButtonText(t('Choose folder')).setDisabled(this.busy).onClick(()=>{const picker=new VaultFolderPicker(this.plugin,this.destination,async path=>{this.guard();await freshEmpty(this.app,path);},path=>{this.destination=path;this.review=null;this.render();},()=>this.guard());picker.selectOnly=true;picker.open();}));
+        .addButton(b=>b.setButtonText(t('Browse or create folder')).setDisabled(this.busy).onClick(()=>{const picker=new VaultFolderPicker(this.plugin,this.destination,async path=>{this.guard();await freshEmpty(this.app,path);},path=>{this.destination=path;this.review=null;this.status='';this.render();},()=>this.guard());picker.open();}));
+      body.createEl('p',{cls:'cfs-field-hint',text:t('Example: Work/Confluence documents · inside this vault. A missing folder is created when downloading.')});
+      body.createEl('p',{cls:'cfs-field-hint',text:t('Choose an empty folder, or create a subfolder inside an existing folder. Hidden files also count as content.')});
     }else body.createEl('p',{text:t('New PC folder: {path}',{path:intent?.destination??this.destination})});
     if(this.review){
       body.createEl('p',{text:t('Download preview: {pages} documents, {folders} folders.',{pages:this.review.remote.pages.length,folders:this.review.remote.folders.length})});

@@ -32,7 +32,7 @@ class VaultFolderPicker extends ConnectionScopedModal {
     this.t = (message, values) => plugin.t(message, values);
   }
 
-  onOpen() { this.opened = true; this.contentEl.addClass("cfs-folder-picker"); this.render(); }
+  onOpen() { this.opened = true; this.contentEl.addClass("cfs-folder-picker"); this.contentEl.addClass('cfs-management'); this.render(); }
   onClose() { this.opened = false; this.contentEl.empty(); }
   guard() {
     this.checkConnection();
@@ -44,14 +44,22 @@ class VaultFolderPicker extends ConnectionScopedModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Choose or create a vault folder") });
-    contentEl.createEl("p", { text: t("Current vault: {name}", { name: this.app.vault.getName?.() || "Vault" }) });
-    contentEl.createEl("p", { text: t("Choose a folder, or select a parent to create one inside it.") });
+    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", 'aria-live':'polite' } });
+    const body=contentEl.createDiv({cls:'cfs-advanced-body'}),footer=contentEl.createDiv({cls:'cfs-advanced-footer'});
+    body.createEl("p", { text: t("Current vault: {name}", { name: this.app.vault.getName?.() || "Vault" }) });
+    body.createEl("p", { text: t(this.selectOnly ? 'Choose an existing folder.' : "Choose a folder, or select a parent to create one inside it.") });
     const paths = visibleVaultFolders(this.app.vault, this.selected);
     if (!paths.includes(this.selected)) this.selected = "";
-    const tree = contentEl.createDiv({ cls: "cfs-folder-tree" });
+    body.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
+    if (!this.selectOnly) {
+    new Setting(body).setName(t("New folder name")).addText(input => { input.inputEl.setAttribute('aria-label',t('New folder name')); return input.setValue(this.name ?? "")
+      .setDisabled(this.busy).onChange(value => { this.name = value; }); }).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy).onClick(() => this.create()));
+    body.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
+    }
+    const tree = body.createDiv({ cls: "cfs-folder-tree" });
     const root = new Setting(tree).setName(t("Vault root (for creating a folder)"));
     root.addButton(button => button.setButtonText(t("Select root")).setDisabled(this.busy)
-      .onClick(() => { this.selected = ""; this.render(); }));
+      .onClick(() => { this.selected = ""; this.status = null; this.render(); }));
     const branches = new Map([["", tree.createEl("ul")]]);
     for (const path of paths) {
       const parent = parentPath(path);
@@ -60,19 +68,10 @@ class VaultFolderPicker extends ConnectionScopedModal {
       const button = item.createEl("button", { text: path.split("/").at(-1),
         attr: { type: "button", "aria-pressed": String(path === this.selected), "data-folder-path": path } });
       button.disabled = Boolean(this.busy);
-      button.addEventListener("click", () => { this.selected = path; this.render(); });
+      button.addEventListener("click", () => { this.selected = path; this.status = null; this.render(); });
       branches.set(path, item.createEl("ul"));
     }
-    contentEl.createEl("p", { text: t("Selected folder: {path}", { path: this.selected || t("Vault root (for creating a folder)") }) });
-    if (!this.selectOnly) {
-    new Setting(contentEl).setName(t("New folder name")).addText(input => input.setValue(this.name ?? "")
-      .setDisabled(this.busy).onChange(value => { this.name = value; }));
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.") });
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Create folder here")).setDisabled(this.busy)
-      .onClick(() => this.create()));
-    }
-    if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
-    new Setting(contentEl)
+    new Setting(footer)
       .addButton(button => button.setButtonText(t("Cancel")).onClick(() => this.close()))
       .addButton(button => button.setButtonText(t("Use selected folder")).setCta().setDisabled(this.busy || !this.selected && !this.allowRoot)
         .onClick(() => this.use()));

@@ -167,7 +167,7 @@ const root = resolve(__dirname, "..");
     }
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
-      const selector=kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      const selector=kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
       let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));

@@ -91,9 +91,11 @@ async function freshEmpty(app, path) {
   workingDestination(app.vault,path,true);
   const stat=await app.vault.adapter.stat(path);
   if (!stat) { if (app.vault.getAbstractFileByPath(path)) throw new SyncError(LOCAL_PATH_STALE); return 'absent'; }
-  if (stat.type!=='folder' || !app.vault.getFolderByPath(path)) throw new SyncError('Choose an empty or absent destination folder.');
+  if (stat.type!=='folder') throw new SyncError('A file already uses this path: {path}. Choose a different folder name.', {path});
+  if (!app.vault.getFolderByPath(path)) throw new SyncError('This folder is not available in Obsidian yet: {path}. Wait for it to appear in the file list, then choose it again.', {path});
   const list=await app.vault.adapter.list(path);
-  if(list.files.length || list.folders.length) throw new SyncError('Choose an empty or absent destination folder.');
+  const items=[...list.files.map(p=>p.split('/').at(-1)),...list.folders.map(p=>p.split('/').at(-1)+'/')].sort();
+  if(items.length) throw new SyncError('Folder is not empty: {path}\nFound {count} items: {items}\nChoose an empty folder or create a subfolder. Existing files are kept.', {path,count:items.length,items:items.slice(0,5).join(', ')+(items.length>5?' …':'')});
   return 'empty';
 }
 function freshUnknown(profile) {
