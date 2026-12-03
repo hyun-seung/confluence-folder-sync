@@ -167,11 +167,15 @@ const root = resolve(__dirname, "..");
     }
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
-      const selector=kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      const selector=kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
       let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
       const geometry=await owner.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal'),footer=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions');const r=footer.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
+      if(kind==='names-review'){
+        await owner.evaluate(()=>document.querySelector('.cfs-folder-names .cfs-advanced-footer .mod-cta').setAttribute('data-name-primary','true'));
+        await owner.focus('.cfs-folder-names .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-name-primary'));if(reached)break;}if(!reached)throw Error('Name-alignment native footer keyboard unreachable');
+      }
       if(kind==='move'){
         await owner.evaluate(()=>document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true'));
         await owner.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}if(!reached)throw Error('Path native footer keyboard unreachable');
@@ -184,6 +188,7 @@ const root = resolve(__dirname, "..");
     const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
       roundtripScenario: readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8"),
+      folderNameAlignmentScenario: readFileSync(join(__dirname, "folder-name-alignment-scenario.cjs"), "utf8"),
       localPathsScenario: readFileSync(join(__dirname, "local-paths-scenario.cjs"), "utf8"),
       reconnectHierarchyScenario: readFileSync(join(__dirname, "reconnect-hierarchy-scenario.cjs"), "utf8"),
       structureScenario: readFileSync(join(__dirname, "structure-scenario.cjs"), "utf8"),

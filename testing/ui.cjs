@@ -29,6 +29,7 @@ const puppeteer = require("puppeteer-core");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
     const onboardingScenario = readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8");
     const roundtripScenario = readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8");
+    const folderNameAlignmentScenario = readFileSync(join(__dirname, "folder-name-alignment-scenario.cjs"), "utf8");
     const localPathsScenario = readFileSync(join(__dirname, "local-paths-scenario.cjs"), "utf8");
     const reconnectHierarchyScenario = readFileSync(join(__dirname, "reconnect-hierarchy-scenario.cjs"), "utf8");
     const structureScenario = readFileSync(join(__dirname, "structure-scenario.cjs"), "utf8");
@@ -115,9 +116,13 @@ const puppeteer = require("puppeteer-core");
     await page.exposeFunction('__cfsCapturePaths',async(kind,language,width)=>{
       if(!process.env.CFS_UI_CAPTURE)return;
       mkdirSync(process.env.CFS_UI_CAPTURE,{recursive:true});
-      const selector=kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      const selector=kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
       await page.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal');m.setAttribute('data-path-capture','true');const style=document.createElement('style');style.id='path-style';style.textContent=':root{--text-muted:#626a75;--background-modifier-border:#d5d8de;--font-ui-small:13px;--input-height:32px}body{margin:0;background:#f3f4f5;font:14px system-ui;color:#20242b}body>:not([data-path-capture]){display:none!important}[data-path-capture]{box-sizing:border-box;margin:20px auto;padding:20px;background:white;border:1px solid #d5d8de;border-radius:8px;width:min(760px,94vw)}.setting-item{display:flex;gap:8px;align-items:center;justify-content:space-between}.setting-item>span{min-width:0;overflow-wrap:anywhere}.setting-item>span:first-child{flex:1}.setting-item>span:nth-child(2){flex:1;font-size:12px;color:#626a75}button,input,select{font:inherit;padding:6px 9px;max-width:100%;box-sizing:border-box}button{white-space:normal}h2{font-size:20px}p{line-height:1.5}';document.head.append(style);},selector);
       const geometry=await page.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal'),f=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions');const r=f.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
+      if(kind==='names-review'){
+        await page.evaluate(()=>document.querySelector('.cfs-folder-names .cfs-advanced-footer .mod-cta').setAttribute('data-name-primary','true'));
+        await page.focus('.cfs-folder-names .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await page.keyboard.press('Tab');reached=await page.evaluate(()=>document.activeElement?.hasAttribute('data-name-primary'));if(reached)break;}assert.ok(reached,'Name-alignment footer keyboard unreachable');
+      }
       if(kind==='move'){
         await page.evaluate(()=>{document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true');});
         await page.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await page.keyboard.press('Tab');reached=await page.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}assert.ok(reached,'Path footer keyboard unreachable');
@@ -128,7 +133,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, authoritativeScenario, accessScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -219,11 +224,16 @@ const puppeteer = require("puppeteer-core");
         onChange(callback) { this.selectEl.addEventListener("change", () => callback(this.selectEl.value)); return this; }
       }
       const mockObsidian = { Plugin: class {}, PluginSettingTab: class {}, Modal, Setting, SecretComponent, Notice: class {} };
-      const lib = new Function("require", "module", source + "\nreturn { RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const fixtureActions={clipboard:{writeText:async()=>{throw Error('Fixture clipboard interceptor required');}},open:()=>{throw Error('Fixture browser interceptor required');}};
+      fixtureActions.boundOpen=(...args)=>fixtureActions.open(...args);
+      const fixtureNavigator=new Proxy(navigator,{get(target,key){if(key==='clipboard')return fixtureActions.clipboard;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
+      const fixtureWindow=new Proxy(window,{get(target,key){if(key==='open')return fixtureActions.boundOpen;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
+      const lib = new Function("require", "module", "navigator", "window", source + "\nreturn { externalBindings:()=>({clipboard:navigator.clipboard,open:window.open}), FolderNameAlignmentModal, reviewFolderNames, prepareFolderNames, checkFolderNames, finishFolderNames, RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
-        }, { exports: {} });
+        }, { exports: {} }, fixtureNavigator, fixtureWindow);
+      lib.fixtureActions=fixtureActions;
       const loadFixtures = () => {
         const module = { exports: {} };
         new Function("require", "module", fixtures)(name => {
@@ -700,9 +710,11 @@ const puppeteer = require("puppeteer-core");
       await setupClick(setupPanel, "Run read-only check");
       if (!setupPanel.verified?.ok || setupSaves || setupRequests !== 2) throw new Error("Read-only setup verification failed");
       let clipboard = "";
-      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async value => { clipboard = value; } } });
+      const diagnosticsWrite=fixtureActions.clipboard.writeText;
+      fixtureActions.clipboard.writeText=async value=>{clipboard=value;};
       await setupClick(setupPanel, "Copy diagnostics");
       if (JSON.parse(clipboard).outcome !== "pass") throw new Error("Diagnostic copy failed");
+      fixtureActions.clipboard.writeText=diagnosticsWrite;
       for (const privateValue of ["wizard@example.com", "example.atlassian.net", "New inbox", "synthetic-setup-secret", "tokenHash"]) {
         if (clipboard.includes(privateValue)) throw new Error("Diagnostic report contains a private field");
       }
@@ -773,6 +785,7 @@ const puppeteer = require("puppeteer-core");
       const roundtripModule={exports:{}};new Function("module",roundtripScenario)(roundtripModule);
       const roundtrip=await roundtripModule.exports(lib,plugin);if(!Object.values(roundtrip).every(Boolean))throw Error("Real DOM round trip failed");console.log(JSON.stringify({roundtrip,language}));
       const structureModule={exports:{}};new Function('module',structureScenario)(structureModule);await structureModule.exports(lib,plugin,{onIdle:async()=>await window.__cfsCaptureAdvanced('structure-idle',language,innerWidth),onMoves:async()=>await window.__cfsCaptureAdvanced('structure-moves',language,innerWidth),onApplied:async()=>await window.__cfsCaptureAdvanced('structure-applied',language,innerWidth),onCleanup:async()=>await window.__cfsCaptureAdvanced('structure-cleanup',language,innerWidth)});
+      const namesModule={exports:{}};new Function('module',folderNameAlignmentScenario)(namesModule);const nameChecks=await namesModule.exports(lib,plugin,{width:innerWidth,capture:async kind=>window.__cfsCapturePaths?.('names-'+kind,language,innerWidth)});if(!Object.values(nameChecks).every(Boolean))throw Error('Folder names scenario failed');
       const pathsModule={exports:{}};new Function('module',localPathsScenario)(pathsModule);const pathChecks=await pathsModule.exports(lib,plugin,{width:innerWidth,capture:async(kind)=>window.__cfsCapturePaths?.(kind,language,innerWidth)});if(!Object.values(pathChecks).every(Boolean))throw Error('Local path scenario failed');
       const reloadModule={exports:{}};new Function('module',reconnectHierarchyScenario)(reloadModule);await reloadModule.exports(lib,plugin,{onConnections:async()=>await window.__cfsCaptureAdvanced('reload-connections',language,innerWidth),onReload:async()=>await window.__cfsCaptureAdvanced('reload-review',language,innerWidth),onFolders:async()=>await window.__cfsCaptureAdvanced('reload-folders',language,innerWidth),onRepair:async()=>await window.__cfsCaptureAdvanced('reload-repair',language,innerWidth),onDuplicate:async()=>await window.__cfsCaptureAdvanced('reload-duplicate',language,innerWidth)});
       const authorityModule={exports:{}};new Function('module',authoritativeScenario)(authorityModule);
@@ -821,6 +834,7 @@ const puppeteer = require("puppeteer-core");
         onboardingVerified: Object.values(onboarding).every(Boolean),
         roundtripVerified: Object.values(roundtrip).every(Boolean),
         newFeaturesVerified: true,
+        folderNamesVerified: Object.values(nameChecks).every(Boolean),
         localPathsVerified: Object.values(pathChecks).every(Boolean),
         diffVerified,
         originalProtected: files.get("Docs/One.md") === original.replace("old A", "new A") &&
@@ -828,8 +842,8 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, authoritativeScenario, accessScenario });
-    assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, localPathsVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
+    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario });
+    assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, folderNamesVerified: true, localPathsVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
       await page.evaluate(() => { document.body.innerHTML = window.__cfsConnectionPreview; });
@@ -840,7 +854,7 @@ const puppeteer = require("puppeteer-core");
       }
       await page.evaluate(() => document.body.replaceChildren());
     }
-    console.log(language + " " + width + "px Chromium fixture passed: connection-first onboarding, saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery, real-DOM unified round trips, access evidence, local path recovery/root move/listener guards, empty-folder selection and durable resume.");
+    console.log(language + " " + width + "px Chromium fixture passed: connection-first onboarding, saved connections/templates, stale consent, setup diagnostics, mapping management, selective publication, conflicts, restoration, versions, attachments, authoritative publication/trash recovery, real-DOM unified round trips, access evidence, folder-name alignment/manual-action interception/unknown recovery, local path recovery/root move/listener guards, empty-folder selection and durable resume.");
     }
     }
     assert.deepEqual(errors, [], "Browser page errors");

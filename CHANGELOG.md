@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.0
+
+- Review old cumulative Confluence folder titles and prepare a selected, backed-up name plan. Copy the planned name, open that exact folder, edit its title in Confluence, then verify and reconcile its existing versioned logical-name property. All folder/page IDs, local paths, note bytes and content/attachment baselines remain stable.
+- Keep durable per-folder intents and receipts across close/restart, unknown property responses and uncertain local saves. Pending plans block affected sync/settings writers while unrelated saved connections remain usable. An uncertain write is verified by reading, never blindly retried.
+- Add bilingual progress, actionable blockers, safe untouched-remainder ending and existing-reader upgrade guidance. No folder rename API, recreation, trash, page rewrite or automatic local link rewrite is used.
+- Stabilize Mermaid/manual-access UI scenarios by awaiting actual settings persistence and a newly rendered control; retain exact denied/no-op and description assertions.
+
 ## 0.25.0
 
 - Add reviewed local path recovery after same-ID Confluence folder/page title or parent changes. Keep local bytes, IDs and all prior content/attachment comparison baselines; check source-wide link targets before moving notes.

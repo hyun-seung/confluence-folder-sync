@@ -275,6 +275,7 @@ function requireSetupProof(draft, verified) {
 }
 
 async function commitSetup(plugin, draft, verified, baseline, check = async () => {}) {
+  assertNoLocalPathJob(activePathProfile(plugin));
   if (plugin.setupSaving) throw new SetupIssue("BUSY");
   plugin.setupSaving = true;
   try {

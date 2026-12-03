@@ -66,6 +66,7 @@ function mappingPreparationProfile(data, config, request, profile) {
 async function prepareMappingChange(app, client, data, request) {
   const config = client.config;
   assertLocalPathWritersReady(data.profiles[publicationTarget(config)]);
+  if (request.action === "migrate") assertLocalPathWritersReady(data.profiles[request.fromTarget]);
   const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
   scope();
   for (const path of [request.path, request.from].filter(Boolean)) assertSyncIncluded(config, path);

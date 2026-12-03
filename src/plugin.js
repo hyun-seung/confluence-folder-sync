@@ -239,6 +239,9 @@ class ConfluenceFolderSync extends Plugin {
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
             const sourceRoot = mappingProfileKey(key)?.[2];
+            if (profile.folderNameOperation && sourceRoot && [event.oldPath,event.newPath].some(path => pathIn(path,sourceRoot) || pathIn(sourceRoot,path))) {
+              profile.folderNameOperation.lastRenameEvent = event; continue;
+            }
             if (profile.localPathOperation && sourceRoot && (pathIn(event.oldPath, sourceRoot) || pathIn(event.newPath, sourceRoot) || pathIn(event.oldPath, profile.localPathOperation.plan.toSource) || pathIn(event.newPath, profile.localPathOperation.plan.toSource))) {
               (profile.localPathOperation.unexpectedRenames ??= []).push(event); continue;
             }
@@ -272,6 +275,7 @@ class ConfluenceFolderSync extends Plugin {
     }
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
     const pathProfile = activePathProfile(this);
+    if (pathProfile?.folderNameOperation) { new Notice(this.t(FOLDER_NAMES_PENDING)); return false; }
     if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }
     if (key === 'source' && value !== this.data.settings.source && (Object.keys(pathProfile?.pages ?? {}).length || Object.keys(pathProfile?.folders ?? {}).length)) {
       new RootTransferModal(this, value).open(); return false;
@@ -432,6 +436,7 @@ class ConfluenceFolderSync extends Plugin {
         this.expectedPathRenames.push(...paths.map(path => ({ from: path, to: to + path.slice(from.length), ticket })));
       };
       config.finishPathRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
+      if (profile.folderNameOperation && !options.folderNames) throw new SyncError(FOLDER_NAMES_PENDING);
       if (profile.localPathOperation && !options.localPaths) throw new SyncError(LOCAL_PATH_PENDING);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));

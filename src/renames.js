@@ -1,4 +1,6 @@
 function rekeySource(profile, oldPath, newPath) {
+  const nameSource = profile.folderNameOperation?.source;
+  if (nameSource && [oldPath,newPath].some(path => pathIn(path,nameSource) || pathIn(nameSource,path))) throw new SyncError(FOLDER_NAMES_PENDING);
   const conflict = profile.renameConflicts?.filter(item => pathIn(oldPath, item.to))
     .sort((a, b) => b.to.length - a.to.length)[0];
   const exactConflict = conflict && conflict.to === oldPath;

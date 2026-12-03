@@ -8,7 +8,7 @@ Source and development history are available on [GitHub](https://github.com/hyun
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.25.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.25.0/confluence-folder-sync-0.25.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.26.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.26.0/confluence-folder-sync-0.26.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection wizard** from the plugin settings or dashboard. The command palette has the same setup command.
@@ -27,7 +27,7 @@ A verified JSON connection/path backup is stored under the configured backup fol
 
 **To import** now includes separately selectable folder rows. Empty nested branches and entirely empty remote roots can create the local source container without inventing a remote-root mapping. Selecting a child folder includes its folder ancestors; a parent page must also be explicitly selected/imported before its directory is owned. Existing local directories are reused as containers and unrelated files remain unowned. Folder creation has a durable restart intent. Snapshot copies remain page-based.
 
-**Local and actual Confluence folder names** shows local names alongside actual remote titles, distinguishing intentional duplicate aliases from old cumulative prefixes such as `02-00`. Trusted logical-name properties can preserve local names. When a genuine remote title/parent edit made an exactly previously owned property stale, explicit recovery pins a local override bound to that exact property/current identity; recovery sends no remote writes. Malformed or unowned properties remain blocked. A later reviewed publication can reconcile the official name property. This release does **not** physically normalize old Confluence folder titles. The official Folder API has no rename/move method; a full staged physical-name migration remains future work. Root-qualified links that would break, unproved moved copies and shared-source transfers also remain guarded limitations.
+**Local and actual Confluence folder names** shows local names alongside actual remote titles, distinguishing intentional duplicate aliases from old cumulative prefixes such as `02-00`. Trusted logical-name properties can preserve local names. When a genuine remote title/parent edit made an exactly previously owned property stale, explicit recovery pins a local override bound to that exact property/current identity; recovery sends no remote writes. Malformed or unowned properties remain blocked. A later reviewed publication can reconcile the official name property. Version 0.25 performs local connection recovery only. In 0.26, **Folder names in Confluence** separately guides a manual title edit in Confluence and verifies the existing-ID result before reconciling metadata. The official Folder API has no rename/move method. Root-qualified links that would break, unproved moved copies and shared-source transfers also remain guarded limitations.
 
 ## Connect for the first time
 
@@ -113,7 +113,7 @@ Tokens are opaque. The plugin cannot list an issued token's actual scopes or exp
 
 Evidence is held in memory only, bound to the current connection, settings and opaque secret value; changing a secret under the same name clears prior badges. Token values, authorization headers, token fingerprints and private document bodies are excluded from access diagnostics, operation history and setup-template exports. Read checks do not prove write/trash access, and operation success does not enumerate token scopes.
 
-Whole-folder review defaults to changed documents. Confirmed server storage normalization keeps its stored-body and desired-output baselines separate, avoiding repeated uploads. **Force republish unchanged documents** deliberately starts a fresh review and still requires backup and final confirmation. Search by title/path or filter a folder; **Select visible eligible documents** and **Clear visible selection** affect eligible visible rows while hidden selections remain counted. Row selection keeps keyboard focus and scroll.
+Whole-folder review defaults to changed documents. Confirmed server storage normalization keeps its stored-body and desired-output baselines separate, avoiding repeated uploads. **Force republish unchanged documents** deliberately starts a fresh review and still requires backup and final confirmation. Search by title/path or filter a folder; **Select visible eligible items** and **Clear visible selection** affect eligible visible rows while hidden selections remain counted. Row selection keeps keyboard focus and scroll.
 
 ## Import and upload documents
 
@@ -128,7 +128,7 @@ Open **Sync documents → Check changes** for counted **To import / To upload / 
 
 Documents use paths such as `Working folder/01. Overview/Procedure.md`. Edit that same file and upload it to keep its existing Confluence page ID. Read-only connections can review and import; uploads still require publisher mode, publication permission and confirmation. Local input comparison includes referenced attachments and diagrams. A missing comparison baseline is treated conservatively rather than assumed to be remote-only.
 
-If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible eligible documents**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
+If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible eligible items**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
 
 The dashboard's connection controls are visible at the top. **Advanced tools** contains separate exports, page versions, history/backups and mapping recovery. Existing command-palette entries remain available.
 
@@ -193,7 +193,7 @@ The same document scope applies to publication, imports, automatic checks and sn
 
 References to excluded local attachments block upload rather than silently dropping images. Existing page links to excluded notes remain usable; an excluded unlinked note blocks publication. Full copies download attachments of allowed pages without guessing original PC paths. Explicit local backup restoration remains available. Preview reads names only and falls back to a labelled PC-only list when Confluence cannot be reached. The source picker is bounded to 10,000 metadata entries.
 
-**Select visible eligible documents** selects eligible rows in the current tab/search, including those below the scroll viewport. It skips upload candidates when uploads are disabled and skips conflicts/unchanged rows. The screen shows the eligible count and how many candidates need upload permission.
+**Select visible eligible items** selects eligible rows in the current tab/search, including those below the scroll viewport. It skips upload candidates when uploads are disabled and skips conflicts/unchanged rows. The screen shows the eligible count and how many candidates need upload permission.
 
 ## Language
 
@@ -345,3 +345,20 @@ Use **Publish entire folder from this PC → Apply folder structure only** to ap
 After moving folders while the plugin was inactive, open **Repair local folder links** from the dashboard or whole-folder review. Preview the old and current paths; choose a current note explicitly if its filename changed. Apply the reviewed repair, then review publication again. A mapping backup is saved under your configured backup folder. IDs and comparison baselines are preserved, so later content changes still need review. Ambiguous paths and unfinished create operations remain blocked. A lost folder-create response cannot be recovered from its name alone.
 
 [Official folder-properties API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-content-properties/).
+
+
+### Confluence folder names and existing working folders (0.26)
+
+Open **Folder names in Confluence** to review actual titles against preserved local names. Select folders, choose **Back up and prepare changes**, then use **Copy new name** and **Open Confluence**. Click the folder title in Confluence, paste and save it. Return to **Check renamed folders**, then finish. The plugin only updates the existing logical-name property after observing the exact approved title and stable ID/parent/space; it does not call a folder-title rename API. A missing name proof requires folder-structure publication and connection recovery first.
+
+Close/cancel keeps the durable plan and completed work. Reopen **Continue name changes** and verify before continuing. An uncertain property/save result stays pending for read verification; do not retry uploads or delete its backup. **End remaining work** is available only when remaining folders are untouched and all changed folders are confirmed. Automatic actions remain off.
+
+For readers with an older download:
+
+1. Wait until the maintainer finishes name cleanup. Update to the latest plugin (at least 0.25 for same-ID recovery).
+2. Keep the configured working folder and back up local edits. **Do not delete the working folder** or replace it with unrelated snapshot copies.
+3. Open **Folder and document connection recovery**. Review and apply eligible same-ID identity/path repairs. Original comparison baselines and document text are preserved.
+4. If a local link would change, or old and new copies coexist, follow the blocker. Restore or merge deliberately; do not force an overwrite. Older physical-path copies may need guarded path recovery; automatic link rewriting is not promised.
+5. Open working-folder sync, review **Incoming** items and select wanted empty folders and actual incoming document edits. Resolve two-sided content conflicts separately.
+
+During manual title changes and before metadata reconciliation, clients may block on mismatched name metadata. Wait for the maintainer to finish. Folder IDs, parents and page IDs stay stable.

@@ -3,6 +3,7 @@ const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncin
 function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
 function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
 function assertNoLocalPathJob(profile) {
+  if (profile?.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   if (profile?.localPathOperation) throw new SyncError(LOCAL_PATH_PENDING);
 }
 function assertLocalPathWritersReady(profile) {
@@ -38,6 +39,7 @@ function pathOwner(client, profile, kind, key, entry) {
       mappingInterrupted(entry) || entry.nameIntent || entry.renamedFrom || entry.structureMove) throw new SyncError('This item has ambiguous ownership.');
 }
 function pathJobReady(profile) {
+  if (profile.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   if (profile.movedTo || profile.reconnect || profile.linkRepair || profile.renameConflicts?.length ||
       Object.keys(profile.retiredFolders ?? {}).length || pendingFolderImports(profile)) throw new SyncError('Finish pending moves or downloads before repairing local links.');
 }
@@ -167,6 +169,7 @@ function pathSlot(slots, path, id) {
   slots.set(fold, id);
 }
 async function prepareStructureRecovery(app, client, profile) {
+  if (profile.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   if (profile.localPathOperation) return reviewLocalPathResume(app, client, profile);
   pathJobReady(profile);
   const config = client.config, target = publicationTarget(config), before = localPathBase(profile), beforeHash = await digest(JSON.stringify(before));
@@ -309,6 +312,7 @@ async function structureJobState(app, client, job, check) {
   return located;
 }
 async function applyStructureRecovery(app, client, profile, save, review, check = () => {}) {
+  if (profile.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   const guard = async () => { await check(); await client.check?.(); if (pathSettingsProof(client.config) !== review.settingsProof) throw new SyncError(LOCAL_PATH_STALE); };
   await guard();
   let job = profile.localPathOperation;
@@ -378,6 +382,7 @@ function rootTransferScopes(data, config, to) {
   if (affected.length) throw new SyncError('Other saved connections use these folders: {names}. Choose a separate folder or move those connections separately.', { names: [...new Set(affected)].join(', ') });
 }
 async function prepareRootTransfer(app, client, profile, data, destination, mode = 'move') {
+  if (profile.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   if (profile.localPathOperation) {
     if (profile.localPathOperation.kind !== 'root') throw new SyncError(LOCAL_PATH_PENDING);
     await validateRootTransfer(app, client, profile, data, profile.localPathOperation);
@@ -392,6 +397,7 @@ async function prepareRootTransfer(app, client, profile, data, destination, mode
     to.split('/').forEach(workingComponent);
     rootTransferScopes(data, config, to);
     if (!['move', 'reconnect', 'missing'].includes(mode)) throw new SyncError(LOCAL_PATH_STALE);
+    if (data.profiles[newTarget]?.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
     if (data.profiles[newTarget] && (Object.keys(data.profiles[newTarget].pages ?? {}).length || Object.keys(data.profiles[newTarget].folders ?? {}).length || data.profiles[newTarget].localPathOperation)) throw new SyncError('The destination already has a saved source profile. Choose another folder.');
     for (const [kind, entries] of [['page', profile.pages], ['folder', profile.folders]]) for (const [key, entry] of Object.entries(entries)) pathOwner(client, profile, kind, key, entry);
     workingDestination(app.vault, to, true);
@@ -472,6 +478,7 @@ async function validateRootTransfer(app, client, profile, data, job, check = () 
   await rootTransferState(app, client, job, check);
 }
 async function applyRootTransfer(plugin, client, profile, save, review, check = () => {}) {
+  if (profile.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   const { app, data } = plugin, config = client.config;
   const guard = async () => { await check(); await client.check?.(); if (pathSettingsProof(config) !== review.settingsProof) throw new SyncError(LOCAL_PATH_STALE); };
   await guard();

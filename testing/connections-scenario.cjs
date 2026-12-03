@@ -1,3 +1,17 @@
+// Await the actual invoked operation, then a replacement control, even for no-op/denied changes.
+async function settingsControlChange(plugin, method, field, value, current, expected, label, timeout = 5000) {
+  const original = plugin[method]; let invoked, timer;
+  const deadline = Date.now() + timeout;
+  const bounded = promise => Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Settings completion timed out: '+label)),Math.max(1,deadline-Date.now()));})]).finally(()=>clearTimeout(timer));
+  plugin[method] = function(...args) { invoked = Promise.resolve(original.apply(this,args)); return invoked; };
+  try {
+    field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));
+    if(!invoked)throw Error('Settings action did not invoke '+method+': '+label);
+    await bounded(invoked);
+    while(Date.now()<deadline){const next=current();if(next&&next!==field&&expected(next))return next;await new Promise(resolve=>setTimeout(resolve,5));}
+    throw Error('Settings replacement control timed out: '+label);
+  } finally { plugin[method]=original; clearTimeout(timer); }
+}
 // Runs in the Chromium shim and actual Obsidian, using synthetic vaults only.
 module.exports = async function connectionsScenario(lib, plugin, options = {}) {
   const check = (value, message) => { if (!value) throw new Error(message); };
@@ -150,14 +164,14 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     const settings=new lib.SyncSettings(plugin);settings.containerEl=stale.contentEl;settings.display();
     const mermaid=()=>[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Mermaid publication')));
     const originalMode=plugin.data.settings.mermaidMode;
-    const setMermaid=async mode=>{const field=mermaid().querySelector('select');field.value=mode;field.dispatchEvent(new Event('change',{bubbles:true}));await tick();await tick();};
+    const setMermaid=async mode=>settingsControlChange(plugin,'configure',mermaid().querySelector('select'),mode,()=>mermaid()?.querySelector('select'),next=>next.value===plugin.data.settings.mermaidMode&&mermaid().textContent.includes(t(plugin.data.settings.mermaidMode==='image'?'Render PNG locally with source retained. Image mode needs manual review.':'Publish Mermaid source code without rendering images.')),'Mermaid '+mode);
     await setMermaid('code');check(mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.'))&&!mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.')),'Source-only Mermaid hint promises image rendering');
     await setMermaid('image');check(mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.'))&&!mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.')),'Image+source Mermaid hint is inaccurate');
     await setMermaid(originalMode);
     const access=()=>[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Manual sync access')));
     check(access()?.querySelector('select')?.options.length===2,'Manual access is not one two-choice control');
     check(![...settings.containerEl.querySelectorAll('.setting-item')].some(row=>row.textContent.startsWith(t('Enable publish'))),'Legacy publish toggle remains in main settings');
-    const setAccess=async value=>{const field=access().querySelector('select');field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}));await tick();await tick();};
+    const setAccess=async value=>settingsControlChange(plugin,'configureManualPublication',access().querySelector('select'),value,()=>access()?.querySelector('select'),next=>next.value===(plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode!=='read-only'?'publisher':'read-only')&&access().textContent.includes(t('Uploads require your confirmation. Automatic publication is a separate opt-in below.')),'Manual access '+value);
     await setAccess('read-only');check(!plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode==='read-only','Import-only choice did not gate writes');
     plugin.confirm=async()=>false;await setAccess('publisher');check(!plugin.data.settings.allowPublish&&access().querySelector('select').value==='read-only','Declined manual consent changed permission');
     plugin.confirm=async()=>true;await setAccess('publisher');check(plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode==='publisher'&&!plugin.data.settings.autoPublish,'Manual approval activated automation or lost legacy compatibility');
@@ -166,3 +180,5 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     return { namedConnections: true, templatePrivacy: true, templateImport: true, staleContextBlocked: true, mappingsPreserved: true, manualConsentControls: true };
   } finally { panel.close(); stale.close(); plugin.confirm = originalConfirm; }
 };
+
+module.exports.settingsControlChange=settingsControlChange;

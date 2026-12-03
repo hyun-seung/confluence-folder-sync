@@ -12,11 +12,11 @@ function renderLocalPathEntries(container, plugin, busy = false, before = () => 
   const t = (key, values) => plugin.t(key, values), pending = activePathProfile(plugin)?.localPathOperation;
   new Setting(container).setName(t(pending ? 'Continue interrupted folder change' : 'Folder and document connection recovery'))
     .setDesc(t(pending ? 'Completed moves are kept. Continue only the saved plan.' : 'Follow existing Confluence IDs after a title or parent change. Local edits are kept.'))
-    .addButton(button => button.setButtonText(t(pending ? 'Continue interrupted folder change' : 'Review connection recovery')).setDisabled(busy).onClick(() => {
+    .addButton(button => button.setButtonText(t(pending ? 'Continue interrupted folder change' : 'Review connection recovery')).setDisabled(busy || Boolean(activePathProfile(plugin)?.folderNameOperation)).onClick(() => {
       before(); new (pending?.kind === 'root' ? RootTransferModal : StructureRecoveryModal)(plugin).open();
     }));
   if (!pending) new Setting(container).setName(t('Move or reconnect PC folder')).setDesc(t('Review a new local path before changing this connection.'))
-    .addButton(button => button.setButtonText(t('Review PC folder change')).setDisabled(busy).onClick(() => { before(); new RootTransferModal(plugin).open(); }));
+    .addButton(button => button.setButtonText(t('Review PC folder change')).setDisabled(busy || Boolean(activePathProfile(plugin)?.folderNameOperation)).onClick(() => { before(); new RootTransferModal(plugin).open(); }));
 }
 class LocalPathsModal extends ConnectionScopedModal {
   constructor(plugin, kind, destination) {

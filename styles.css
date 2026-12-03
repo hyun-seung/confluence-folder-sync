@@ -289,3 +289,12 @@
   .cfs-local-paths .cfs-advanced-footer .setting-item { flex-wrap: wrap; }
   .cfs-local-paths .cfs-advanced-footer button { width: 100%; }
 }
+
+.cfs-folder-names .cfs-name-change { font-weight: 600; margin-bottom: 4px; overflow-wrap: anywhere; }
+.cfs-folder-names .cfs-folder-name-row { content-visibility: auto; contain-intrinsic-size: auto 130px; }
+.cfs-folder-names .cfs-name-count { font-variant-numeric: tabular-nums; }
+.cfs-folder-names .setting-item { flex-wrap: wrap; gap: 8px; }
+.cfs-folder-names .setting-item-control { flex-wrap: wrap; }
+.cfs-folder-names button { white-space: normal; min-height: 32px; max-width: 100%; }
+.cfs-folder-names .cfs-advanced-body { overscroll-behavior: contain; }
+.cfs-folder-names .cfs-field-hint { overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@
 
 English · [한국어](ROADMAP.ko.md) · [Usage guide](README.md)
 
-Current release: **0.25.0** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
+Current release: **0.26.0** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
 
 Version 0.20.0 adds bounded/cancellable read waiting, separate confirmed storage/output baselines, explicit force republishing, a single confirmed manual access choice, whole-folder search/folder selection and apply-stage progress. Shared real-DOM unified round-trip fixtures cover supported Markdown and recovery; arbitrary Confluence rich-content parity and live proxy/account compatibility remain outside those synthetic checks. CI combines equivalent fixture/browser jobs while retaining every OS, native desktop, reproducible-runtime, packaging and attestation gate.
 
@@ -12,7 +12,7 @@ Version 0.21.0 adds connection-first entry routing, current secret/configuration
 
 0.23.0 adds reviewed same-folder reload after page recreation, empty local folder publication, duplicate-name preflight, prominent saved connections and explicit localized backup folder defaults. Unrelated files are retained and the Confluence banner remains controlled by Confluence.
 
-0.25.0 adds reviewed same-ID remote structure recovery, guarded PC-root move/reconnect with durable resume, and empty remote folder import. Local/actual folder name comparison exposes old prefixes and intentional aliases. Physical Confluence folder-name normalization, shared-source transfer and automatic rewriting of links that would break remain separate work.
+0.25.0 adds reviewed same-ID remote structure recovery, guarded PC-root move/reconnect with durable resume, and empty remote folder import. Local/actual folder name comparison exposes old prefixes and intentional aliases. Version 0.26 adds the separate guided Confluence UI title alignment described below. Shared-source transfer and automatic rewriting of links that would break remain separate work.
 
 ## Recommended order
 
@@ -44,3 +44,5 @@ The submitted 0.6.1 release has no vulnerable dependencies reported. Initial rec
 The 0.6.2 review completed and no longer reported missing attestations or vault-wide enumeration. It flagged a CSS `:has` performance warning and could not attempt independent build verification without a lockfile. The 0.6.3 review passed, removed the CSS warning, and reproduced `main.js` byte-for-byte in its independent build. The official listing remains the source for current findings. The extra ZIP/checksum recommendation is intentional for manual installation.
 
 0.19.0 delivers manual reviewed overwrite and default-off owned-item cleanup; unattended deletion, binary attachment archives, automatic remote restore and actual token-scope introspection remain outside this release.
+
+0.26.0 adds guided existing-ID Confluence folder-title alignment with a reviewed backup, manual Confluence UI edit, versioned metadata reconciliation and durable recovery. Cross-PC ownership coordination and automatic link rewriting remain separate work.

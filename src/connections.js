@@ -161,7 +161,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
     try { const settings = plugin.data.connections[action.id]?.settings; if (settings) affectedProfile = plugin.data.profiles[publicationTarget(validatedConfig(settings))]; } catch { /* Incomplete inactive connections have no target profile. */ }
     if (['rename', 'remove'].includes(action.kind)) assertLocalPathWritersReady(affectedProfile);
     const activeProfile = activePathProfile(plugin);
-    if (action.kind !== 'switch' && (activeProfile?.localPathOperation || pendingFolderImports(activeProfile) || activeProfile?.workingRootImport)) throw new SyncError(LOCAL_PATH_PENDING);
+    if (action.kind !== 'switch' && (activeProfile?.folderNameOperation || activeProfile?.localPathOperation || pendingFolderImports(activeProfile) || activeProfile?.workingRootImport)) throw new SyncError(LOCAL_PATH_PENDING);
     const previous = { settings: structuredClone(plugin.data.settings), connections: structuredClone(plugin.data.connections),
       activeConnectionId: plugin.data.activeConnectionId };
     const book = structuredClone(plugin.data.connections);

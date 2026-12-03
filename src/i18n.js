@@ -350,7 +350,7 @@ const KOREAN = {
   "Show documents": "문서 목록",
   "Sync direction": "변경 종류",
   "Search documents": "문서 검색",
-  "Select visible changes": "표시된 선택 가능 문서 선택",
+  "Select visible changes": "표시된 선택 가능 항목 선택",
   "No documents match this view.": "해당하는 문서가 없습니다.",
   "Select document: {title}": "문서 선택: {title}",
   "Import selected ({count})": "선택한 문서 가져오기 ({count})",
@@ -869,7 +869,7 @@ const ENGLISH_DISPLAY = {
   "Enable publishing in the plugin settings first.": "Choose Import and upload under Manual sync access in settings first.",
   "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "Manual uploads are off, so upload documents cannot be selected. Turn on Allow uploads to Confluence in settings.",
   "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "In plugin settings, choose Import and upload, enable Allow uploads to Confluence, then reopen this review.",
-  "Select visible changes": "Select visible eligible documents",
+  "Select visible changes": "Select visible eligible items",
   "Working folder sync": "Sync documents",
   "Open working-folder sync": "Import / upload",
   "Working folder: {path}": "Document folder: {path}",
@@ -1182,3 +1182,24 @@ Object.assign(KOREAN, { 'Another connection owns this local path: {path}. Choose
 Object.assign(KOREAN, { 'New PC folder: {path}': '새 PC 폴더: {path}', 'Destination options': '목적지 변경' });
 
 Object.assign(KOREAN, { 'To import items': '가져올 항목', 'Import selected items ({count})': '선택한 항목 가져오기 ({count})', 'Imported {count} items. Check changes again to refresh the list.': '항목 {count}개를 가져왔습니다. 변경사항을 다시 확인하세요.' });
+
+Object.assign(KOREAN, {
+ 'Folder names in Confluence':'Confluence 폴더 이름 정리', 'Review actual titles while keeping local names and document links.':'로컬 이름과 문서 연결을 유지하며 실제 폴더 제목을 확인합니다.',
+ 'Continue name changes':'이름 정리 계속하기','Review folder names':'폴더 이름 확인','Continue name changes before syncing or changing this connection.':'동기화나 연결 설정 변경 전에 폴더 이름 정리를 계속해 주세요.',
+ 'Folder names, paths or connection settings changed. Restore the approved names and paths, then verify again.':'폴더 이름·경로·연결 설정이 바뀌었습니다. 승인한 이름과 경로를 복원한 뒤 다시 확인해 주세요.',
+ 'Finish folder-structure publication and connection recovery first, then review names again.':'폴더 구조 반영과 연결 복구를 먼저 완료한 뒤 이름을 다시 확인해 주세요.',
+ 'How name changes work':'이름 정리 방법','Prepare a backup, then edit each title in Confluence. Check renamed folders to save their connections. Local names, note text and comparison baselines are kept.':'백업을 준비한 뒤 Confluence에서 각 제목을 수정하세요. 변경 결과를 확인하면 연결 정보를 저장합니다. 로컬 이름·문서 내용·비교 기준은 유지합니다.',
+ 'Completed: {done}/{total} · Needs attention: {blocked}':'완료 {done}/{total} · 확인 필요 {blocked}개','Selected folders: {selected} / {eligible}':'선택한 폴더 {selected} / 선택 가능 {eligible}개',
+ 'No folder names to change.':'정리할 폴더 이름이 없습니다.','Reopen and verify the saved plan before opening Confluence.':'Confluence를 열기 전에 저장된 계획을 다시 확인하세요.',
+ 'Awaiting rename':'이름 변경 대기','Ready to save connection':'연결 갱신 준비','Saving connection':'연결 정보 저장 중','Verify again':'결과 다시 확인','Copy new name':'새 이름 복사','Open Confluence':'Confluence 열기','Select folder':'폴더 선택',
+ 'In Confluence, click the folder title, enter the copied name, then save. Return here to check the result.':'Confluence에서 폴더 제목을 누르고 복사한 이름을 입력·저장하세요. 이 창으로 돌아와 결과를 확인하세요.',
+ 'Check renamed folders':'변경한 폴더 확인','Verify saved plan':'저장된 계획 확인','Back up and prepare changes':'백업 후 정리 준비','Finish name changes':'이름 정리 마치기','End remaining work':'남은 작업 종료',
+ 'Saved plan verified.':'저장된 계획을 확인했습니다.','Only the selected folder titles will be reviewed. Edit titles manually in Confluence; closing this window keeps the saved plan.':'선택한 폴더 제목만 정리합니다. Confluence에서 직접 제목을 변경하세요. 창을 닫아도 저장된 계획은 유지됩니다.',
+ 'Plan saved. Rename the selected folders in Confluence.':'계획을 저장했습니다. Confluence에서 선택한 폴더 이름을 변경하세요.','New name copied.':'새 이름을 복사했습니다.',
+ 'Keep completed changes and end only untouched folders. No remote names are undone.':'완료한 변경은 유지하고 변경 전인 폴더의 작업만 종료합니다. 원격 이름을 되돌리지 않습니다.','Name changes finished: {count}':'폴더 이름 정리 완료: {count}개',
+ 'Verify every changed folder before ending. Uncertain changes must stay pending.':'종료 전에 변경한 모든 폴더를 확인하세요. 결과가 불명확한 작업은 유지해야 합니다.'
+});
+
+Object.assign(KOREAN, { 'Resolve the listed folder issues before preparing name changes.':'이름 정리 전에 표시된 폴더 문제를 먼저 해결하세요.' });
+
+Object.assign(KOREAN, { 'The connection save could not be confirmed. Verify the saved plan before changing this folder again.':'연결 정보 저장 결과를 확인하지 못했습니다. 폴더를 다시 변경하지 말고 저장된 계획을 확인하세요.' });
