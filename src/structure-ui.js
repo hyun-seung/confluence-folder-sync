@@ -6,7 +6,6 @@ class StructureModal extends ConnectionScopedModal {
   onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-structure'); this.render(); }
   onClose() { this.opened = false; this.cancelled = true; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); }
-  canPublish() { return this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== 'read-only'; }
   render() {
     const { contentEl: el, t } = this; el.empty();
     el.createEl('h2', { text: t('Apply local folder structure') });
@@ -47,7 +46,6 @@ class StructureModal extends ConnectionScopedModal {
     help.createEl('p', { text: t('Move imported parent notes and their child folders together inside a containing folder. Moves made while the plugin was off need connection recovery first.') });
     if (this.result) for (const path of this.result.backupPaths) help.createEl('p', { cls: 'cfs-structure-path', text: path });
     const footer = el.createDiv({ cls: 'cfs-advanced-footer' });
-    if (!this.canPublish()) new Setting(footer).setName(t('This connection allows imports only. Choose Import and upload in settings.')).addButton(button => button.setButtonText(t('Open plugin settings')).setDisabled(this.busy).onClick(() => { this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id); }));
     this.selectionEl = footer.createEl('p', { cls: 'cfs-field-hint', attr: { role: 'status', 'aria-live': 'polite' } });
     new Setting(footer).addButton(button => button.setButtonText(t(this.busy ? 'Cancel' : 'Close')).onClick(() => { if (this.busy) { this.cancelled = true; this.status = t('Stopping reads; waiting for any active write…'); this.render(); } else this.close(); }))
       .addButton(button => button.setButtonText(t('Review folder structure')).setDisabled(this.busy).onClick(() => this.load(false)))
@@ -79,7 +77,7 @@ class StructureModal extends ConnectionScopedModal {
   updateSelection() {
     const count = this.activeSelection().size;
     if (this.selectionEl) this.selectionEl.textContent = this.t(this.cleanupMode ? 'Selected folders: {count}' : 'Selected notes: {count}', { count });
-    this.applyButton?.setDisabled(this.busy || !this.review || !this.canPublish() || !count);
+    this.applyButton?.setDisabled(this.busy || !this.review || !count);
   }
   async load(cleanup = false) {
     if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.review = null; this.status = ''; startReviewProgress(this); this.render();

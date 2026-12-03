@@ -92,13 +92,13 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
   await panel.apply(true); check(saves === 1 && reads === 1, 'Stale saved-note retry resaved or reread before checking the local file'); panel.close();
 
   await reset(); ui.data.settings.connectionMode = 'read-only'; panel = open();
-  check(button(panel, 'Save and review upload').disabled, 'Read-only connection exposed an active upload-review action');
-  await panel.apply(true); check(saves === 0 && reads === 0, 'Programmatic read-only handoff wrote or fetched'); panel.close();
+  check(!button(panel, 'Save and review upload').disabled, 'Deprecated manual mode blocked upload review');
+  await panel.apply(true); check(saves === 1 && reads === 1 && panel.uploadPanel?.opened && remoteOperations === 0, 'Legacy mode did not preserve separately reviewed upload'); panel.uploadPanel.close(); panel.close();
 
   await reset(); panel = open();
   ui.preparePublication = async () => { reads++; ui.data.settings.allowPublish = false; return publication('Changed'); };
   await panel.apply(true);
-  check(saves === 1 && panel.opened && panel.savedResult && !panel.uploadPanel && remoteOperations === 0, 'Revoked permission continued into upload review'); panel.close();
+  check(saves === 1 && panel.savedResult && panel.uploadPanel?.opened && remoteOperations === 0, 'Deprecated permission flag blocked manual review or uploaded implicitly'); panel.uploadPanel.close(); panel.close();
 
   await reset(); panel = open();
   let release, reached;
@@ -122,5 +122,5 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
   check(upload?.opened && !upload.noteSelection.size && button(upload, 'Review all documents') && button(upload, 'Publish selected').disabled,
     'Required linked notes were silently selected or allowed in a one-document upload'); upload.close();
   return { atomicChoices: true, exactMixedDraft: true, manualDraftProtected: true, freshScopedUpload: true, noImplicitRemoteWrite: true,
-    singleSaveOnRetry: true, postSaveEditsProtected: true, permissionsRechecked: true, closeDuringPreparation: true, dependenciesExplicit: true };
+    singleSaveOnRetry: true, postSaveEditsProtected: true, legacyManualFlagsIgnored: true, closeDuringPreparation: true, dependenciesExplicit: true };
 };

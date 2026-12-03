@@ -163,9 +163,15 @@ function binaryGet(url, headers, expectedBytes) {
   });
 }
 
+function assertRemoteWrite(client) {
+  if (client.readOnly === true) throw new SyncError("This check is read-only. Return to the document review to upload.");
+}
+
 class ConfluenceCloud {
   constructor(config, token, request = requestUrl, timing = {}) {
     this.config = config;
+    // Execution capability only: legacy saved access flags remain recovery-proof data.
+    Object.defineProperty(this, "readOnly", { value: timing.readOnly === true });
     this.request = request;
     this.requests = timing.requests ?? new RequestQueue(timing);
     this.random = timing.random ?? Math.random;
@@ -221,7 +227,7 @@ class ConfluenceCloud {
   }
 
   async call(method, path, options = {}) {
-    if (this.config.connectionMode === "read-only" && method !== "GET") throw new SyncError("This connection is read-only in Confluence.");
+    if (method !== "GET") assertRemoteWrite(this);
     if (!path.startsWith(API + "/") && !path.startsWith(REST + "/")) {
       throw new Error("Refusing a request outside the Confluence API.");
     }

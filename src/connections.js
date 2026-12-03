@@ -155,7 +155,7 @@ function parseSetupTemplate(text) {
 }
 
 async function changeConnection(plugin, action, expected, check = () => {}) {
-  if (plugin.setupSaving || plugin.connectionSaving) throw new SyncError("Wait until connection settings finish saving.");
+  if (plugin.setupSaving || plugin.connectionSaving || plugin.configurationSaving) throw new SyncError("Wait until connection settings finish saving.");
   return plugin.exclusive(async () => {
     assertConnection(plugin, expected);
     assertFreshConnectionWrite(plugin);

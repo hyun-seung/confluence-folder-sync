@@ -241,9 +241,6 @@
   .cfs-authority-interrupted > .setting-item-control { flex-basis: 100%; justify-content: flex-end; }
 }
 .cfs-scan-progress { padding: 12px; margin-block: 10px; border: 1px solid var(--background-modifier-border); border-radius: 8px; display: grid; gap: 7px; }
-.cfs-upload-gate { padding: 10px 12px; margin-block: 10px; border-inline-start: 3px solid var(--interactive-accent); background: var(--background-secondary); }
-.cfs-upload-gate p { margin: 0; overflow-wrap: anywhere; }
-.cfs-upload-gate .setting-item { border: 0; padding-bottom: 0; }
 .cfs-scan-heading { display: flex; align-items: center; gap: 8px; font-weight: var(--font-semibold, 600); }
 .cfs-scan-indicator { width: 12px; height: 12px; flex: 0 0 12px; border: 2px solid var(--background-modifier-border); border-top-color: var(--interactive-accent); border-radius: 50%; animation: cfs-scan-spin 1s linear infinite; }
 .cfs-scan-progress[data-waiting="true"] .cfs-scan-indicator { animation-duration: 2.5s; }
@@ -320,3 +317,5 @@
 .cfs-fresh-counts { order: -1; font-weight: var(--font-semibold, 600); font-variant-numeric: tabular-nums; }
 .cfs-fresh-validation { overflow-wrap: anywhere; min-width: 0; }
 .cfs-scan-progress[data-fresh="true"] .cfs-scan-heading { font-weight: 400; font-size: var(--font-ui-small, 13px); }
+
+.cfs-sync-context { overflow-wrap: anywhere; }

@@ -85,6 +85,6 @@ function renderConnectFirst(container, plugin, onConnect) {
     .addButton(button => button.setButtonText(t("Connect Confluence")).setCta().onClick(onConnect));
   const issue = connectionReadiness(plugin).issue;
   if (issue && SETUP_ISSUES[issue]) section.createEl("p", { cls: "cfs-field-hint", text: t(SETUP_ISSUES[issue][0]) });
-  section.createEl("p", { cls: "cfs-field-hint", text: t("Nothing is imported or uploaded until you review and choose it. Uploads and automation start off.") });
+  section.createEl("p", { cls: "cfs-field-hint", text: t("Import or upload only the documents you select. Automatic uploads stay off.") });
   return section;
 }

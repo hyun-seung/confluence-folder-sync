@@ -78,7 +78,7 @@ config:{...config,source},check:async()=>{},catalog:async()=>{remoteReads++;if(r
   panel=new lib.SyncExclusionsModal(ui);panel.open();panel.add('Keep.md');const loading=panel.loadPreview();await pending;panel.close();release([]);await loading;
   check(!panel.preview&&ui.data.settings.excludedPaths===old,'Closing preparation left a later exclusion review or saved a rule');
 
-  // Explain bulk selection for an import-only view without silently enabling uploads.
+  // Deprecated manual flags cannot hide eligible bulk selections; automation stays off.
   ui.data.settings.allowPublish=false;ui.data.settings.autoPublish=false;
   const sync=new lib.SyncChangesModal(ui);sync.open();sync.review={rows:[
     {key:'out',group:'Outgoing',title:'Synthetic upload',path:keep.path,outgoing:{status:'Changed'}},
@@ -86,8 +86,8 @@ config:{...config,source},check:async()=>{},catalog:async()=>{remoteReads++;if(r
     {key:'same',group:'Unchanged',title:'Synthetic unchanged',path:source+'/Same.md'},
   ]};sync.group='Outgoing';sync.render();
   const select=button(sync,'Select visible changes');
-  check(select.disabled&&sync.eligibilityEl.textContent.includes('1')&&sync.eligibilityEl.textContent.includes(t('Available in this list: {count}',{count:0})),'Disabled upload candidates were not explained in bulk selection');
-  ui.data.settings.allowPublish=true;sync.render();button(sync,'Select visible changes').click();
+  check(!select.disabled&&sync.eligibilityEl.textContent.includes(t('Available in this list: {count}',{count:1})),'Legacy manual flag blocked eligible bulk selection');
+  button(sync,'Select visible changes').click();check(!ui.data.settings.autoPublish,'Manual selection enabled automatic uploads');
   check(sync.selected.size===1&&sync.selected.has('out'),'Eligible bulk selection picked conflicts or failed to include the upload candidate');
   const marker=sync.connectionContext;
   button(sync,'Sync exclusions').click();check(sync.exclusionsPanel?.opened,'Main sync exclusion entrypoint is missing');sync.exclusionsPanel.close();sync.close();

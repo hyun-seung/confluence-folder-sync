@@ -44,6 +44,7 @@ const puppeteer = require("puppeteer-core");
     const mergeScenario = readFileSync(join(__dirname, "merge-scenario.cjs"), "utf8");
     const diffScenario = readFileSync(join(__dirname, "diff-scenario.cjs"), "utf8");
     const changesScenario = readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8");
+    const manualUploadScenario = readFileSync(join(__dirname, "manual-upload-scenario.cjs"), "utf8");
     const workspaceScenario = readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8");
     const folderPickerScenario = readFileSync(join(__dirname, "folder-picker-scenario.cjs"), "utf8");
     const textOnlyScenario = readFileSync(join(__dirname, "text-only-scenario.cjs"), "utf8");
@@ -138,7 +139,7 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) => {
+    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -169,6 +170,7 @@ const puppeteer = require("puppeteer-core");
         addButton(builder) {
           const el = make("button", this.el);
           const api = {
+            buttonEl: el,
             setButtonText(text) { el.textContent = text; return api; },
             setCta() { el.classList.add("mod-cta"); return api; },
             setDisabled(flag) { el.disabled = Boolean(flag); return api; },
@@ -453,6 +455,8 @@ const puppeteer = require("puppeteer-core");
       const changesModule = { exports: {} };
       new Function("module", changesScenario)(changesModule);
       await changesModule.exports(lib, plugin, { onProgress: element => { window.__cfsProgressPreview = element.outerHTML; }, onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
+      const manualModule={exports:{}};new Function('module',manualUploadScenario)(manualModule);
+      await manualModule.exports(lib,plugin);
       const missingModule = { exports: {} };
       new Function("module", missingScenario)(missingModule);
       await missingModule.exports(lib, plugin, { onLoaded: element => {
@@ -711,7 +715,7 @@ const puppeteer = require("puppeteer-core");
       if (setupPanel.step !== 2 || setupPanel.issue !== "FOLDERS") throw new Error("Overlapping folders were accepted");
       setupField(setupPanel, "Import vault folder", "New inbox");
       await setupClick(setupPanel, "Next");
-      if (!setupButton(setupPanel, "Save connection (read-only)").disabled) throw new Error("Setup saved without verification");
+      if (!setupButton(setupPanel, "Save connection").disabled) throw new Error("Setup saved without verification");
       await setupClick(setupPanel, "Run read-only check");
       if (!setupPanel.verified?.ok || setupSaves || setupRequests !== 2) throw new Error("Read-only setup verification failed");
       let clipboard = "";
@@ -727,10 +731,10 @@ const puppeteer = require("puppeteer-core");
       setupField(setupPanel, "Import vault folder", "Changed inbox");
       if (setupPanel.contentEl.querySelector(".cfs-setup-report")) throw new Error("Edited draft still displays stale diagnostics");
       await setupClick(setupPanel, "Next");
-      if (!setupButton(setupPanel, "Save connection (read-only)").disabled) throw new Error("Edited draft retained old verification");
+      if (!setupButton(setupPanel, "Save connection").disabled) throw new Error("Edited draft retained old verification");
       await setupClick(setupPanel, "Run read-only check");
       const profilesBeforeSave = JSON.stringify(setupPlugin.data.profiles);
-      await setupClick(setupPanel, "Save connection (read-only)");
+      await setupClick(setupPanel, "Save connection");
       if (!setupPanel.saved || setupSaves !== 1 || setupPlugin.data.settings.inbox !== "Changed inbox" ||
           setupPlugin.data.settings.allowPublish || setupPlugin.data.settings.autoCheck || setupPlugin.data.settings.autoPublish ||
           JSON.stringify(setupPlugin.data.profiles) !== profilesBeforeSave) throw new Error("Setup save lost guards or mappings");
@@ -741,7 +745,7 @@ const puppeteer = require("puppeteer-core");
       failedSetup.step = 3;
       failedSetup.open();
       await setupClick(failedSetup, "Run read-only check");
-      if (failedSetup.issue !== "FORBIDDEN" || !setupButton(failedSetup, "Save connection (read-only)").disabled ||
+      if (failedSetup.issue !== "FORBIDDEN" || !setupButton(failedSetup, "Save connection").disabled ||
           !failedSetup.contentEl.textContent.includes(setupPlugin.t("Read access was denied."))) throw new Error("Localized setup permission diagnostic failed");
       await setupClick(failedSetup, "Cancel");
 
@@ -756,7 +760,7 @@ const puppeteer = require("puppeteer-core");
         automatic: { clearTimers() {}, configure() {} }, confirm: async () => true };
       connectionPlugin.persist = () => lib.ConfluenceFolderSync.prototype.persist.call(connectionPlugin);
       connectionPlugin.exclusive = task => lib.ConfluenceFolderSync.prototype.exclusive.call(connectionPlugin, task);
-      connectionPlugin.configureManualPublication = (...args) => lib.ConfluenceFolderSync.prototype.configureManualPublication.call(connectionPlugin, ...args);
+      connectionPlugin.configureAutomaticPublication = (...args) => lib.ConfluenceFolderSync.prototype.configureAutomaticPublication.call(connectionPlugin, ...args);
       connectionPlugin.configure = (...args) => lib.ConfluenceFolderSync.prototype.configure.call(connectionPlugin, ...args);
       const connectionModule = { exports: {} };
       new Function("module", connectionsScenario)(connectionModule);
@@ -848,7 +852,7 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario });
+    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario });
     assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, folderNamesVerified: true, localPathsVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });

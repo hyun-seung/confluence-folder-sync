@@ -37,13 +37,13 @@ test("legacy settings become a named connection without mutating the original do
   assert.equal(state.connections.default.settings.allowPublish, true);
 });
 
-test("fresh installations start in read-only mode", () => {
+test("fresh installations retain legacy compatibility fields with automatic publication off", () => {
   const state = lib.loadConnections({});
   assert.equal(state.settings.connectionMode, "read-only");
   assert.equal(state.connections.default.settings.allowPublish, false);
 });
 
-test("new connections are separate, read-only and unconfigured while legacy links and credentials survive", async () => {
+test("new connections are unconfigured and automation-off while legacy links and credentials survive", async () => {
   const f = fixture();
   const preserved = JSON.stringify([f.plugin.data.profiles, f.plugin.data.history, f.plugin.data.backups]);
   const id = await f.change({ kind: "create", name: "Second" });
@@ -268,15 +268,14 @@ test("the template size limit counts UTF-8 bytes rather than characters", () => 
   assert.throws(() => lib.parseSetupTemplate(text), /invalid or unsupported/);
 });
 
-test("read-only roles block settings, validated config, direct Publisher and transport writes", async () => {
+test("legacy access representation survives while explicit read-only execution blocks Publisher and transport writes", async () => {
   const f = fixture();
   await f.plugin.configure("connectionMode", "read-only");
   assert.equal(await f.plugin.configure("allowPublish", true), false);
-  assert.equal(await f.plugin.configure("autoPublish", true), false);
   const config = lib.validatedConfig({ ...fixtureConfig, connectionMode: "read-only", allowPublish: true });
   assert.equal(config.allowPublish, false);
   let requests = 0;
-  const client = new lib.ConfluenceCloud(config, "synthetic-token", async () => { requests++; });
+  const client = new lib.ConfluenceCloud(config, "synthetic-token", async () => { requests++; }, { readOnly: true });
   for (const method of ["POST", "PUT", "DELETE"]) await assert.rejects(client.call(method, "/wiki/api/v2/pages"), /read-only/);
   const publisher = new lib.Publisher(client, {}, {}, async () => {});
   await assert.rejects(publisher.plan({ notes: [], folders: [] }, new Map()), /read-only/);

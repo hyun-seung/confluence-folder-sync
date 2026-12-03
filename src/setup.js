@@ -424,7 +424,7 @@ class SetupModal extends ConnectionScopedModal {
       .onClick(() => { this.step--; this.issue = null; this.render(); }));
     if (this.step < 3) navigation.addButton(button => button.setButtonText(t("Next")).setDisabled(this.busy)
       .onClick(() => this.next()));
-    else navigation.addButton(button => button.setButtonText(t("Save connection (read-only)")).setCta()
+    else navigation.addButton(button => button.setButtonText(t("Save connection")).setCta()
       .setDisabled(this.busy || !this.verified?.ok).onClick(() => this.save()));
   }
 

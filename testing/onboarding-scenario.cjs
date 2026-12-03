@@ -62,7 +62,7 @@ module.exports = async function onboardingScenario(lib, parent, options = {}) {
     check(plugin.connectionSetup?.opened && !dashboard.opened && counters.operations === 0, 'Stale ready screen bypassed current secret check');
     plugin.connectionSetup.close(); secret = 'synthetic-onboarding-token';
     // Actual settings controls must route an incomplete connection to setup,
-    // without turning on manual publication or automatic checks.
+    // without starting commands or automatic checks.
     plugin.data.settings.secretId = 'missing';
     const settingsOwner = new lib.SyncDashboard(plugin); settingsOwner.open();
     const settings = new lib.SyncSettings(plugin); settings.containerEl = settingsOwner.contentEl; settings.display();
@@ -70,17 +70,18 @@ module.exports = async function onboardingScenario(lib, parent, options = {}) {
     await click(settingsOwner, 'Test connection');
     check(plugin.connectionSetup?.opened && counters.checks === 0, 'Settings connection test bypassed setup');
     plugin.connectionSetup.close();
-    const accessRow = [...settings.containerEl.querySelectorAll('.setting-item')].find(row => row.textContent.startsWith(t('Manual sync access')));
-    const access = accessRow.querySelector('select'); access.value = 'publisher'; access.dispatchEvent(new Event('change', { bubbles: true }));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    check(plugin.connectionSetup?.opened && !plugin.data.settings.allowPublish && counters.saves === 0, 'Settings enabled manual publication before connection');
+    check(!settings.containerEl.querySelector('select[aria-label="Manual sync access"]'), 'Removed manual permission setting remains');
+    const autoRow=[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Automatic checks')));
+    const automatic=autoRow.querySelector('input[type=checkbox],.checkbox-container');automatic.click();
+    await new Promise(resolve=>setTimeout(resolve,20));
+    check(plugin.connectionSetup?.opened && !plugin.data.settings.autoCheck && counters.saves===0,'Automatic checks bypassed incomplete connection setup');
     plugin.connectionSetup.close(); settingsOwner.close(); plugin.data.settings.secretId = 'onboarding-fixture';
     setup = lib.openConnectionSetup(plugin);
     setup.next(); setup.next(); setup.next();
     check(setup.step === 3, 'Synthetic wizard cannot reach read-only verification');
     await setup.verify(); check(setup.verified?.ok && counters.checks === 2, 'Read-only verification did not use bounded fake remote');
     await setup.save();
-    check(setup.saved && counters.saves === 1 && !plugin.data.settings.allowPublish && !plugin.data.settings.autoCheck && !plugin.data.settings.autoPublish, 'Verified setup did not save with manual/automatic writes off');
+    check(setup.saved && counters.saves === 1 && !plugin.data.settings.allowPublish && !plugin.data.settings.autoCheck && !plugin.data.settings.autoPublish, 'Verified setup changed compatibility fields or enabled automatic work');
     check(button(setup, 'Review document changes') && counters.operations === 0, 'Saved setup must offer review without starting an operation');
     await options.onState?.('saved-handoff', setup);
     secret = 'changed-synthetic-onboarding-token';

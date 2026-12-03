@@ -6,7 +6,6 @@ class AuthoritativeModal extends ConnectionScopedModal {
     assertRemoteConnection(this.plugin, this);
     if (!this.opened || this.cancelled || this.plugin.unloaded) { const error = new SyncError('The operation was cancelled. Completed changes are preserved.'); error.name = 'AbortError'; throw error; }
   }
-  canPublish() { return this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== 'read-only'; }
   render() {
     const { contentEl, t } = this; contentEl.empty();
     contentEl.createEl('h2', { text: t('Publish entire folder from this PC') });
@@ -23,7 +22,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
       const folderRows = this.review.folderRows ?? [];
       new Setting(body).setName(t('Folder structure'))
         .setDesc(t('Folder changes: {count}. Includes empty folders; documents stay unchanged.', { count: folderRows.filter(row => row.needsWrite).length }))
-        .addButton(button => button.setButtonText(t('Apply folder structure only')).setDisabled(this.busy || !this.canPublish() || !folderRows.some(row => row.needsWrite) || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
+        .addButton(button => button.setButtonText(t('Apply folder structure only')).setDisabled(this.busy || !folderRows.some(row => row.needsWrite) || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
       const aliases = folderRows.filter(row => row.title !== row.localName && row.status !== 'Conflict');
       if (aliases.length) { const names = body.createEl('details', { cls: 'cfs-folder-aliases' }); names.createEl('summary', { text: t('Confluence folder names: {count}', { count: aliases.length }) }); names.createEl('p', { cls: 'cfs-field-hint', text: t('Folder names are distinguished in Confluence only. Downloads restore the local names.') }); for (const row of aliases) names.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' → Confluence: ' + row.title }); }
       for (const row of folderRows.filter(row => row.status === 'Conflict' && row.reason !== this.review.nameIssue)) body.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' · ' + row.reason });
@@ -70,7 +69,6 @@ class AuthoritativeModal extends ConnectionScopedModal {
       for (const item of this.result.remaining) body.createEl('p', { text: item.path + ' · ' + item.reason });
     }
     const footer = contentEl.createDiv({ cls: 'cfs-advanced-footer' });
-    if (!this.canPublish()) { footer.createEl('p', { cls: 'cfs-field-hint', text: t('Choose Import and upload in plugin settings, then reopen this review.') }); new Setting(footer).addButton(button => button.setButtonText(t('Open plugin settings')).setDisabled(this.busy).onClick(() => { this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id); })); }
     this.selectionEl = footer.createEl('p', { cls: 'cfs-field-hint', attr: { role: 'status', 'aria-live': 'polite' } });
     new Setting(footer).addButton(button => button.setButtonText(t(this.busy ? 'Cancel' : 'Close')).onClick(() => { if (this.busy) { this.cancelled = true; this.status = t('Stopping reads; waiting for any active write…'); this.render(); } else this.close(); }))
       .addButton(button => button.setButtonText(t('Review whole folder')).setDisabled(this.busy).onClick(() => this.load()))
@@ -86,7 +84,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
   updateSelection() {
     const selected = this.review?.rows.filter(row => this.eligible(row) && this.selected.has(row.path)).length ?? 0;
     if (this.selectionEl) this.selectionEl.textContent = this.t('Visible {visible}/{total} · Selected {selected}', { visible: this.visibleRows().length, total: this.review?.rows.length ?? 0, selected });
-    this.publishButton?.setDisabled(this.busy || !this.review || !this.canPublish() || !(selected || this.cleanupEnabled && this.cleanupSelected.size));
+    this.publishButton?.setDisabled(this.busy || !this.review || !(selected || this.cleanupEnabled && this.cleanupSelected.size));
   }
   renderRows() {
     if (!this.rowsEl || !this.review) return;

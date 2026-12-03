@@ -43,7 +43,7 @@ config,spaceId:'300',check:async()=>{},catalog:async()=>new Map(),pageTitles:asy
   const panel=new lib.PublicationModal(ui,review,{scopePath:path,selectedPaths:[path]});panel.open();
   const selection=[...panel.noteSelection];
   check(button(panel,'Preview conversion')&&!button(panel,'Preview conversion').disabled,'Read-only scoped review cannot preview');
-  check(button(panel,'Publish selected').disabled,'Read-only preview enabled publication');
+  check(!button(panel,'Publish selected').disabled,'Deprecated manual flags blocked an explicitly selected upload');
   button(panel,'Preview conversion').click();
   await button(panel,'Preview conversion')?.pending;
   // Native button components do not expose test pending, so wait on bounded state.

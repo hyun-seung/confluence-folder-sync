@@ -222,7 +222,7 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
   client.check = check;
   const result = { published: 0, trashed: 0, remaining: [], publicationRemaining: [], backupPaths: [] };
   try {
-    if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+    assertRemoteWrite(client);
     await check();
     control.stage?.({ phase: 'revalidation', total: null });
     const current = await authoritativeReview(app, client, profile, control.stage, { forceRepublish: review.forceRepublish }), chosen = authoritySelected(review, current, paths, cleanupKeys);

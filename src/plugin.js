@@ -50,7 +50,6 @@ class SyncSettings extends PluginSettingTab {
       containerEl.createEl("p",{text:plugin.t(connectionLock),attr:{role:"status"}});
       renderConnectionSelector(containerEl,plugin,()=>this.display());
       new Setting(containerEl).setName(plugin.t("Source vault folder")).addDropdown(d=>d.addOption(settings.source,settings.source).setValue(settings.source).setDisabled(true));
-      new Setting(containerEl).setName(plugin.t("Manual sync access")).addDropdown(d=>{d.selectEl.setAttribute('aria-label',plugin.t('Manual sync access'));d.addOption('read-only',plugin.t('Import only')).addOption('publisher',plugin.t('Import and upload')).setValue(settings.allowPublish&&settings.connectionMode!=='read-only'?'publisher':'read-only').setDisabled(true);});
       renderFreshFolderEntry(containerEl,plugin);
       for(const select of containerEl.querySelectorAll('select'))select.disabled=true;return;
     }
@@ -114,14 +113,6 @@ class SyncSettings extends PluginSettingTab {
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
         .addOption("image", t("Local image and source")).setValue(settings.mermaidMode)
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
-    new Setting(containerEl).setName(t("Manual sync access"))
-      .setDesc(t("Uploads require your confirmation. Automatic publication is a separate opt-in below."))
-      .addDropdown(dropdown => {
-        dropdown.selectEl.setAttribute("aria-label", t("Manual sync access"));
-        dropdown.addOption("read-only", t("Import only")).addOption("publisher", t("Import and upload"))
-          .setValue(settings.allowPublish && settings.connectionMode !== "read-only" ? "publisher" : "read-only")
-          .onChange(async value => { if (value === "publisher" && !requireConnectionEntry(plugin)) { this.display(); return; } await plugin.configureManualPublication(value, context); this.display(); });
-      });
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
     new Setting(containerEl).setName(t("Automatic checks"))
@@ -137,24 +128,8 @@ class SyncSettings extends PluginSettingTab {
         .onChange(value => configure("autoMinutes", Number(value))));
     new Setting(containerEl).setName(t("Automatic publication"))
       .setDesc(t("Upload edits to linked pages only. New notes, moves and conflicts require manual review."))
-      .addToggle(toggle => toggle.setValue(settings.autoPublish).setDisabled(!settings.autoCheck || !settings.allowPublish)
-        .onChange(async enabled => {
-          try {
-            const approvalContext = context;
-            assertConnection(plugin, approvalContext);
-            if (enabled && !requireConnectionEntry(plugin)) return;
-            const config = enabled ? validatedConfig(settings) : null;
-            if (enabled && !await plugin.confirm(t("Enable automatic publication"),
-              t("Automatically update linked pages from {source} at {destination} while Obsidian is open?",
-                { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }),
-              t("Enable automatic publication"))) return;
-            await configure("autoPublish", enabled, approvalContext);
-          } catch (error) {
-            new Notice(localizedError(error, plugin.language), 12000);
-          } finally {
-            this.display();
-          }
-        }));
+      .addToggle(toggle => toggle.setValue(settings.autoPublish).setDisabled(!settings.autoCheck)
+        .onChange(async enabled => { await plugin.configureAutomaticPublication(enabled, context); this.display(); }));
   }
 }
 
@@ -168,7 +143,7 @@ function loadPluginData(stored = {}) {
     for(const [key,value] of Object.entries(entry.settings??{}))if(!CONNECTION_KEYS.includes(key))data.connections[id].settings[key]=structuredClone(value);
   }
   data.settings.autoCheck=data.settings.autoCheck===true;
-  data.settings.autoPublish=data.settings.autoPublish===true&&data.settings.autoCheck&&data.settings.allowPublish===true;
+  data.settings.autoPublish=automaticPublicationEnabled(data.settings);
   return data;
 }
 
@@ -297,7 +272,7 @@ class ConfluenceFolderSync extends Plugin {
 
   async configure(key, value, expected = connectionContext(this)) {
     try { assertConnection(this, expected); } catch (error) { new Notice(localizedError(error, this.language)); return false; }
-    if (this.setupSaving || this.connectionSaving) {
+    if (this.setupSaving || this.connectionSaving || this.configurationSaving) {
       new Notice(this.t("Wait until connection settings finish saving."));
       return false;
     }
@@ -312,9 +287,19 @@ class ConfluenceFolderSync extends Plugin {
     if (key === "excludedPaths") return false; // Changes require their own reviewed save.
     if ((!CONNECTION_KEYS.includes(key) && key !== "language") || typeof value !== typeof DEFAULT_SETTINGS[key]) return false;
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
-        (["allowPublish", "autoPublish"].includes(key) && value && this.data.settings.connectionMode === "read-only") ||
-        (key === "autoPublish" && value && (!this.data.settings.allowPublish || !this.data.settings.autoCheck))) return false;
+        (key === "allowPublish" && value && this.data.settings.connectionMode === "read-only") ||
+        (key === "autoPublish" && value && !this.data.settings.autoCheck)) return false;
     if (this.data.freshFolderImport && ["source","inbox"].includes(key)) { try { checkConnectionScopes(this.data,{...this.data.settings,[key]:value}); } catch(error) { new Notice(localizedError(error,this.language)); return false; } }
+    const previous = { ...this.data.settings };
+    const active = this.data.connections?.[this.data.activeConnectionId];
+    const previousActive = active?.settings;
+    // Stop queued checks before a new unattended-write consent reaches memory.
+    this.configurationSaving = true;
+    this.automatic?.clearTimers?.();
+    if (key === "autoPublish" && value) {
+      this.data.settings.allowPublish = true;
+      this.data.settings.connectionMode = "publisher";
+    }
     this.data.settings[key] = value;
     if (CONNECTION_KEYS.includes(key)) this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
     if (this.data.settings.connectionMode === "read-only") this.data.settings.allowPublish = this.data.settings.autoPublish = false;
@@ -325,36 +310,39 @@ class ConfluenceFolderSync extends Plugin {
     try {
       await this.persist();
       if (key === "language") this.registerCommands();
-      this.automatic?.configure();
       return true;
     } catch {
+      Object.assign(this.data.settings, previous);
+      if (active) active.settings = previousActive;
       new Notice(this.t("Confluence Folder Sync could not save the settings."));
       return false;
+    } finally {
+      this.configurationSaving = false;
+      this.automatic?.configure();
     }
   }
 
-  async configureManualPublication(mode, expected = connectionContext(this)) {
-    if (!["publisher", "read-only"].includes(mode)) return false;
+  async configureAutomaticPublication(enabled, expected = connectionContext(this)) {
+    if (typeof enabled !== "boolean") return false;
     const check = () => {
       assertConnection(this, expected);
       assertFreshConnectionWrite(this);
       assertLocalPathWritersReady(activePathProfile(this));
-      if (this.setupSaving || this.connectionSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
+      if (this.setupSaving || this.connectionSaving || this.configurationSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
     };
     try {
       check();
-      if (mode === "publisher") {
+      if (enabled) {
+        if (!requireConnectionEntry(this)) return false;
+        if (!this.data.settings.autoCheck) throw new SyncError("Enable automatic checks before automatic uploads.");
         const config = validatedConfig(this.data.settings);
-        if (!await this.confirm(this.t("Allow manual uploads?"), this.t("Allow confirmed uploads from {source} to {destination}? Automatic publication stays off.",
-          { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }), this.t("Import and upload"))) return false;
+        if (!await this.confirm(this.t("Enable automatic publication"),
+          this.t("Automatically update linked pages from {source} at {destination} while Obsidian is open?",
+            { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }),
+          this.t("Enable automatic publication"))) return false;
       }
       check();
-      const previous = { ...this.data.settings };
-      Object.assign(this.data.settings, { connectionMode: mode, allowPublish: mode === "publisher", autoPublish: false });
-      this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
-      try { await this.persist(); } catch (error) { Object.assign(this.data.settings, previous); throw error; }
-      this.automatic?.configure();
-      return true;
+      return await this.configure("autoPublish", enabled, expected);
     } catch (error) { new Notice(localizedError(error, this.language)); return false; }
   }
 
@@ -368,7 +356,7 @@ class ConfluenceFolderSync extends Plugin {
 
   testSetup(draft, check, options = {}) {
     return this.exclusive(() => verifySetup(this.app, draft,
-      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { check: guard, activity: options.onActivity }), check));
+      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { readOnly: true, check: guard, activity: options.onActivity }), check));
   }
 
   saveSetup(draft, verified, baseline, check) {
@@ -389,6 +377,7 @@ class ConfluenceFolderSync extends Plugin {
     const context = connectionContext(this);
     if (this.persistenceHold) await freshReconcile(this);
     if (this.unloaded) throw new Error("The plugin is disabled. Reopen it before continuing.");
+    if (this.configurationSaving) throw new SyncError("Wait until connection settings finish saving.");
     if (this.running) throw new Error("A Confluence command is already running in this vault.");
     if(options.fresh)this.freshSavingScopes=(this.freshSavingScopes??0)+1;
     try {
@@ -435,6 +424,7 @@ class ConfluenceFolderSync extends Plugin {
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const client = new ConfluenceCloud(config, token, requestUrl, {
+        readOnly: options.readOnly === true,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),
@@ -583,7 +573,7 @@ class ConfluenceFolderSync extends Plugin {
         const tree = await preparedNotes(this.app, config, () => client.check?.(), undefined, profile);
         const review = await publicationReview(this.app, client, profile, tree, catalog);
         new PublicationModal(this, review).open();
-      });
+      }, { readOnly: action === "connect" });
     } catch (error) {
       const message = localizedError(error, this.language);
       new Notice("Confluence Folder Sync: " + message, 12000);

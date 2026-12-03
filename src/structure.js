@@ -102,7 +102,7 @@ async function applyStructure(app, client, profile, save, review, paths, cleanup
   client.check = check;
   const result = { published: 0, trashed: 0, backupPaths: [], remaining: [], publicationRemaining: [] };
   try {
-    if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+    assertRemoteWrite(client);
     if (paths.length && cleanupKeys.length) throw new SyncError('Apply document changes first, then review old folders again for cleanup.');
     const current = await structureReview(app, client, profile, control.stage);
     if (review.inputKey !== current.inputKey) throw new SyncError(STRUCTURE_STALE);

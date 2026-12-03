@@ -76,13 +76,13 @@ test('final-digest edits, moves, deletes, replacements, revisions and editor cha
 });
 
 test('the await boundary after final local verification rechecks connection and unload', async () => {
-  for (const kind of ['connection', 'unload', 'permission']) {
+  for (const kind of ['connection', 'unload', 'exclusion']) {
     const f = await savedFixture(); let editorChecks = 0;
     f.plugin.app.workspace.getLeavesOfType = () => {
       if (++editorChecks === 5) queueMicrotask(() => {
         if (kind === 'connection') f.plugin.data.activeConnectionId = 'other';
         else if (kind === 'unload') f.plugin.unloaded = true;
-        else f.plugin.data.settings.allowPublish = false;
+        else f.plugin.data.settings.excludedPaths = 'One.md';
       });
       return [];
     };
@@ -104,12 +104,12 @@ test('the caller can synchronously recheck the saved file before opening its upl
   }
 });
 
-test('saved-note handoff rechecks publication permissions and connection epoch after the read', async () => {
+test('saved-note handoff ignores deprecated manual flags and rechecks connection epoch after the read', async () => {
   for (const setting of [{ allowPublish: false }, { connectionMode: 'read-only' }]) {
     const f = await savedFixture(); Object.assign(f.plugin.data.settings, setting);
-    await assert.rejects(f.prepare(), /Enable publishing/); assert.equal(f.reads(), 0);
+    const prepared=await f.prepare();assert.doesNotThrow(prepared.checkSaved);assert.equal(f.reads(),1);
   }
-  for (const change of [f => { f.plugin.connectionEpoch = 1; }, f => { f.plugin.data.settings.allowPublish = false; }, f => { f.plugin.unloaded = true; }]) {
+  for (const change of [f => { f.plugin.connectionEpoch = 1; }, f => { f.plugin.unloaded = true; }]) {
     const f = await savedFixture(); f.plugin.preparePublication = async () => { change(f); return f.review; };
     await assert.rejects(f.prepare()); assert.equal(f.body(), 'Saved 👩‍💻 text\r\n');
   }

@@ -73,7 +73,7 @@ async function reviewFolderCreation(app, client, profile, tree, catalog) {
 }
 
 async function publishFolderStructure(app, client, profile, save, review, check = () => {}) {
-  if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+  assertRemoteWrite(client);
   await client.check?.(); await check();
   const tree = await preparedNotes(app, client.config, check, undefined, profile);
   const catalog = await client.catalog(), rows = await reviewFolderCreation(app, client, profile, tree, catalog);
@@ -109,7 +109,7 @@ async function publicationNamespace(client, tree, catalog, profile) {
   }
   const all = new Map(catalog);
   const pendingNotes = tree.notes.filter(note => { const entry = profile.pages['file:' + note.path]; return !entry?.id || entry.title !== note.title; });
-  if (client.config.allowPublish && client.config.connectionMode !== 'read-only' && pendingNotes.length) {
+  if (client.readOnly !== true && pendingNotes.length) {
     try { for (const item of await client.contentTitles(pendingNotes.map(note => note.title))) all.set(String(item.id), item); }
     catch (error) { if (error.name === 'AbortError') throw error; issues.push({ paths: pendingNotes.map(note => note.path), template: 'Existing names could not be checked for {paths}. {reason}', values: { paths: pendingNotes.map(note => note.path).join('\n'), reason: localizedError(error, client.config.language) } }); }
   }

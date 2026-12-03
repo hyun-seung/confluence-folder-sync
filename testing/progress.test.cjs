@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {ReviewProgress,uploadPermissionReason,ConfluenceCloud,validatedConfig,preparedNotes,publicationReview,publishSelection,prepareSyncChanges,authoritativeReview,stopReviewProgress,modalProgressTask,modalProgressOptions};')(
+const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {ReviewProgress,ConfluenceCloud,validatedConfig,preparedNotes,publicationReview,publishSelection,prepareSyncChanges,authoritativeReview,stopReviewProgress,modalProgressTask,modalProgressOptions};')(
   ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const {fixtureConfig} = require('./fixtures.cjs');
 const {authorityFixture} = require('./authoritative-fixture.cjs');
@@ -59,10 +59,6 @@ test('whole-folder review exposes real preparation and comparison phases without
   const observed=await lib.authoritativeReview(f.app,f.client,f.profile,event=>events.push(event));
   assert.deepEqual(observed,plain);for(const phase of ['local','catalog','incoming','outgoing','cleanup'])assert.ok(events.some(e=>e.phase===phase),phase);
   assert.equal(f.client.stats.creates,0);assert.equal(f.client.stats.updates,0);assert.equal(f.stats.backups,0);
-});
-test('read-only mode and separate manual-publish gate have distinct explanations',()=>{
-  assert.match(lib.uploadPermissionReason({connectionMode:'read-only',allowPublish:true}),/imports only/);
-  assert.match(lib.uploadPermissionReason({connectionMode:'publisher',allowPublish:false}),/Manual uploads are off/);
 });
 test('finishing or closing a scan clears its timer and element references',()=>{
   const panel={scanTimer:setInterval(()=>{},1000),scanProgress:{},scanElements:{}};

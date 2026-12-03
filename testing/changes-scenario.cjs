@@ -68,14 +68,10 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(panel.review?.rows.length===4,'Unified review did not merge page IDs into four rows: '+panel.status);
   check(panel.review.rows.filter(row=>row.group==='Incoming').length===2 && panel.review.rows.some(row=>row.group==='Outgoing') && panel.review.rows.some(row=>row.group==='Conflict'),'Mixed directions were misclassified');
   await options.onLoaded?.(panel.contentEl);
-  config.allowPublish=false;panel.render();
-  check(panel.contentEl.querySelector('.cfs-upload-gate')?.textContent.includes(plugin.t('Manual uploads are off. Choose Import and upload in settings to select upload documents.')),'Disabled uploads have no specific explanation');
-  const disabledUpload=panel.rowsEl.querySelector('[data-direction=Outgoing] input[type=checkbox], [data-direction=Outgoing] .checkbox-container');
-  check(disabledUpload,'Outgoing selection control missing while publishing is off');disabledUpload.click();
-  const disabledButton=[...panel.contentEl.querySelectorAll('.cfs-sync-actions button')].find(button=>button.textContent===plugin.t('Upload selected ({count})',{count:0}));
-  check(panel.selected.size===0 && disabledButton?.disabled && writes===0,'Disabled uploads accepted a selection or enabled a write');
-  config.allowPublish=true;panel.render();
-  check(!panel.contentEl.querySelector('.cfs-upload-gate'),'Enabled publishing still displays an obsolete warning');
+  config.allowPublish=false;config.connectionMode='read-only';panel.render();
+  check(!panel.contentEl.querySelector('.cfs-upload-gate'),'Manual permission banner remains');
+  check(panel.contentEl.querySelector('.cfs-advanced-entry button'),'Recovery tools disappeared');
+  check(panel.contentEl.querySelector('.cfs-advanced-entry').open===false,'Healthy recovery tools are expanded by default');
   const hostSelection=panel.selection;
   const toggle=panel.contentEl.querySelector('[data-direction=Outgoing] input[type=checkbox], [data-direction=Outgoing] .checkbox-container');
   check(toggle,'Outgoing selection control missing');toggle.click();
@@ -135,9 +131,9 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(writes===3 && !profile.pages['file:'+paths('502')].pending,'Resuming a confirmed PUT sent a duplicate update');
   config.allowPublish=false;await panel.load();
   const blocked=panel.review.rows.find(row=>row.id==='504');
-  check(blocked.group==='Outgoing' && !panel.eligible(blocked),'Publishing-disabled connection allowed outgoing selection');
-  panel.selected.add(blocked.key);await panel.applyDirection('Outgoing');
-  check(writes===3,'Publishing-disabled outgoing action wrote a page');
+  check(blocked.group==='Outgoing' && panel.eligible(blocked),'Deprecated permission flag blocked outgoing selection');
+  accept=false;panel.selected.add(blocked.key);await panel.applyDirection('Outgoing');
+  check(writes===3,'Cancelled final confirmation wrote a page');accept=true;
   panel.close();
   for(const close of [true,false]) {
     const pending=new lib.SyncChangesModal(uiPlugin);pending.open();

@@ -207,7 +207,7 @@ async function publishSelection(app, client, profile, save, review, paths, contr
 }
 
 async function publishReviewedSelection(app, client, profile, save, review, paths, control) {
-  if (!client.config.allowPublish) throw new Error("Enable publishing in the plugin settings first.");
+  assertRemoteWrite(client);
   control.stage?.({ phase: "revalidation", total: null });
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
@@ -246,7 +246,6 @@ class PublicationModal extends ConnectionScopedModal {
 
   scopedRows() { return this.scopePath ? this.review.rows.filter(row => row.path === this.scopePath && (!this.scopeId || String(row.id) === this.scopeId)) : this.review.rows; }
   eligible(row) { return ["New", "Changed"].includes(row.status) && (!this.scopePath || !row.dependencies.length); }
-  canPublish() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
 
   onOpen() {
     this.opened = true; this.cancelled = false;
@@ -273,7 +272,6 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     mountReviewProgress(this, contentEl);
-    if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
     if (this.scopePath) {
       contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Reviewing only the document you saved.") });
       if (!this.scopedRows().length) contentEl.createEl("p", { text: t("The saved note link changed. Check changes again.") });
@@ -304,7 +302,7 @@ class PublicationModal extends ConnectionScopedModal {
       .addButton(button => {
         this.publishButton = button;
         button.setButtonText(t("Publish selected")).setCta()
-          .setDisabled(this.busy || !this.noteSelection.size || !this.canPublish())
+          .setDisabled(this.busy || !this.noteSelection.size)
           .onClick(() => this.publish());
       });
   }
@@ -369,7 +367,6 @@ class PublicationModal extends ConnectionScopedModal {
     this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
       if (this.scopePath && paths.some(path => !this.scopedRows().some(row => row.path === path && this.eligible(row)))) {
         throw new Error("Select at least one eligible note.");
       }
@@ -386,7 +383,6 @@ class PublicationModal extends ConnectionScopedModal {
               error.name = "AbortError";
               throw error;
             }
-            if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
             if (publicationTarget(validatedConfig(this.plugin.data.settings)) !== this.review.target) {
               throw new Error("The publication destination changed. Refresh the review.");
             }

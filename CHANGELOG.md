@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+
+- Remove the separate manual-upload permission setting and consent prompt. Connected users can select and confirm uploads in the document review; actual Confluence permissions, reviewed scope, conflict/version checks, backups and final confirmation remain. Existing saved settings and interrupted folder-change proofs keep their original representation.
+- Keep automatic uploads a separate, default-off opt-in. Reject dormant legacy flags and pause queued checks while consent is saving; failed saves restore both active settings and the saved connection. Setup and access diagnostics use an explicit read-only execution capability.
+- Open the first review on its clear import/upload direction, or on conflicts/unchanged content when appropriate, without selecting documents. Keep the chosen tab on refresh, show the active connection and PC folder, and place healthy recovery tools under Advanced while keeping interrupted recovery visible.
+- Update English/Korean setup and upload instructions and add legacy settings, permission-denied, pending-save, recovery-proof and browser/native interaction regressions.
+
 ## 0.28.1
 
 - Stabilize local Mermaid PNG bytes within the same rendering host, including long rounded nodes, fresh renderer instances and cache eviction. The opaque iframe receives a reproducible non-security random stream before Mermaid loads, and each RoughJS shape receives its own fixed internal seed so unrelated random calls cannot shift rounded-node geometry; host randomness, cryptographic APIs, CSP nonces and sandbox/network restrictions are unchanged.

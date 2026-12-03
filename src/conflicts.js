@@ -125,9 +125,6 @@ async function prepareResolutionPublication(plugin, conflict, saved, expectedCon
   const guard = () => {
     assertSyncExclusionKey(plugin.data.settings, exclusionKey); assertSyncIncluded(plugin.data.settings, conflict.path);
     check(); assertConnection(plugin, expectedContext);
-    if (!plugin.data.settings.allowPublish || plugin.data.settings.connectionMode === "read-only") {
-      throw new Error("Enable publishing in the plugin settings first.");
-    }
   };
   const unchanged = async () => {
     guard();
@@ -201,7 +198,7 @@ class ConflictModal extends ConnectionScopedModal {
       const actions = new Setting(contentEl);
       actions.settingEl.addClass("cfs-conflict-actions");
       actions.addButton(button => button.setButtonText(t("Open upload review")).setCta()
-        .setDisabled(this.busy || !this.canUpload()).onClick(() => this.apply(true)));
+        .setDisabled(this.busy).onClick(() => this.apply(true)));
       return;
     }
     this.mergeButtons = [];
@@ -244,11 +241,10 @@ class ConflictModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t("Save resolution locally")).setCta()
         .setDisabled(this.busy).onClick(() => this.apply()))
       .addButton(button => button.setButtonText(t("Save and review upload"))
-        .setDisabled(this.busy || !this.canUpload()).onClick(() => this.apply(true)));
+        .setDisabled(this.busy).onClick(() => this.apply(true)));
     this.updateMergeControls();
   }
 
-  canUpload() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
 
   chooseWhole(side) {
     if (this.busy || this.savedResult) return;
@@ -311,7 +307,6 @@ class ConflictModal extends ConnectionScopedModal {
 
   async apply(reviewUpload = false) {
     if (this.busy || !this.opened) return;
-    if (reviewUpload && !this.canUpload()) { this.status = this.t("Enable publishing in the plugin settings first."); this.render(); return; }
     this.busy = true;
     this.render();
     try {
@@ -328,7 +323,6 @@ class ConflictModal extends ConnectionScopedModal {
         }, modalProgressOptions(this));
         if (!this.opened) return result;
         this.checkConnection();
-        if (!this.canUpload()) throw new Error("Enable publishing in the plugin settings first.");
         prepared.checkSaved();
         if (prepared.row.status === "Unchanged") {
           this.close(); new Notice(this.t("Saved on this PC. Confluence already matches; no upload is needed.")); return result;

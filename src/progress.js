@@ -108,11 +108,6 @@ function updateReviewProgress(modal) {
 }
 function reportReview(client, event) { client.reviewProgress?.(event); }
 
-function uploadPermissionReason(settings) {
-  return settings.connectionMode === "read-only" ? "This connection allows imports only. Choose Import and upload in settings." :
-    "Manual uploads are off. Choose Import and upload in settings to select upload documents.";
-}
-
 // Scope UI observers to one existing task; preserve its result, guards and prior observer.
 function modalProgressTask(modal, task) {
   return async context => {

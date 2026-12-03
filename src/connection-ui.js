@@ -58,7 +58,7 @@ class ConnectionsModal extends ConnectionScopedModal {
       }));
 
     contentEl.createEl("h3", { text: t("Share a setup template") });
-    contentEl.createEl("p", { text: t("Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Imported connections start with publishing and automation off.") });
+    contentEl.createEl("p", { text: t("Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Automatic checks and uploads stay off.") });
     new Setting(contentEl).setName(t("Include Confluence target URL"))
       .setDesc(t("Optional: share the organization site and space/folder IDs. Query strings, fragments and page titles are removed."))
       .addToggle(toggle => toggle.setValue(Boolean(this.includeTarget)).setDisabled(this.busy).onChange(value => {

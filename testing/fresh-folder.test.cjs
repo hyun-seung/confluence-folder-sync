@@ -162,7 +162,7 @@ test('closing during read, archive and note creation stops at a safe boundary an
 
 function productionFresh(f) {
  f.app.secretStorage={getSecret:()=> 'synthetic-token'};
- for(const name of ['withConnection','previewFreshFolder','downloadFreshFolder','endFreshFolder','configure','configureManualPublication','saveSetup'])f.plugin[name]=lib.ConfluenceFolderSync.prototype[name];
+ for(const name of ['withConnection','previewFreshFolder','downloadFreshFolder','endFreshFolder','configure','configureAutomaticPublication','saveSetup'])f.plugin[name]=lib.ConfluenceFolderSync.prototype[name];
  const proto=lib.ConfluenceCloud.prototype,old={};
  for(const name of ['connect','catalog','currentPages','page','attachments','folderNameProperty','get'])old[name]=proto[name];
  proto.connect=async function(){this.spaceId='300';await this.check?.();return{id:'100',title:'Root'};};
@@ -194,7 +194,7 @@ test('F1 production first fresh read/write detects before-preview, after-preview
    if(timing==='before-preview'){peer=externalPeer(f);await assert.rejects(f.plugin.previewFreshFolder('Fresh'),/Saved connections changed/);}
    else {preview=await f.plugin.previewFreshFolder('Fresh');if(timing==='after-preview')peer=externalPeer(f);else{const persist=f.plugin.persist;let once=true;f.plugin.persist=function(){if(once&&this.data.freshFolderImport){once=false;peer=externalPeer(f);}return persist.call(this);};}await assert.rejects(f.plugin.downloadFreshFolder(preview,false),/Saved connections changed/);}
    assert.equal(writes,0,timing);assert.equal(f.bodies.size,0);assert.equal(f.disk.settings.source,'Docs');assert.ok(f.plugin.persistenceHold);assertPeer(f,peer);
-   assert.throws(()=>f.plugin.persist());assert.throws(()=>f.plugin.applyRenames());assert.equal(await f.plugin.configureManualPublication('read-only'),false);assert.equal(writes,0);
+   assert.throws(()=>f.plugin.persist());assert.throws(()=>f.plugin.applyRenames());assert.equal(await f.plugin.configureAutomaticPublication(false),false);assert.equal(writes,0);
    const refreshed=await f.plugin.previewFreshFolder('Fresh');assert.equal(f.plugin.persistenceHold,null);assertPeer(f,peer);assert.equal((await f.plugin.downloadFreshFolder(refreshed,false)).outcome,'complete');assertPeer(f,peer);assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
   }finally{restore();}
  }
@@ -237,7 +237,7 @@ test('F2 pending prepared/importing settings writers and switches cannot poison 
   try{
    if(phase==='prepared')await preparedFresh(f);else{const p=await f.plugin.previewFreshFolder('Fresh');await lib.startFreshFolder(f.plugin,f.client,p);f.rebind();}
    const disk=f.disk;let confirmations=0;f.plugin.confirm=async()=>{confirmations++;return true;};
-   assert.equal(await f.plugin.configureManualPublication(mode==='publisher'?'read-only':'publisher'),false);assert.equal(confirmations,0);
+   assert.equal(await f.plugin.configureAutomaticPublication(mode!=='publisher'),false);assert.equal(confirmations,0);
    const draft={...f.data.settings,email:'changed@example.com'},verified=await lib.verifySetup(f.app,draft,()=>({connect:async()=>{},get:async()=>({results:[]})}));await assert.rejects(f.plugin.saveSetup(draft,verified,JSON.stringify(f.data.settings)),/Finish or resume/);
    for(const key of ['email','source','inbox','secretId','mermaidMode','language'])assert.equal(await f.plugin.configure(key,key==='language'?'ko':'Changed'),false);
    await assert.rejects(f.lib.changeConnection(f.plugin,{kind:'switch',id:peerId},f.lib.connectionContext(f.plugin)),/Finish or resume/);
@@ -249,17 +249,17 @@ test('F2 pending prepared/importing settings writers and switches cannot poison 
   }finally{restore();}
  }
 });
-test('F2 late manual confirmation, late verified-setup guard and global unknown hold reject before settings mutation',async()=>{
+test('F2 late automatic confirmation, late verified-setup guard and global unknown hold reject before settings mutation',async()=>{
  for(const phase of ['prepared','importing']) {
-  const f=freshFixture();remote(f,'501','page','Page');f.data.settings.connectionMode='read-only';f.data.settings.allowPublish=false;f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);f.syncDisk();const restore=productionFresh(f);let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);f.plugin.confirm=async()=>{entered();return gate;};
-  try{const change=f.plugin.configureManualPublication('publisher');await started;if(phase==='prepared')await preparedFresh(f);else{const p=await f.plugin.previewFreshFolder('Fresh');await lib.startFreshFolder(f.plugin,f.client,p);f.rebind();}const disk=f.disk;release(true);assert.equal(await change,false);assert.deepEqual(f.disk,disk);assert.equal(f.disk.settings.connectionMode,'read-only');assert.equal((await f.plugin.endFreshFolder()).outcome,phase==='prepared'?'cancelled':'finished-partial');}finally{restore();}
+  const f=freshFixture();remote(f,'501','page','Page');f.data.settings.connectionMode='read-only';f.data.settings.allowPublish=false;f.data.settings.autoCheck=true;f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);f.syncDisk();const restore=productionFresh(f);let release,entered;const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);f.plugin.confirm=async()=>{entered();return gate;};
+  try{const change=f.plugin.configureAutomaticPublication(true);await started;if(phase==='prepared')await preparedFresh(f);else{const p=await f.plugin.previewFreshFolder('Fresh');await lib.startFreshFolder(f.plugin,f.client,p);f.rebind();}const disk=f.disk;release(true);assert.equal(await change,false);assert.deepEqual(f.disk,disk);assert.equal(f.disk.settings.connectionMode,'read-only');assert.equal((await f.plugin.endFreshFolder()).outcome,phase==='prepared'?'cancelled':'finished-partial');}finally{restore();}
  }
- {const f=freshFixture();const restore=productionFresh(f);f.syncDisk();const draft={...f.data.settings,email:'new@example.com'},verified=await lib.verifySetup(f.app,draft,()=>({connect:async()=>{},get:async()=>({results:[]})}));const before=f.disk;let once=true;await assert.rejects(f.plugin.saveSetup(draft,verified,JSON.stringify(f.data.settings),()=>{if(once){once=false;f.plugin.persistenceHold={before:null,after:null};}}),/Saved download state/);assert.deepEqual(f.disk,before);assert.deepEqual(f.data.settings,before.settings);assert.equal(await f.plugin.configureManualPublication('read-only'),false);restore();}
+ {const f=freshFixture();const restore=productionFresh(f);f.syncDisk();const draft={...f.data.settings,email:'new@example.com'},verified=await lib.verifySetup(f.app,draft,()=>({connect:async()=>{},get:async()=>({results:[]})}));const before=f.disk;let once=true;await assert.rejects(f.plugin.saveSetup(draft,verified,JSON.stringify(f.data.settings),()=>{if(once){once=false;f.plugin.persistenceHold={before:null,after:null};}}),/Saved download state/);assert.deepEqual(f.disk,before);assert.deepEqual(f.data.settings,before.settings);assert.equal(await f.plugin.configureAutomaticPublication(false),false);restore();}
 });
 test('F2 malformed/null pending markers remain blockers and A1 malformed peer archive markers never hide active mappings',async()=>{
  for(const marker of [null,{}, {schema:999,phase:'unknown'}]) {
   const f=freshFixture();f.data.freshFolderImport=marker;f.syncDisk();const restore=productionFresh(f);const before=f.disk;
-  try{assert.equal(await f.plugin.configureManualPublication('read-only'),false);assert.equal(await f.plugin.configure('email','new@example.com'),false);await assert.rejects(f.plugin.saveSetup({}, {}, JSON.stringify(f.data.settings)),/Finish or resume/);await assert.rejects(f.lib.changeConnection(f.plugin,{kind:'switch',id:'default'},f.lib.connectionContext(f.plugin)),/Finish or resume/);assert.deepEqual(f.disk,before);}finally{restore();}
+  try{assert.equal(await f.plugin.configureAutomaticPublication(false),false);assert.equal(await f.plugin.configure('email','new@example.com'),false);await assert.rejects(f.plugin.saveSetup({}, {}, JSON.stringify(f.data.settings)),/Finish or resume/);await assert.rejects(f.lib.changeConnection(f.plugin,{kind:'switch',id:'default'},f.lib.connectionContext(f.plugin)),/Finish or resume/);assert.deepEqual(f.disk,before);}finally{restore();}
  }
  const f=freshFixture();remote(f,'501','page','Page');const target=JSON.stringify([f.config.origin,'100','Peer']);f.data.profiles[target]={movedTo:'elsewhere',freshArchive:{ticket:'arbitrary'},pages:{'file:Peer/Page.md':{id:'501'}},folders:{},imports:{}};f.syncDisk();await assert.rejects(lib.prepareFreshFolder(f.plugin,f.client,'Fresh'));assert.equal(f.disk.settings.source,'Docs');assert.ok(f.disk.profiles[target].pages['file:Peer/Page.md']);assert.equal(f.bodies.size,0);
 });

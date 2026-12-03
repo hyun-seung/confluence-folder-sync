@@ -217,6 +217,7 @@ const root = resolve(__dirname, "..");
       missingScenario: readFileSync(join(__dirname, "missing-local-scenario.cjs"), "utf8"),
       preferenceScenario: readFileSync(join(__dirname, "mermaid-preferences-scenario.cjs"), "utf8"),
       changesScenario: readFileSync(join(__dirname, "changes-scenario.cjs"), "utf8"),
+      manualUploadScenario: readFileSync(join(__dirname, "manual-upload-scenario.cjs"), "utf8"),
       workspaceScenario: readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8") });
     console.log(JSON.stringify(result));
     if (!result.passed) throw new Error("Native scenario did not pass.");

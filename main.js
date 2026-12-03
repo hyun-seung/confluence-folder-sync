@@ -3095,24 +3095,19 @@ const KOREAN = {
   "Connect Confluence first": "Confluence에 먼저 연결하세요",
   "Connect Confluence": "Confluence 연결하기",
   "Choose your Confluence folder, account and local folders. Then check read access.": "Confluence 폴더·계정·PC 폴더를 선택한 뒤 읽기 권한을 확인하세요.",
-  "Nothing is imported or uploaded until you review and choose it. Uploads and automation start off.": "문서를 확인하고 선택해야 가져오거나 올립니다. 처음에는 올리기·자동화가 꺼져 있습니다.",
+  "Import or upload only the documents you select. Automatic uploads stay off.": "선택한 문서만 가져오거나 올립니다. 자동 올리기는 꺼져 있습니다.",
   "Connection details are complete. Read access is checked when you connect.": "연결 정보가 준비되어 있습니다. 실제 읽기 권한은 연결할 때 확인합니다.",
   "Recheck connection": "연결 다시 확인하기",
   "Review document changes": "문서 변경 확인하기",
   "Connect Confluence before reviewing documents.": "Confluence에 연결한 뒤 문서 변경을 확인하세요.",
 
   "Publish Mermaid source code without rendering images.": "이미지로 변환하지 않고 Mermaid 원본 코드를 올립니다.",
+  "This check is read-only. Return to the document review to upload.": "연결 확인 중에는 Confluence를 변경할 수 없습니다. 문서 목록에서 올리기를 진행하세요.",
+  "Enable automatic checks before automatic uploads.": "자동 확인을 켠 뒤 자동 올리기를 설정하세요.",
   "Preparing publication links": "올리기 연결 준비",
   "Operation in progress": "작업 진행 중",
-  "Manual sync access": "허용할 동기화 작업",
-  "Uploads require your confirmation. Automatic publication is a separate opt-in below.": "올리기는 확인 후 실행합니다. 자동 올리기는 아래에서 별도로 허용하세요.",
   "Import only": "가져오기만",
   "Import and upload": "가져오기·올리기",
-  "Allow manual uploads?": "수동 올리기를 허용할까요?",
-  "Allow confirmed uploads from {source} to {destination}? Automatic publication stays off.": "{source} → {destination}에 확인 후 올리기를 허용할까요? 자동 올리기는 꺼진 상태로 유지합니다.",
-  "This connection allows imports only. Choose Import and upload in settings.": "가져오기만 가능한 연결입니다. 설정에서 가져오기·올리기를 선택하세요.",
-  "Manual uploads are off. Choose Import and upload in settings to select upload documents.": "수동 올리기가 꺼져 있습니다. 설정에서 가져오기·올리기를 선택하세요.",
-  "Choose Import and upload in plugin settings, then reopen this review.": "플러그인 설정에서 가져오기·올리기를 선택한 뒤 다시 확인하세요.",
   "Force republish unchanged documents": "변경 없는 문서도 다시 올리기",
   "Off by default. Rechecks and backs up every selected linked page before sending it again.": "기본은 끔입니다. 선택한 연결 문서를 다시 확인·백업한 뒤 올립니다.",
   "Force republish": "다시 올리기",
@@ -3135,9 +3130,6 @@ const KOREAN = {
   "Stopping reads; waiting for any active write…": "읽기 중단 중 · 진행 중인 쓰기 응답 대기…",
   "You can stop waiting for reads. Active network requests may continue; late read results are ignored.": "읽기 대기를 중단할 수 있습니다. 진행 중인 네트워크 요청은 계속될 수 있으며 늦은 읽기 결과는 무시합니다.",
 
-  "Open upload settings": "올리기 설정 열기",
-  "This connection allows imports only. Choose Import and upload in settings, then enable uploads.": "가져오기만 가능한 연결입니다. 설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택하세요.",
-  "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "가져오기 전용이라 올릴 문서를 선택할 수 없습니다. 설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택하세요.",
   "Select documents in To upload first.": "올릴 문서 탭에서 먼저 문서를 선택하세요.",
   "Reading the Confluence folder list": "Confluence 폴더 목록 확인",
   "Reading Confluence page details": "Confluence 문서 정보 확인",
@@ -3188,7 +3180,6 @@ const KOREAN = {
   "Recover pending cleanup": "보류된 정리 확인",
   "Backups and operation scope": "백업·작업 범위",
   "Storage bodies and attachment inventories are saved outside the source folder before overwrite or trash. Attachment binaries are not archived. Cleanup never permanently purges content; nonempty folders need another review after page cleanup.": "교체·휴지통 이동 전에 본문과 첨부 목록을 원본 밖에 백업합니다. 첨부파일 자체는 보관하지 않습니다. 영구 삭제하지 않으며, 내용이 있는 폴더는 문서 정리 후 다시 검토해야 합니다.",
-  "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택한 뒤 문서 변경을 다시 확인하세요.",
   "Open plugin settings": "플러그인 설정 열기",
   "Back up and publish": "백업 후 올리기",
   "Publish {count} notes and move {trash} items to trash?": "문서 {count}개를 올리고 {trash}개를 휴지통으로 옮길까요?",
@@ -3280,7 +3271,6 @@ const KOREAN = {
   "The previous exclusion rules were restored. Automatic uploads stay off.": "이전 제외 규칙으로 되돌렸습니다. 자동 올리기는 꺼진 상태입니다.",
   "Exclusion rules saved. Check changes again.": "제외 규칙을 저장했습니다. 변경사항을 다시 확인하세요.",
   "Available in this list: {count}": "이 목록에서 선택 가능 {count}개",
-  "Enable uploads to select {count} upload candidates.": "올릴 문서 {count}개를 선택하려면 올리기 허용을 켜세요.",
   "Sync exclusions changed. Check changes again before continuing.": "제외 규칙이 바뀌었습니다. 변경사항을 다시 확인하세요.",
   "Use up to 100 exact relative paths. End folder paths with /; absolute, hidden, wildcard and parent paths are not allowed.": "동기화 폴더 기준 경로를 최대 100개 입력하세요. 폴더는 /로 끝내며, 절대 경로·숨김 경로·와일드카드·상위 경로는 사용할 수 없습니다.",
   "This path is excluded from sync: {path}": "동기화에서 제외한 경로입니다: {path}",
@@ -3531,7 +3521,7 @@ const KOREAN = {
   "Choose a valid Confluence access mode.": "올바른 Confluence 접근 방식을 선택하세요.",
   "This connection is read-only in Confluence.": "이 연결은 Confluence 읽기 전용입니다.",
   "Connections with the same source and Confluence target share page links. Removing a saved connection keeps its links, history and stored secret.": "같은 PC 폴더와 Confluence 폴더를 쓰는 연결은 문서 연결 기록을 공유합니다. 연결 설정을 지워도 문서 연결·작업 기록·저장한 토큰은 남습니다.",
-  "Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Imported connections start with publishing and automation off.": "공유 파일에는 계정·토큰·연결 이름·PC 경로·문서 연결·본문을 넣지 않습니다. 가져온 연결은 문서 올리기와 자동 처리가 꺼져 있습니다.",
+  "Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Automatic checks and uploads stay off.": "공유 파일에는 계정·토큰·연결 이름·PC 경로·문서 연결·본문을 넣지 않습니다. 자동 확인과 자동 올리기는 꺼져 있습니다.",
   "Optional: share the organization site and space/folder IDs. Query strings, fragments and page titles are removed.": "켜면 조직 사이트와 공간·폴더 ID도 공유합니다. 주소의 제목·추가 매개변수는 제외합니다.",
   "Template validated locally. Choose a new connection name before importing.": "설정 파일을 확인했습니다. 새 연결 이름을 입력하고 추가하세요.",
   "Remove only this saved connection's settings? Its notes, pages, links and stored secret are retained.": "이 연결 설정만 삭제할까요? PC·Confluence 문서, 문서 연결, 저장한 토큰은 그대로 남습니다.",
@@ -3602,7 +3592,7 @@ const KOREAN = {
   "Copy diagnostics": "문제 확인용 정보 복사",
   "Redacted diagnostics copied.": "개인정보를 제외한 문제 확인용 정보를 복사했습니다.",
   "Could not copy diagnostics. Select the displayed report manually.": "복사하지 못했습니다. 아래 정보를 직접 선택해 복사하세요.",
-  "Save connection (read-only)": "이 설정으로 연결하기",
+  "Save connection": "연결 저장",
   "Next": "다음",
   "Back": "이전",
   "Close": "닫기",
@@ -3832,7 +3822,6 @@ const KOREAN = {
   "Recorded current attachment versions for {count} previously tracked pages.": "기존 추적 페이지 {count}개의 현재 첨부파일 버전을 기록했습니다.",
   "A Confluence command is already running in this vault.": "이 보관함에서 다른 Confluence 명령을 실행 중입니다.",
   "Choose a valid token in the plugin settings.": "플러그인 설정에서 유효한 토큰을 선택하세요.",
-  "Enable publishing in the plugin settings first.": "설정 → 허용할 동기화 작업에서 가져오기·올리기를 선택하세요.",
   "The selected folder contains no Markdown notes.": "선택한 폴더에 Markdown 문서가 없습니다.",
   "The operation failed.": "작업을 마치지 못했습니다.",
   "The Confluence action failed.": "Confluence 작업을 마치지 못했습니다.",
@@ -3910,17 +3899,12 @@ function syncLanguage(setting, appLanguage = "en") {
 
 const ENGLISH_DISPLAY = {
   "Saved download state could not be confirmed. Reopen this window to reconcile storage before continuing.": "Could not verify the saved download. Reopen the window to check. If it stays held after storage recovers, reload the plugin. Keep the files and recovery records.",
-  "Manual sync access": "Allowed sync actions",
   "Reload from Confluence": "Repair and reload current folder",
   "Review reload": "Review links and documents",
   "Use after deleting local copies or when the remote folder was rebuilt.": "Repair missing document links in the current PC folder and download again. Use Download to a new folder for a new location.",
   "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "Use Advanced tools → Repair and reload current folder to restore original folder names. Existing local files are kept.",
-  "This connection allows imports only. Choose Import and upload in settings, then enable uploads.": "In settings, choose Import and upload under Allowed sync actions.",
   "Example: 📥 Confluence · creates an empty folder here. Cancelling setup keeps it.": "Example: Confluence documents · create inside the selected folder. Created folders remain if you cancel.",
   "Resume fresh download": "Resume download",
-  "Enable publishing in the plugin settings first.": "In settings, choose Import and upload under Allowed sync actions.",
-  "Manual uploads are off, so upload documents cannot be selected. Turn on Enable publish in settings.": "Import-only mode is selected. In settings, choose Import and upload under Allowed sync actions.",
-  "In plugin settings, choose Publisher and enable publishing, then reopen this review.": "In settings, choose Import and upload under Allowed sync actions, then check document changes again.",
   "Select visible changes": "Select visible eligible items",
   "Working folder sync": "Sync documents",
   "Open working-folder sync": "Import / upload",
@@ -3979,7 +3963,7 @@ const ENGLISH_DISPLAY = {
   "Local folders": "Folders on this PC",
   "Verify and save": "Check and save",
   "Run read-only check": "Check connection",
-  "Save connection (read-only)": "Connect with these settings",
+  "Save connection": "Save connection",
   "Connection saved. Publishing and automatic sync are off.": "Connection saved. Uploads and automation are off.",
   "Diagnostics contain versions and check outcomes only. Site, account, paths, connection identifiers, tokens and content are excluded.": "Troubleshooting information: versions and check results only. Accounts, addresses, paths, tokens and document content are excluded.",
   "Copy diagnostics": "Copy troubleshooting info",
@@ -4048,7 +4032,7 @@ const ENGLISH_DISPLAY = {
   "Upload edits to linked pages only. New notes, moves and conflicts require manual review.": "Automatically upload edits to linked pages. Check new notes, moves and conflicting edits yourself.",
   "Allow explicit, confirmed uploads from this vault.": "Choose documents and confirm before uploading them to Confluence.",
   "Connections with the same source and Confluence target share page links. Removing a saved connection keeps its links, history and stored secret.": "Connections using the same PC and Confluence folders share document links. Removing settings keeps those links, history and saved tokens.",
-  "Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Imported connections start with publishing and automation off.": "Shared files exclude accounts, tokens and secret IDs, connection names, PC paths, document links and content. Imported connections start with uploads and automation off.",
+  "Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Automatic checks and uploads stay off.": "Shared files exclude accounts, tokens and secret IDs, connection names, PC paths, document links and content. Automatic checks and uploads stay off.",
   "Optional: share the organization site and space/folder IDs. Query strings, fragments and page titles are removed.": "If enabled, share the organization site and space/folder IDs too. Extra URL parameters and page titles are removed.",
   "Template validated locally. Choose a new connection name before importing.": "Settings file checked. Enter a new connection name before adding it.",
   "Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution.": "Import {count} selected documents into the sync folder? Existing documents are backed up before changes. Conflicting edits require your review.",
@@ -4535,11 +4519,6 @@ function updateReviewProgress(modal) {
 }
 function reportReview(client, event) { client.reviewProgress?.(event); }
 
-function uploadPermissionReason(settings) {
-  return settings.connectionMode === "read-only" ? "This connection allows imports only. Choose Import and upload in settings." :
-    "Manual uploads are off. Choose Import and upload in settings to select upload documents.";
-}
-
 // Scope UI observers to one existing task; preserve its result, guards and prior observer.
 function modalProgressTask(modal, task) {
   return async context => {
@@ -4720,9 +4699,15 @@ function binaryGet(url, headers, expectedBytes) {
   });
 }
 
+function assertRemoteWrite(client) {
+  if (client.readOnly === true) throw new SyncError("This check is read-only. Return to the document review to upload.");
+}
+
 class ConfluenceCloud {
   constructor(config, token, request = requestUrl, timing = {}) {
     this.config = config;
+    // Execution capability only: legacy saved access flags remain recovery-proof data.
+    Object.defineProperty(this, "readOnly", { value: timing.readOnly === true });
     this.request = request;
     this.requests = timing.requests ?? new RequestQueue(timing);
     this.random = timing.random ?? Math.random;
@@ -4778,7 +4763,7 @@ class ConfluenceCloud {
   }
 
   async call(method, path, options = {}) {
-    if (this.config.connectionMode === "read-only" && method !== "GET") throw new SyncError("This connection is read-only in Confluence.");
+    if (method !== "GET") assertRemoteWrite(this);
     if (!path.startsWith(API + "/") && !path.startsWith(REST + "/")) {
       throw new Error("Refusing a request outside the Confluence API.");
     }
@@ -5223,7 +5208,7 @@ function parseSetupTemplate(text) {
 }
 
 async function changeConnection(plugin, action, expected, check = () => {}) {
-  if (plugin.setupSaving || plugin.connectionSaving) throw new SyncError("Wait until connection settings finish saving.");
+  if (plugin.setupSaving || plugin.connectionSaving || plugin.configurationSaving) throw new SyncError("Wait until connection settings finish saving.");
   return plugin.exclusive(async () => {
     assertConnection(plugin, expected);
     assertFreshConnectionWrite(plugin);
@@ -6294,7 +6279,7 @@ class Publisher {
   }
 
   async plan(tree, catalog) {
-    if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
+    assertRemoteWrite(this.client);
     assertSyncExclusionKey(this.client.config, tree.exclusionKey ?? "");
     for (const note of tree.notes) {
       assertSyncIncluded(this.client.config, note.path);
@@ -6401,7 +6386,7 @@ class Publisher {
       for (const item of note ? [note] : tree.notes) { assertSyncIncluded(this.client.config, item.path); for (const path of item.assets.keys()) assertSyncIncluded(this.client.config, path); }
       await originalCheck?.(note); assertSyncExclusionKey(this.client.config, this.exclusionKey);
     } };
-    if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
+    assertRemoteWrite(this.client);
     assertSyncExclusionKey(this.client.config, tree.exclusionKey ?? "");
     for (const note of tree.notes) {
       assertSyncIncluded(this.client.config, note.path);
@@ -7081,7 +7066,7 @@ async function folderNamingPlan(app, client, profile, tree, catalog) {
     if (entry?.id) names[path] = { localName: folderLocalName(path), title: entry.title ?? folderLocalName(path), id: entry.id };
   }
   const candidates = async (titles, affected) => {
-    if (!titles.length || !client.config.allowPublish || client.config.connectionMode === 'read-only') return true;
+    if (!titles.length || client.readOnly === true) return true;
     try { for (const item of await client.contentTitles([...new Set(titles)])) all.set(String(item.id), item); return true; }
     catch (error) {
       if (error.name === 'AbortError') throw error;
@@ -7278,7 +7263,7 @@ async function reviewFolderCreation(app, client, profile, tree, catalog) {
 }
 
 async function publishFolderStructure(app, client, profile, save, review, check = () => {}) {
-  if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+  assertRemoteWrite(client);
   await client.check?.(); await check();
   const tree = await preparedNotes(app, client.config, check, undefined, profile);
   const catalog = await client.catalog(), rows = await reviewFolderCreation(app, client, profile, tree, catalog);
@@ -7314,7 +7299,7 @@ async function publicationNamespace(client, tree, catalog, profile) {
   }
   const all = new Map(catalog);
   const pendingNotes = tree.notes.filter(note => { const entry = profile.pages['file:' + note.path]; return !entry?.id || entry.title !== note.title; });
-  if (client.config.allowPublish && client.config.connectionMode !== 'read-only' && pendingNotes.length) {
+  if (client.readOnly !== true && pendingNotes.length) {
     try { for (const item of await client.contentTitles(pendingNotes.map(note => note.title))) all.set(String(item.id), item); }
     catch (error) { if (error.name === 'AbortError') throw error; issues.push({ paths: pendingNotes.map(note => note.path), template: 'Existing names could not be checked for {paths}. {reason}', values: { paths: pendingNotes.map(note => note.path).join('\n'), reason: localizedError(error, client.config.language) } }); }
   }
@@ -7712,7 +7697,7 @@ async function publishSelection(app, client, profile, save, review, paths, contr
 }
 
 async function publishReviewedSelection(app, client, profile, save, review, paths, control) {
-  if (!client.config.allowPublish) throw new Error("Enable publishing in the plugin settings first.");
+  assertRemoteWrite(client);
   control.stage?.({ phase: "revalidation", total: null });
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
@@ -7751,7 +7736,6 @@ class PublicationModal extends ConnectionScopedModal {
 
   scopedRows() { return this.scopePath ? this.review.rows.filter(row => row.path === this.scopePath && (!this.scopeId || String(row.id) === this.scopeId)) : this.review.rows; }
   eligible(row) { return ["New", "Changed"].includes(row.status) && (!this.scopePath || !row.dependencies.length); }
-  canPublish() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
 
   onOpen() {
     this.opened = true; this.cancelled = false;
@@ -7778,7 +7762,6 @@ class PublicationModal extends ConnectionScopedModal {
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Selecting all documents also creates included empty folders. Use whole-folder review to create folders without uploading documents.") });
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     mountReviewProgress(this, contentEl);
-    if (!this.canPublish()) contentEl.createEl("p", { text: t("Enable publishing in the plugin settings first.") });
     if (this.scopePath) {
       contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Reviewing only the document you saved.") });
       if (!this.scopedRows().length) contentEl.createEl("p", { text: t("The saved note link changed. Check changes again.") });
@@ -7809,7 +7792,7 @@ class PublicationModal extends ConnectionScopedModal {
       .addButton(button => {
         this.publishButton = button;
         button.setButtonText(t("Publish selected")).setCta()
-          .setDisabled(this.busy || !this.noteSelection.size || !this.canPublish())
+          .setDisabled(this.busy || !this.noteSelection.size)
           .onClick(() => this.publish());
       });
   }
@@ -7874,7 +7857,6 @@ class PublicationModal extends ConnectionScopedModal {
     this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
       if (this.scopePath && paths.some(path => !this.scopedRows().some(row => row.path === path && this.eligible(row)))) {
         throw new Error("Select at least one eligible note.");
       }
@@ -7891,7 +7873,6 @@ class PublicationModal extends ConnectionScopedModal {
               error.name = "AbortError";
               throw error;
             }
-            if (!this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
             if (publicationTarget(validatedConfig(this.plugin.data.settings)) !== this.review.target) {
               throw new Error("The publication destination changed. Refresh the review.");
             }
@@ -8765,9 +8746,6 @@ async function prepareResolutionPublication(plugin, conflict, saved, expectedCon
   const guard = () => {
     assertSyncExclusionKey(plugin.data.settings, exclusionKey); assertSyncIncluded(plugin.data.settings, conflict.path);
     check(); assertConnection(plugin, expectedContext);
-    if (!plugin.data.settings.allowPublish || plugin.data.settings.connectionMode === "read-only") {
-      throw new Error("Enable publishing in the plugin settings first.");
-    }
   };
   const unchanged = async () => {
     guard();
@@ -8841,7 +8819,7 @@ class ConflictModal extends ConnectionScopedModal {
       const actions = new Setting(contentEl);
       actions.settingEl.addClass("cfs-conflict-actions");
       actions.addButton(button => button.setButtonText(t("Open upload review")).setCta()
-        .setDisabled(this.busy || !this.canUpload()).onClick(() => this.apply(true)));
+        .setDisabled(this.busy).onClick(() => this.apply(true)));
       return;
     }
     this.mergeButtons = [];
@@ -8884,11 +8862,10 @@ class ConflictModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t("Save resolution locally")).setCta()
         .setDisabled(this.busy).onClick(() => this.apply()))
       .addButton(button => button.setButtonText(t("Save and review upload"))
-        .setDisabled(this.busy || !this.canUpload()).onClick(() => this.apply(true)));
+        .setDisabled(this.busy).onClick(() => this.apply(true)));
     this.updateMergeControls();
   }
 
-  canUpload() { return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only"); }
 
   chooseWhole(side) {
     if (this.busy || this.savedResult) return;
@@ -8951,7 +8928,6 @@ class ConflictModal extends ConnectionScopedModal {
 
   async apply(reviewUpload = false) {
     if (this.busy || !this.opened) return;
-    if (reviewUpload && !this.canUpload()) { this.status = this.t("Enable publishing in the plugin settings first."); this.render(); return; }
     this.busy = true;
     this.render();
     try {
@@ -8968,7 +8944,6 @@ class ConflictModal extends ConnectionScopedModal {
         }, modalProgressOptions(this));
         if (!this.opened) return result;
         this.checkConnection();
-        if (!this.canUpload()) throw new Error("Enable publishing in the plugin settings first.");
         prepared.checkSaved();
         if (prepared.row.status === "Unchanged") {
           this.close(); new Notice(this.t("Saved on this PC. Confluence already matches; no upload is needed.")); return result;
@@ -9287,7 +9262,7 @@ class AccessModal extends ConnectionScopedModal {
     if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); const session = accessSession(this.plugin);
-      const result = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); })), modalProgressOptions(this, { ephemeralProfile: true }));
+      const result = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); })), modalProgressOptions(this, { ephemeralProfile: true, readOnly: true }));
       if (accessSession(this.plugin) === session) session.read = result;
       this.status = this.t(result.complete ? 'Verified read for this connection' : 'Folder checked; page and attachment checks unverified');
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
@@ -9519,7 +9494,7 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
   client.check = check;
   const result = { published: 0, trashed: 0, remaining: [], publicationRemaining: [], backupPaths: [] };
   try {
-    if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+    assertRemoteWrite(client);
     await check();
     control.stage?.({ phase: 'revalidation', total: null });
     const current = await authoritativeReview(app, client, profile, control.stage, { forceRepublish: review.forceRepublish }), chosen = authoritySelected(review, current, paths, cleanupKeys);
@@ -9726,7 +9701,6 @@ class AuthoritativeModal extends ConnectionScopedModal {
     assertRemoteConnection(this.plugin, this);
     if (!this.opened || this.cancelled || this.plugin.unloaded) { const error = new SyncError('The operation was cancelled. Completed changes are preserved.'); error.name = 'AbortError'; throw error; }
   }
-  canPublish() { return this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== 'read-only'; }
   render() {
     const { contentEl, t } = this; contentEl.empty();
     contentEl.createEl('h2', { text: t('Publish entire folder from this PC') });
@@ -9743,7 +9717,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
       const folderRows = this.review.folderRows ?? [];
       new Setting(body).setName(t('Folder structure'))
         .setDesc(t('Folder changes: {count}. Includes empty folders; documents stay unchanged.', { count: folderRows.filter(row => row.needsWrite).length }))
-        .addButton(button => button.setButtonText(t('Apply folder structure only')).setDisabled(this.busy || !this.canPublish() || !folderRows.some(row => row.needsWrite) || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
+        .addButton(button => button.setButtonText(t('Apply folder structure only')).setDisabled(this.busy || !folderRows.some(row => row.needsWrite) || folderRows.some(row => row.status === 'Conflict')).onClick(() => this.createFolders()));
       const aliases = folderRows.filter(row => row.title !== row.localName && row.status !== 'Conflict');
       if (aliases.length) { const names = body.createEl('details', { cls: 'cfs-folder-aliases' }); names.createEl('summary', { text: t('Confluence folder names: {count}', { count: aliases.length }) }); names.createEl('p', { cls: 'cfs-field-hint', text: t('Folder names are distinguished in Confluence only. Downloads restore the local names.') }); for (const row of aliases) names.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' → Confluence: ' + row.title }); }
       for (const row of folderRows.filter(row => row.status === 'Conflict' && row.reason !== this.review.nameIssue)) body.createEl('p', { cls: 'cfs-field-hint', text: row.path + ' · ' + row.reason });
@@ -9790,7 +9764,6 @@ class AuthoritativeModal extends ConnectionScopedModal {
       for (const item of this.result.remaining) body.createEl('p', { text: item.path + ' · ' + item.reason });
     }
     const footer = contentEl.createDiv({ cls: 'cfs-advanced-footer' });
-    if (!this.canPublish()) { footer.createEl('p', { cls: 'cfs-field-hint', text: t('Choose Import and upload in plugin settings, then reopen this review.') }); new Setting(footer).addButton(button => button.setButtonText(t('Open plugin settings')).setDisabled(this.busy).onClick(() => { this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id); })); }
     this.selectionEl = footer.createEl('p', { cls: 'cfs-field-hint', attr: { role: 'status', 'aria-live': 'polite' } });
     new Setting(footer).addButton(button => button.setButtonText(t(this.busy ? 'Cancel' : 'Close')).onClick(() => { if (this.busy) { this.cancelled = true; this.status = t('Stopping reads; waiting for any active write…'); this.render(); } else this.close(); }))
       .addButton(button => button.setButtonText(t('Review whole folder')).setDisabled(this.busy).onClick(() => this.load()))
@@ -9806,7 +9779,7 @@ class AuthoritativeModal extends ConnectionScopedModal {
   updateSelection() {
     const selected = this.review?.rows.filter(row => this.eligible(row) && this.selected.has(row.path)).length ?? 0;
     if (this.selectionEl) this.selectionEl.textContent = this.t('Visible {visible}/{total} · Selected {selected}', { visible: this.visibleRows().length, total: this.review?.rows.length ?? 0, selected });
-    this.publishButton?.setDisabled(this.busy || !this.review || !this.canPublish() || !(selected || this.cleanupEnabled && this.cleanupSelected.size));
+    this.publishButton?.setDisabled(this.busy || !this.review || !(selected || this.cleanupEnabled && this.cleanupSelected.size));
   }
   renderRows() {
     if (!this.rowsEl || !this.review) return;
@@ -9986,7 +9959,7 @@ async function applyStructure(app, client, profile, save, review, paths, cleanup
   client.check = check;
   const result = { published: 0, trashed: 0, backupPaths: [], remaining: [], publicationRemaining: [] };
   try {
-    if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError('Enable publishing in the plugin settings first.');
+    assertRemoteWrite(client);
     if (paths.length && cleanupKeys.length) throw new SyncError('Apply document changes first, then review old folders again for cleanup.');
     const current = await structureReview(app, client, profile, control.stage);
     if (review.inputKey !== current.inputKey) throw new SyncError(STRUCTURE_STALE);
@@ -10087,7 +10060,6 @@ class StructureModal extends ConnectionScopedModal {
   onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-structure'); this.render(); }
   onClose() { this.opened = false; this.cancelled = true; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); }
-  canPublish() { return this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== 'read-only'; }
   render() {
     const { contentEl: el, t } = this; el.empty();
     el.createEl('h2', { text: t('Apply local folder structure') });
@@ -10128,7 +10100,6 @@ class StructureModal extends ConnectionScopedModal {
     help.createEl('p', { text: t('Move imported parent notes and their child folders together inside a containing folder. Moves made while the plugin was off need connection recovery first.') });
     if (this.result) for (const path of this.result.backupPaths) help.createEl('p', { cls: 'cfs-structure-path', text: path });
     const footer = el.createDiv({ cls: 'cfs-advanced-footer' });
-    if (!this.canPublish()) new Setting(footer).setName(t('This connection allows imports only. Choose Import and upload in settings.')).addButton(button => button.setButtonText(t('Open plugin settings')).setDisabled(this.busy).onClick(() => { this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id); }));
     this.selectionEl = footer.createEl('p', { cls: 'cfs-field-hint', attr: { role: 'status', 'aria-live': 'polite' } });
     new Setting(footer).addButton(button => button.setButtonText(t(this.busy ? 'Cancel' : 'Close')).onClick(() => { if (this.busy) { this.cancelled = true; this.status = t('Stopping reads; waiting for any active write…'); this.render(); } else this.close(); }))
       .addButton(button => button.setButtonText(t('Review folder structure')).setDisabled(this.busy).onClick(() => this.load(false)))
@@ -10160,7 +10131,7 @@ class StructureModal extends ConnectionScopedModal {
   updateSelection() {
     const count = this.activeSelection().size;
     if (this.selectionEl) this.selectionEl.textContent = this.t(this.cleanupMode ? 'Selected folders: {count}' : 'Selected notes: {count}', { count });
-    this.applyButton?.setDisabled(this.busy || !this.review || !this.canPublish() || !count);
+    this.applyButton?.setDisabled(this.busy || !this.review || !count);
   }
   async load(cleanup = false) {
     if (this.busy || !this.opened) return; this.busy = true; this.cancelled = false; this.review = null; this.status = ''; startReviewProgress(this); this.render();
@@ -10197,6 +10168,14 @@ class StructureModal extends ConnectionScopedModal {
   }
 }
 
+// Legacy manual access fields are retained only as part of existing automatic consent.
+function automaticPublicationEnabled(settings) {
+  return settings.autoCheck === true && settings.autoPublish === true && settings.allowPublish === true && settings.connectionMode !== "read-only";
+}
+function automaticSettingsSaving(plugin) {
+  return plugin.configurationSaving || plugin.connectionSaving || plugin.setupSaving;
+}
+
 function automaticCandidates(review, profile, tree, config) {
   config ??= review.source ? { source: review.source, excludedPaths: review.exclusionKey ?? "" } : undefined;
   const notes = new Map(tree.notes.map(note => [note.path, note]));
@@ -10217,7 +10196,7 @@ class AutomaticSync {
   }
 
   configure() {
-    if (this.plugin.persistenceHold || freshPending(this.plugin.data)) { this.clearTimers(); return; }
+    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || freshPending(this.plugin.data)) { this.clearTimers(); return; }
     if (this.disposed) return;
     this.clearTimers();
     if (!this.plugin.data.settings.autoCheck) return;
@@ -10232,7 +10211,7 @@ class AutomaticSync {
   }
 
   schedule(delay = 5000) {
-    if (this.plugin.persistenceHold || freshPending(this.plugin.data) || this.disposed || !this.plugin.data.settings.autoCheck || this.timer) return;
+    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || freshPending(this.plugin.data) || this.disposed || !this.plugin.data.settings.autoCheck || this.timer) return;
     this.timer = this.timers.setTimeout(() => {
       this.timer = null;
       void this.run();
@@ -10242,7 +10221,7 @@ class AutomaticSync {
   async run() {
     const plugin = this.plugin;
     const context = connectionContext(plugin);
-    if (plugin.persistenceHold || freshPending(plugin.data) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
+    if (plugin.persistenceHold || automaticSettingsSaving(plugin) || freshPending(plugin.data) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
     if (this.busy || plugin.running || Date.now() - (this.lastAttempt ?? 0) < 60_000) {
       this.schedule(60_000);
       return;
@@ -10270,14 +10249,14 @@ class AutomaticSync {
           if (attachmentDiff(entry.remoteAttachments, inventory).length) remoteChanges.add(id);
         });
         let published = 0;
-        if (plugin.data.settings.autoPublish && plugin.data.settings.allowPublish) {
+        if (automaticPublicationEnabled(plugin.data.settings) && !automaticSettingsSaving(plugin)) {
           const paths = automaticCandidates(review, profile, tree, client.config);
           if (paths.length) {
             published = await plugin.recordOperation("Automatic publish", () =>
               publishSelection(plugin.app, client, profile, save, review, paths, {
                 check: () => {
-                  if (plugin.persistenceHold || freshPending(plugin.data) || this.disposed || !plugin.data.settings.autoCheck || !plugin.data.settings.autoPublish ||
-                      !plugin.data.settings.allowPublish || publicationTarget(validatedConfig(plugin.data.settings)) !== review.target || syncExclusionKey(plugin.data.settings) !== (review.exclusionKey ?? "")) {
+                  if (plugin.persistenceHold || automaticSettingsSaving(plugin) || freshPending(plugin.data) || this.disposed || !plugin.data.settings.autoCheck || !plugin.data.settings.autoPublish ||
+                      !automaticPublicationEnabled(plugin.data.settings) || automaticSettingsSaving(plugin) || publicationTarget(validatedConfig(plugin.data.settings)) !== review.target || syncExclusionKey(plugin.data.settings) !== (review.exclusionKey ?? "")) {
                     const error = new Error("The operation was cancelled. Completed changes are preserved.");
                     error.name = "AbortError";
                     throw error;
@@ -11463,7 +11442,7 @@ class SetupModal extends ConnectionScopedModal {
       .onClick(() => { this.step--; this.issue = null; this.render(); }));
     if (this.step < 3) navigation.addButton(button => button.setButtonText(t("Next")).setDisabled(this.busy)
       .onClick(() => this.next()));
-    else navigation.addButton(button => button.setButtonText(t("Save connection (read-only)")).setCta()
+    else navigation.addButton(button => button.setButtonText(t("Save connection")).setCta()
       .setDisabled(this.busy || !this.verified?.ok).onClick(() => this.save()));
   }
 
@@ -11624,7 +11603,7 @@ function renderConnectFirst(container, plugin, onConnect) {
     .addButton(button => button.setButtonText(t("Connect Confluence")).setCta().onClick(onConnect));
   const issue = connectionReadiness(plugin).issue;
   if (issue && SETUP_ISSUES[issue]) section.createEl("p", { cls: "cfs-field-hint", text: t(SETUP_ISSUES[issue][0]) });
-  section.createEl("p", { cls: "cfs-field-hint", text: t("Nothing is imported or uploaded until you review and choose it. Uploads and automation start off.") });
+  section.createEl("p", { cls: "cfs-field-hint", text: t("Import or upload only the documents you select. Automatic uploads stay off.") });
   return section;
 }
 
@@ -13638,7 +13617,7 @@ async function verifyNameJob(app, client, profile, job) {
   assertNameLocal(app,client,profile,job); return record;
 }
 async function prepareFolderNames(plugin, client, profile, save, review, selected, check = () => {}) {
-  if (!client.config.allowPublish || client.config.connectionMode === 'read-only') throw new SyncError(uploadPermissionReason(client.config));
+  assertRemoteWrite(client);
   const fresh = await reviewFolderNames(plugin.app,client,profile);
   if (fresh.fingerprint !== review.fingerprint) throw new SyncError(FOLDER_NAMES_STALE);
   const rows = namePlanRows(fresh,selected), plan = { ...fresh, rows };
@@ -13683,7 +13662,7 @@ async function observeNameRow(client, profile, job, row) {
 }
 async function checkFolderNames(app, client, profile, save, { reconcile = false, check = () => {} } = {}) {
   const job = profile.folderNameOperation; if (!job) throw new SyncError(FOLDER_NAMES_STALE);
-  if (reconcile && (!client.config.allowPublish || client.config.connectionMode === 'read-only')) throw new SyncError(uploadPermissionReason(client.config));
+  if (reconcile) assertRemoteWrite(client);
   return nameBoundary(app,client,profile,job,async boundary=>{
     await verifyNameJob(app,client,profile,job);
     for (let index=0;index<job.rows.length;index++) {
@@ -13807,14 +13786,12 @@ class FolderNameAlignmentModal extends ConnectionScopedModal {
     if(!this.completed){
       if(!job)action.addButton(button=>button.setButtonText(t('Review folder names')).setDisabled(this.busy).onClick(()=>this.load()));
       else if(!this.verified||!rows.every(row=>row.receipt))action.addButton(button=>button.setButtonText(t(this.verified?'Check renamed folders':'Verify saved plan')).setCta().setDisabled(this.busy).onClick(()=>this.load(this.verified)));
-      if(!job&&this.review&&this.selected.size)action.addButton(button=>button.setButtonText(t('Back up and prepare changes')).setCta().setDisabled(this.busy||!this.canWrite()).onClick(()=>this.prepare()));
+      if(!job&&this.review&&this.selected.size)action.addButton(button=>button.setButtonText(t('Back up and prepare changes')).setCta().setDisabled(this.busy).onClick(()=>this.prepare()));
       if(job&&this.verified&&rows.every(row=>row.receipt))action.addButton(button=>button.setButtonText(t('Finish name changes')).setCta().setDisabled(this.busy).onClick(()=>this.finish(false)));
       else if(job&&this.verified)action.addButton(button=>button.setButtonText(t('End remaining work')).setDisabled(this.busy||rows.some(row=>row.intent&&!row.receipt||row.state!=='awaiting-ui'&&!row.receipt)).onClick(()=>this.finish(true)));
-      if(!this.canWrite()&&this.review)body.createEl('p',{cls:'cfs-field-hint',text:t(uploadPermissionReason(this.plugin.data.settings))});
     }
   }
   remoteLabel(){try{const config=validatedConfig(this.plugin.data.settings);return new URL(config.origin).hostname+' / '+config.folderId;}catch{return 'Confluence';}}
-  canWrite(){return this.plugin.data.settings.allowPublish&&this.plugin.data.settings.connectionMode!=='read-only';}
   cancel(){this.cancelled=true;updateReviewProgress(this);}
   async run(task){if(this.busy)return;this.cancelled=false;this.busy=true;this.error=false;this.status='';startReviewProgress(this);this.render();
     try{this.guard();await this.plugin.withConnection(async context=>{context.client.reviewProgress=event=>{this.scanProgress?.report(event);updateReviewProgress(this);};return task(context);},{folderNames:true,check:()=>this.guard(),onActivity:event=>{this.scanProgress?.network(event);updateReviewProgress(this);}});}
@@ -14131,6 +14108,16 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
   } finally { client.reviewProgress = previousProgress; }
 }
 
+function initialSyncGroup(review) {
+  const groups = new Set(review.rows.map(row => row.group));
+  if (groups.has("Incoming") !== groups.has("Outgoing")) return groups.has("Incoming") ? "Incoming" : "Outgoing";
+  if (!groups.has("Incoming") && !groups.has("Outgoing")) {
+    if (groups.has("Conflict")) return "Conflict";
+    if (groups.has("Unchanged")) return "Unchanged";
+  }
+  return "All";
+}
+
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
   onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
@@ -14147,7 +14134,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync changes") });
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("PC: {path}", { path: this.plugin.data.settings.source }) });
+    contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
       .onClick(() => this.load()))
@@ -14161,9 +14148,14 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
-    new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    const pendingReload = Boolean(activePathProfile(this.plugin)?.reconnect);
+    const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    if (pendingReload) renderReload(contentEl);
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
+    advanced.open = Boolean(this.advancedOpen);
+    advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
     advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
+    if (!pendingReload) renderReload(advanced);
     renderFolderNameEntry(advanced,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
     renderLocalPathEntries(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
@@ -14173,13 +14165,6 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
     mountReviewProgress(this, contentEl);
-    if (!this.canPublish()) {
-      const gate = contentEl.createDiv({ cls: "cfs-upload-gate", attr: { role: "status" } });
-      gate.createEl("p", { text: t(uploadPermissionReason(this.plugin.data.settings)) });
-      new Setting(gate).addButton(button => button.setButtonText(t("Open upload settings")).setDisabled(this.busy).onClick(() => {
-        this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id);
-      }));
-    }
     if (!this.review) return;
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
@@ -14193,7 +14178,7 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.createSpan({ text: t(labels[group]) });
       tab.createSpan({ cls: "cfs-tab-count", text: String(count) });
       tab.disabled = Boolean(this.busy);
-      tab.addEventListener("click", () => { this.group = group; this.renderRows(); });
+      tab.addEventListener("click", () => { this.userGroupChosen = true; this.group = group; this.renderRows(); });
       tab.addEventListener("keydown", event => {
         let index = groups.indexOf(group);
         if (event.key === "ArrowRight") index = (index + 1) % groups.length;
@@ -14202,7 +14187,7 @@ class SyncChangesModal extends WorkingFolderModal {
         else if (event.key === "End") index = groups.length - 1;
         else return;
         event.preventDefault();
-        this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
+        this.userGroupChosen = true; this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
       });
       this.tabButtons.set(group, tab);
     }
@@ -14224,14 +14209,10 @@ class SyncChangesModal extends WorkingFolderModal {
     actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
     actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
     this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
-    if (!this.canPublish()) footer.createEl("p", { cls: "cfs-field-hint", text: t("Enable publishing in the plugin settings first.") });
     renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
   }
-  canPublish() {
-    return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only");
-  }
-  eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" && this.canPublish(); }
+  eligible(row) { return row.group === "Incoming" || row.group === "Outgoing"; }
   visibleRows() { return visibleSyncRows(this.review, this.group, this.query); }
   selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
   renderRows() {
@@ -14255,7 +14236,6 @@ class SyncChangesModal extends WorkingFolderModal {
       }
       setting.addToggle(toggle => {
         toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
-        if (row.group === "Outgoing" && !this.canPublish()) toggle.toggleEl?.setAttribute("aria-description", t(uploadPermissionReason(this.plugin.data.settings)));
         toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
           if (this.busy || !this.eligible(row)) return;
           if (value) this.selected.add(row.key); else this.selected.delete(row.key);
@@ -14337,14 +14317,15 @@ class SyncChangesModal extends WorkingFolderModal {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
     this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
-    if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = this.canPublish() ?
-      outgoing ? "" : this.t("Select documents in To upload first.") : this.t(uploadPermissionReason(this.plugin.data.settings));
+    const primary = ["Incoming", "Outgoing"].includes(this.group) ? this.group :
+      Boolean(incoming) !== Boolean(outgoing) ? incoming ? "Incoming" : "Outgoing" : null;
+    this.incomingButton.buttonEl?.classList.toggle("mod-cta", primary === "Incoming");
+    this.outgoingButton.buttonEl?.classList.toggle("mod-cta", primary === "Outgoing");
+    if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = outgoing ? "" : this.t("Select documents in To upload first.");
     const visibleRows = this.visibleRows();
     const available = visibleRows.filter(row => this.eligible(row)).length;
-    const blocked = visibleRows.filter(row => row.group === "Outgoing" && !this.canPublish()).length;
     this.selectVisibleButton?.setDisabled(this.busy || !available);
-    if (this.eligibilityEl) this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
-      (blocked ? " · " + this.t("Enable uploads to select {count} upload candidates.", {count:blocked}) : "");
+    if (this.eligibilityEl) this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available});
     const visible = new Set(visibleRows);
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
     this.selectionEl.textContent = this.t("Selected: {count} · hidden by filters: {hidden}", { count: this.selected.size, hidden });
@@ -14360,6 +14341,7 @@ class SyncChangesModal extends WorkingFolderModal {
           check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
+      if (!this.initialGroupChosen && !this.userGroupChosen) { this.group = initialSyncGroup(review); this.initialGroupChosen = true; }
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -14388,10 +14370,9 @@ class SyncChangesModal extends WorkingFolderModal {
       };
       const count = await this.plugin.operation(incoming ? "Import selected changes" : "Upload selected changes", async ({ client, profile, save }) => {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
-        if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
         return applySyncChanges(this.app, client, profile, save, review, direction, rows.map(row => row.key),
           receipt => this.plugin.recordBackup(receipt), {
-            check: () => { this.guard(); if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first."); }, progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
+            check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
       }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
@@ -14465,7 +14446,7 @@ class ConnectionsModal extends ConnectionScopedModal {
       }));
 
     contentEl.createEl("h3", { text: t("Share a setup template") });
-    contentEl.createEl("p", { text: t("Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Imported connections start with publishing and automation off.") });
+    contentEl.createEl("p", { text: t("Templates exclude tokens, secret names, account emails, connection names, local paths, page links and document contents. Automatic checks and uploads stay off.") });
     new Setting(contentEl).setName(t("Include Confluence target URL"))
       .setDesc(t("Optional: share the organization site and space/folder IDs. Query strings, fragments and page titles are removed."))
       .addToggle(toggle => toggle.setValue(Boolean(this.includeTarget)).setDisabled(this.busy).onChange(value => {
@@ -15214,7 +15195,6 @@ class SyncSettings extends PluginSettingTab {
       containerEl.createEl("p",{text:plugin.t(connectionLock),attr:{role:"status"}});
       renderConnectionSelector(containerEl,plugin,()=>this.display());
       new Setting(containerEl).setName(plugin.t("Source vault folder")).addDropdown(d=>d.addOption(settings.source,settings.source).setValue(settings.source).setDisabled(true));
-      new Setting(containerEl).setName(plugin.t("Manual sync access")).addDropdown(d=>{d.selectEl.setAttribute('aria-label',plugin.t('Manual sync access'));d.addOption('read-only',plugin.t('Import only')).addOption('publisher',plugin.t('Import and upload')).setValue(settings.allowPublish&&settings.connectionMode!=='read-only'?'publisher':'read-only').setDisabled(true);});
       renderFreshFolderEntry(containerEl,plugin);
       for(const select of containerEl.querySelectorAll('select'))select.disabled=true;return;
     }
@@ -15278,14 +15258,6 @@ class SyncSettings extends PluginSettingTab {
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
         .addOption("image", t("Local image and source")).setValue(settings.mermaidMode)
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
-    new Setting(containerEl).setName(t("Manual sync access"))
-      .setDesc(t("Uploads require your confirmation. Automatic publication is a separate opt-in below."))
-      .addDropdown(dropdown => {
-        dropdown.selectEl.setAttribute("aria-label", t("Manual sync access"));
-        dropdown.addOption("read-only", t("Import only")).addOption("publisher", t("Import and upload"))
-          .setValue(settings.allowPublish && settings.connectionMode !== "read-only" ? "publisher" : "read-only")
-          .onChange(async value => { if (value === "publisher" && !requireConnectionEntry(plugin)) { this.display(); return; } await plugin.configureManualPublication(value, context); this.display(); });
-      });
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
     new Setting(containerEl).setName(t("Automatic checks"))
@@ -15301,24 +15273,8 @@ class SyncSettings extends PluginSettingTab {
         .onChange(value => configure("autoMinutes", Number(value))));
     new Setting(containerEl).setName(t("Automatic publication"))
       .setDesc(t("Upload edits to linked pages only. New notes, moves and conflicts require manual review."))
-      .addToggle(toggle => toggle.setValue(settings.autoPublish).setDisabled(!settings.autoCheck || !settings.allowPublish)
-        .onChange(async enabled => {
-          try {
-            const approvalContext = context;
-            assertConnection(plugin, approvalContext);
-            if (enabled && !requireConnectionEntry(plugin)) return;
-            const config = enabled ? validatedConfig(settings) : null;
-            if (enabled && !await plugin.confirm(t("Enable automatic publication"),
-              t("Automatically update linked pages from {source} at {destination} while Obsidian is open?",
-                { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }),
-              t("Enable automatic publication"))) return;
-            await configure("autoPublish", enabled, approvalContext);
-          } catch (error) {
-            new Notice(localizedError(error, plugin.language), 12000);
-          } finally {
-            this.display();
-          }
-        }));
+      .addToggle(toggle => toggle.setValue(settings.autoPublish).setDisabled(!settings.autoCheck)
+        .onChange(async enabled => { await plugin.configureAutomaticPublication(enabled, context); this.display(); }));
   }
 }
 
@@ -15332,7 +15288,7 @@ function loadPluginData(stored = {}) {
     for(const [key,value] of Object.entries(entry.settings??{}))if(!CONNECTION_KEYS.includes(key))data.connections[id].settings[key]=structuredClone(value);
   }
   data.settings.autoCheck=data.settings.autoCheck===true;
-  data.settings.autoPublish=data.settings.autoPublish===true&&data.settings.autoCheck&&data.settings.allowPublish===true;
+  data.settings.autoPublish=automaticPublicationEnabled(data.settings);
   return data;
 }
 
@@ -15461,7 +15417,7 @@ class ConfluenceFolderSync extends Plugin {
 
   async configure(key, value, expected = connectionContext(this)) {
     try { assertConnection(this, expected); } catch (error) { new Notice(localizedError(error, this.language)); return false; }
-    if (this.setupSaving || this.connectionSaving) {
+    if (this.setupSaving || this.connectionSaving || this.configurationSaving) {
       new Notice(this.t("Wait until connection settings finish saving."));
       return false;
     }
@@ -15476,9 +15432,19 @@ class ConfluenceFolderSync extends Plugin {
     if (key === "excludedPaths") return false; // Changes require their own reviewed save.
     if ((!CONNECTION_KEYS.includes(key) && key !== "language") || typeof value !== typeof DEFAULT_SETTINGS[key]) return false;
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
-        (["allowPublish", "autoPublish"].includes(key) && value && this.data.settings.connectionMode === "read-only") ||
-        (key === "autoPublish" && value && (!this.data.settings.allowPublish || !this.data.settings.autoCheck))) return false;
+        (key === "allowPublish" && value && this.data.settings.connectionMode === "read-only") ||
+        (key === "autoPublish" && value && !this.data.settings.autoCheck)) return false;
     if (this.data.freshFolderImport && ["source","inbox"].includes(key)) { try { checkConnectionScopes(this.data,{...this.data.settings,[key]:value}); } catch(error) { new Notice(localizedError(error,this.language)); return false; } }
+    const previous = { ...this.data.settings };
+    const active = this.data.connections?.[this.data.activeConnectionId];
+    const previousActive = active?.settings;
+    // Stop queued checks before a new unattended-write consent reaches memory.
+    this.configurationSaving = true;
+    this.automatic?.clearTimers?.();
+    if (key === "autoPublish" && value) {
+      this.data.settings.allowPublish = true;
+      this.data.settings.connectionMode = "publisher";
+    }
     this.data.settings[key] = value;
     if (CONNECTION_KEYS.includes(key)) this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
     if (this.data.settings.connectionMode === "read-only") this.data.settings.allowPublish = this.data.settings.autoPublish = false;
@@ -15489,36 +15455,39 @@ class ConfluenceFolderSync extends Plugin {
     try {
       await this.persist();
       if (key === "language") this.registerCommands();
-      this.automatic?.configure();
       return true;
     } catch {
+      Object.assign(this.data.settings, previous);
+      if (active) active.settings = previousActive;
       new Notice(this.t("Confluence Folder Sync could not save the settings."));
       return false;
+    } finally {
+      this.configurationSaving = false;
+      this.automatic?.configure();
     }
   }
 
-  async configureManualPublication(mode, expected = connectionContext(this)) {
-    if (!["publisher", "read-only"].includes(mode)) return false;
+  async configureAutomaticPublication(enabled, expected = connectionContext(this)) {
+    if (typeof enabled !== "boolean") return false;
     const check = () => {
       assertConnection(this, expected);
       assertFreshConnectionWrite(this);
       assertLocalPathWritersReady(activePathProfile(this));
-      if (this.setupSaving || this.connectionSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
+      if (this.setupSaving || this.connectionSaving || this.configurationSaving || this.running || this.unloaded) throw new SyncError("Wait until connection settings finish saving.");
     };
     try {
       check();
-      if (mode === "publisher") {
+      if (enabled) {
+        if (!requireConnectionEntry(this)) return false;
+        if (!this.data.settings.autoCheck) throw new SyncError("Enable automatic checks before automatic uploads.");
         const config = validatedConfig(this.data.settings);
-        if (!await this.confirm(this.t("Allow manual uploads?"), this.t("Allow confirmed uploads from {source} to {destination}? Automatic publication stays off.",
-          { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }), this.t("Import and upload"))) return false;
+        if (!await this.confirm(this.t("Enable automatic publication"),
+          this.t("Automatically update linked pages from {source} at {destination} while Obsidian is open?",
+            { source: config.source, destination: new URL(config.origin).hostname + " / " + config.folderId }),
+          this.t("Enable automatic publication"))) return false;
       }
       check();
-      const previous = { ...this.data.settings };
-      Object.assign(this.data.settings, { connectionMode: mode, allowPublish: mode === "publisher", autoPublish: false });
-      this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
-      try { await this.persist(); } catch (error) { Object.assign(this.data.settings, previous); throw error; }
-      this.automatic?.configure();
-      return true;
+      return await this.configure("autoPublish", enabled, expected);
     } catch (error) { new Notice(localizedError(error, this.language)); return false; }
   }
 
@@ -15532,7 +15501,7 @@ class ConfluenceFolderSync extends Plugin {
 
   testSetup(draft, check, options = {}) {
     return this.exclusive(() => verifySetup(this.app, draft,
-      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { check: guard, activity: options.onActivity }), check));
+      (config, token, guard) => new ConfluenceCloud(config, token, requestUrl, { readOnly: true, check: guard, activity: options.onActivity }), check));
   }
 
   saveSetup(draft, verified, baseline, check) {
@@ -15553,6 +15522,7 @@ class ConfluenceFolderSync extends Plugin {
     const context = connectionContext(this);
     if (this.persistenceHold) await freshReconcile(this);
     if (this.unloaded) throw new Error("The plugin is disabled. Reopen it before continuing.");
+    if (this.configurationSaving) throw new SyncError("Wait until connection settings finish saving.");
     if (this.running) throw new Error("A Confluence command is already running in this vault.");
     if(options.fresh)this.freshSavingScopes=(this.freshSavingScopes??0)+1;
     try {
@@ -15599,6 +15569,7 @@ class ConfluenceFolderSync extends Plugin {
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const client = new ConfluenceCloud(config, token, requestUrl, {
+        readOnly: options.readOnly === true,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),
@@ -15747,7 +15718,7 @@ class ConfluenceFolderSync extends Plugin {
         const tree = await preparedNotes(this.app, config, () => client.check?.(), undefined, profile);
         const review = await publicationReview(this.app, client, profile, tree, catalog);
         new PublicationModal(this, review).open();
-      });
+      }, { readOnly: action === "connect" });
     } catch (error) {
       const message = localizedError(error, this.language);
       new Notice("Confluence Folder Sync: " + message, 12000);

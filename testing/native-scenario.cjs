@@ -1,5 +1,5 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ expectedVault, source, determinismScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) {
+module.exports = async function nativeScenario({ expectedVault, source, determinismScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
@@ -136,6 +136,7 @@ module.exports = async function nativeScenario({ expectedVault, source, determin
     const diffFixture = { exports: {} };
     new Function("module", diffScenario)(diffFixture);
     await diffFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("conflict-" + language); } });
+    const manualFixture={exports:{}};new Function('module',manualUploadScenario)(manualFixture);await manualFixture.exports(lib,plugin);
     const unifiedFixture = { exports: {} };
     new Function("module", changesScenario)(unifiedFixture);
     await unifiedFixture.exports(lib, plugin, { onProgress: async () => { await window.__cfsCaptureUI?.("progress-" + language); }, onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },

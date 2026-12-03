@@ -51,14 +51,12 @@ class FolderNameAlignmentModal extends ConnectionScopedModal {
     if(!this.completed){
       if(!job)action.addButton(button=>button.setButtonText(t('Review folder names')).setDisabled(this.busy).onClick(()=>this.load()));
       else if(!this.verified||!rows.every(row=>row.receipt))action.addButton(button=>button.setButtonText(t(this.verified?'Check renamed folders':'Verify saved plan')).setCta().setDisabled(this.busy).onClick(()=>this.load(this.verified)));
-      if(!job&&this.review&&this.selected.size)action.addButton(button=>button.setButtonText(t('Back up and prepare changes')).setCta().setDisabled(this.busy||!this.canWrite()).onClick(()=>this.prepare()));
+      if(!job&&this.review&&this.selected.size)action.addButton(button=>button.setButtonText(t('Back up and prepare changes')).setCta().setDisabled(this.busy).onClick(()=>this.prepare()));
       if(job&&this.verified&&rows.every(row=>row.receipt))action.addButton(button=>button.setButtonText(t('Finish name changes')).setCta().setDisabled(this.busy).onClick(()=>this.finish(false)));
       else if(job&&this.verified)action.addButton(button=>button.setButtonText(t('End remaining work')).setDisabled(this.busy||rows.some(row=>row.intent&&!row.receipt||row.state!=='awaiting-ui'&&!row.receipt)).onClick(()=>this.finish(true)));
-      if(!this.canWrite()&&this.review)body.createEl('p',{cls:'cfs-field-hint',text:t(uploadPermissionReason(this.plugin.data.settings))});
     }
   }
   remoteLabel(){try{const config=validatedConfig(this.plugin.data.settings);return new URL(config.origin).hostname+' / '+config.folderId;}catch{return 'Confluence';}}
-  canWrite(){return this.plugin.data.settings.allowPublish&&this.plugin.data.settings.connectionMode!=='read-only';}
   cancel(){this.cancelled=true;updateReviewProgress(this);}
   async run(task){if(this.busy)return;this.cancelled=false;this.busy=true;this.error=false;this.status='';startReviewProgress(this);this.render();
     try{this.guard();await this.plugin.withConnection(async context=>{context.client.reviewProgress=event=>{this.scanProgress?.report(event);updateReviewProgress(this);};return task(context);},{folderNames:true,check:()=>this.guard(),onActivity:event=>{this.scanProgress?.network(event);updateReviewProgress(this);}});}

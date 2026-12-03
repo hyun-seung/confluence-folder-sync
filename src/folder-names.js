@@ -112,7 +112,7 @@ async function folderNamingPlan(app, client, profile, tree, catalog) {
     if (entry?.id) names[path] = { localName: folderLocalName(path), title: entry.title ?? folderLocalName(path), id: entry.id };
   }
   const candidates = async (titles, affected) => {
-    if (!titles.length || !client.config.allowPublish || client.config.connectionMode === 'read-only') return true;
+    if (!titles.length || client.readOnly === true) return true;
     try { for (const item of await client.contentTitles([...new Set(titles)])) all.set(String(item.id), item); return true; }
     catch (error) {
       if (error.name === 'AbortError') throw error;

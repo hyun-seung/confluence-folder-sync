@@ -89,10 +89,11 @@ test('apply progress covers revalidation, backups, uploads, updates and final ch
  for(const phase of ['revalidation','backups','preparingPublication','attachments','updates','finalChecks'])assert.ok(events.some(event=>event.phase===phase),phase);
  assert.equal(f.bodies.get(path),original);assert.ok(events.every(event=>event.percent===undefined));
 });
-test('single manual access choice requires deliberate current-connection consent and keeps automation independent',async()=>{
- const plugin=Object.create(lib.ConfluenceFolderSync.prototype);plugin.data={...lib.loadConnections({settings:{...fixtureConfig,connectionMode:'read-only',allowPublish:false}}),profiles:{}};plugin.t=value=>value;let saves=0,approved=false;plugin.persist=async()=>{saves++;};plugin.confirm=async()=>approved;
- assert.equal(await plugin.configureManualPublication('publisher'),false);assert.equal(saves,0);assert.equal(plugin.data.settings.allowPublish,false);
- approved=true;assert.equal(await plugin.configureManualPublication('publisher'),true);assert.equal(saves,1);assert.equal(plugin.data.settings.connectionMode,'publisher');assert.equal(plugin.data.settings.allowPublish,true);assert.equal(plugin.data.settings.autoPublish,false);
- plugin.data.settings.autoPublish=true;assert.equal(await plugin.configureManualPublication('read-only'),true);assert.equal(plugin.data.settings.allowPublish,false);assert.equal(plugin.data.settings.autoPublish,false);
- plugin.confirm=async()=>{plugin.connectionEpoch++;return true;};assert.equal(await plugin.configureManualPublication('publisher'),false);assert.equal(plugin.data.settings.allowPublish,false);assert.equal(saves,2);
+test('automatic consent alone is deliberate and current-connection scoped; manual consent API is absent',async()=>{
+ const plugin=Object.create(lib.ConfluenceFolderSync.prototype);plugin.data={...lib.loadConnections({settings:{...fixtureConfig,connectionMode:'read-only',allowPublish:false,autoCheck:true}}),profiles:{}};plugin.app={secretStorage:{getSecret:()=> 'synthetic'},vault:{}};plugin.t=value=>value;let saves=0,approved=false;plugin.persist=async()=>{saves++;};plugin.confirm=async()=>approved;
+ assert.equal(plugin.configureManualPublication,undefined);
+ assert.equal(await plugin.configureAutomaticPublication(true),false);assert.equal(saves,0);assert.equal(plugin.data.settings.allowPublish,false);
+ approved=true;assert.equal(await plugin.configureAutomaticPublication(true),true);assert.equal(saves,1);assert.equal(plugin.data.settings.connectionMode,'publisher');assert.equal(plugin.data.settings.allowPublish,true);assert.equal(plugin.data.settings.autoPublish,true);
+ assert.equal(await plugin.configureAutomaticPublication(false),true);assert.equal(plugin.data.settings.autoPublish,false);
+ plugin.confirm=async()=>{plugin.connectionEpoch++;return true;};assert.equal(await plugin.configureAutomaticPublication(true),false);assert.equal(plugin.data.settings.autoPublish,false);assert.equal(saves,2);
 });

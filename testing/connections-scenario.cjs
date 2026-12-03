@@ -86,7 +86,7 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     field('New connection name', 'Second fixture');
     await click('Create connection');
     const secondId = plugin.data.activeConnectionId;
-    check(secondId !== originalId && plugin.data.settings.connectionMode === 'read-only', 'New connection inherited publishing access');
+    check(secondId !== originalId && plugin.data.settings.connectionMode === 'read-only', 'New connection lost its legacy compatibility mode');
     check(!plugin.data.settings.allowPublish && !plugin.data.settings.autoCheck && !plugin.data.settings.autoPublish, 'New connection enabled automation');
     check(plugin.data.settings.email === '' && plugin.data.settings.secretId === '', 'New connection inherited credentials');
     const syncButton = [...stale.contentEl.querySelectorAll('button')].find(node => node.textContent === t('Open working-folder sync'));
@@ -130,7 +130,7 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     await click('Import as new connection');
     const importedId = plugin.data.activeConnectionId;
     check(importedId !== secondId && plugin.data.settings.folderUrl.endsWith('/folder/100'), 'Imported connection did not receive its approved target');
-    check(!plugin.data.settings.email && !plugin.data.settings.secretId && !plugin.data.settings.allowPublish, 'Import reused credentials or enabled publication');
+    check(!plugin.data.settings.email && !plugin.data.settings.secretId && !plugin.data.settings.allowPublish, 'Import reused credentials or changed legacy publication compatibility');
     const expectedInbox=plugin.language==='ko'?'Confluence 백업':'Confluence backups';
     check(plugin.data.settings.source === lib.DEFAULT_SETTINGS.source && plugin.data.settings.inbox === expectedInbox, 'Import reused a source path or missed the localized backup default');
 
@@ -168,16 +168,12 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     await setMermaid('code');check(mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.'))&&!mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.')),'Source-only Mermaid hint promises image rendering');
     await setMermaid('image');check(mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.'))&&!mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.')),'Image+source Mermaid hint is inaccurate');
     await setMermaid(originalMode);
-    const access=()=>[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Manual sync access')));
-    check(access()?.querySelector('select')?.options.length===2,'Manual access is not one two-choice control');
+    check(!settings.containerEl.querySelector('select[aria-label="Manual sync access"]'),'Removed manual access dropdown remains');
     check(![...settings.containerEl.querySelectorAll('.setting-item')].some(row=>row.textContent.startsWith(t('Enable publish'))),'Legacy publish toggle remains in main settings');
-    const setAccess=async value=>settingsControlChange(plugin,'configureManualPublication',access().querySelector('select'),value,()=>access()?.querySelector('select'),next=>next.value===(plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode!=='read-only'?'publisher':'read-only')&&access().textContent.includes(t('Uploads require your confirmation. Automatic publication is a separate opt-in below.')),'Manual access '+value);
-    await setAccess('read-only');check(!plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode==='read-only','Import-only choice did not gate writes');
-    plugin.confirm=async()=>false;await setAccess('publisher');check(!plugin.data.settings.allowPublish&&access().querySelector('select').value==='read-only','Declined manual consent changed permission');
-    plugin.confirm=async()=>true;await setAccess('publisher');check(plugin.data.settings.allowPublish&&plugin.data.settings.connectionMode==='publisher'&&!plugin.data.settings.autoPublish,'Manual approval activated automation or lost legacy compatibility');
-    access().scrollIntoView?.({block:'center'});await options.onManual?.(settings.containerEl);
-    await setAccess('read-only');
-    return { namedConnections: true, templatePrivacy: true, templateImport: true, staleContextBlocked: true, mappingsPreserved: true, manualConsentControls: true };
+    const automatic=[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Automatic publication')));
+    check(automatic,'Separate automatic publication control missing');
+    automatic.scrollIntoView?.({block:'center'});await options.onManual?.(settings.containerEl);
+    return { namedConnections: true, templatePrivacy: true, templateImport: true, staleContextBlocked: true, mappingsPreserved: true, manualPermissionRemoved: true };
   } finally { panel.close(); stale.close(); plugin.confirm = originalConfirm; }
 };
 

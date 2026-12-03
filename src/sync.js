@@ -402,7 +402,7 @@ class Publisher {
   }
 
   async plan(tree, catalog) {
-    if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
+    assertRemoteWrite(this.client);
     assertSyncExclusionKey(this.client.config, tree.exclusionKey ?? "");
     for (const note of tree.notes) {
       assertSyncIncluded(this.client.config, note.path);
@@ -509,7 +509,7 @@ class Publisher {
       for (const item of note ? [note] : tree.notes) { assertSyncIncluded(this.client.config, item.path); for (const path of item.assets.keys()) assertSyncIncluded(this.client.config, path); }
       await originalCheck?.(note); assertSyncExclusionKey(this.client.config, this.exclusionKey);
     } };
-    if (this.client.config.connectionMode === "read-only") throw new SyncError("This connection is read-only in Confluence.");
+    assertRemoteWrite(this.client);
     assertSyncExclusionKey(this.client.config, tree.exclusionKey ?? "");
     for (const note of tree.notes) {
       assertSyncIncluded(this.client.config, note.path);

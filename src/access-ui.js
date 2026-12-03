@@ -39,7 +39,7 @@ class AccessModal extends ConnectionScopedModal {
     if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); const session = accessSession(this.plugin);
-      const result = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); })), modalProgressOptions(this, { ephemeralProfile: true }));
+      const result = await this.plugin.withConnection(modalProgressTask(this, ({ client }) => verifyAccess(client, () => { this.checkConnection(); if (!this.opened || accessSession(this.plugin) !== session) throw new SyncError(CONNECTION_STALE); })), modalProgressOptions(this, { ephemeralProfile: true, readOnly: true }));
       if (accessSession(this.plugin) === session) session.read = result;
       this.status = this.t(result.complete ? 'Verified read for this connection' : 'Folder checked; page and attachment checks unverified');
     } catch (error) { this.status = localizedError(error, this.plugin.language); }

@@ -129,6 +129,16 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
   } finally { client.reviewProgress = previousProgress; }
 }
 
+function initialSyncGroup(review) {
+  const groups = new Set(review.rows.map(row => row.group));
+  if (groups.has("Incoming") !== groups.has("Outgoing")) return groups.has("Incoming") ? "Incoming" : "Outgoing";
+  if (!groups.has("Incoming") && !groups.has("Outgoing")) {
+    if (groups.has("Conflict")) return "Conflict";
+    if (groups.has("Unchanged")) return "Unchanged";
+  }
+  return "All";
+}
+
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
   onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
@@ -145,7 +155,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync changes") });
-    contentEl.createEl("p", { cls: "cfs-field-hint", text: t("PC: {path}", { path: this.plugin.data.settings.source }) });
+    contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
       .onClick(() => this.load()))
@@ -159,9 +169,14 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
-    new Setting(contentEl).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t("Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    const pendingReload = Boolean(activePathProfile(this.plugin)?.reconnect);
+    const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    if (pendingReload) renderReload(contentEl);
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
+    advanced.open = Boolean(this.advancedOpen);
+    advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
     advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
+    if (!pendingReload) renderReload(advanced);
     renderFolderNameEntry(advanced,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
     renderLocalPathEntries(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
@@ -171,13 +186,6 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
     mountReviewProgress(this, contentEl);
-    if (!this.canPublish()) {
-      const gate = contentEl.createDiv({ cls: "cfs-upload-gate", attr: { role: "status" } });
-      gate.createEl("p", { text: t(uploadPermissionReason(this.plugin.data.settings)) });
-      new Setting(gate).addButton(button => button.setButtonText(t("Open upload settings")).setDisabled(this.busy).onClick(() => {
-        this.close(); this.app.setting?.open(); this.app.setting?.openTabById(this.plugin.manifest.id);
-      }));
-    }
     if (!this.review) return;
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
@@ -191,7 +199,7 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.createSpan({ text: t(labels[group]) });
       tab.createSpan({ cls: "cfs-tab-count", text: String(count) });
       tab.disabled = Boolean(this.busy);
-      tab.addEventListener("click", () => { this.group = group; this.renderRows(); });
+      tab.addEventListener("click", () => { this.userGroupChosen = true; this.group = group; this.renderRows(); });
       tab.addEventListener("keydown", event => {
         let index = groups.indexOf(group);
         if (event.key === "ArrowRight") index = (index + 1) % groups.length;
@@ -200,7 +208,7 @@ class SyncChangesModal extends WorkingFolderModal {
         else if (event.key === "End") index = groups.length - 1;
         else return;
         event.preventDefault();
-        this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
+        this.userGroupChosen = true; this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
       });
       this.tabButtons.set(group, tab);
     }
@@ -222,14 +230,10 @@ class SyncChangesModal extends WorkingFolderModal {
     actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
     actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
     this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
-    if (!this.canPublish()) footer.createEl("p", { cls: "cfs-field-hint", text: t("Enable publishing in the plugin settings first.") });
     renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
   }
-  canPublish() {
-    return Boolean(this.plugin.data.settings.allowPublish && this.plugin.data.settings.connectionMode !== "read-only");
-  }
-  eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" && this.canPublish(); }
+  eligible(row) { return row.group === "Incoming" || row.group === "Outgoing"; }
   visibleRows() { return visibleSyncRows(this.review, this.group, this.query); }
   selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
   renderRows() {
@@ -253,7 +257,6 @@ class SyncChangesModal extends WorkingFolderModal {
       }
       setting.addToggle(toggle => {
         toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
-        if (row.group === "Outgoing" && !this.canPublish()) toggle.toggleEl?.setAttribute("aria-description", t(uploadPermissionReason(this.plugin.data.settings)));
         toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
           if (this.busy || !this.eligible(row)) return;
           if (value) this.selected.add(row.key); else this.selected.delete(row.key);
@@ -335,14 +338,15 @@ class SyncChangesModal extends WorkingFolderModal {
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
     this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
-    if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = this.canPublish() ?
-      outgoing ? "" : this.t("Select documents in To upload first.") : this.t(uploadPermissionReason(this.plugin.data.settings));
+    const primary = ["Incoming", "Outgoing"].includes(this.group) ? this.group :
+      Boolean(incoming) !== Boolean(outgoing) ? incoming ? "Incoming" : "Outgoing" : null;
+    this.incomingButton.buttonEl?.classList.toggle("mod-cta", primary === "Incoming");
+    this.outgoingButton.buttonEl?.classList.toggle("mod-cta", primary === "Outgoing");
+    if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = outgoing ? "" : this.t("Select documents in To upload first.");
     const visibleRows = this.visibleRows();
     const available = visibleRows.filter(row => this.eligible(row)).length;
-    const blocked = visibleRows.filter(row => row.group === "Outgoing" && !this.canPublish()).length;
     this.selectVisibleButton?.setDisabled(this.busy || !available);
-    if (this.eligibilityEl) this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
-      (blocked ? " · " + this.t("Enable uploads to select {count} upload candidates.", {count:blocked}) : "");
+    if (this.eligibilityEl) this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available});
     const visible = new Set(visibleRows);
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
     this.selectionEl.textContent = this.t("Selected: {count} · hidden by filters: {hidden}", { count: this.selected.size, hidden });
@@ -358,6 +362,7 @@ class SyncChangesModal extends WorkingFolderModal {
           check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
+      if (!this.initialGroupChosen && !this.userGroupChosen) { this.group = initialSyncGroup(review); this.initialGroupChosen = true; }
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -386,10 +391,9 @@ class SyncChangesModal extends WorkingFolderModal {
       };
       const count = await this.plugin.operation(incoming ? "Import selected changes" : "Upload selected changes", async ({ client, profile, save }) => {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
-        if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first.");
         return applySyncChanges(this.app, client, profile, save, review, direction, rows.map(row => row.key),
           receipt => this.plugin.recordBackup(receipt), {
-            check: () => { this.guard(); if (!incoming && !this.canPublish()) throw new Error("Enable publishing in the plugin settings first."); }, progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
+            check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
       }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
