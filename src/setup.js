@@ -365,7 +365,7 @@ class SetupModal extends ConnectionScopedModal {
 
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: activeConnectionName(plugin) }) });
     if (this.saved) {
-      contentEl.createEl("p", { text: t("Connection saved. Publishing and automatic sync are off.") });
+      contentEl.createEl("p", { text: t("Connection saved. Select documents to import or upload. Automatic uploads stay off.") });
       if (this.issue) contentEl.createEl("p", { text: t(SETUP_ISSUES[this.issue][0]), attr: { role: "alert" } });
       new Setting(contentEl).addButton(button => button.setButtonText(t(this.issue ? "Recheck connection" : "Review document changes")).setCta().setDisabled(this.busy)
         .onClick(() => {

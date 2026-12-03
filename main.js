@@ -3574,7 +3574,7 @@ const KOREAN = {
   "Previous settings remain in memory. Check local write access and inspect settings before continuing.": "앱은 이전 연결 설정을 유지합니다. 파일 저장 권한과 디스크에 저장된 설정을 확인한 뒤 계속하세요.",
   "Setup was cancelled.": "설정을 취소했습니다.",
   "Reopen setup when you are ready. No remaining connection checks will be started.": "준비가 되면 설정을 다시 여세요. 남은 연결 검사는 시작하지 않습니다.",
-  "Connection saved. Publishing and automatic sync are off.": "연결을 저장했습니다. 문서 올리기와 자동 처리는 꺼져 있습니다.",
+  "Connection saved. Select documents to import or upload. Automatic uploads stay off.": "연결을 저장했습니다. 가져오거나 올릴 문서를 선택하세요. 자동 올리기는 꺼져 있습니다.",
   "Confluence target": "Confluence 폴더 주소",
   "Account and token": "이메일과 토큰",
   "Local folders": "내 PC의 폴더",
@@ -3964,7 +3964,7 @@ const ENGLISH_DISPLAY = {
   "Verify and save": "Check and save",
   "Run read-only check": "Check connection",
   "Save connection": "Save connection",
-  "Connection saved. Publishing and automatic sync are off.": "Connection saved. Uploads and automation are off.",
+  "Connection saved. Select documents to import or upload. Automatic uploads stay off.": "Connection saved. Select documents to import or upload. Automatic uploads stay off.",
   "Diagnostics contain versions and check outcomes only. Site, account, paths, connection identifiers, tokens and content are excluded.": "Troubleshooting information: versions and check results only. Accounts, addresses, paths, tokens and document content are excluded.",
   "Copy diagnostics": "Copy troubleshooting info",
   "Confluence folder URL": "Confluence folder address",
@@ -11383,7 +11383,7 @@ class SetupModal extends ConnectionScopedModal {
 
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: activeConnectionName(plugin) }) });
     if (this.saved) {
-      contentEl.createEl("p", { text: t("Connection saved. Publishing and automatic sync are off.") });
+      contentEl.createEl("p", { text: t("Connection saved. Select documents to import or upload. Automatic uploads stay off.") });
       if (this.issue) contentEl.createEl("p", { text: t(SETUP_ISSUES[this.issue][0]), attr: { role: "alert" } });
       new Setting(contentEl).addButton(button => button.setButtonText(t(this.issue ? "Recheck connection" : "Review document changes")).setCta().setDisabled(this.busy)
         .onClick(() => {

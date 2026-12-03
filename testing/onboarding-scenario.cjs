@@ -82,6 +82,8 @@ module.exports = async function onboardingScenario(lib, parent, options = {}) {
     await setup.verify(); check(setup.verified?.ok && counters.checks === 2, 'Read-only verification did not use bounded fake remote');
     await setup.save();
     check(setup.saved && counters.saves === 1 && !plugin.data.settings.allowPublish && !plugin.data.settings.autoCheck && !plugin.data.settings.autoPublish, 'Verified setup changed compatibility fields or enabled automatic work');
+    check(setup.contentEl.textContent.includes(t('Connection saved. Select documents to import or upload. Automatic uploads stay off.')), 'Saved connection must explain manual import/upload and separate automatic uploads');
+    check(!setup.contentEl.textContent.includes(t('Connection saved. Publishing and automatic sync are off.')), 'Saved connection still claims manual uploads are disabled');
     check(button(setup, 'Review document changes') && counters.operations === 0, 'Saved setup must offer review without starting an operation');
     await options.onState?.('saved-handoff', setup);
     secret = 'changed-synthetic-onboarding-token';
