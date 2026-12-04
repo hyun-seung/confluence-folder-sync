@@ -124,7 +124,7 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     const rows = checkedSyncSelection(review, fresh, direction, keys);
     await control.check?.();
     return await (direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
-      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress) :
+      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress, contentBackupPolicy(control.backupOptions)) :
       publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), control));
   } finally { client.reviewProgress = previousProgress; }
 }
@@ -156,6 +156,7 @@ class SyncChangesModal extends WorkingFolderModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync changes") });
     contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
+    if(activePathProfile(this.plugin)?.localFolderCleanup){renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
       .onClick(() => this.load()))
@@ -187,6 +188,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl.hidden = !this.status;
     mountReviewProgress(this, contentEl);
     if (!this.review) return;
+    renderLocalFolderCleanupEntry(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.publication?.nameIssue) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
@@ -226,6 +228,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.eligibilityEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: {role:"status", "aria-live":"polite"} });
     this.rowsEl = contentEl.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
     const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
+    renderContentBackupChoice(this, footer, this.review.rows.some(row => row.group === "Incoming" && row.kind !== "folder" && this.app.vault.getFileByPath(row.path)));
     const actions = new Setting(footer);
     actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
     actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
@@ -375,12 +378,12 @@ class SyncChangesModal extends WorkingFolderModal {
     let started = false, completed = 0;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
-      const incoming = direction === "Incoming";
+      const incoming = direction === "Incoming", policy = reviewedContentBackup(this);
       const title = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
-      const message = incoming ? "Import reviewed documents and folders into this PC folder? Existing changed notes are backed up. Unrelated files are kept." :
+      const message = incoming ? "Import reviewed documents and folders into this PC folder? Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
-      const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) +
+      const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
       if (!await this.plugin.confirm(title, confirmation, this.t("Apply changes"))) return;
       this.guard();
@@ -393,7 +396,7 @@ class SyncChangesModal extends WorkingFolderModal {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
         return applySyncChanges(this.app, client, profile, save, review, direction, rows.map(row => row.key),
           receipt => this.plugin.recordBackup(receipt), {
-            check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
+            backupOptions: policy, check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
       }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();

@@ -35,7 +35,7 @@ const FRESH_REFRESH = 'Saved connections changed. Reopen this window and preview
 const FRESH_CHANGED = 'Confluence changed since preview. Keep downloaded files and finish, then review sync again.';
 function freshEqual(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 function freshPending(data) { return Object.hasOwn(data, 'freshFolderImport'); }
-function freshConnectionWriteReason(plugin) { return plugin.persistenceHold ? FRESH_HOLD : freshPending(plugin.data) ? FRESH_PENDING : null; }
+function freshConnectionWriteReason(plugin) { return plugin.persistenceHold ? FRESH_HOLD : freshPending(plugin.data) ? FRESH_PENDING : cleanupPending(plugin.data) ? CLEANUP_PENDING : null; }
 function assertFreshConnectionWrite(plugin) { const reason=freshConnectionWriteReason(plugin); if(reason) throw new SyncError(reason); }
 function freshActive(plugin) { return Boolean(plugin.data.freshFolderImport && plugin.data.freshFolderImport.connectionId === plugin.data.activeConnectionId); }
 function freshAssertReady(plugin) { if (plugin.persistenceHold) throw new SyncError(FRESH_HOLD); }
@@ -133,7 +133,9 @@ function freshUnknown(profile) {
   const fail=()=>{throw new SyncError('Resolve unknown or external pending operations before a new download.');};
   const keys=(value,allowed)=>plainRecord(value)&&Object.keys(value).every(k=>allowed.includes(k));
   const ticket=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
-  const top=['pages','folders','imports','retiredFolders','localPathOperation','workingRootImport','lastLocalPathOperation','lastReconnect','lastLinkRepair','lastFolderNameOperation','structureRuns','trashed'];
+  const top=['pages','folders','imports','retiredFolders','localPathOperation','workingRootImport','lastLocalPathOperation','lastReconnect','lastLinkRepair','lastFolderNameOperation','structureRuns','trashed','localFolderCleanup','lastLocalFolderCleanup'];
+  if(profile.localFolderCleanup)cleanupValidateJournal(profile.localFolderCleanup);
+  if(profile.lastLocalFolderCleanup)cleanupValidateJournal(profile.lastLocalFolderCleanup,true);
   if(!keys(profile,top))fail();
   const receipts={lastLocalPathOperation:['ticket','kind','backup','completedAt'],lastReconnect:['ticket','target','backup','completedAt','count'],lastLinkRepair:['state','ticket','backup','before','changes','reservations','after'],lastFolderNameOperation:['ticket','backup','result','completed','total','completedAt']};
   for(const [name,allowed] of Object.entries(receipts))if(profile[name]){
@@ -186,6 +188,7 @@ async function freshJournalObservation(plugin, profile, target) {
 async function freshAdmission(plugin, client) {
   const config=client.config,target=publicationTarget(config),profile=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
   freshUnknown(profile);
+  if(profile.localFolderCleanup)throw new SyncError(CLEANUP_PENDING);
   if(!freshEqual(plugin.data.connections?.[plugin.data.activeConnectionId]?.settings,connectionSettings(plugin.data.settings)))throw new SyncError(LOCAL_PATH_STALE);
   for(const [group,prefix] of [['pages','file:'],['folders','dir:'],['retiredFolders','dir:']])for(const key of Object.keys(profile[group]??{}))if(!visibleSourcePath(key.slice(prefix.length),config.source))throw new SyncError(LOCAL_PATH_STALE);
   for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==plugin.data.activeConnectionId) {
@@ -445,4 +448,15 @@ async function prepareRenameRetirements(plugin, event) {
   for(const [path,proof] of archives)if(plugin.app.vault.getFileByPath(path)!==proof.file||JSON.stringify(proof.file.stat)!==proof.stat)fail();
   return retired;
   };
+}
+
+function freshSameSourceDestination(plugin, destination) {
+  if (freshPending(plugin.data)) return false;
+  const config=validatedConfig(plugin.data.settings);
+  if (typeof destination!=="string" || vaultPath(destination)!==destination || destination.split('/').some(part=>workingComponent(part)!==part)) return false;
+  if (syncPathFold(destination)!==syncPathFold(config.source)) return false;
+  assertFreshConnectionWrite(plugin);
+  checkConnectionScopes(plugin.data,config); const profile=activePathProfile(plugin);assertLocalPathWritersReady(profile);
+  if(profile?.reconnect||profile?.linkRepair||profile?.renameConflicts?.length)throw new SyncError(LOCAL_PATH_PENDING);
+  return true;
 }

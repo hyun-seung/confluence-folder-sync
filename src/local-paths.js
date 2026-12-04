@@ -4,6 +4,7 @@ const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncin
 function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
 function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
 function assertNoLocalPathJob(profile) {
+  if (profile?.localFolderCleanup) { cleanupValidateJournal(profile.localFolderCleanup); throw new SyncError(CLEANUP_PENDING); }
   if (profile?.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   if (profile?.localPathOperation) throw new SyncError(LOCAL_PATH_PENDING);
 }

@@ -29,7 +29,7 @@ const root = resolve(__dirname, "..");
   const probe = join(config, "plugins", "cfs-native-probe");
   mkdirSync(probe);
   writeFileSync(join(probe, "manifest.json"), JSON.stringify({ id: "cfs-native-probe", name: "Synthetic test probe", version: "1.0.0", minAppVersion: "1.11.4", author: "Test", isDesktopOnly: true }));
-  writeFileSync(join(probe, "main.js"), 'const api = require("obsidian"); module.exports = class extends api.Plugin { onload() { window.__cfsTestApi = api; } onunload() { delete window.__cfsTestApi; } };');
+  writeFileSync(join(probe, "main.js"), 'const api = require("obsidian"); module.exports = class extends api.Plugin { onload() { window.__cfsTestApi = api; window.__cfsTestNativeRequire = name => { if (["node:fs/promises", "node:path"].includes(name)) return require(name); throw Error("Unexpected synthetic native module"); }; } onunload() { delete window.__cfsTestApi; delete window.__cfsTestNativeRequire; } };');
   writeFileSync(join(profile, "obsidian.json"), JSON.stringify({ vaults: { cfsfixture: { path: vault, ts: Date.now(), open: true } }, updateDisabled: true }));
   const args = [`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--disable-gpu", "--disable-background-networking", "--disable-quic", "--disable-sync", "--no-first-run",
@@ -198,6 +198,7 @@ const root = resolve(__dirname, "..");
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
       roundtripScenario: readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8"),
       folderNameAlignmentScenario: readFileSync(join(__dirname, "folder-name-alignment-scenario.cjs"), "utf8"),
+      cleanupScenario: readFileSync(join(__dirname, "local-folder-cleanup-scenario.cjs"), "utf8"),
       freshFolderScenario: readFileSync(join(__dirname, "fresh-folder-scenario.cjs"), "utf8"),
       localPathsScenario: readFileSync(join(__dirname, "local-paths-scenario.cjs"), "utf8"),
       reconnectHierarchyScenario: readFileSync(join(__dirname, "reconnect-hierarchy-scenario.cjs"), "utf8"),

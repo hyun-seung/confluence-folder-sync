@@ -195,15 +195,16 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false) {
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
-async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}) {
+async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}, options = {}) {
+  const policy = contentBackupPolicy(options);
   const previous = client.check;
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "");
   client.check = async () => { scope(); await previous?.(); await check(); scope(); };
-  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress); }
+  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress, policy); }
   finally { client.check = previous; }
 }
 
-async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress) {
+async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress, policy) {
   assertNoLocalPathJob(profile);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const guard = async () => {
@@ -288,7 +289,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
           parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
       reportReview(client, { phase: "backups", current: row.path, total: null });
-      await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup);
+      await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy);
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
       const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
@@ -455,6 +456,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Working folder sync") });
+    if (this.review || activePathProfile(this.plugin)?.localFolderCleanup) renderLocalFolderCleanupEntry(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl("p", { text: t("Working folder: {path}", { path: this.plugin.data.settings.source }) });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: t("Attachments stay as source links. Review formatting before publishing edited notes.") });
     renderHelp(contentEl, t, "Attachments and formatting", [
@@ -484,6 +486,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
         details.createEl("pre", { cls: "cfs-diff", text: lineChange(row.original ?? "", row.remote ?? "", this.plugin.language) });
       }
     }
+    renderContentBackupChoice(this, contentEl, this.review.rows.some(row => this.selected.has(row.id) && this.app.vault.getFileByPath(row.path)));
     new Setting(contentEl)
       .addButton(button => button.setButtonText(t("Select downloadable notes")).setDisabled(this.busy).onClick(() => {
         this.selected = new Set(this.review.rows.filter(row => ["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"].includes(row.status)).map(row => row.id)); this.render();
@@ -534,14 +537,15 @@ class WorkingFolderModal extends ConnectionScopedModal {
     const ids = [...this.selected];
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
+      const policy = reviewedContentBackup(this);
       if (!await this.plugin.confirm(this.t("Download selected into working folder"),
-        this.t("Save {count} reviewed notes in the working folder? Existing changed notes are backed up. Conflicts are left for manual resolution.", { count: ids.length }) +
+        this.t("Save {count} reviewed notes in the working folder? Conflicts are left for manual resolution.", { count: ids.length }) + "\n" + contentBackupConfirmation(this, policy) +
         (workingRestorationCount(this.review.rows.filter(row => ids.includes(row.id))) ? "\n\n" + this.t(
           "Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.",
           { count: workingRestorationCount(this.review.rows.filter(row => ids.includes(row.id))) }) : ""), this.t("Apply changes"))) return;
       this.guard();
       const count = await this.plugin.operation("Working folder sync", ({ client, profile, save }) =>
-        applyWorkingFolder(this.app, client, profile, save, this.review, ids, receipt => this.plugin.recordBackup(receipt), () => this.guard()));
+        applyWorkingFolder(this.app, client, profile, save, this.review, ids, receipt => this.plugin.recordBackup(receipt), () => this.guard(), undefined, policy));
       this.guard(); this.review = null; this.selected.clear(); this.status = this.t("{count} working notes downloaded. Edit these files and review publication to upload changes.", { count });
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; this.selected.clear(); }
     finally { this.busy = false; if (this.opened) this.render(); }

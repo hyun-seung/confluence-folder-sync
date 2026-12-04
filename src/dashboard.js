@@ -53,6 +53,7 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.plugin.automaticStatus) contentEl.createEl("p", { text: this.plugin.automaticStatus });
     const button = (label, callback, disabled = false) => component =>
       component.setButtonText(t(label)).setDisabled(this.busy || disabled).onClick(action(callback));
+    if(profile?.localFolderCleanup)renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
     if(pendingPaths)renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced" });
     advanced.open = Boolean(this.advancedOpen);
@@ -147,6 +148,7 @@ class SyncDashboard extends ConnectionScopedModal {
           ...hunk.remove.map(line => "-" + line), ...hunk.insert.map(line => "+" + line),
         ], label);
       }
+      renderContentBackupChoice(this, toolsEl);
       new Setting(toolsEl).addButton(component => {
         this.applyButton = component;
         button("Apply selected changes", () => this.applyReview(), !this.changeSelection.size)(component);
@@ -282,15 +284,16 @@ class SyncDashboard extends ConnectionScopedModal {
     const selection = Array.from(this.changeSelection);
     return this.selected("Checking the selected changes…", async (client, page, profile) => {
       if (!this.opened) return;
+      const policy = reviewedContentBackup(this);
       const approved = await this.plugin.confirm(this.t("Apply selected changes"),
-        this.t("Apply {count} changes to {path}? A backup will be saved first.", { count: selection.length, path: review.path }),
+        this.t("Apply {count} changes to {path}?", { count: selection.length, path: review.path }) + "\n" + contentBackupConfirmation(this, policy),
         this.t("Apply changes"));
       if (!approved || !this.opened) {
         this.status = this.t("Application cancelled.");
         return;
       }
       const result = await applyLocalReview(this.app, client, profile, page, review, selection,
-        receipt => this.plugin.recordBackup(receipt));
+        receipt => this.plugin.recordBackup(receipt), policy);
       this.review = null;
       this.changeSelection = new Set();
       this.backup = result.backup;

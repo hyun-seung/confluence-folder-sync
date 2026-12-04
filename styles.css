@@ -319,3 +319,13 @@
 .cfs-scan-progress[data-fresh="true"] .cfs-scan-heading { font-weight: 400; font-size: var(--font-ui-small, 13px); }
 
 .cfs-sync-context { overflow-wrap: anywhere; }
+
+.cfs-folder-cleanup .cfs-cleanup-path { overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--font-monospace); font-size: var(--font-ui-small); }
+.cfs-folder-cleanup .cfs-cleanup-row { padding-block: .5rem; border-bottom: 1px solid var(--background-modifier-border); }
+.cfs-folder-cleanup .setting-item { min-width: 0; }
+.cfs-folder-cleanup .setting-item-info { min-width: 0; overflow-wrap: anywhere; }
+.cfs-folder-cleanup { display: flex; flex-direction: column; max-height: 80vh; min-height: 0; overflow: hidden; }
+.cfs-folder-cleanup > h2, .cfs-folder-cleanup > [role=status], .cfs-folder-cleanup > .cfs-scan-progress { flex: 0 0 auto; }
+.cfs-folder-cleanup > .cfs-advanced-body { flex: 1 1 auto; min-height: 0; }
+.cfs-folder-cleanup > .cfs-advanced-footer { flex: 0 0 auto; }
+.cfs-folder-cleanup button { white-space: normal; max-width: 100%; }

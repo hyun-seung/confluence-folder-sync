@@ -129,7 +129,9 @@ function editorMatches(app, path, original) {
       view.editor.getValue().replace(/\r\n/g, "\n") === original.replace(/\r\n/g, "\n"));
 }
 
-async function applyLocalReview(app, client, profile, page, review, selection, recordBackup) {
+async function applyLocalReview(app, client, profile, page, review, selection, recordBackup, options = {}) {
+  const policy = contentBackupPolicy(options);
+  assertNoLocalPathJob(profile);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "", review.path); scope();
   if (client.config.origin !== review.origin || client.config.folderId !== review.folderId ||
@@ -156,7 +158,8 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
 
   await checkReviewedLogicalRead(client, review, profile);
   scope();
-  const { backup } = await saveNoteBackup(app, client.config, path, review.original, changed, recordBackup);
+  const copied = await saveNoteBackup(app, client.config, path, review.original, changed, recordBackup, policy);
+  const backup = copied?.backup ?? null;
 
   // Recheck after creating the backup and let Vault.process guard against a newer local edit.
   const latest = await client.page(review.id);

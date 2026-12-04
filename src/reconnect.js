@@ -73,7 +73,9 @@ async function prepareConfluenceReload(app, client, profile) {
     changes, rows, writes, next, incoming, fingerprint };
 }
 
-async function applyConfluenceReload(app, client, profile, save, review, recordBackup, check = () => {}) {
+async function applyConfluenceReload(app, client, profile, save, review, recordBackup, check = () => {}, options = {}) {
+  const policy = contentBackupPolicy(options);
+  if (profile.reconnect && (!plainRecord(profile.reconnect) || Object.keys(profile.reconnect).some(key => !["state","target","ticket","backup","writes","contentBackup"].includes(key)) || profile.reconnect.contentBackup !== undefined && typeof profile.reconnect.contentBackup !== "boolean" || (profile.reconnect.contentBackup !== false) !== policy.contentBackup)) throw new SyncError(RELOAD_STALE);
   const scope = syncExclusionGuard(client.config, review.exclusionKey); scope();
   await check(); await client.check?.();
   const fresh = await prepareConfluenceReload(app, client, profile);
@@ -101,7 +103,7 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
   await check(); await client.check?.();
   scope();
   if (await digest(JSON.stringify(profile)) !== fresh.beforeHash) throw new SyncError(RELOAD_STALE);
-  const journal = { state: 'pending', target: fresh.target, ticket, backup, writes: fresh.writes };
+  const journal = { state: 'pending', target: fresh.target, ticket, backup, writes: fresh.writes, contentBackup: policy.contentBackup };
   for (const key of Object.keys(profile)) delete profile[key];
   Object.assign(profile, fresh.next, { reconnect: journal });
   try { await save(); }
@@ -117,7 +119,7 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
       })) throw new SyncError(RELOAD_STALE);
   // Backup/storage waits are not a new approval. The working importer must keep
   // revalidating against the originally reviewed row proof, never the fresh read.
-  const count = ids.length ? await applyWorkingFolder(app, client, profile, save, approved, ids, recordBackup, check) : 0;
+  const count = ids.length ? await applyWorkingFolder(app, client, profile, save, approved, ids, recordBackup, check, undefined, policy) : 0;
   await check(); await client.check?.();
   profile.lastReconnect = { ticket, target: fresh.target, backup, completedAt: new Date().toISOString(), count };
   delete profile.reconnect;
@@ -126,7 +128,7 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
 }
 
 class ReloadConfluenceModal extends ConnectionScopedModal {
-  constructor(plugin) { super(plugin); this.plugin = plugin; this.t = (key, values) => plugin.t(key, values); }
+  constructor(plugin) { super(plugin); this.plugin = plugin; const saved=activePathProfile(plugin)?.reconnect;if(saved){this.contentBackup=saved.contentBackup!==false;} this.t = (key, values) => plugin.t(key, values); }
   onOpen() { this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
   onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened || this.plugin.unloaded) throw new SyncError(RELOAD_STALE); }
@@ -141,6 +143,7 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       const rows = contentEl.createDiv({ cls: 'cfs-reload-rows' });
       for (const row of this.review.rows) rows.createEl('p', { text: t(row.status) + ' · ' + (row.path ?? row.title ?? row.id) + (row.reason ? ' · ' + row.reason : '') });
     }
+    if(this.review)renderContentBackupChoice(this,contentEl,this.review.rows.some(row=>this.app.vault.getFileByPath(row.path)));
     renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.guard(); this.close(); });
     new Setting(contentEl).addButton(button => button.setButtonText(t('Review reload')).setDisabled(this.busy).onClick(() => this.load()))
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
@@ -155,9 +158,12 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
     if (this.busy || !this.review) return; this.busy = true; const review = this.review; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
-      if (!await this.plugin.confirm(this.t('Reload from Confluence'), this.t('Download reviewed documents into {source}? Existing owned destination notes are backed up before replacement. Unrelated files and old files are kept. Old links are archived. No Confluence content is changed.', { source: this.plugin.data.settings.source }), this.t('Back up and reload'))) return;
+      const pending=activePathProfile(this.plugin)?.reconnect;
+      const policy=reviewedContentBackup(this);
+      if(pending && (pending.contentBackup!==false)!==policy.contentBackup)throw new SyncError(RELOAD_STALE);
+      if (!await this.plugin.confirm(this.t('Reload from Confluence'), this.t('Download reviewed documents into {source}? Unrelated files and old files are kept. Connection recovery records are saved. No Confluence content is changed.', { source: this.plugin.data.settings.source }) + '\n' + contentBackupConfirmation(this,policy), this.t('Reload from Confluence'))) return;
       this.guard(); startReviewProgress(this); this.render();
-      const count = await this.plugin.operation('Reload from Confluence', modalProgressTask(this, ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard())), modalProgressOptions(this, { check: () => this.guard() }));
+      const count = await this.plugin.operation('Reload from Confluence', modalProgressTask(this, ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard(),policy)), modalProgressOptions(this, { check: () => this.guard() }));
       this.review = null; this.status = this.t('Reloaded {count} documents. Check changes again.', { count });
     } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }

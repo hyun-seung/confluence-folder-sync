@@ -26,7 +26,7 @@ class AutomaticSync {
   }
 
   configure() {
-    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || freshPending(this.plugin.data)) { this.clearTimers(); return; }
+    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || (freshPending(this.plugin.data) || cleanupPending(this.plugin.data))) { this.clearTimers(); return; }
     if (this.disposed) return;
     this.clearTimers();
     if (!this.plugin.data.settings.autoCheck) return;
@@ -41,7 +41,7 @@ class AutomaticSync {
   }
 
   schedule(delay = 5000) {
-    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || freshPending(this.plugin.data) || this.disposed || !this.plugin.data.settings.autoCheck || this.timer) return;
+    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || (freshPending(this.plugin.data) || cleanupPending(this.plugin.data)) || this.disposed || !this.plugin.data.settings.autoCheck || this.timer) return;
     this.timer = this.timers.setTimeout(() => {
       this.timer = null;
       void this.run();
@@ -51,7 +51,7 @@ class AutomaticSync {
   async run() {
     const plugin = this.plugin;
     const context = connectionContext(plugin);
-    if (plugin.persistenceHold || automaticSettingsSaving(plugin) || freshPending(plugin.data) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
+    if (plugin.persistenceHold || automaticSettingsSaving(plugin) || (freshPending(plugin.data) || cleanupPending(plugin.data)) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
     if (this.busy || plugin.running || Date.now() - (this.lastAttempt ?? 0) < 60_000) {
       this.schedule(60_000);
       return;
@@ -85,7 +85,7 @@ class AutomaticSync {
             published = await plugin.recordOperation("Automatic publish", () =>
               publishSelection(plugin.app, client, profile, save, review, paths, {
                 check: () => {
-                  if (plugin.persistenceHold || automaticSettingsSaving(plugin) || freshPending(plugin.data) || this.disposed || !plugin.data.settings.autoCheck || !plugin.data.settings.autoPublish ||
+                  if (plugin.persistenceHold || automaticSettingsSaving(plugin) || (freshPending(plugin.data) || cleanupPending(plugin.data)) || this.disposed || !plugin.data.settings.autoCheck || !plugin.data.settings.autoPublish ||
                       !automaticPublicationEnabled(plugin.data.settings) || automaticSettingsSaving(plugin) || publicationTarget(validatedConfig(plugin.data.settings)) !== review.target || syncExclusionKey(plugin.data.settings) !== (review.exclusionKey ?? "")) {
                     const error = new Error("The operation was cancelled. Completed changes are preserved.");
                     error.name = "AbortError";

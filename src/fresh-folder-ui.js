@@ -21,7 +21,10 @@ class FreshFolderModal extends ConnectionScopedModal {
       body.createEl('p',{cls:'cfs-field-hint',text:t('Example: Work/Confluence documents · inside this vault. A missing folder is created when downloading.')});
       body.createEl('p',{cls:'cfs-field-hint',text:t('Choose an empty folder, or create a subfolder inside an existing folder. Hidden files also count as content.')});
     }else body.createEl('p',{text:t('New PC folder: {path}',{path:intent?.destination??this.destination})});
-    if(this.review){
+    if(this.review?.sameSource){
+      body.createEl("p",{text:t("This is the current connection folder. Use Check changes to restore missing documents here.")});
+      new Setting(body).addButton(button=>button.setButtonText(t("Check changes in current folder")).setDisabled(this.busy).onClick(()=>{try{this.guard();if(!freshSameSourceDestination(this.plugin,this.destination)||this.review.context!==connectionContext(this.plugin))throw new SyncError(CONNECTION_STALE);this.close();new SyncChangesModal(this.plugin).open();}catch(error){this.status=localizedError(error,this.plugin.language);this.render();}}));
+    }else if(this.review){
       body.createEl('p',{text:t('Download preview: {pages} documents, {folders} folders.',{pages:this.review.remote.pages.length,folders:this.review.remote.folders.length})});
       body.createEl('p',{text:t('Exclusions: {paths}',{paths:this.plugin.data.settings.excludedPaths||t('None')})});
       if(this.review.retained)new Setting(body).setName(t('Keep previous files and start a new download')).setDesc(t('The previous local download journals will be preserved in the connection recovery record.')).addToggle(toggle=>toggle.setValue(Boolean(this.acknowledged)).setDisabled(this.busy).onChange(value=>{this.acknowledged=value;this.render();}));
@@ -31,7 +34,7 @@ class FreshFolderModal extends ConnectionScopedModal {
     new Setting(footer).addButton(b=>b.setButtonText(t('Close')).onClick(()=>this.close()));
     if(!this.completed)new Setting(footer)
       .addButton(b=>b.setButtonText(t(intent?'Resume fresh download':'Preview download')).setDisabled(this.busy).onClick(()=>intent?this.download():this.load()))
-      .addButton(b=>b.setButtonText(t('Download')).setCta().setDisabled(this.busy||Boolean(intent)||!this.review||this.review.retained&&!this.acknowledged).onClick(()=>this.download()));
+      .addButton(b=>b.setButtonText(t('Download')).setCta().setDisabled(this.busy||Boolean(intent)||!this.review||this.review.sameSource||this.review.retained&&!this.acknowledged).onClick(()=>this.download()));
     if(intent)new Setting(footer).addButton(b=>b.setButtonText(t(intent.phase==='prepared'?'Cancel prepared download':'Keep downloaded files and finish')).setDisabled(this.busy).onClick(()=>this.finish()));
   }
   async run(task){
@@ -39,9 +42,9 @@ class FreshFolderModal extends ConnectionScopedModal {
     try{await task();}catch(error){this.status=localizedError(error,this.plugin.language);}finally{this.busy=false;stopReviewProgress(this);if(this.opened)this.render();}
   }
   options(){const tracker=this.scanProgress;return {check:()=>this.guard(),onHandoff:()=>{this.connectionContext=connectionContext(this.plugin);},onActivity:event=>{if(!this.opened||this.scanProgress!==tracker)return;tracker?.network(event);updateReviewProgress(this);},onProgress:event=>{if(!this.opened||this.scanProgress!==tracker)return;tracker?.report(event);updateReviewProgress(this);}};}
-  async load(){this.review=null;await this.run(async()=>{this.guard();this.review=await this.plugin.previewFreshFolder(this.destination,this.options());this.status=this.t('Ready to download. Previous files will be kept.');});}
+  async load(){this.review=null;await this.run(async()=>{this.guard();this.review=await this.plugin.previewFreshFolder(this.destination,this.options());this.status=this.review.sameSource?'':this.t('Ready to download. Previous files will be kept.');});}
   async download(){await this.run(async()=>{
-    this.guard();const pending=Boolean(this.plugin.data.freshFolderImport);if(!pending&&!this.review)return;
+    this.guard();const pending=Boolean(this.plugin.data.freshFolderImport);if(!pending&&(!this.review||this.review.sameSource))return;
     if(!pending&&!await this.plugin.confirm(this.t('Download to a new folder'),this.t('Download current Confluence documents and folders here. Previous files are kept and connection recovery records are saved automatically.'),this.t('Download')))return;
     this.guard();const result=await this.plugin.downloadFreshFolder(pending?null:this.review,this.acknowledged,this.options());
     this.completed=true;this.review=null;this.status=this.t('Download complete. Review working-folder sync before uploading.');

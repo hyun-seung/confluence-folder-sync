@@ -31,7 +31,8 @@ async function prepareConflict(app, client, profile, page) {
     target: publicationTarget(client.config) };
 }
 
-async function resolveConflict(app, client, profile, save, review, text, recordBackup) {
+async function resolveConflict(app, client, profile, save, review, text, recordBackup, options = {}) {
+  const policy = contentBackupPolicy(options);
   assertNoLocalPathJob(profile);
   if (pendingFolderImports(profile) || profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
@@ -76,7 +77,8 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   await checkRemote();
   await client.check?.();
   scope();
-  const { backup } = await saveNoteBackup(app, client.config, path, review.original, text, recordBackup);
+  const copied = await saveNoteBackup(app, client.config, path, review.original, text, recordBackup, policy);
+  const backup = copied?.backup ?? null;
   await checkRemote();
   await client.check?.();
   scope();
@@ -235,9 +237,10 @@ class ConflictModal extends ConnectionScopedModal {
       this.updateMergeControls();
     });
     if (this.status) middle.createEl("p", { text: this.status, attr: { role: "status" } });
+    renderContentBackupChoice(this, contentEl);
     const actions = new Setting(contentEl);
     actions.settingEl.addClass("cfs-conflict-actions");
-    actions.setDesc(t("Existing notes are backed up. Upload review checks the latest version again."))
+    actions.setDesc(t("Upload review checks the latest version again."))
       .addButton(button => button.setButtonText(t("Save resolution locally")).setCta()
         .setDisabled(this.busy).onClick(() => this.apply()))
       .addButton(button => button.setButtonText(t("Save and review upload"))
@@ -311,12 +314,13 @@ class ConflictModal extends ConnectionScopedModal {
     this.render();
     try {
       this.checkConnection();
+      const policy = reviewedContentBackup(this);
       if ((!this.savedResult && !await this.plugin.confirm(this.t("Save resolution locally"),
-        this.t("Back up {path}, save the reviewed text, and accept Confluence v{version} as the new baseline?",
-          { path: this.review.path, version: this.review.version }), this.t("Apply changes"))) || !this.opened) return;
+        this.t("Save {path} and accept Confluence v{version} as the new baseline?",
+          { path: this.review.path, version: this.review.version }) + "\n" + contentBackupConfirmation(this, policy), this.t("Apply changes"))) || !this.opened) return;
       this.checkConnection(); startReviewProgress(this); this.render();
       const result = this.savedResult ??= await this.plugin.operation("Resolve text conflict", modalProgressTask(this, ({ client, profile, save }) =>
-        resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt))), modalProgressOptions(this));
+        resolveConflict(this.app, client, profile, save, this.review, this.text, receipt => this.plugin.recordBackup(receipt), policy)), modalProgressOptions(this));
       if (reviewUpload) {
         const prepared = await prepareResolutionPublication(this.plugin, this.review, result, this.connectionContext, () => {
           if (!this.opened) { const error = new Error("The operation was cancelled. Completed changes are preserved."); error.name = "AbortError"; throw error; }

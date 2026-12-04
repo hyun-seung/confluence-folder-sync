@@ -1,7 +1,30 @@
-async function saveNoteBackup(app, config, path, original, after, record = async () => {}) {
+// A content-copy choice belongs to one reviewed operation, never a global mode.
+function contentBackupPolicy(options = {}) {
+  if (!plainRecord(options) || Object.keys(options).some(key => key !== "contentBackup") || options.contentBackup !== undefined && typeof options.contentBackup !== "boolean") throw new Error("Unknown local backup policy; review again");
+  return Object.freeze({ contentBackup: options.contentBackup !== false });
+}
+function renderContentBackupChoice(owner, parent, needed = true) {
+  if (!needed) return;
+  const t = owner.t;
+  new Setting(parent).setName(t("Keep a restore copy before replacing PC text"))
+    .addToggle(toggle => toggle.setValue(owner.contentBackup !== false).setDisabled(owner.busy).onChange(value => { owner.contentBackup = value; owner.noCopyAcknowledged = false; owner.render(); }));
+  if (owner.contentBackup === false) new Setting(parent).setName(t("I accept replacing PC text without a restore copy"))
+    .addToggle(toggle => toggle.setValue(Boolean(owner.noCopyAcknowledged)).setDisabled(owner.busy).onChange(value => { owner.noCopyAcknowledged = value; }));
+}
+function reviewedContentBackup(owner) {
+  if (owner.contentBackup === false && !owner.noCopyAcknowledged) throw new Error("Confirm that no restore copy will be kept before continuing.");
+  return contentBackupPolicy({ contentBackup: owner.contentBackup !== false });
+}
+function contentBackupConfirmation(owner, policy) {
+  return owner.t(policy.contentBackup ? "A restore copy of replaced PC text will be saved." : "PC text will be replaced without a restore copy.");
+}
+
+async function saveNoteBackup(app, config, path, original, after, record = async () => {}, options = {}) {
   if (!path.startsWith(config.source + "/") || vaultPath(path) !== path) {
     throw new Error("The linked note is outside the configured source folder.");
   }
+  const policy = contentBackupPolicy(options);
+  if (!policy.contentBackup) return null;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-") + " " + crypto.randomUUID().slice(0, 8);
   const backup = config.inbox + "/Backups/" + stamp + "/" + path.slice(config.source.length + 1);
   await makeVaultFolders(app.vault, parentPath(backup), config.inbox);
@@ -12,7 +35,8 @@ async function saveNoteBackup(app, config, path, original, after, record = async
   return receipt;
 }
 
-async function restoreNoteBackup(app, config, receipt, record) {
+async function restoreNoteBackup(app, config, receipt, record, options = {}) {
+  const policy = contentBackupPolicy(options);
   if (receipt.target !== publicationTarget(config) || vaultPath(receipt.path) !== receipt.path ||
       !receipt.path.startsWith(config.source + "/") || vaultPath(receipt.backup) !== receipt.backup ||
       !receipt.backup.startsWith(config.inbox + "/Backups/")) {
@@ -27,7 +51,7 @@ async function restoreNoteBackup(app, config, receipt, record) {
   if (await digest(original) !== receipt.afterHash || !editorMatches(app, file.path, original)) {
     throw new Error("The note changed after this backup. Open the backup and review it manually.");
   }
-  const recovery = await saveNoteBackup(app, config, file.path, original, text, record);
+  const recovery = await saveNoteBackup(app, config, file.path, original, text, record, policy);
   await app.vault.process(file, current => {
     if (file.path !== receipt.path || current !== original || !editorMatches(app, receipt.path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
@@ -70,6 +94,7 @@ class HistoryModal extends ConnectionScopedModal {
         for (const path of item.remoteBackupPaths) new Setting(details).setName(path).addButton(button => button.setButtonText(t("Open backup")).onClick(async () => { const file = this.app.vault.getFileByPath(path); if (file) await this.app.workspace.getLeaf("tab").openFile(file); }));
       }
     }
+    renderContentBackupChoice(this, contentEl, plugin.data.backups.some(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")));
     contentEl.createEl("h3", { text: t("Local note backups") });
     for (const receipt of plugin.data.backups.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
       new Setting(contentEl).setName(receipt.path).setDesc(receipt.time)
@@ -89,8 +114,9 @@ class HistoryModal extends ConnectionScopedModal {
     this.render();
     try {
       this.checkConnection();
+      const policy = reviewedContentBackup(this);
       if (!await this.plugin.confirm(this.t("Restore backup"),
-        this.t("Restore {path}? The current note will be backed up first.", { path: receipt.path }),
+        this.t("Restore {path}?", { path: receipt.path }) + "\n" + contentBackupConfirmation(this, policy),
         this.t("Restore backup"))) return;
       this.checkConnection(); startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "backups" }); this.render();
       await this.plugin.exclusive(() => this.plugin.recordOperation("Restore backup", () => {
@@ -98,7 +124,7 @@ class HistoryModal extends ConnectionScopedModal {
         config.connectionId = this.plugin.data.activeConnectionId ?? "default";
         checkConnectionScopes(this.plugin.data, config);
         guardMappedPath(this.plugin.data.profiles[publicationTarget(config)] ?? {}, receipt.path);
-        return restoreNoteBackup(this.app, config, receipt, item => this.plugin.recordBackup(item));
+        return restoreNoteBackup(this.app, config, receipt, item => this.plugin.recordBackup(item), policy);
       }));
       this.status = this.t("Backup restored locally.");
     } catch (error) {

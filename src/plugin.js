@@ -233,6 +233,7 @@ class ConfluenceFolderSync extends Plugin {
         let previous;
         try {
           if (freshPending(this.data)) throw new SyncError(FRESH_PENDING);
+          if (cleanupPending(this.data)) throw new SyncError(CLEANUP_PENDING);
           const retirementFence=await prepareRenameRetirements(this,event);
           const retired=retirementFence();
           previous=structuredClone(this.data.profiles);
@@ -407,6 +408,7 @@ class ConfluenceFolderSync extends Plugin {
     return this.exclusive(async () => {
       if (!connectionReadiness(this).ready) throw new SyncError("Connect Confluence before reviewing documents.");
       if (freshPending(this.data) && !options.fresh) throw new SyncError(FRESH_PENDING);
+      if (cleanupPending(this.data) && !options.localCleanup) throw new SyncError(CLEANUP_PENDING);
       const config = validatedConfig({ ...this.data.settings, language: this.language });
       checkConnectionScopes(this.data, config);
       const context = connectionContext(this);
@@ -452,6 +454,7 @@ class ConfluenceFolderSync extends Plugin {
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
       config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
+      if(options.localCleanup)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
@@ -479,7 +482,9 @@ class ConfluenceFolderSync extends Plugin {
     }, {fresh:Boolean(options.fresh)});
   }
 
-  previewFreshFolder(destination, options = {}) {
+  async previewFreshFolder(destination, options = {}) {
+    options.check?.();
+    if (freshSameSourceDestination(this, destination)) return Promise.resolve({ sameSource: true, destination: this.data.settings.source, context: connectionContext(this) });
     return this.withConnection(({client}) => { client.reviewProgress=options.onProgress; return prepareFreshFolder(this,client,destination); }, {...options,fresh:true,ephemeralProfile:true});
   }
 

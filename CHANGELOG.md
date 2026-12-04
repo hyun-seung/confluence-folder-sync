@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0
+
+- Review empty linked PC folders separately from ordinary import. A missing/hidden remote folder is never inferred deleted from a 404: unproven local cleanup needs its own acknowledgement and an exact-path confirmation. Hidden files, document parents, excluded/shared paths, permission failures and uncertain recovery remain protected. Interrupted cleanup has durable readback-verified records.
+- Choose whether to keep a restore copy for each local text replacement, default on, across imports, conflicts, selected edits, reloads and backup restoration. Skipping a copy requires acknowledgement and creates no fake backup/history entry. Connection recovery records and remote destructive-operation snapshots remain required.
+- Explain an existing connection folder before a new-folder download makes any network request. Offer an explicit idle change-review entry to restore missing documents; valid interrupted fresh downloads retain their resume path.
+- Keep the plugin desktop-only. Empty-folder removal uses one narrowly checked, nonrecursive core Node rmdir because the Obsidian 1.15.1 Adapter nonrecursive call rejects even empty directories. Normal content and recovery records continue through Obsidian APIs.
+
 ## 0.29.0
 
 - Remove the separate manual-upload permission setting and consent prompt. Connected users can select and confirm uploads in the document review; actual Confluence permissions, reviewed scope, conflict/version checks, backups and final confirmation remain. Existing saved settings and interrupted folder-change proofs keep their original representation.

@@ -20,6 +20,25 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
   const profile=ui.data.profiles[lib.publicationTarget(config)]??{pages:{},folders:{},imports:{}};
   return task({client,profile,config,save:()=>ui.persist()});
  });ui.operation=(_action,task,opts)=>ui.withConnection(task,opts);
+
+ const sameSource=from+" current empty";await app.vault.createFolder(sameSource);
+ const sameUI=Object.create(ui);sameUI.data=clone(ui.data);sameUI.data.settings.source=sameSource;sameUI.data.connections.default.settings=lib.connectionSettings(sameUI.data.settings);
+ let sameConnects=0,idleOpened=0,idleModal;
+ sameUI.withConnection=()=>{sameConnects++;throw Error("No network for same-source preview");};
+ const same=new lib.FreshFolderModal(sameUI);same.open();same.destination=sameSource;same.render();
+ // Select the existing current folder through the actual picker as reported on Windows.
+ let samePicker;const originalPickerOpen=lib.VaultFolderPicker.prototype.onOpen;
+ lib.VaultFolderPicker.prototype.onOpen=function(){samePicker=this;return originalPickerOpen.call(this);};
+ try{[...same.contentEl.querySelectorAll('button')].find(button=>button.textContent===ui.t('Browse or create folder')).click();}finally{lib.VaultFolderPicker.prototype.onOpen=originalPickerOpen;}
+ samePicker.selected=sameSource;samePicker.render();await samePicker.use();check(!samePicker.opened,'same empty source picker failed');
+ const previewButton=[...same.contentEl.querySelectorAll('button')].find(button=>button.textContent===ui.t('Preview download'));previewButton.click();
+ for(let wait=0;wait<100&&same.busy;wait++)await new Promise(r=>setTimeout(r,1));
+ check(same.opened&&same.review?.sameSource&&sameConnects===0,'same-source Preview connected or navigated');
+ const originalSyncOpen=lib.SyncChangesModal.prototype.onOpen;
+ lib.SyncChangesModal.prototype.onOpen=function(){idleModal=this;idleOpened++;originalSyncOpen.call(this);check(!this.review&&!this.busy,'same-source navigation auto-checked');};
+ try{[...same.contentEl.querySelectorAll('button')].find(button=>button.textContent===ui.t('Check changes in current folder')).click();}finally{lib.SyncChangesModal.prototype.onOpen=originalSyncOpen;}
+ check(!same.opened&&idleOpened===1&&sameConnects===0,'same-source explicit idle navigation failed');
+ idleModal.close();
  let modal=new lib.FreshFolderModal(ui);modal.open();
  const dashboard=new lib.SyncDashboard(ui);dashboard.open();check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Download to a new folder')),'dashboard main entry absent');dashboard.close();
  const occupied='Picker parent-'+language+'-'+width;await app.vault.createFolder(occupied);

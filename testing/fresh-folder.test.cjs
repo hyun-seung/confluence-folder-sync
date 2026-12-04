@@ -263,3 +263,10 @@ test('F2 malformed/null pending markers remain blockers and A1 malformed peer ar
  }
  const f=freshFixture();remote(f,'501','page','Page');const target=JSON.stringify([f.config.origin,'100','Peer']);f.data.profiles[target]={movedTo:'elsewhere',freshArchive:{ticket:'arbitrary'},pages:{'file:Peer/Page.md':{id:'501'}},folders:{},imports:{}};f.syncDisk();await assert.rejects(lib.prepareFreshFolder(f.plugin,f.client,'Fresh'));assert.equal(f.disk.settings.source,'Docs');assert.ok(f.disk.profiles[target].pages['file:Peer/Page.md']);assert.equal(f.bodies.size,0);
 });
+test('same current folder Preview download is local-only for missing, empty and recreated folders; explicit pending intent is not intercepted',async()=>{
+ for(const mode of ['missing','empty','recreated']){const f=freshFixture(mode==='missing'?[]:['Docs']);f.syncDisk();let calls=0;f.plugin.withConnection=()=>{calls++;throw Error('network must not run');};const before=JSON.stringify(f.data),dirs=[...f.dirs];const result=await lib.ConfluenceFolderSync.prototype.previewFreshFolder.call(f.plugin,'Docs');assert.equal(result.sameSource,true);assert.equal(calls,0);assert.equal(JSON.stringify(f.data),before);assert.deepEqual([...f.dirs],dirs);}
+ const f=freshFixture();await begin(f);let calls=0;f.plugin.withConnection=()=>{calls++;return Promise.resolve({resumed:true});};assert.deepEqual(await lib.ConfluenceFolderSync.prototype.previewFreshFolder.call(f.plugin,f.plugin.data.settings.source),{resumed:true});assert.equal(calls,1);
+});
+test('same-folder local preflight rejects pending operations and stale callers without any connection call',async()=>{
+ for(const mode of ['root-change','cleanup','stale','hold']){const f=freshFixture();let calls=0;f.plugin.withConnection=()=>{calls++;return Promise.resolve();};if(mode==='root-change')f.profile.localPathOperation={};if(mode==='cleanup')f.profile.localFolderCleanup={};if(mode==='hold')f.plugin.persistenceHold={};const options=mode==='stale'?{check:()=>{throw Error('stale modal');}}:{};await assert.rejects(lib.ConfluenceFolderSync.prototype.previewFreshFolder.call(f.plugin,'Docs',options));assert.equal(calls,0);}
+});
