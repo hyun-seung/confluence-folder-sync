@@ -448,8 +448,8 @@ async function recoverWorkingImport(app, client, profile, save, id, check = () =
 }
 
 class WorkingFolderModal extends ConnectionScopedModal {
-  constructor(plugin) { super(plugin); this.t = (message, values) => plugin.t(message, values); this.selected = new Set(); }
-  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-working"); this.render(); }
+  constructor(plugin) { super(plugin); resetContentBackupChoice(this); this.t = (message, values) => plugin.t(message, values); this.selected = new Set(); }
+  onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-working"); this.render(); }
   onClose() { this.opened = false; this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened) { const error = new Error("Snapshot cancelled."); error.name = "AbortError"; throw error; } }
   render() {
@@ -495,7 +495,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
   }
   async load() {
     if (this.busy || !this.opened) return;
-    this.busy = true;
+    resetContentBackupChoice(this); this.busy = true;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       this.review = await this.plugin.withConnection(({ client, profile }) => reviewWorkingFolder(this.app, client, profile));
@@ -548,6 +548,6 @@ class WorkingFolderModal extends ConnectionScopedModal {
         applyWorkingFolder(this.app, client, profile, save, this.review, ids, receipt => this.plugin.recordBackup(receipt), () => this.guard(), undefined, policy));
       this.guard(); this.review = null; this.selected.clear(); this.status = this.t("{count} working notes downloaded. Edit these files and review publication to upload changes.", { count });
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; this.selected.clear(); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened) this.render(); }
   }
 }

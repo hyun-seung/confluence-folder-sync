@@ -166,7 +166,7 @@ async function prepareResolutionPublication(plugin, conflict, saved, expectedCon
 class ConflictModal extends ConnectionScopedModal {
   constructor(plugin, review) {
     super(plugin);
-    this.plugin = plugin;
+    this.plugin = plugin; resetContentBackupChoice(this);
     this.review = review;
     this.text = review.original;
     this.mergeModel = markdownMergeModel(review.local, review.remote);
@@ -175,6 +175,7 @@ class ConflictModal extends ConnectionScopedModal {
   }
 
   onOpen() {
+    if (!this.savedResult) resetContentBackupChoice(this);
     this.opened = true;
     this.modalEl.classList.add("cfs-conflict-modal");
     this.contentEl.addClass("cfs-conflict");

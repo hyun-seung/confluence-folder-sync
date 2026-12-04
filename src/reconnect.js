@@ -128,8 +128,8 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
 }
 
 class ReloadConfluenceModal extends ConnectionScopedModal {
-  constructor(plugin) { super(plugin); this.plugin = plugin; const saved=activePathProfile(plugin)?.reconnect;if(saved){this.contentBackup=saved.contentBackup!==false;} this.t = (key, values) => plugin.t(key, values); }
-  onOpen() { this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
+  constructor(plugin) { super(plugin); this.plugin = plugin; resetContentBackupChoice(this,activePathProfile(plugin)?.reconnect); this.t = (key, values) => plugin.t(key, values); }
+  onOpen() { resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
   onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened || this.plugin.unloaded) throw new SyncError(RELOAD_STALE); }
   render() {
@@ -149,10 +149,10 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
   }
   async load() {
-    if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
+    if (this.busy || !this.opened) return; resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); this.busy = true; startReviewProgress(this); this.render();
     try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client, profile }) => prepareConfluenceReload(this.app, client, profile)), modalProgressOptions(this, { check: () => this.guard() })); this.status = ''; }
     catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if(!this.review)resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); if (this.opened) this.render(); }
   }
   async apply() {
     if (this.busy || !this.review) return; this.busy = true; const review = this.review; this.render();
@@ -166,6 +166,6 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       const count = await this.plugin.operation('Reload from Confluence', modalProgressTask(this, ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard(),policy)), modalProgressOptions(this, { check: () => this.guard() }));
       this.review = null; this.status = this.t('Reloaded {count} documents. Check changes again.', { count });
     } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if(!this.review)resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); if (this.opened) this.render(); }
   }
 }

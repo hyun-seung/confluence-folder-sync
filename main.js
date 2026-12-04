@@ -8853,7 +8853,7 @@ async function prepareResolutionPublication(plugin, conflict, saved, expectedCon
 class ConflictModal extends ConnectionScopedModal {
   constructor(plugin, review) {
     super(plugin);
-    this.plugin = plugin;
+    this.plugin = plugin; resetContentBackupChoice(this);
     this.review = review;
     this.text = review.original;
     this.mergeModel = markdownMergeModel(review.local, review.remote);
@@ -8862,6 +8862,7 @@ class ConflictModal extends ConnectionScopedModal {
   }
 
   onOpen() {
+    if (!this.savedResult) resetContentBackupChoice(this);
     this.opened = true;
     this.modalEl.classList.add("cfs-conflict-modal");
     this.contentEl.addClass("cfs-conflict");
@@ -9119,6 +9120,10 @@ function contentBackupPolicy(options = {}) {
   if (!plainRecord(options) || Object.keys(options).some(key => key !== "contentBackup") || options.contentBackup !== undefined && typeof options.contentBackup !== "boolean") throw new Error("Unknown local backup policy; review again");
   return Object.freeze({ contentBackup: options.contentBackup !== false });
 }
+function resetContentBackupChoice(owner, pendingReload) {
+  const policy = contentBackupPolicy(pendingReload ? { contentBackup: pendingReload.contentBackup } : {});
+  owner.contentBackup = policy.contentBackup; owner.noCopyAcknowledged = false;
+}
 function renderContentBackupChoice(owner, parent, needed = true) {
   if (!needed) return;
   const t = owner.t;
@@ -9180,12 +9185,12 @@ async function restoreNoteBackup(app, config, receipt, record, options = {}) {
 class HistoryModal extends ConnectionScopedModal {
   constructor(plugin) {
     super(plugin);
-    this.plugin = plugin;
+    this.plugin = plugin; resetContentBackupChoice(this);
     this.t = (message, values) => plugin.t(message, values);
   }
 
   onOpen() {
-    this.opened = true; this.contentEl.addClass("cfs-history");
+    resetContentBackupChoice(this); this.opened = true; this.contentEl.addClass("cfs-history");
     this.render();
   }
 
@@ -9226,6 +9231,7 @@ class HistoryModal extends ConnectionScopedModal {
   }
 
   async restore(receipt) {
+    if (this.busy || this.opened === false) return;
     this.busy = true;
     this.render();
     try {
@@ -9246,7 +9252,7 @@ class HistoryModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      stopReviewProgress(this); this.busy = false;
+      stopReviewProgress(this); this.busy = false; resetContentBackupChoice(this);
       if (this.opened) this.render();
     }
   }
@@ -12153,8 +12159,8 @@ async function recoverWorkingImport(app, client, profile, save, id, check = () =
 }
 
 class WorkingFolderModal extends ConnectionScopedModal {
-  constructor(plugin) { super(plugin); this.t = (message, values) => plugin.t(message, values); this.selected = new Set(); }
-  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-working"); this.render(); }
+  constructor(plugin) { super(plugin); resetContentBackupChoice(this); this.t = (message, values) => plugin.t(message, values); this.selected = new Set(); }
+  onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-working"); this.render(); }
   onClose() { this.opened = false; this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened) { const error = new Error("Snapshot cancelled."); error.name = "AbortError"; throw error; } }
   render() {
@@ -12200,7 +12206,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
   }
   async load() {
     if (this.busy || !this.opened) return;
-    this.busy = true;
+    resetContentBackupChoice(this); this.busy = true;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       this.review = await this.plugin.withConnection(({ client, profile }) => reviewWorkingFolder(this.app, client, profile));
@@ -12253,7 +12259,7 @@ class WorkingFolderModal extends ConnectionScopedModal {
         applyWorkingFolder(this.app, client, profile, save, this.review, ids, receipt => this.plugin.recordBackup(receipt), () => this.guard(), undefined, policy));
       this.guard(); this.review = null; this.selected.clear(); this.status = this.t("{count} working notes downloaded. Edit these files and review publication to upload changes.", { count });
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; this.selected.clear(); }
-    finally { this.busy = false; if (this.opened) this.render(); }
+    finally { this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened) this.render(); }
   }
 }
 
@@ -14371,8 +14377,8 @@ async function applyConfluenceReload(app, client, profile, save, review, recordB
 }
 
 class ReloadConfluenceModal extends ConnectionScopedModal {
-  constructor(plugin) { super(plugin); this.plugin = plugin; const saved=activePathProfile(plugin)?.reconnect;if(saved){this.contentBackup=saved.contentBackup!==false;} this.t = (key, values) => plugin.t(key, values); }
-  onOpen() { this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
+  constructor(plugin) { super(plugin); this.plugin = plugin; resetContentBackupChoice(this,activePathProfile(plugin)?.reconnect); this.t = (key, values) => plugin.t(key, values); }
+  onOpen() { resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); this.opened = true; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass('cfs-reload'); this.render(); }
   onClose() { this.opened = false; stopReviewProgress(this); this.contentEl.empty(); }
   guard() { assertRemoteConnection(this.plugin, this); if (!this.opened || this.plugin.unloaded) throw new SyncError(RELOAD_STALE); }
   render() {
@@ -14392,10 +14398,10 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t('Reload from Confluence')).setCta().setDisabled(this.busy || !this.review).onClick(() => this.apply()));
   }
   async load() {
-    if (this.busy || !this.opened) return; this.busy = true; startReviewProgress(this); this.render();
+    if (this.busy || !this.opened) return; resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); this.busy = true; startReviewProgress(this); this.render();
     try { activateRemoteConnection(this.plugin, this); this.guard(); this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client, profile }) => prepareConfluenceReload(this.app, client, profile)), modalProgressOptions(this, { check: () => this.guard() })); this.status = ''; }
     catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if(!this.review)resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); if (this.opened) this.render(); }
   }
   async apply() {
     if (this.busy || !this.review) return; this.busy = true; const review = this.review; this.render();
@@ -14409,7 +14415,7 @@ class ReloadConfluenceModal extends ConnectionScopedModal {
       const count = await this.plugin.operation('Reload from Confluence', modalProgressTask(this, ({ client, profile, save }) => applyConfluenceReload(this.app, client, profile, save, review, receipt => this.plugin.recordBackup(receipt), () => this.guard(),policy)), modalProgressOptions(this, { check: () => this.guard() }));
       this.review = null; this.status = this.t('Reloaded {count} documents. Check changes again.', { count });
     } catch (error) { this.review = null; this.status = localizedError(error, this.plugin.language); }
-    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    finally { stopReviewProgress(this); this.busy = false; if(!this.review)resetContentBackupChoice(this,activePathProfile(this.plugin)?.reconnect); if (this.opened) this.render(); }
   }
 }
 
@@ -14556,7 +14562,7 @@ function initialSyncGroup(review) {
 
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
-  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
+  onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { this.cancelled = true; stopReviewProgress(this); this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
     super.guard();
@@ -14771,7 +14777,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load() {
     if (this.busy || !this.opened) return;
-    this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
+    resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
     startReviewProgress(this); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
@@ -14793,7 +14799,7 @@ class SyncChangesModal extends WorkingFolderModal {
     let started = false, completed = 0;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
-      const incoming = direction === "Incoming", policy = reviewedContentBackup(this);
+      const incoming = direction === "Incoming", policy = incoming ? reviewedContentBackup(this) : contentBackupPolicy();
       const title = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
       const message = incoming ? "Import reviewed documents and folders into this PC folder? Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
@@ -14821,7 +14827,7 @@ class SyncChangesModal extends WorkingFolderModal {
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();
-    } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened) this.render(); }
   }
 }
 
@@ -15050,7 +15056,7 @@ function renderConnectionSelector(container, plugin, onChanged, check = () => {}
 class SyncDashboard extends ConnectionScopedModal {
   constructor(plugin) {
     super(plugin);
-    this.plugin = plugin;
+    this.plugin = plugin; resetContentBackupChoice(this);
     this.t = (message, values) => plugin.t(message, values);
     this.pages = [];
     this.versions = [];
@@ -15059,7 +15065,7 @@ class SyncDashboard extends ConnectionScopedModal {
   }
 
   onOpen() {
-    this.opened = true;
+    resetContentBackupChoice(this); this.opened = true;
     this.contentEl.addClass("cfs-dashboard");
     this.render();
     this.contentEl.querySelector(".mod-cta")?.focus();
@@ -15144,7 +15150,7 @@ class SyncDashboard extends ConnectionScopedModal {
         this.pageId = value;
         this.versions = [];
         this.difference = null;
-        this.review = null;
+        this.review = null; resetContentBackupChoice(this);
         this.backup = null;
         this.render();
       });
@@ -15261,7 +15267,7 @@ class SyncDashboard extends ConnectionScopedModal {
         this.pageId = "";
         this.versions = [];
         this.difference = null;
-        this.review = null;
+        this.review = null; resetContentBackupChoice(this);
       }
       this.status = this.t("{folder} · {count} pages", { folder: folder.title, count: this.pages.length });
     });
@@ -15308,7 +15314,7 @@ class SyncDashboard extends ConnectionScopedModal {
 
   loadReview() {
     return this.selected("Finding changes that match the local note…", async (client, page, profile) => {
-      this.review = null;
+      resetContentBackupChoice(this); this.review = null;
       this.backup = null;
       this.review = await prepareLocalReview(this.app, client, profile, page);
       this.changeSelection = new Set();
@@ -15345,7 +15351,7 @@ class SyncDashboard extends ConnectionScopedModal {
         receipt => this.plugin.recordBackup(receipt), policy);
       this.review = null;
       this.changeSelection = new Set();
-      this.backup = result.backup;
+      this.backup = result.backup; resetContentBackupChoice(this);
       this.status = this.t("{count} changes applied to the local note.", { count: result.count });
     });
   }

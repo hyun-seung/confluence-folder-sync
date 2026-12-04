@@ -141,7 +141,7 @@ function initialSyncGroup(review) {
 
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); }
-  onOpen() { this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
+  onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { this.cancelled = true; stopReviewProgress(this); this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
     super.guard();
@@ -356,7 +356,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load() {
     if (this.busy || !this.opened) return;
-    this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
+    resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
     startReviewProgress(this); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
@@ -378,7 +378,7 @@ class SyncChangesModal extends WorkingFolderModal {
     let started = false, completed = 0;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
-      const incoming = direction === "Incoming", policy = reviewedContentBackup(this);
+      const incoming = direction === "Incoming", policy = incoming ? reviewedContentBackup(this) : contentBackupPolicy();
       const title = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
       const message = incoming ? "Import reviewed documents and folders into this PC folder? Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
@@ -406,6 +406,6 @@ class SyncChangesModal extends WorkingFolderModal {
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();
-    } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened) this.render(); }
   }
 }

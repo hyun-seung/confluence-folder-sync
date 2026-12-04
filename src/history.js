@@ -3,6 +3,10 @@ function contentBackupPolicy(options = {}) {
   if (!plainRecord(options) || Object.keys(options).some(key => key !== "contentBackup") || options.contentBackup !== undefined && typeof options.contentBackup !== "boolean") throw new Error("Unknown local backup policy; review again");
   return Object.freeze({ contentBackup: options.contentBackup !== false });
 }
+function resetContentBackupChoice(owner, pendingReload) {
+  const policy = contentBackupPolicy(pendingReload ? { contentBackup: pendingReload.contentBackup } : {});
+  owner.contentBackup = policy.contentBackup; owner.noCopyAcknowledged = false;
+}
 function renderContentBackupChoice(owner, parent, needed = true) {
   if (!needed) return;
   const t = owner.t;
@@ -64,12 +68,12 @@ async function restoreNoteBackup(app, config, receipt, record, options = {}) {
 class HistoryModal extends ConnectionScopedModal {
   constructor(plugin) {
     super(plugin);
-    this.plugin = plugin;
+    this.plugin = plugin; resetContentBackupChoice(this);
     this.t = (message, values) => plugin.t(message, values);
   }
 
   onOpen() {
-    this.opened = true; this.contentEl.addClass("cfs-history");
+    resetContentBackupChoice(this); this.opened = true; this.contentEl.addClass("cfs-history");
     this.render();
   }
 
@@ -110,6 +114,7 @@ class HistoryModal extends ConnectionScopedModal {
   }
 
   async restore(receipt) {
+    if (this.busy || this.opened === false) return;
     this.busy = true;
     this.render();
     try {
@@ -130,7 +135,7 @@ class HistoryModal extends ConnectionScopedModal {
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
-      stopReviewProgress(this); this.busy = false;
+      stopReviewProgress(this); this.busy = false; resetContentBackupChoice(this);
       if (this.opened) this.render();
     }
   }

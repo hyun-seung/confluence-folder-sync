@@ -1,0 +1,49 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {fixture,own,remote}=require('./local-paths-fixture.cjs');
+class Modal {constructor(app){this.app=app;this.contentEl={addClass(){},empty(){},querySelector(){return null;}};this.modalEl={classList:{add(){},remove(){}},addClass(){}};}close(){this.opened=false;}}
+const lib=new Function('require','module',fs.readFileSync('main.js','utf8')+`;fromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";startReviewProgress=owner=>{owner.scanProgress={report(){},network(){}}};stopReviewProgress=()=>{};activateRemoteConnection=()=>{};requireConnectionEntry=()=>true;prepareResolutionPublication=async()=>({row:{status:'Unchanged'},checkSaved(){}});return {SyncChangesModal,WorkingFolderModal,SyncDashboard,ConflictModal,HistoryModal,ReloadConfluenceModal,prepareConflict,saveNoteBackup,contentBackupPolicy,reviewedContentBackup,resetContentBackupChoice};`)(()=>({Plugin:class{},PluginSettingTab:class{},Modal,Notice:class{}}),{exports:{}});
+const policy=owner=>lib.reviewedContentBackup(owner).contentBackup;
+const off=owner=>{owner.contentBackup=false;owner.noCopyAcknowledged=true;};
+const copies=f=>[...f.bodies.keys()].filter(path=>path.includes('/Backups/'));
+function owner(Kind,f,...args){const modal=new Kind(f.plugin,...args);modal.opened=true;modal.render=()=>{};modal.guard=()=>{};modal.statusEl={hidden:true,textContent:''};return modal;}
+async function setup(){
+ const f=fixture(['Docs']);f.plugin.data.backups=[];f.plugin.language='en';f.plugin.t=(key,values)=>key.replace(/\{(\w+)\}/g,(_,k)=>values?.[k]??'{'+k+'}');f.receipts=[];f.confirmations=[];
+ f.plugin.confirm=async(...args)=>{f.confirmations.push(args);return true;};f.plugin.withConnection=async task=>task({client:f.client,profile:f.profile,config:f.config,save:f.save});f.plugin.operation=async(_name,task)=>f.plugin.withConnection(task);f.plugin.exclusive=async task=>task();f.plugin.recordOperation=async(_name,task)=>task();f.plugin.recordBackup=async receipt=>{f.receipts.push(receipt);f.plugin.data.backups.push(receipt);};
+ f.history=new Map();const read=f.client.page;f.client.page=async(id,version)=>{const page=await read(id);if(version!==undefined){page.version.number=version;page.body.storage.value=f.history.get(id+':'+version)??'<p>Base</p>';}return page;};
+ f.edit=(id,version,text)=>{f.client.records.get(id).version.number=version;f.client.records.get(id).body.storage.value='<p>'+text+'</p>';f.history.set(id+':'+version,'<p>'+text+'</p>');};
+ await own(f,'Docs/One.md','601');f.edit('601',2,'First');return f;
+}
+test('same-instance unified and ordinary import complete OFF once, then new actual review/import defaults ON with a real copy',async()=>{
+ for(const Kind of [lib.SyncChangesModal,lib.WorkingFolderModal]){const f=await setup(),m=owner(Kind,f);await m.load();assert.ok(m.review);off(m);
+ if(Kind===lib.SyncChangesModal){m.selected.add(m.review.rows.find(row=>row.id==='601').key);await m.applyDirection('Incoming');}else{m.selected.add('601');await m.apply();}
+ assert.equal(f.bodies.get('Docs/One.md'),'First\n');assert.equal(copies(f).length,0);assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);
+ off(m);f.edit('601',3,'Second');await m.load();assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);
+ if(Kind===lib.SyncChangesModal){m.selected.add(m.review.rows.find(row=>row.id==='601').key);await m.applyDirection('Incoming');}else{m.selected.add('601');await m.apply();}
+ assert.equal(f.bodies.get('Docs/One.md'),'Second\n');assert.equal(copies(f).length,1);assert.equal(f.receipts.length,1);assert.equal(f.bodies.get(f.receipts[0].backup),'First\n');}
+});
+test('cancel retains the same reviewed choice, a new review clears it, failure-cleared review resets, and busy load cannot change in-flight policy',async()=>{
+ const f=await setup(),m=owner(lib.SyncChangesModal,f);await m.load();off(m);m.selected.add(m.review.rows.find(row=>row.id==='601').key);const reviewed=m.review;f.plugin.confirm=async()=>false;await m.applyDirection('Incoming');assert.equal(m.review,reviewed);assert.equal(policy(m),false);assert.equal(copies(f).length,0);
+ await m.load();assert.equal(policy(m),true);off(m);m.busy=true;await m.load();assert.equal(policy(m),false);m.busy=false;m.selected.add(m.review.rows.find(row=>row.id==='601').key);f.plugin.confirm=async()=>true;f.plugin.operation=async()=>{throw Error('synthetic apply failure');};await m.applyDirection('Incoming');assert.equal(m.review,null);assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);assert.equal(f.bodies.get('Docs/One.md'),'Base\n');
+});
+test('a stale incoming no-copy acknowledgement cannot block an outgoing upload attempt',async()=>{
+ const f=await setup(),m=owner(lib.SyncChangesModal,f);await m.load();f.bodies.set('Docs/One.md','Local chosen\n');f.client.records.get('601').version.number=1;f.client.records.get('601').body.storage.value='<p>Base</p>';await m.load();const row=m.review.rows.find(row=>row.group==='Outgoing');assert.ok(row);m.selected.add(row.key);m.contentBackup=false;m.noCopyAcknowledged=false;let confirmed=false;f.plugin.confirm=async()=>{confirmed=true;return false;};await m.applyDirection('Outgoing');assert.equal(confirmed,true);assert.ok(m.review);
+});
+test('dashboard partial writer resets for the next document review, keeps in-flight OFF immutable, then creates the next real copy',async()=>{
+ const f=await setup();await own(f,'Docs/Two.md','602');f.edit('602',2,'Second');const m=owner(lib.SyncDashboard,f);m.pageId='601';await m.loadReview();assert.equal(m.review.hunks.length,1);off(m);m.changeSelection.add(0);f.plugin.confirm=async()=>{m.contentBackup=true;return true;};await m.applyReview();assert.equal(f.bodies.get('Docs/One.md'),'First\n');assert.equal(copies(f).length,0);assert.equal(policy(m),true);
+ off(m);m.pageId='602';await m.loadReview();assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);m.changeSelection.add(0);await m.applyReview();assert.equal(f.bodies.get('Docs/Two.md'),'Second\n');assert.equal(copies(f).length,1);
+});
+test('history consecutive distinct receipts default ON after OFF/cancel/failure; the confirmed OFF remains immutable',async()=>{
+ const f=await setup();await own(f,'Docs/Two.md','602');const first=await lib.saveNoteBackup(f.app,f.config,'Docs/One.md','Earlier one\n','Base\n'),second=await lib.saveNoteBackup(f.app,f.config,'Docs/Two.md','Earlier two\n','Base\n');const m=owner(lib.HistoryModal,f);off(m);f.plugin.confirm=async()=>{m.contentBackup=true;return true;};await m.restore(first);assert.equal(f.bodies.get('Docs/One.md'),'Earlier one\n');assert.equal(copies(f).length,2);assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);
+ await m.restore(second);assert.equal(f.bodies.get('Docs/Two.md'),'Earlier two\n');assert.equal(copies(f).length,3);assert.equal(f.receipts.length,1);
+ off(m);f.plugin.confirm=async()=>false;await m.restore(first);assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);
+ off(m);f.plugin.confirm=async()=>true;await m.restore(first);assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);assert.ok(m.status.includes('changed'));
+});
+test('conflict reopen initializes a new unsaved operation ON, but saved-result upload continuation never recopies or resets',async()=>{
+ const f=await setup(),review=await lib.prepareConflict(f.app,f.client,f.profile,f.client.records.get('601')),m=owner(lib.ConflictModal,f,review);off(m);m.onOpen();assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);off(m);m.text='Merged once\n';f.plugin.confirm=async()=>{m.contentBackup=true;return true;};await m.apply();assert.equal(f.bodies.get('Docs/One.md'),'Merged once\n');assert.equal(copies(f).length,0);assert.ok(m.savedResult);off(m);m.onOpen();assert.equal(policy(m),false);await m.apply(true);assert.equal(f.bodies.get('Docs/One.md'),'Merged once\n');assert.equal(copies(f).length,0);assert.equal(f.receipts.length,0);
+});
+test('reload same-instance new reviews default ON while a producer interruption preserves pinned OFF until completion',async()=>{
+ const f=await setup();delete f.profile.pages['file:Docs/One.md'];f.bodies.delete('Docs/One.md');f.client.records.delete('601');f.dirs.add('Docs/Group');f.bodies.set('Docs/Group/One.md','Old draft');f.profile.folders['dir:Docs/Group']={id:'201',title:'Group',parent:'100'};f.profile.pages['file:Docs/Group/One.md']={id:'202',title:'One',parent:'201',version:1,sourceHash:'prior',bodyHash:'prior'};remote(f,'201','folder','Group');remote(f,'202','page','One','201');f.client.records.get('201').status='trashed';f.client.records.get('202').status='trashed';remote(f,'301','folder','Group');remote(f,'302','page','One','301');
+ const m=owner(lib.ReloadConfluenceModal,f);off(m);await m.load();assert.equal(policy(m),true);off(m);const process=f.vault.process;f.vault.process=async()=>{throw Error('interrupt after durable reload');};await m.apply();assert.equal(f.profile.reconnect.contentBackup,false);assert.equal(m.contentBackup,false);assert.equal(m.noCopyAcknowledged,false);f.vault.process=process;
+ const reopened=owner(lib.ReloadConfluenceModal,f);assert.equal(reopened.contentBackup,false);assert.equal(reopened.noCopyAcknowledged,false);await m.load();assert.equal(m.contentBackup,false);assert.equal(m.noCopyAcknowledged,false);m.noCopyAcknowledged=true;await m.apply();assert.equal(f.profile.reconnect,undefined);assert.equal(f.bodies.get('Docs/Group/One.md'),'Remote text\n');assert.equal(policy(m),true);assert.equal(copies(f).length,0);assert.ok(f.profile.lastReconnect.backup);
+ f.edit('302',2,'Later');off(m);await m.load();assert.equal(policy(m),true);assert.equal(m.noCopyAcknowledged,false);await m.apply();assert.equal(f.bodies.get('Docs/Group/One.md'),'Later\n');assert.equal(copies(f).length,1);
+});

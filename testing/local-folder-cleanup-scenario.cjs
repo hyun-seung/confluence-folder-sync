@@ -68,8 +68,20 @@ module.exports = async function localFolderCleanupScenario(lib, plugin, options 
   const choice=[...sync.contentEl.querySelectorAll('.setting-item')].find(row=>row.textContent.includes(ui.t('Keep a restore copy before replacing PC text')));check(choice,'default ON choice missing');check(sync.contentBackup!==false,'default not ON');(choice.querySelector('.checkbox-container')??choice.querySelector('input')).click();
   check(sync.contentBackup===false&&!sync.noCopyAcknowledged,'OFF silently acknowledged');const ack=[...sync.contentEl.querySelectorAll('.setting-item')].find(row=>row.textContent.includes(ui.t('I accept replacing PC text without a restore copy')));(ack.querySelector('.checkbox-container')??ack.querySelector('input')).click();check(sync.noCopyAcknowledged,'OFF acknowledgement not applied');await options.capture?.('backup-off',sync);
   ui.confirm=async(title,summary,label)=>{check(summary.includes(ui.t('PC text will be replaced without a restore copy.')),'OFF final warning missing');let resolve;const pending=new Promise(r=>resolve=r),modal=new lib.Confirmation(app,title,summary,label,ui.t('Cancel'),resolve);modal.open();await options.capture?.('backup-off-confirm',modal);sync.contentBackup=true;modal.contentEl.querySelector('.mod-cta').click();return pending;};
-  await sync.applyDirection('Incoming');check((await app.vault.read(app.vault.getFileByPath(source+'/Current.md'))).includes('Remote changed text'),'OFF import failed: '+sync.status);check(ui.data.backups.length===0&&!await app.vault.adapter.stat(inbox+'/Backups'),'OFF created fake backup');check(beforeText.includes('Base'),'baseline fixture changed');sync.close();
+  await sync.applyDirection('Incoming');check((await app.vault.read(app.vault.getFileByPath(source+'/Current.md'))).includes('Remote changed text'),'OFF import failed: '+sync.status);check(ui.data.backups.length===0&&!await app.vault.adapter.stat(inbox+'/Backups'),'OFF created fake backup');check(beforeText.includes('Base'),'baseline fixture changed');
   const history=new lib.HistoryModal(ui);history.open();check(![...history.contentEl.querySelectorAll('button')].some(button=>button.textContent===ui.t('Restore backup')),'fake restore entry');await options.capture?.('history-no-copy',history);history.close();
+  // Reuse the actual same modal: the next operation starts ON/unacknowledged,
+  // even if an older operation left OFF fields in memory. Confirmed policy from
+  // the first import above still controlled that first write throughout.
+  records.get('701').version.number=3;records.get('701').body.storage.value='<p>Second reviewed text</p>';
+  sync.contentBackup=false;sync.noCopyAcknowledged=true;await sync.load();
+  check(sync.review&&sync.contentBackup===true&&sync.noCopyAcknowledged===false,'next same-instance review inherited OFF/ack');
+  await options.capture?.('backup-next-default',sync);
+  const nextRow=sync.review.rows.find(row=>row.id==='701'&&row.group==='Incoming');check(nextRow,'next incoming review unavailable');sync.selected.add(nextRow.key);sync.render();
+  ui.confirm=async(title,summary,label)=>{check(summary.includes(ui.t('A restore copy of replaced PC text will be saved.')),'next defaultON warning absent');return true;};
+  await sync.applyDirection('Incoming');check((await app.vault.read(app.vault.getFileByPath(source+'/Current.md'))).includes('Second reviewed text'),'next defaultON import failed');
+  check(ui.data.backups.length===1&&await app.vault.adapter.stat(ui.data.backups[0].backup),'next operation did not create real copy');
+  check((await app.vault.read(app.vault.getFileByPath(ui.data.backups[0].backup))).includes('Remote changed text'),'next restore copy had wrong bytes');sync.close();
   check(await app.vault.adapter.read(source+'/Files stay/.space')==='synthetic hidden metadata must remain','protected hidden file changed');check(cloudWrites===0,'cloud mutated');
-  return {nativeEmptyRemoved:true,boundarySentinelPreserved:true,serializedPresentRestartBlocked:true,defaultOnAndAcknowledgedOff:true,noFakeBackup:true,sameSourceNoConnection:true,cloudWrites,catalogs,metadataGets:gets};
+  return {nativeEmptyRemoved:true,boundarySentinelPreserved:true,serializedPresentRestartBlocked:true,defaultOnAndAcknowledgedOff:true,noFakeBackup:true,sameSourceNoConnection:true,sameInstanceNextReviewDefaultOn:true,realNextCopy:true,cloudWrites,catalogs,metadataGets:gets};
 };

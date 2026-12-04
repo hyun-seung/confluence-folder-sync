@@ -1,7 +1,7 @@
 class SyncDashboard extends ConnectionScopedModal {
   constructor(plugin) {
     super(plugin);
-    this.plugin = plugin;
+    this.plugin = plugin; resetContentBackupChoice(this);
     this.t = (message, values) => plugin.t(message, values);
     this.pages = [];
     this.versions = [];
@@ -10,7 +10,7 @@ class SyncDashboard extends ConnectionScopedModal {
   }
 
   onOpen() {
-    this.opened = true;
+    resetContentBackupChoice(this); this.opened = true;
     this.contentEl.addClass("cfs-dashboard");
     this.render();
     this.contentEl.querySelector(".mod-cta")?.focus();
@@ -95,7 +95,7 @@ class SyncDashboard extends ConnectionScopedModal {
         this.pageId = value;
         this.versions = [];
         this.difference = null;
-        this.review = null;
+        this.review = null; resetContentBackupChoice(this);
         this.backup = null;
         this.render();
       });
@@ -212,7 +212,7 @@ class SyncDashboard extends ConnectionScopedModal {
         this.pageId = "";
         this.versions = [];
         this.difference = null;
-        this.review = null;
+        this.review = null; resetContentBackupChoice(this);
       }
       this.status = this.t("{folder} · {count} pages", { folder: folder.title, count: this.pages.length });
     });
@@ -259,7 +259,7 @@ class SyncDashboard extends ConnectionScopedModal {
 
   loadReview() {
     return this.selected("Finding changes that match the local note…", async (client, page, profile) => {
-      this.review = null;
+      resetContentBackupChoice(this); this.review = null;
       this.backup = null;
       this.review = await prepareLocalReview(this.app, client, profile, page);
       this.changeSelection = new Set();
@@ -296,7 +296,7 @@ class SyncDashboard extends ConnectionScopedModal {
         receipt => this.plugin.recordBackup(receipt), policy);
       this.review = null;
       this.changeSelection = new Set();
-      this.backup = result.backup;
+      this.backup = result.backup; resetContentBackupChoice(this);
       this.status = this.t("{count} changes applied to the local note.", { count: result.count });
     });
   }
