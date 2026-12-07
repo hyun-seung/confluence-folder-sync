@@ -96,3 +96,5 @@ CI는 운영체제별 fixture와 브라우저 검사를 같은 작업에서 실�
 0.31.0 읽기 최적화는 `read-optimization.test.cjs`와 `check-read-fixture.cjs`를 추가합니다. 동일한 변경 없는 100문서 확인은 GET 205 → 105회, 새 폴더 받기 기준 자료는 1,985 → 1,488회입니다. 본문 해시·첨부 검사는 유지하며, 검토 결과의 한 번 재사용도 실제 생성 직전 검증과 마지막 새 검토를 생략하지 않습니다. [현재 요청 수 기준](PERFORMANCE.md#current-read-optimization--0310)을 참고하세요.
 
 통합된 다중 PC 흐름만 실제 앱에서 확인하려면 `CFS_NATIVE_SCENARIO=sync-recovery OBSIDIAN_EXECUTABLE="/Applications/Obsidian.app/Contents/MacOS/Obsidian" node testing/native.cjs`를 실행합니다. 임시 프로필·Vault와 합성 원격 보호는 동일하며 결과에 검증 범위를 명시합니다.
+
+macOS CI는 표준 `macos-26-intel` 이미지를 사용합니다. ARM 호스팅 풀 용량 대기와 분리해 동일한 macOS Node·Chromium 검사를 유지하며, Windows·Linux 실제 앱 검사는 계속 실행합니다.

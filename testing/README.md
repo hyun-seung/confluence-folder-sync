@@ -44,7 +44,7 @@ The native scenario uses real Plugin, Modal, Setting, Vault, SecretStorage and r
 
 CI downloads official Obsidian **1.14.5** [release assets](https://github.com/obsidianmd/obsidian-releases/releases/tag/v1.14.5) with hard-coded SHA256 checksums. Windows uses 7-Zip to extract the verified x64 application without running an installer. Linux extracts the official tarball and uses Xvfb. `--no-sandbox` is added only on disposable Linux CI runners; tests use no credentials or real documents. The downloader refuses to run outside GitHub Actions. Local runs use an explicitly selected installed executable, whose authenticity remains the maintainer's responsibility.
 
-Every push/PR runs Node and Chromium fixtures on all three operating systems plus actual Obsidian on Windows and Linux. Tag release CI uses the same checks. Runner browser and desktop/API versions appear in logs. A failed or unavailable native run fails CI; it is never silently counted as a pass. See the workflow run for the exact commit and platform results.
+Every push/PR runs Node and Chromium fixtures on all three operating systems plus actual Obsidian on Windows and Linux. macOS CI uses the standard `macos-26-intel` image, retaining macOS checks when the hosted ARM pool has capacity delays. Tag release CI uses the same checks. Runner browser and desktop/API versions appear in logs. A failed or unavailable native run fails CI; it is never silently counted as a pass. See the workflow run for the exact commit and platform results.
 
 ## Historical 0.6.3 checkpoint — 2026-11-26
 
