@@ -23,7 +23,12 @@ jobs:
         with:
           node-version: '26'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm test
+      - name: Full Node fixtures and request budgets
+        if: runner.os != 'macOS'
+        run: npm test
+      - name: macOS functional fixtures
+        if: runner.os == 'macOS'
+        run: npm run test:functional
       - run: npm ci --ignore-scripts --prefix testing --no-audit --no-fund
       - run: npm test --prefix testing
       - name: Verify reproducible committed runtime

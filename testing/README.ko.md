@@ -98,3 +98,5 @@ CI는 운영체제별 fixture와 브라우저 검사를 같은 작업에서 실�
 통합된 다중 PC 흐름만 실제 앱에서 확인하려면 `CFS_NATIVE_SCENARIO=sync-recovery OBSIDIAN_EXECUTABLE="/Applications/Obsidian.app/Contents/MacOS/Obsidian" node testing/native.cjs`를 실행합니다. 임시 프로필·Vault와 합성 원격 보호는 동일하며 결과에 검증 범위를 명시합니다.
 
 macOS CI는 표준 `macos-26-intel` 이미지를 사용합니다. ARM 호스팅 풀 용량 대기와 분리해 동일한 macOS Node·Chromium 검사를 유지하며, Windows·Linux 실제 앱 검사는 계속 실행합니다.
+
+`npm test`는 모든 Node 시험을 실행합니다. macOS CI의 `npm run test:functional`은 기능 시험을 모두 유지하며, OS와 무관한 `fresh-budget.test.cjs`의 대형 합성 요청 수 예산 8건은 Linux·Windows에서 전부 실행합니다. 두 모드는 같은 `.test.cjs` 목록을 사용합니다.
