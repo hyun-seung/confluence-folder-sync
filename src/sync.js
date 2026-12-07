@@ -140,6 +140,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   const guard = async () => { scope(); config.checkPreparation?.(); await check?.(); scope(); };
   await guard();
   let renderer;
+  if (typeof assertSyncIndexReady === 'function') await assertSyncIndexReady(app, config, guard);
   const folder = app.vault.getFolderByPath(config.source);
   if (!folder) throw new Error("The selected source folder does not exist in this vault.");
   const notes = [];
@@ -336,6 +337,15 @@ class Publisher {
     if (this.profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
     if (this.profile.reconnect?.state === "pending") throw new SyncError("Finish Reload from Confluence before publishing.");
     const recorded = entries[key] ?? (kind === "folder" ? this.profile.retiredFolders?.[key] : undefined);
+    if (recorded?.syncContentReview) {
+      const error = new SyncError('Review the replaced Confluence document contents before publishing. Local edits are kept.');
+      error.publicationBlocker = 'sync-content-review'; throw error;
+    }
+    if (recorded?.id && this.client.config?.pendingRemoteItem?.(recorded.id)) throw new SyncError('Another saved connection has an interrupted operation for this Confluence item.');
+    if (recorded?.remoteRemoved) {
+      const error = new SyncError('This linked item was moved to Confluence trash. Keep the local copy or explicitly review its connection before publishing again.');
+      error.publicationBlocker = 'remote-removed'; throw error;
+    }
     if (kind === "page" && recorded?.id && syncExclusionKey(this.client.config)) assertRemoteSyncIncluded(this.client.config, recorded.id, pageTrails(catalog, this.client.config.folderId).get(recorded.id), this.profile);
     if (recorded?.structureMove && !this.structure) throw new SyncError("Review moved parent-page folders with Local folder structure before publishing.");
     if (recorded?.trashPending || recorded?.authoritative && !this.authoritative) throw new SyncError(AUTHORITY_PENDING);

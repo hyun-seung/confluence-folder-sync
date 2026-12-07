@@ -114,6 +114,14 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         page.title !== note.title || String(page.parentId) !== parent?.id ? "Changed" :
         preservePublishedBody(entry, note) ||
         row.outputHash === (entry.outputHash ?? entry.bodyHash) ? "Unchanged" : "Changed";
+      if (options.structure === true) {
+        row.dependencies = structureDependencies(profile, row);
+        row.move = Boolean(entry?.renamedFrom || entry?.structureMove);
+        row.from = entry?.renamedFrom ?? entry?.structureMove?.from ?? row.path;
+        if (row.move && page) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
+        if (row.move && row.status === 'Unchanged') row.status = 'Changed';
+        row.content = row.status !== 'Unchanged' && (!row.move || row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
+      }
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = "Conflict";
@@ -220,9 +228,21 @@ async function publishReviewedSelection(app, client, profile, save, review, path
     await checkPublicationInput(app, note, client.config.source, client.config, profile);
   }
   const publisher = new Publisher(client, app, profile, save, false, control.structure === true);
+  const moveRows = control.structure === true ? current.rows.filter(row => selected.has(row.path) && row.move && row.remote) : [];
+  const moveBackups = [];
+  for (const row of moveRows) moveBackups.push(await saveRemoteBackup(app, client, profile, row, () => control.check?.(), undefined, structureSnapshot));
   await publisher.plan(subset, catalog);
   return publisher.publish(subset, catalog, {
     ...control,
+    beforeMutation: async (kind, key) => {
+      await control.beforeMutation?.(kind, key);
+      for (const receipt of moveBackups) await verifyRemoteBackup(app, client.config, receipt);
+      const row = kind === 'page' ? moveRows.find(row => 'file:' + row.path === key) : null;
+      if (row) {
+        if (profile.pages[key]?.id !== row.id) throw new SyncError(STRUCTURE_STALE);
+        await structureSnapshot(client, profile, key, await client.catalog());
+      }
+    },
     check: async note => {
       await control.check?.(note);
       for (const selectedNote of note ? [note] : subset.notes) {

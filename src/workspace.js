@@ -62,7 +62,8 @@ function workingRestorationCount(rows) {
 
 async function reviewWorkingFolder(app, client, profile, freshReads = false) {
   // A new read owner for this invocation only. Writers always retain the raw client.
-  if (freshReads) client = new ReviewReads(client instanceof ReviewReads ? client.client : client);
+  if (freshReads || !(client instanceof ReviewReads)) client = new ReviewReads(client instanceof ReviewReads ? client.client : client, { includeBodies: true });
+  else client.includeBodies = true;
   assertNoLocalPathJob(profile);
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   scope();
@@ -214,7 +215,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     }
   };
   await guard();
-  const current = await reviewWorkingFolder(app, client, profile, FRESH_WRITES.has(client));
+  const current = FRESH_WRITES.get(client)?.reviewed?.(review) ?? await reviewWorkingFolder(app, client, profile, FRESH_WRITES.has(client));
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
   const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
@@ -390,6 +391,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         remoteAttachments: row.inventory, importImages: row.imageRecords, importFormatRevision: IMPORT_FORMAT_REVISION,
         workingCopy: true, requiresReview: true });
       delete entry.workingImport;
+      delete entry.syncContentReview;
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
     FRESH_WRITES.get(client)?.committed(row);

@@ -9,15 +9,27 @@
 | What you need | Choose | What happens |
 | --- | --- | --- |
 | New documents or updated text | **Sync documents → Check changes → To import** | Adds selected documents/folders or updates linked notes after review. Local edits and remote edits together need conflict review. |
-| Existing pages moved or renamed in Confluence | **Advanced tools → Folder and document connection recovery** | Review and apply the old/new local paths while keeping document contents and comparison baselines; then check changes and import. |
-| Confluence was rebuilt with new page IDs | **Advanced tools → Repair and reload current folder** | Review stale links and current documents, then confirm the reload. Approved replacements keep a restore copy by default; unrelated occupied files stay blocked. |
+| Existing pages moved or renamed in Confluence | **Check changes → Connections and locations** | Review old/new paths together, then apply without replacing local text or its comparison baseline. |
+| Confluence was rebuilt with new page IDs | **Check changes → Connections and locations** | Compare replacement candidates and confirm document identity explicitly. Connection repair preserves local text; differing bodies require a separate content review. |
 | A clean copy of the current structure | **Download to a new folder** | Downloads into an empty new location and uses it as the working folder. Previous files remain. |
 
-Ordinary import does not automatically move linked notes after remote title/parent changes; those rows require connection recovery first. Neither recovery nor reload automatically removes leftover old files or folders. A local note deleted before upload cannot be recovered from Confluence unless its content was previously published.
+Remote moves are reviewed in the same check-changes window before importing or uploading those documents. Recovery and reload keep previous folders for a separately approved cleanup. A local note deleted before upload cannot be recovered from Confluence unless its content was previously published.
 
 Publish a selected Obsidian vault folder to Confluence Cloud. Preview remote edits and save new Confluence pages as local Markdown copies. Processing runs in desktop Obsidian and connects directly to Atlassian. The plugin requires no external command, Python runtime, paid Obsidian add-on, or relay server.
 
 Source and development history are available on [GitHub](https://github.com/hyun-seung/confluence-folder-sync). Developed by **hyunseung**. Released under the [MIT License](LICENSE). Submitted and published to [Obsidian Community](https://community.obsidian.md/plugins/confluence-folder-sync) on 2026-11-26. The listing shows the current automated review and installation status. Automated review and publication are separate from manual review by Obsidian staff.
+
+## Review moves and replacement connections (0.31.0)
+
+Use **Check changes → Connections and locations → Review connection changes**. The review shows each old/new path, old/new page ID, preserved local edits and any separate content review. Select related parent/child changes together. Nothing is selected automatically. Applying recovery changes only this PC's files, links and connection records; it does not publish Confluence bodies or delete pages. Opening the review does not move files.
+
+Normal reviewed publication follows tracked local moves and title changes with the existing page ID. An external file move offers an explicit candidate only when the stored source and publication-input hashes can verify it. A changed or ambiguous copy needs further review; the plugin never deletes/recreates a mapped page merely because move tracking is missing. If Obsidian's index differs from the physical folder, wait for its file list to refresh and check again before publishing.
+
+A replaced page ID is never linked automatically from title or body similarity. Compare the candidate URLs, paths, body and attachment evidence, then explicitly confirm identity. Matching attachment metadata does not prove identical bytes; copied documents can have identical content. A missing old page is unavailable, not proven deleted. Permission/read failures remain blocked. When retained local text differs, connection repair keeps it and its original baseline and requires **Needs attention → Compare both versions** before publication. If the old baseline is unavailable, that absence is shown instead of reading an unrelated version from the replacement ID.
+
+Supported internal Markdown and wiki links within the configured source are projected and reviewed with each move; aliases, anchors, code and frontmatter are preserved. Ambiguous or unsupported affected syntax blocks application. Links outside that source are not rewritten. Case-only and Unicode-equivalent path changes require an explicit intermediate rename before recovery to avoid platform-dependent overwrites.
+
+A verified connection/path backup and durable per-action record precede local changes. Interrupted moves resume from verified files and saved results; changed settings, remote state or local edits invalidate continuation. Completion rechecks the remote snapshot and local paths, then reloads normal changes with remaining connections, conflicts, uploads and imports counted. Old files/folders require their own local cleanup review; remote old folders require the existing ownership/backup/empty-folder trash review. Recovery itself never performs either cleanup. **Download to a new folder** remains an exceptional clean-copy option, and PC-specific plugin data files do not need copying between machines.
 
 ## Download again into a new folder
 
@@ -96,6 +108,28 @@ To share a template:
 3. Select **Save settings file** to save `confluence-folder-sync-template.json`. To use it, enter a **New connection name**, choose the file or paste its JSON, **Check settings file**, then **Add as a new connection** and confirm. It creates a new connection without replacing an existing one. Use **Connection settings** to select your own account, secret and local folders.
 
 Import/export validation runs locally without fetching notes, credentials or Confluence content. Templates use a strict versioned schema and an 8 KiB UTF-8 limit; unknown fields and unsupported values are rejected. They never contain credentials, so each person must authorize their own account. `data.json` remains private local synchronization state and is not a shareable template. Save failures preserve the prior connection with automation off; an uncertain rollback is reported explicitly.
+
+## Collaboration and Confluence items
+
+Use **Check changes** for everyday collaboration: import colleagues' Confluence edits, upload selected local changes, and review conflicts when both sides changed. **Publish the whole folder from this PC** remains a separate deliberate replacement tool.
+
+Open **Sync documents → Confluence items**, plugin settings, or **Manage Confluence items** in the command palette. The list includes remote folders and pages that have never been downloaded or linked on this PC. Local absence never selects or deletes an item.
+
+- Choose **Review selected imports** to open the normal incoming review. Only eligible incoming items are selected; actual import still needs its own confirmation. Unselected remote items stay unchanged.
+- Explicitly select cleanup items, then **Review selected trash**. A parent requires every descendant to be explicitly selected too. Search shows hidden selection counts; the final review lists the complete paths, types and IDs.
+- Acknowledge the shared-content impact, then confirm **Back up and move to trash**. All selected storage bodies, attachment inventories and mapping evidence are verified locally before the first DELETE. Attachment binaries are not archived. Requests run deepest first, without recursive deletion or permanent purge.
+
+The configured root, unsupported content, exclusions, shared ownership and unfinished changes are protected. Titles, ancestry, versions, bodies, attachments and direct children are checked again before each request. New children or independent edits stop remaining work for another review. Manual trash is independent of automatic-publication consent and unavailable on a read-only connection.
+
+Confluence [only returns children the account can view](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-children/). Its [trash API](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-folder/) does not expose an atomic version or empty-container condition. Hidden content and concurrent changes after the last check cannot be guaranteed protected; coordinate cleanup with collaborators. Large batches perform repeated verification and can require many reads.
+
+After interruption, **Check interrupted Confluence cleanup → Check cleanup result** performs remote reads only. A lost response, 404 or missing catalog entry never proves deletion and never triggers another DELETE. Unknown requests remain pending. Once only confirmed, rejected or proven-unstarted items remain, **Finish this cleanup** archives the history and backups; remaining cleanup requires a new selection.
+
+Local files and active mapping IDs are kept after trash. A linked item missing remotely cannot be automatically recreated by normal or automatic publication. Other PCs must retain their existing links for this protection.
+
+After finishing a confirmed cleanup on this installation, open **Local copies of removed Confluence items → Review removed-item links**. **Keep local copies** is the default. **Release selected old links** verifies and archives the old mappings without changing local text. Removed parent folders and linked descendants must be selected together. **Review publication** then opens normal change review; new pages require separate manual approval and are never created automatically. If Confluence restored the same IDs, **Accept restored links** clears only the removal markers; the previous comparison baselines remain so colleagues' edits still need ordinary change/conflict review.
+
+Local release requires this installation's confirmed trash history and verified backups. Items deleted from another PC or directly in Confluence are not inferred deleted or released merely because they are absent: retain their existing links and check remote status and access. Histories and backups are private local recovery data.
 
 ## Apply local folder structure
 

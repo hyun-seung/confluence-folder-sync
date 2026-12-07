@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.31.0
+
+- Pin all reviewed local files and folder paths through recovery approval; invalidate late edits to stationary inbound links. Limit confirmation link updates to selected moves and disable unverified local-copy candidates.
+- Integrate reviewed connection/location recovery into normal Check changes, including same-ID remote moves, verified external local-move candidates, explicit replacement-ID identity confirmation and separate content-conflict resolution. Preserve local edits and original comparison baselines; recovery sends no Confluence mutations.
+- Preserve page IDs during ordinary reviewed structural publication. Compare the physical folder with Obsidian's index before publication; invalidate stale plans, verify backups and durable per-action progress, and recheck local/remote state after recovery. Review supported internal-link rewrites with the move; retain old folders for separately approved cleanup.
+- Keep copied/ambiguous/unavailable candidates blocked until explicit review; matching titles and 404 responses do not prove identity or deletion. Case/Unicode-equivalent paths and unsupported affected links remain guarded limitations. Platform and synthetic test evidence are reported separately.
+
+- Reduce duplicate reads with review-scoped storage-body batches, one-shot internal fresh review reuse and selected/ancestor-only remote trash details. On identical synthetic HTTP fixtures, unchanged 100-document checks use 205 → 105 GETs and fresh 58-document/43-folder downloads use 1,985 → 1,488. Preserve body/attachment checks, denied-read blockers, every raw write fence and final validation.
+- Recognize verified terminal remote-cleanup metadata during fresh retirement while preserving the full original history in its archive; active and unknown operations stay blocked.
+
+- Add independent Confluence item management, including remote-only folders/pages, reviewed import handoff and explicitly selected trash without whole-PC publication.
+- Verify all backups before child-first trash, recheck shared content before every request, retain durable per-item results and reconcile unknown outcomes with reads only. Preserve local files and active links to prevent automatic recreation.
+- Add separately approved local link release and restored-ID acknowledgement with verified two-phase metadata recovery; keep old comparison baselines and require manual review for new publication. Add English/Korean UI and isolated failure/restart regressions.
+- Remote listings remain visibility-filtered and DELETE is not an atomic conditional operation. Confirmed-link release requires this installation’s trash history; no cross-PC shared transaction service is introduced.
+
 ## 0.30.0
 
 - Review empty linked PC folders separately from ordinary import. A missing/hidden remote folder is never inferred deleted from a 404: unproven local cleanup needs its own acknowledgement and an exact-path confirmation. Hidden files, document parents, excluded/shared paths, permission failures and uncertain recovery remain protected. Interrupted cleanup has durable readback-verified records.

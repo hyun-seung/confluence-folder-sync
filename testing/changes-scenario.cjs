@@ -140,7 +140,11 @@ config,spaceId:'300',catalog:async()=>new Map(records),
     const baseCatalog=client.catalog;let release;
     client.catalog=()=>new Promise(resolve=>{release=()=>resolve(new Map(records));});
     const beforeReads=remoteReads,previousCheck=client.check;
-    const loading=pending.load();while(!release)await Promise.resolve();
+    const loading=pending.load();
+    // Real adapter checks need filesystem callbacks; a microtask spin would
+    // starve those callbacks even though the browser memory fixture can finish.
+    const deadline=Date.now()+10000;
+    while(!release){if(Date.now()>deadline)throw Error('Pending catalog fixture did not start: '+pending.status);await new Promise(resolve=>setTimeout(resolve,5));}
     if(close)pending.close();else pending.cancelled=true;
     release();await loading;client.catalog=baseCatalog;
     check(!pending.review && remoteReads===beforeReads && client.check===previousCheck && writes===3 && binaries===0,

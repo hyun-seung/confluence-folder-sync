@@ -168,7 +168,7 @@ const root = resolve(__dirname, "..");
     }
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
-      const selector=kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      const selector=kind.startsWith('sync-')?'.cfs-changes':kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
       let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
@@ -194,7 +194,8 @@ const root = resolve(__dirname, "..");
     await page.exposeFunction('__cfsMermaidEvidence',mermaidEvidence.capture);
     page.on('console',message=>{if(message.text().startsWith('Mermaid stage:'))console.log(message.text());});
     console.log("Native host: " + process.platform + ", " + await browser.version());
-    const result = await page.evaluate(scenario, { expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
+    const result = await page.evaluate(scenario, { scope: process.env.CFS_NATIVE_SCENARIO ?? 'all', expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
+      syncRecoveryScenario: readFileSync(join(__dirname, "sync-recovery-scenario.cjs"), "utf8"),
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
       roundtripScenario: readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8"),
       folderNameAlignmentScenario: readFileSync(join(__dirname, "folder-name-alignment-scenario.cjs"), "utf8"),

@@ -83,6 +83,7 @@ class SyncSettings extends PluginSettingTab {
     };
     refreshEntry();
     if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
+    if (ready) renderRemoteItemsEntry(containerEl, plugin, false, () => assertConnection(plugin, context));
     if (ready) new Setting(containerEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button => button.setButtonText(t("Review folder structure")).onClick(action(() => requireConnectionEntry(plugin) && new StructureModal(plugin).open())));
     if (ready) new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
     new Setting(containerEl).setName(t("Language"))
@@ -171,6 +172,7 @@ class ConfluenceFolderSync extends Plugin {
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
       { id: "workspace", name: "Working folder sync", callback: () => { if (requireConnectionEntry(this)) new SyncChangesModal(this).open(); } },
+      { id: "remote-items", name: "Manage Confluence items", callback: () => { if (requireConnectionEntry(this)) new RemoteItemsModal(this).open(); } },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },
       { id: "saved-connections", name: "Saved connections and templates", callback: () => new ConnectionsModal(this).open() },
       { id: "connections", name: "Connections and recovery", callback: () => new MappingModal(this).open() },
@@ -230,6 +232,12 @@ class ConfluenceFolderSync extends Plugin {
     this.applyingRenames = (async () => {
       while (this.renameEvents.length) {
         const event = this.renameEvents[0];
+        // Keep external events queued while recovery owns these mappings. The
+        // recovery reconciles physical paths first; replay after it completes.
+        if (Object.entries(this.data.profiles).some(([key, profile]) => {
+          const source = mappingProfileKey(key)?.[2];
+          return profile.syncRecovery && source && [event.oldPath, event.newPath].some(path => pathIn(path, source) || pathIn(source, path));
+        })) return;
         let previous;
         try {
           if (freshPending(this.data)) throw new SyncError(FRESH_PENDING);
@@ -280,6 +288,10 @@ class ConfluenceFolderSync extends Plugin {
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
     if (freshConnectionWriteReason(this)) { new Notice(this.t(freshConnectionWriteReason(this))); return false; }
     const pathProfile = activePathProfile(this);
+    if ((pathProfile?.syncRecovery || pathProfile?.remoteTrash || pathProfile?.remoteLinkReleasePending) && key !== 'language' &&
+        !(['autoCheck', 'autoPublish'].includes(key) && value === false)) {
+      new Notice(this.t('Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
+    }
     if (pathProfile?.folderNameOperation) { new Notice(this.t(FOLDER_NAMES_PENDING)); return false; }
     if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }
     if (key === 'source' && value !== this.data.settings.source && (Object.keys(pathProfile?.pages ?? {}).length || Object.keys(pathProfile?.folders ?? {}).length)) {
@@ -452,7 +464,39 @@ class ConfluenceFolderSync extends Plugin {
       const folder = await client.connect();
       const key = publicationTarget(config);
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
+      const remotePeers = Object.entries(this.data.profiles).filter(([peer, candidate]) => peer !== key &&
+        mappingProfileKey(peer)?.[0] === config.origin && (candidate.syncRecovery || candidate.remoteTrash || candidate.remoteLinkReleasePending));
+      const pendingIds = candidate => (candidate.syncRecovery?.plan?.rows ?? candidate.syncRecovery?.rows ?? candidate.remoteTrash?.rows ?? candidate.remoteLinkReleasePending?.entries ?? []).flatMap(row => [row.id, row.oldId, row.entry?.id].filter(Boolean).map(String));
+      config.pendingRemoteItem = id => remotePeers.some(([, candidate]) => pendingIds(candidate).includes(String(id)));
+      if (remotePeers.some(([peer, candidate]) => mappingProfileKey(peer)?.[1] === config.folderId || pendingIds(candidate).includes(config.folderId))) {
+        throw new SyncError('Another saved connection has an interrupted operation for this Confluence target. Return to that connection and check its saved result.');
+      }
       if (!options.ephemeralProfile) this.data.profiles[key] = profile;
+      config.verifyRemoteTrashPersistence = async job => {
+        await this.saving;
+        const stored = await this.loadData();
+        if (JSON.stringify(stored?.profiles?.[key]?.remoteTrash ?? null) !== JSON.stringify(job ?? null)) {
+          throw new SyncError('The Confluence cleanup record could not be verified. No further delete was started.');
+        }
+        checkLocalPathWrite();
+      };
+      config.verifyRemoteLinkPersistence = async expected => {
+        await this.saving;
+        const stored = await this.loadData();
+        if (JSON.stringify(stored?.profiles?.[key]) !== JSON.stringify(expected)) {
+          throw new SyncError('The local link release record could not be verified. Check the pending release before publishing.');
+        }
+        checkLocalPathWrite();
+      };
+      config.verifySyncRecoveryPersistence = async expected => {
+        await this.saving;
+        const stored = await this.loadData();
+        if (JSON.stringify(stored?.profiles?.[key]) !== JSON.stringify(expected)) throw new SyncError('The connection recovery record could not be verified. Check the saved recovery before continuing.');
+        checkLocalPathWrite();
+      };
+      if (profile.syncRecovery && !options.syncRecovery) throw new SyncError('Continue the saved connection and location changes before syncing or editing this connection.');
+      if (profile.remoteLinkReleasePending && !options.remoteItems) throw new SyncError('Check the pending local link release before syncing or changing this connection.');
+      if (profile.remoteTrash && !options.remoteItems) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');
       config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
       if(options.localCleanup)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
@@ -473,6 +517,12 @@ class ConfluenceFolderSync extends Plugin {
         this.expectedPathRenames.push(...paths.map(path => ({ from: path, to: to + path.slice(from.length), ticket })));
       };
       config.finishPathRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
+      config.expectedSyncRename = (from, to, ticket) => {
+        const job = profile.syncRecovery;
+        if (!job || (job.ticket ?? job.id) !== ticket) throw new SyncError('The saved connection recovery changed. Review it again.');
+        this.expectedPathRenames.push({ from, to, ticket });
+      };
+      config.finishSyncRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
       if (profile.folderNameOperation && !options.folderNames && !options.fresh) throw new SyncError(FOLDER_NAMES_PENDING);
       if (profile.localPathOperation && !options.localPaths && !options.fresh) throw new SyncError(LOCAL_PATH_PENDING);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
@@ -507,6 +557,15 @@ class ConfluenceFolderSync extends Plugin {
       item.status = "Succeeded";
       if (typeof result === "number") item.count = result;
       if (Array.isArray(result?.remoteBackupPaths)) item.remoteBackupPaths = result.remoteBackupPaths.slice(-500);
+      if (result && typeof result.trashed === 'number' && typeof result.published !== 'number') {
+        item.trashed = result.trashed; item.cleanupRemaining = result.remaining?.length ?? 0;
+        if (item.cleanupRemaining) item.status = 'Partial cleanup';
+      }
+      if (result && typeof result.updated === 'number') {
+        item.count = result.updated; item.recoveryRemaining = result.remaining?.length ?? 0;
+        if (item.recoveryRemaining || result.verified === false) item.status = 'Partial connection recovery';
+        if (Array.isArray(result.backupPaths)) item.remoteBackupPaths = result.backupPaths;
+      }
       if (result && typeof result.published === "number") { item.count = result.published; item.remoteBackupPaths = result.backupPaths.slice(-500); item.trashed = result.trashed; item.cleanupRemaining = result.remaining.length; if (result.remaining.length) item.status = "Partial cleanup"; if (result.publicationError) { item.status = "Partial publication"; item.error = result.publicationError; item.publicationRemaining = result.publicationRemaining.length; } }
       return result;
     } catch (error) {

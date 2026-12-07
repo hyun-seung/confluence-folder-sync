@@ -323,6 +323,11 @@ class ConfluenceCloud {
     return entries;
   }
 
+  directChildren(kind, id) {
+    if (!["page", "folder"].includes(kind)) throw new Error("Invalid content type.");
+    return this.list(API + `/${kind}s/${numericId(id)}/direct-children`, { limit: 100 });
+  }
+
   page(id, version, readBody = false) {
     const query = readBody ? { "body-format": "storage" } : {};
     if (version !== undefined) query.version = version;
@@ -333,14 +338,15 @@ class ConfluenceCloud {
     return this.list(API + "/pages/" + numericId(id) + "/versions", { limit: 50 });
   }
 
-  async currentPages(ids, { allowMissing = false } = {}) {
+  async currentPages(ids, { allowMissing = false, readBody = false } = {}) {
     const mapped = new Map();
     for (let i = 0; i < ids.length; i += 25) {
       const group = ids.slice(i, i + 25);
-      const batch = await this.list(API + "/pages", { id: group, "space-id": this.spaceId, status: "current", limit: 100 });
+      const batch = await this.list(API + "/pages", { id: group, "space-id": this.spaceId, status: "current", limit: 100,
+        ...(readBody ? { "body-format": "storage" } : {}) });
       for (const page of batch) {
         const id = numericId(page.id);
-        if (!group.includes(id) || String(page.spaceId) !== this.spaceId) {
+        if (!group.includes(id) || mapped.has(id) || String(page.spaceId) !== this.spaceId) {
           throw new Error("Confluence returned a page outside the requested scope.");
         }
         mapped.set(id, page);
@@ -410,6 +416,11 @@ class ConfluenceCloud {
   async trash(kind, id) {
     if (!["page", "folder"].includes(kind)) throw new Error("Invalid trash item type.");
     await this.call("DELETE", API + `/${kind}s/${numericId(id)}`);
+  }
+
+  trashStatus(kind, id) {
+    if (!["page", "folder"].includes(kind)) throw new Error("Invalid trash item type.");
+    return this.get(API + `/${kind}s/${numericId(id)}`, kind === 'page' ? { status: ['current', 'trashed'] } : {});
   }
 
   attachments(id) {

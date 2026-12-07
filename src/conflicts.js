@@ -16,7 +16,10 @@ async function prepareConflict(app, client, profile, page) {
   const logical = await prepareLogicalPageRead(reads, page, profile);
   const latest = await checkedBody(reads, page, undefined, logical.exclusionTrail);
   await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
-  const prior = await checkedBody(reads, page, entry.version, logical.exclusionTrail);
+  const replacement = entry.syncContentReview;
+  // A version number belongs to its original page ID. Never fetch an old
+  // baseline version from a replacement page that happens to reuse that number.
+  const prior = replacement ? null : await checkedBody(reads, page, entry.version, logical.exclusionTrail);
   const url = client.pageUrl(page.id);
   await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
   const files = await client.attachments(page.id);
@@ -24,7 +27,10 @@ async function prepareConflict(app, client, profile, page) {
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
   scope(); assertSyncIncluded(client.config, path);
   await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
-  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original, base: await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original,
+    base: replacement ? replacement.baseText ?? '' : await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+    baseAvailable: !replacement || typeof replacement.baseText === 'string',
+    connectionReviewHash: await digest(JSON.stringify(replacement ?? null)),
     remote: await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords), version: page.version.number, baseVersion: entry.version,
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
     inventory: attachmentInventory(files), imageRecords,
@@ -41,6 +47,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
     throw new Error("The Confluence page or destination changed. Review the latest version again.");
   }
   const { path, entry } = mappedSource(profile, review.id, client.config.source);
+  if (review.connectionReviewHash !== undefined && await digest(JSON.stringify(entry.syncContentReview ?? null)) !== review.connectionReviewHash) throw new SyncError('The document connection changed. Review the content again.');
   if (path !== review.path || entry.version !== review.baseVersion || entry.pending || entry.creating) {
     throw new Error("The Confluence page or its link changed. Review the latest version again.");
   }
@@ -97,6 +104,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   entry.remoteAttachments = review.inventory;
   if (review.imageRecords) entry.importImages = review.imageRecords;
   entry.requiresReview = true;
+  delete entry.syncContentReview;
   delete entry.migratedInputHash;
   delete entry.inputHash;
   try {
@@ -212,6 +220,7 @@ class ConflictModal extends ConnectionScopedModal {
     }
     const baseline = middle.createEl("details", { cls: "cfs-conflict-baseline" });
     baseline.createEl("summary", { text: t("Previous baseline") });
+    if (this.review.baseAvailable === false) baseline.createEl('p', { text: t('The previous page body is unavailable. Compare the local and current Confluence text; no historical version from the replacement page is used.') });
     let baselineLoaded = false;
     baseline.addEventListener("toggle", () => {
       if (!baseline.open || baselineLoaded) return;

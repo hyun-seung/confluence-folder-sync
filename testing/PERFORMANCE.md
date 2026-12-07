@@ -56,6 +56,25 @@ The retry policy follows [Atlassian's rate-limit guidance](https://developer.atl
 POST·PUT·응답 불명 쓰기는 자동 재전송하지 않습니다. 기존 중단·완료 여부 확인을 통한 복구 절차를 유지합니다. 요청 제한은 연결 단위이며 여러 기기·설치의 한도를 함께 관리하지는 않습니다. 서버를 실제로 제한 상태로 만드는 시험이나 원본 업무 문서 변경은 수행하지 않았습니다.
 
 
+## Current read optimization — 0.31.0
+
+The same public synthetic fixtures were executed against the captured pre-optimization runtime and the current runtime. These are request counts over synthetic HTTP, not live Confluence latency measurements. All runs issued zero remote writes.
+
+| Complete operation | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Check changes: 100 unchanged flat documents | 205 GETs | 105 GETs | 48.8% |
+| Fresh download: 58 documents and 43 folders, preview through final validation | 1,985 GETs | 1,488 GETs | 25.0% |
+
+The unchanged review still checks all 100 attachment inventories and all storage-body hashes. Current [Get pages](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/) supports `id` arrays with `body-format=storage`: each review requests bodies with its existing 25-page metadata batches. Missing body fields fall back to checked individual reads; denied/failed metadata cannot fall back around the failure. Historical versions, new commands and writer fences never inherit this cache.
+
+Fresh download uses five complete independent read views instead of six. The importing invocation consumes its exact reviewed object once, with body, connection, local-state and index checks. Every local creation still performs the uncached root/hierarchy/ancestor/body/attachment fence, and completion still creates a new complete review. The reference phase counts are 149 preview, 298 start/handoff and 1,041 resume/final. Categories are 10 catalog, 102 hierarchy-permission, 529 folder/root, 426 logical-name properties, 15 page-body batches, 58 individual page-body fences and 348 attachment lists.
+
+The current conservative no-retry bound is `5*(C+2F+M+P+Q) + 2E + H + 2P + 2W + 1`, with the same definitions as the historical budget below. It equals 1,488 for the reference topology. Folder-heavy/deep downloads remain expensive because each actual create independently verifies its ancestor proof edges. This optimization does not impose a universal sub-1,000-call promise.
+
+Remote trash retains a fresh complete catalog while fetching details only for the remaining selection and its ancestors. In the deterministic client fixture, deleting one selected child with 40 unrelated pages reduces metadata/body method calls from 129 to 9 and direct-child calls from 128 to 8; both perform three catalog scans. These client-method counts are separate from the HTTP fixture measurements above. Every selected identity, body, attachment inventory and current child set remains checked. New children, ownership/exclusion changes and unknown outcomes still block mutation.
+
+Build, then run `node --test testing/read-optimization.test.cjs testing/remote-items.test.cjs testing/fresh-budget.test.cjs testing/fresh-safety.test.cjs`. The read benchmark exports `checkReadFixture(runtime)` and the fresh benchmark exports `performanceFixture().run(runtime)` for same-input comparisons without committing an old runtime binary.
+
 ## Fresh download request budget — 0.28.0
 
 The identical synthetic 58-page/43-logical-folder absent-destination fixture completes preview, start/handoff, resume and final validation using **1,985 actual GETs** versus **7,689** with the unmodified 0.27.1 runtime on the same adapter/topology. Both issue zero remote writes. Root metadata is returned outside the descendant catalog; only bounded permission reads honor `limit=1&depth=1`, leaving the old full catalog unchanged. These are local synthetic request counts, not measurements of Confluence latency or throughput.
@@ -73,8 +92,16 @@ The identical synthetic 58-page/43-logical-folder absent-destination fixture com
 
 Preview is 207; start/handoff is 414; resume including its apply review, create fences and final validation is 1,364. Each of six independent complete reviews owns its own copied read view. Every actual filesystem create uses an uncached full rooted proof after its final durable journal save; final completion additionally reads raw root metadata. No cache crosses those phases, a command or resume. Ordinary unified reviews retain their existing single shared read owner.
 
-For a no-retry, no-property-detail fixture, the conservative bound is `6*(C+2F+M+2P+Q) + 2E + H + 2P + 2W + 1`: C counts actual catalog pages, F distinct folders, M actual metadata batches, P pages, Q extra ancestor-page metadata, E folder proof edges across creates, H page proof edges and W actual source/scaffold/folder/page creates. Replace the simple property/attachment terms with actual pagination/detail counts on richer fixtures. Page-parent metadata coalescing may use fewer reads than this bound. For the fixed reference case E=211 and W=102; the bound is exactly 1,985. A depth-D chain grows with the sum of path depths, potentially quadratic in node count. Tests assert weighted bounds for larger flat, folder-only, deep and mixed page-parent shapes; retries add actual attempts beyond the no-retry budget.
+For a no-retry, no-property-detail fixture, the conservative bound is `6*(C+2F+M+2P+Q) + 2E + H + 2P + 2W + 1`: C counts actual catalog pages, F distinct folders, M actual metadata batches, P pages, Q extra ancestor-page metadata, E folder proof edges across creates, H page proof edges and W actual source/scaffold/folder/page creates. Replace the simple property/attachment terms with actual pagination/detail counts on richer fixtures. Page-parent metadata coalescing may use fewer reads than this bound. For the fixed reference case E=211 and W=102; the bound is exactly 1,985. A depth-D chain grows with the sum of path depths, potentially quadratic in node count. The 0.28 tests originally bound these counts; current tests use the 0.31.0 budget above. Weighted larger flat, folder-only, deep and mixed page-parent fixtures remain, and retries add actual attempts beyond the no-retry budget.
 
 Run `npm test` or `node --test testing/fresh-budget.test.cjs testing/fresh-safety.test.cjs` after building. The public synthetic adapter exports `performanceFixture().run(runtime)` so a separately supplied unmodified public 0.27.1 runtime can reproduce the old count without storing an old binary in this repository. Local/remote mutations after their final observation remain possible without server or filesystem locks; late observed drift blocks completion and keeps resumable files rather than claiming an atomic snapshot.
 
 한국어: 위 수치는 미리보기부터 최종 확인까지 동일 가상 자료로 실제 수행한 GET 횟수입니다. 원격 쓰기와 실제 계정 접근은 없으며 실서비스 속도 향상 수치가 아닙니다. 저장 개수는 확인한 저장 완료만 집계하고, 최종 확인은 별도로 표시합니다. 권한·이름·본문·첨부 검증은 쓰기 직전 새로 읽으며, 깊은 경로의 검증 비용은 조상 경로 길이 합으로 계산합니다.
+
+## Connection/location recovery cost (0.31.0)
+
+Unchanged connections add no individual page-body or attachment requests in the recovery classifier; normal Check changes reuses its review-scoped reader. A changed recovery batch intentionally performs fresh selected/ancestor body, attachment and old-ID availability proofs at mutation boundaries and completion. Large recovery batches can therefore still require many reads; the unchanged/fresh-download GET improvements above are not a measured recovery-batch speed guarantee. Attachment evidence is metadata, with no unnecessary binary download.
+
+The isolated flat 200-page fresh-import fixture passed with 1,853 actual GETs and zero remote writes. A combined run with a 60-second test timeout cancelled this case; the separate uncapped repeat passed in about142 seconds in that run. This is synthetic validation cost, not a production service latency or throughput measurement.
+
+On the hosted macOS Intel runner, the 58-page/43-folder synthetic budget case took about 652 seconds despite matching 1,488 GETs, then the combined job reached its 15-minute limit. macOS CI therefore runs all functional fixtures via `npm run test:functional`; Linux/Windows retain all eight large GET-budget cases. This changes test scheduling, not production read/write checks or the budget assertions.
