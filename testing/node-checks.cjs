@@ -1,5 +1,5 @@
 // Keep one cross-platform test inventory. Large synthetic request-count budgets
-// run on Linux/Windows CI; macOS retains every functional and stale-state check.
+// run on Linux CI; all platforms retain every functional and stale-state check.
 const { readdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { spawnSync } = require('node:child_process');

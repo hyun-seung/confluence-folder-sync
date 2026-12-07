@@ -24,10 +24,10 @@ jobs:
           node-version: '26'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Full Node fixtures and request budgets
-        if: runner.os != 'macOS'
+        if: runner.os == 'Linux'
         run: npm test
-      - name: macOS functional fixtures
-        if: runner.os == 'macOS'
+      - name: Portable functional fixtures
+        if: runner.os != 'Linux'
         run: npm run test:functional
       - run: npm ci --ignore-scripts --prefix testing --no-audit --no-fund
       - run: npm test --prefix testing

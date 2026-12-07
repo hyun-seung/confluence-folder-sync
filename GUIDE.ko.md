@@ -19,7 +19,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 
 [GitHub](https://github.com/hyun-seung/confluence-folder-sync)에서 소스와 개발 이력을 확인할 수 있으며 [MIT 라이선스](LICENSE)로 배포합니다. 개발자는 **hyunseung**입니다. 2026-11-26 [공식 Obsidian 커뮤니티](https://community.obsidian.md/plugins/confluence-folder-sync)에 등록 요청과 공개 처리를 완료했습니다. 현재 자동 검토 결과와 설치 가능 여부는 해당 페이지에서 확인하세요.
 
-## 이동·연결 변경 검토 (0.31.0)
+## 이동·연결 변경 검토 (0.31.1)
 
 **변경사항 확인 → 연결·위치 변경 → 변경 내용 확인**에서 이전·새 경로, 기존·새 페이지 ID, 로컬 수정 보존 여부, 별도 본문 검토 필요 여부를 확인합니다. 관련 상위·하위 항목을 함께 선택하세요. 자동 선택하지 않습니다. 적용은 이 PC의 파일·링크·연결 기록만 변경하며 Confluence 본문 게시나 페이지 삭제는 하지 않습니다. 검토 화면만 열어서는 파일을 이동하지 않습니다.
 

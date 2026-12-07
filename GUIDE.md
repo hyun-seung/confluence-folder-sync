@@ -19,7 +19,7 @@ Publish a selected Obsidian vault folder to Confluence Cloud. Preview remote edi
 
 Source and development history are available on [GitHub](https://github.com/hyun-seung/confluence-folder-sync). Developed by **hyunseung**. Released under the [MIT License](LICENSE). Submitted and published to [Obsidian Community](https://community.obsidian.md/plugins/confluence-folder-sync) on 2026-11-26. The listing shows the current automated review and installation status. Automated review and publication are separate from manual review by Obsidian staff.
 
-## Review moves and replacement connections (0.31.0)
+## Review moves and replacement connections (0.31.1)
 
 Use **Check changes → Connections and locations → Review connection changes**. The review shows each old/new path, old/new page ID, preserved local edits and any separate content review. Select related parent/child changes together. Nothing is selected automatically. Applying recovery changes only this PC's files, links and connection records; it does not publish Confluence bodies or delete pages. Opening the review does not move files.
 

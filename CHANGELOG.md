@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.1
+
+- Ship the collaborative connection/location recovery, independent remote item management and read-efficiency improvements detailed in 0.31.0 below.
+- Keep every functional Node fixture and browser check on Linux, macOS and Windows. Run the eight platform-independent large synthetic GET budgets on Linux so their CPU cost does not prevent Windows/macOS renderer verification from finishing. All production guards and budget assertions remain intact.
+- Preserve the 0.31.0 source tag. Its release was not published after hosted-runner capacity and runtime limits; no existing published assets are replaced.
+
 ## 0.31.0
 
 - Pin all reviewed local files and folder paths through recovery approval; invalidate late edits to stationary inbound links. Limit confirmation link updates to selected moves and disable unverified local-copy candidates.
