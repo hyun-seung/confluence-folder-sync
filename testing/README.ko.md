@@ -22,6 +22,8 @@ python3 -m unittest discover -s tools -p 'test_*.py' -v
 
 0.25.0의 `local-paths-scenario.cjs`는 양쪽 호스트에서 한영·1280/390으로 실행합니다. 기존 ID 구조 복구와 양쪽 수정 유지, 빈 폴더 별도 선택, 루트 링크 차단, 확인 취소, 실제 `Vault.rename`, 제품 rename 이벤트의 중복 처리 방지, 이동 응답 유실 후 정확한 재개를 확인합니다. `paths-*` 캡처에 검토·차단·재개·완료 상태와 새 적용 버튼의 키보드 접근을 기록하며 native JSON은 `results[].localPaths`로 구분합니다. `CFS_UI_CAPTURE`에 비공개 출력 폴더를 지정할 수 있습니다(native의 `CFS_NATIVE_CAPTURE` 별칭). 개인 자료 이관·실제 Confluence 계정 시험이 아닌 격리된 가상 vault/API 시험입니다. Node `local-paths.test.cjs`·`empty-folders.test.cjs`는 경로·소유권·속성·링크·변경 경합·저장 장애를 별도로 검증합니다. 격리 앱이 보고한 API 버전과 사용자의 설치 앱 버전은 구분합니다.
 
+공유 `sync-recovery-scenario.cjs`는 같은 합성 원격과 서로 독립된 두 PC 프로필을 사용합니다. A의 기존 ID 유지 게시 후 B의 일반 변경사항 확인에서 실제 호스트 Vault API로 로컬 수정·비교 기준·경로·링크를 보존하고, 복사 후보 비교·직접 동일성 확인·별도 본문 충돌을 검증합니다. `sync-recovery.test.cjs`, `sync-publishing.test.cjs`, `sync-content-review.test.cjs`는 저장·응답 유실·소유권·오래된 목록·원래 비교 기준·새 ID의 과거 버전 오용 방지를 추가 확인합니다. 같은 시나리오를 브라우저와 격리된 실제 앱에서 실행합니다. 합성 Windows 경로·한글 정규화 시험은 실제 Windows 앱 결과가 아니며 실제 OS·앱·API 결과와 구분합니다. 개인 Vault·실제 Confluence·릴리스 설치는 이 시험 대상이 아닙니다.
+
 ## Chromium 합성 UI
 
 Chrome/Chromium을 설치하거나 `CHROME_PATH`에 실행 파일을 지정합니다. `puppeteer-core`가 브라우저를 내려받지는 않습니다. 실행기가 운영체제별 설치 경로를 찾고 없으면 실패합니다. 임시 Chrome 프로필에서 외부 페이지 요청을 차단한 뒤 실제 실행 파일·CSS를 불러옵니다.
@@ -90,3 +92,7 @@ CI는 운영체제별 fixture와 브라우저 검사를 같은 작업에서 실�
 추가 보완은 RoughJS에 내부 노드별 시드를 적용합니다. 프레임 전역 난수만 고정하면 다른 난수 호출이 둥근 노드의 결과를 바꿀 수 있으므로, `--adversarial` 시험으로 0/1/7회 호출 교란을 검증합니다. 독립적인 캐시 제거 5회를 수행하고, 비교 전에 원본·재생성 PNG와 RGBA 바이트, 크기·청크·실제 해시·렌더링 환경을 저장합니다. `CFS_MERMAID_CAPTURE`로 비공개 증거 위치를 정할 수 있으며 생략하면 별도 임시 증거 폴더를 보존합니다. 이전 독립 네이티브 실패의 정확한 원인이 증명됐다고 주장하지 않습니다.
 
 0.30.0은 빈 PC 폴더 정리와 작업별 본문 사본 선택을 시험합니다. 공통 네이티브 시나리오는 실제 합성 폴더를 가져와 연결을 만든 뒤, 재귀 없는 OS 폴더 정리·시스템 호출 직전 숨김 파일 도착·기록 저장과 재시작 보호·실제 진행 표시·사본 OFF 반영·현재 폴더 확인 시 연결 0회를 검증합니다. 네이티브 쓰기는 승인한 core Node `rmdir(path)` 한 가지이며 일반 본문과 기록은 Obsidian API를 사용합니다. 권한·목록·소유권 오류와 404의 모호함은 별도로 시험합니다. macOS 로컬 통과를 Windows/Linux 통과로 간주하지 않으며 각 OS의 CI 결과를 구분합니다.
+
+0.31.0 읽기 최적화는 `read-optimization.test.cjs`와 `check-read-fixture.cjs`를 추가합니다. 동일한 변경 없는 100문서 확인은 GET 205 → 105회, 새 폴더 받기 기준 자료는 1,985 → 1,488회입니다. 본문 해시·첨부 검사는 유지하며, 검토 결과의 한 번 재사용도 실제 생성 직전 검증과 마지막 새 검토를 생략하지 않습니다. [현재 요청 수 기준](PERFORMANCE.md#current-read-optimization--0310)을 참고하세요.
+
+통합된 다중 PC 흐름만 실제 앱에서 확인하려면 `CFS_NATIVE_SCENARIO=sync-recovery OBSIDIAN_EXECUTABLE="/Applications/Obsidian.app/Contents/MacOS/Obsidian" node testing/native.cjs`를 실행합니다. 임시 프로필·Vault와 합성 원격 보호는 동일하며 결과에 검증 범위를 명시합니다.

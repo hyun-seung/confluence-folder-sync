@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const lib = new Function('require', 'module', readFileSync(join(__dirname, '../main.js'), 'utf8') +
-  '\nreturn {rekeySource,preservePublishedBody,preparePublicationPreview,PublicationPreviewModal,openPublicationPreview,PUBLICATION_PREVIEW_LIMITS,preparedNotes,publicationReview,publishSelection,validatedConfig,digest};')(
+  '\nreturn {prepareSyncPublication,rekeySource,preservePublishedBody,preparePublicationPreview,PublicationPreviewModal,openPublicationPreview,PUBLICATION_PREVIEW_LIMITS,preparedNotes,publicationReview,publishSelection,validatedConfig,digest};')(
   () => ({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}), {exports:{}});
 const { selectionFixture } = require('./fixtures.cjs');
 async function fixture() {
@@ -156,4 +156,9 @@ test('closing within a paginated catalog stops subsequent requests; successful p
   await assert.rejects(lib.preparePublicationPreview(f.app,f.remote,f.profile,f.plan,'Docs/One.md',guard),{name:'AbortError'});
   assert.equal(requests,1);assert.equal(f.remote.check,previous);
   f=await fixture();f.remote.check=previous;await f.preview();assert.equal(f.remote.check,previous);
+});
+
+test('ordinary sync publication previews retain structural review semantics for unmoved notes',async()=>{
+ const f=await fixture();f.plan=await lib.prepareSyncPublication(f.app,f.remote,f.profile,await lib.preparedNotes(f.app,f.config),await f.remote.catalog());
+ const result=await f.preview();assert.equal(result.outputHash,f.plan.rows.find(row=>row.path==='Docs/One.md').outputHash);assert.equal(f.remote.stats.updates,0);
 });

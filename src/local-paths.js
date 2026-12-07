@@ -4,6 +4,9 @@ const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncin
 function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
 function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
 function assertNoLocalPathJob(profile) {
+  if (profile?.syncRecovery) throw new SyncError('Continue the saved connection and location changes before syncing or editing this connection.');
+  if (profile?.remoteLinkReleasePending) throw new SyncError('Check the pending local link release before syncing or changing this connection.');
+  if (profile?.remoteTrash) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');
   if (profile?.localFolderCleanup) { cleanupValidateJournal(profile.localFolderCleanup); throw new SyncError(CLEANUP_PENDING); }
   if (profile?.folderNameOperation) throw new SyncError(FOLDER_NAMES_PENDING);
   if (profile?.localPathOperation) throw new SyncError(LOCAL_PATH_PENDING);
@@ -115,7 +118,8 @@ function projectedLinkTarget(target, path, paths) {
     for (const part of value.split('/')) { if (part === '..') { if (!parts.length) return null; parts.pop(); } else if (part && part !== '.') parts.push(part); }
     return parts.join('/');
   };
-  const alternatives = value => value ? [value, ...( /\.[^/]+$/.test(value) ? [] : [value + '.md'])] : [];
+  // Wiki targets omit .md even when a numbered title contains a dot.
+  const alternatives = value => value ? [value, ...(/\.md$/i.test(value) ? [] : [value + '.md'])] : [];
   const relative = clean(parentPath(path) + '/' + decoded), absolute = clean(decoded.replace(/^\//, ''));
   const candidates = [...new Set([...alternatives(relative), ...alternatives(absolute)].filter(value => paths.has(value)))];
   if (candidates.length === 1) return candidates[0];

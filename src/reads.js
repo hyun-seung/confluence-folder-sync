@@ -1,11 +1,12 @@
 // One read-only review owns this cache. Never pass it to a writer or retain it across commands.
 class ReviewReads {
-  constructor(client) {
+  constructor(client, options = {}) {
     this.client = client;
     this.config = client.config;
     this.spaceId = client.spaceId;
     this.cache = new Map();
     this.metadata = new Map();
+    this.includeBodies = options.includeBodies === true;
     this.reviewProgress = client.reviewProgress;
   }
 
@@ -28,7 +29,7 @@ class ReviewReads {
     await mapConcurrent(batches, async batch => {
       await this.check();
       try {
-        const pages = await this.client.currentPages(batch, { allowMissing: true });
+        const pages = await this.client.currentPages(batch, { allowMissing: true, ...(this.includeBodies ? { readBody: true } : {}) });
         for (const id of batch) this.metadata.set(id, pages.has(id) ? { page: structuredClone(pages.get(id)) } :
           { error: new Error("A page changed location or became inaccessible. Run the command again.") });
       } catch (error) {
@@ -42,10 +43,17 @@ class ReviewReads {
 
   async page(id, version, readBody = false) {
     await this.check();
-    if (version === undefined && !readBody && this.metadata.has(id)) {
+    if (version === undefined && this.metadata.has(id)) {
       const record = this.metadata.get(id);
       if (record.error) throw record.error;
-      return structuredClone(record.page);
+      if (!readBody) {
+        return structuredClone(record.page);
+      }
+      // A storage-body batch is a current review snapshot, never historical or
+      // writer authority. Incomplete bodies fall back to the direct endpoint.
+      if (this.includeBodies && typeof record.page?.body?.storage?.value === 'string') {
+        return structuredClone(record.page);
+      }
     }
     return this.read("page", [id, version, readBody]);
   }

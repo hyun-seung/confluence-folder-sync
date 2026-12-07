@@ -27,6 +27,7 @@ class SyncDashboard extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: "Confluence Folder Sync" });
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: this.connectionLabel }) });
+    if (connectionReadiness(this.plugin).ready) renderRemoteItemsEntry(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     const action = callback => () => {
       try { this.checkConnection(); return callback(); }
       catch (error) { this.status = localizedError(error, this.plugin.language); if (this.opened) this.render(); }

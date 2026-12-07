@@ -329,3 +329,33 @@
 .cfs-folder-cleanup > .cfs-advanced-body { flex: 1 1 auto; min-height: 0; }
 .cfs-folder-cleanup > .cfs-advanced-footer { flex: 0 0 auto; }
 .cfs-folder-cleanup button { white-space: normal; max-width: 100%; }
+
+.cfs-remote-items-modal { width: min(960px, 94vw); }
+.cfs-remote-items { display: flex; flex-direction: column; max-height: 80vh; min-height: 0; overflow: hidden; }
+.cfs-remote-items > h2, .cfs-remote-items > .cfs-advanced-footer { flex: 0 0 auto; }
+.cfs-remote-items > .cfs-advanced-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.cfs-remote-items .setting-item, .cfs-remote-items .setting-item-info { min-width: 0; }
+.cfs-remote-items .setting-item-info, .cfs-remote-items p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.cfs-remote-items .setting-item-control { flex-wrap: wrap; }
+.cfs-remote-items button { white-space: normal; max-width: 100%; }
+.cfs-remote-row { padding-block: .4rem; border-bottom: 1px solid var(--background-modifier-border); }
+.cfs-remote-plan:empty { display: none; }
+.cfs-remote-plan { margin-block: 1rem; padding: .8rem; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.cfs-removed-links { display: flex; flex-direction: column; max-height: 80vh; min-height: 0; overflow: hidden; }
+.cfs-removed-links > .cfs-advanced-body { flex: 1 1 auto; overflow: auto; min-height: 0; }
+.cfs-removed-links > h2, .cfs-removed-links > .cfs-advanced-footer { flex: 0 0 auto; }
+.cfs-removed-links .setting-item, .cfs-removed-links .setting-item-info { min-width: 0; }
+.cfs-removed-links .setting-item-info, .cfs-removed-links p { overflow-wrap: anywhere; }
+.cfs-removed-links .setting-item-control { flex-wrap: wrap; }
+.cfs-removed-links button { max-width: 100%; white-space: normal; }
+
+.cfs-recovery-path { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-ui-small); }
+.cfs-sync-row[data-direction=Recovery] .setting-item,
+.cfs-sync-row[data-direction=Recovery] .setting-item-info,
+.cfs-sync-row[data-direction=Recovery] .setting-item-control { min-width: 0; }
+.cfs-sync-row[data-direction=Recovery] .setting-item-info { overflow-wrap: anywhere; }
+.cfs-sync-row[data-direction=Recovery] .setting-item-control { flex-wrap: wrap; }
+.cfs-sync-row[data-direction=Recovery] select { min-width: 0; max-width: 100%; }
+.cfs-sync-row[data-direction=Recovery] button { white-space: normal; max-width: 100%; }
+@media(max-width:600px) { .cfs-sync-row[data-direction=Recovery] .setting-item { flex-wrap: wrap; } }
+.cfs-sync-actions { max-height: 32vh; overflow-y: auto; }

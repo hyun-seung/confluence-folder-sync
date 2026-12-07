@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {freshFixture,begin,remote,lib}=require('./fresh-folder-fixture.cjs');
 const {performanceFixture}=require('./fresh-performance-fixture.cjs');
-const extra=new Function('require','module',fs.readFileSync('main.js','utf8')+'\nreturn{ReviewReads,ReviewProgress,freshWriteFence,prepareRenameRetirements};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
+const extra=new Function('require','module',fs.readFileSync('main.js','utf8')+'\nfromStorage = async body => body.replace(/<[^>]+>/g, "") + "\\n"; return{ReviewReads,ReviewProgress,freshWriteFence,prepareRenameRetirements,FRESH_WRITES,prepareFreshFolder,startFreshFolder,resumeFreshFolder,reviewRemoteItems,prepareRemoteTrash,applyRemoteTrash,finishRemoteTrash,freshUnknown};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const {reload}=require('./fresh-legacy-fixture.cjs');
 for(const stage of ['prepared','importing','root','folder','page'])test('real serialized 0.27.1 '+stage+' resumes with fresh authority and no double create',async()=>{
  const f=reload(stage);let client=f.client;const first=await lib.resumeFreshFolder(f.plugin,client);if(first?.handoff){f.rebind();client=Object.create(f.client);await lib.resumeFreshFolder(f.plugin,client);}
@@ -68,6 +68,44 @@ test('a fresh review unwraps even a previously populated caller cache and a new 
  const first=await lib.prepareFreshFolder(f.plugin,cached,'Fresh');assert.equal(first.remote.pages[0][2],'Current title');assert(f.counts.catalog>before);
  const next=f.counts.catalog;await lib.prepareFreshFolder(f.plugin,cached,'Fresh');assert(f.counts.catalog>next);
 });
+test('the importer consumes its fresh review once while every filesystem creation still gets a raw proof',async()=>{
+ const f=performanceFixture({pages:2,folders:1});let consumed=0,authority;
+ f.api.reviewProgress=event=>{
+  if(authority||!event.fresh||event.fresh.validation!=='pending')return;
+  authority=extra.FRESH_WRITES.get(f.api);assert(authority);
+  const take=authority.reviewed;
+  authority.reviewed=review=>{consumed++;assert.equal(take(review),review);assert.equal(take(review),null);return review;};
+ };
+ const {receipt}=await f.run(extra);assert.equal(receipt.outcome,'complete');assert.equal(consumed,1);
+ assert.equal(f.counts.hierarchyPermission,4); // root, one folder and two pages
+ assert.equal(extra.FRESH_WRITES.has(f.api),false);
+});
+for(const drift of ['profile','review-copy','review-payload','context'])test('a changed '+drift+' cannot reuse a fresh importer review',async()=>{
+ const f=performanceFixture({pages:1,folders:0});let armed=false;
+ f.api.reviewProgress=event=>{
+  if(armed||!event.fresh||event.fresh.validation!=='pending')return;armed=true;
+  const authority=extra.FRESH_WRITES.get(f.api),take=authority.reviewed;
+  if(drift==='profile')f.plugin.data.profiles[f.plugin.data.freshFolderImport.newTarget].unexpected='changed after review';
+  if(drift==='context')f.api.config.connectionContext='changed-after-review';
+  if(drift==='review-copy')authority.reviewed=review=>take(structuredClone(review));
+  if(drift==='review-payload')authority.reviewed=review=>{review.rows[0].body='unreviewed body';return take(review);};
+ };
+ await assert.rejects(f.run(extra));assert(armed);assert(!f.vault.getAbstractFileByPath('Fresh'));
+ assert.equal(f.counts.remoteWrites,0);assert.equal(extra.FRESH_WRITES.has(f.api),false);
+});
+for(const drift of ['same-version-body','attachment'])test('final batched review still detects '+drift+' after the last creation',async()=>{
+ const f=performanceFixture({pages:1,folders:0});let final=false,original;
+ f.api.reviewProgress=event=>{
+  if(final||event.fresh?.validation!=='running')return;final=true;
+  original=f.bodies.get('Fresh/Document 0.md');assert.equal(typeof original,'string');
+  if(drift==='same-version-body')f.records.get('2000').body.storage.value='<p>Independent edit without a version increment</p>';
+ };
+ if(drift==='attachment')f.hook=({category})=>final&&category==='attachments'?{status:200,json:{results:[{id:'900',title:'new.txt',fileSize:1,version:{number:1}}]}}:null;
+ await assert.rejects(f.run(extra));assert(final);assert.equal(f.records.get('2000').version.number,1);
+ assert.equal(f.bodies.get('Fresh/Document 0.md'),original);assert(f.plugin.data.freshFolderImport);
+ assert(!f.plugin.data.freshFolderReceipts?.some(receipt=>receipt.outcome==='complete'));
+ assert.equal(f.counts.pageBody,1); // raw at-write proof; final storage body arrives in the fresh batch
+});
 module.exports={reload};
 for(const folder of [false,true])test('fresh retirement permits ordinary guarded synthetic '+(folder?'folder':'file')+' rename upload and preserves historical ownership',async()=>{
  const f=reload(),receipt=f.data.freshFolderReceipts.at(-1),tomb=JSON.stringify(f.data.profiles[receipt.oldTarget]),archive=f.bodies.get(receipt.archivePath);
@@ -95,4 +133,43 @@ for(const mode of ['before','after','unreadable','divergent'])test('each fresh j
 test('closing the fresh modal discards transient count snapshots and late callbacks',()=>{
  const events=[],tracker={fresh:{documents:{done:0,total:1},folders:{done:0,total:0},validation:'pending'},snapshot(){return{fresh:this.fresh};},report:e=>events.push(e),network:e=>events.push(e)};
  const modal={opened:true,scanProgress:tracker,contentEl:{empty(){}},guard(){},plugin:{},connectionContext:null};const options=lib.FreshFolderModal.prototype.options.call(modal);lib.FreshFolderModal.prototype.onClose.call(modal);assert.equal(modal.scanProgress,null);assert.equal(modal.lastFreshProgress,null);options.onProgress({fresh:{validation:'complete'}});options.onActivity({type:'response'});assert.deepEqual(events,[]);
+});
+
+test('finished remote trash history permits fresh retirement without losing markers, local bytes or original receipts',async()=>{
+ const f=freshFixture(['Docs'],{'Docs/Page.md':'Original local text\n'});
+ remote(f,'501','page','Page');
+ f.profile.pages['file:Docs/Page.md']={id:'501',title:'Page',parent:'100',version:1};
+ f.client.directChildren=async()=>[];
+ f.client.trash=async(_kind,id)=>{f.client.records.get(id).status='trashed';};
+ f.config.verifyRemoteTrashPersistence=async expected=>assert.deepEqual(f.disk.profiles[f.lib.publicationTarget(f.config)]?.remoteTrash??null,expected);
+ f.syncDisk();
+ const plan=await extra.prepareRemoteTrash(f.app,f.client,f.profile,await extra.reviewRemoteItems(f.app,f.client,f.profile),['501']);
+ await extra.applyRemoteTrash(f.app,f.client,f.profile,()=>f.plugin.persist(),plan);
+ assert.throws(()=>extra.freshUnknown(f.profile),/pending operations/);
+ await extra.finishRemoteTrash(f.app,f.client,f.profile,()=>f.plugin.persist());
+ const original=JSON.stringify(f.profile),preview=await extra.prepareFreshFolder(f.plugin,f.client,'Fresh');
+ assert.equal(JSON.stringify(f.profile),original);assert.equal(preview.remote.pages.length,0);
+ await extra.startFreshFolder(f.plugin,f.client,preview,true);
+ const archive=JSON.parse(f.bodies.get(f.plugin.data.freshFolderImport.archivePath));
+ assert.equal(JSON.stringify(archive.profile),original);assert.equal(f.bodies.get('Docs/Page.md'),'Original local text\n');
+});
+
+test('fresh retirement rejects malformed terminal histories, unknown states, unmatched markers and live local intents',()=>{
+ const ticket='11111111-1111-4111-8111-111111111111',backup={path:'Incoming/proof.json',hash:'a'.repeat(64)};
+ const row={id:'501',kind:'page',snapshot:{id:'501',kind:'page'},backup,state:'confirmed',evidence:'delete-success',completedAt:'2026-12-07T00:00:00.000Z'};
+ const profile={pages:{'file:Docs/Page.md':{id:'501',remoteRemoved:{id:'501',job:ticket,evidence:row.evidence,time:row.completedAt,backup}}},folders:{},imports:{},
+  remoteTrashHistory:{[ticket]:{schema:1,id:ticket,target:JSON.stringify(['https://example.atlassian.net','100','Docs']),state:'complete',rows:[row]}}};
+ assert.doesNotThrow(()=>extra.freshUnknown(profile));
+ for(const change of [p=>{p.remoteTrashHistory[ticket].rows[0].state='started';},p=>{p.pages['file:Docs/Page.md'].remoteRemoved.time='different';},p=>{p.remoteTrashHistory[ticket].state='future-state';},p=>{p.remoteLinkReleasePending={};},p=>{p.remoteTrashHistory[ticket].rows=[null];},p=>{p.remoteLinkReleases={unknown:{state:'released'}};},p=>{p.remoteTrashHistory[ticket].unknownPending={};},p=>{p.pages['file:Docs/Page.md'].remoteRemoved.unknownPending={};}]) {
+  const value=structuredClone(profile);change(value);assert.throws(()=>extra.freshUnknown(value),/pending operations/);
+ }
+});
+
+test('completed sync recovery receipt can retire, while active or unknown recovery state stays blocked',()=>{
+ const profile={pages:{},folders:{},imports:{},lastSyncRecovery:{schema:1,ticket:crypto.randomUUID(),target:'https://example.atlassian.net|100|Docs',backup:{path:'Backups/Mappings/recovery.json',hash:'a'.repeat(64)},updated:1,moved:1,rebound:0,links:0,completedAt:new Date().toISOString(),previousPaths:[{kind:'page',from:'Docs/Old.md',to:'Docs/New.md',id:'201'}]}};
+ // Use a real target from the fixture, not an invented profile-key format.
+ const f=freshFixture();profile.lastSyncRecovery.target=Object.keys(f.plugin.data.profiles)[0];
+ const before=JSON.stringify(profile);assert.doesNotThrow(()=>extra.freshUnknown(profile));assert.equal(JSON.stringify(profile),before);
+ assert.throws(()=>extra.freshUnknown({...profile,syncRecovery:{phase:'prepared'}}));
+ assert.throws(()=>extra.freshUnknown({...profile,lastSyncRecovery:{...profile.lastSyncRecovery,pending:true}}));
 });

@@ -47,7 +47,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
   verifyLocal();
   const catalog = await client.catalog();
   guard();
-  const fresh = await publicationReview(app, client, profile, tree, catalog);
+  const fresh = await publicationReview(app, client, profile, tree, catalog, { structure: review.structure === true });
   verifyLocal();
   if (fresh.target !== review.target || fresh.connectionContext !== review.connectionContext ||
       fresh.rows.length !== 1 || fresh.rows[0].fingerprint !== prior[0].fingerprint || !["New", "Changed"].includes(fresh.rows[0].status)) changed();

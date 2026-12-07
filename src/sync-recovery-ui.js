@@ -1,0 +1,134 @@
+function attachSyncRecoveryRows(review) {
+  for (const change of review.recovery?.rows ?? []) {
+    if (change.mode === 'unchanged') continue;
+    const paths = [change.from, change.to, ...(change.localCandidates ?? []).map(candidate => typeof candidate === 'string' ? candidate : candidate.path)].filter(Boolean), ids = [change.oldId, change.id].filter(Boolean);
+    review.rows = review.rows.filter(row => !paths.includes(row.path) && !(row.kind === change.kind && ids.includes(row.id)));
+    review.rows.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
+      path: change.to ?? change.from, title: change.title ?? (change.from ?? '').split('/').at(-1),
+      reason: change.mode === 'replace-id' ? 'The remote document connection changed.' : change.mode === 'local-move' ?
+        'An existing local document moved.' : change.mode === 'same-id' ? 'The existing Confluence document moved or was renamed.' :
+        'The existing connection needs verification.', recovery: change });
+  }
+  review.rows.sort((a, b) => SYNC_GROUPS.indexOf(a.group) - SYNC_GROUPS.indexOf(b.group) || (a.path ?? '').localeCompare(b.path ?? ''));
+}
+
+function syncRecoverySummary(t, row) {
+  const type = row.mode === 'replace-id' ? 'Replace document connection' : row.mode === 'local-move' ? 'Recover an external local move' :
+    row.mode === 'same-id' ? 'Follow the existing document ID' : 'The existing connection needs verification.';
+  return t(type) + '\n' + row.from + ' → ' + (row.to ?? row.from) + '\n' +
+    t('Connection {old} → {next}', { old: row.oldId ?? row.id, next: row.id ?? row.oldId }) + '\n' +
+    t(row.contentReviewRequired ? 'Local text kept; content needs a separate review.' : row.localEdits ? 'Unpublished local edits are kept.' : 'Local text and comparison baselines are kept.');
+}
+function renderSyncRecoveryPending(modal, host) {
+  const { plugin, t } = modal, job = activePathProfile(plugin)?.syncRecovery;
+  host.createEl('p', { text: t('Saved connection and location changes need verification. Completed moves are kept; only verified remaining work is continued.') });
+  const actions = job?.actions ?? [], done = actions.filter(action => action.state === 'done').length;
+  host.createEl('p', { text: t('Saved actions: completed {done} · Need verification {remaining}', { done, remaining: actions.length - done }), attr: { role: 'status' } });
+  const body = host.createDiv({ cls: 'cfs-sync-rows' });
+  for (const row of job?.plan?.rows ?? job?.rows ?? []) body.createEl('p', { text: syncRecoverySummary(t, row), cls: 'cfs-recovery-path' });
+  for (const action of actions) body.createEl('p', { text: t(action.kind === 'move' ? 'Path move' : action.kind === 'links' ? 'Local link update' : 'Destination folder') + ': ' + action.path + ' · ' +
+    t(action.state === 'done' ? 'Recorded complete; will verify' : action.state === 'started' ? 'Result uncertain; will verify before retry' : 'Not started'), cls: 'cfs-recovery-path' });
+  const footer = host.createDiv({ cls: 'cfs-sync-actions' });
+  new Setting(footer).addButton(button => button.setButtonText(t('Verify and continue saved changes')).setDisabled(modal.busy).onClick(() => modal.resumeRecovery()))
+    .addButton(button => button.setButtonText(t('Close')).setDisabled(modal.busy).onClick(() => modal.close()));
+  if (modal.status) host.createEl('p', { text: modal.status, attr: { role: 'status', 'aria-live': 'polite' } });
+  mountReviewProgress(modal, host);
+}
+function renderSyncRecoveryRow(modal, item, row) {
+  const { t } = modal, change = row.recovery;
+  item.createEl('p', { text: syncRecoverySummary(t, change), cls: 'cfs-recovery-path' });
+  if (change.reason) item.createEl('p', { text: t(change.reason), cls: 'cfs-field-hint' });
+  if (change.evidence?.length) item.createEl('p', { text: change.evidence.map(value => t(typeof value === 'string' ? value : value.detail ?? value.kind ?? '')).join(' · '), cls: 'cfs-field-hint' });
+  const links = new Setting(item).setName(t('Document connections'));
+  if (change.oldUrl) links.addButton(button => button.setButtonText(t('Open previous connection')).setDisabled(modal.busy).onClick(() => window.open(change.oldUrl, '_blank', 'noopener')));
+  if (change.url) links.addButton(button => button.setButtonText(t('Open current connection')).setDisabled(modal.busy).onClick(() => window.open(change.url, '_blank', 'noopener')));
+  if (change.candidates?.length) {
+    const choice = modal.recoveryChoices[change.key] ?? {};
+    new Setting(item).setName(t('Replacement document candidate')).addDropdown(dropdown => {
+      dropdown.selectEl.setAttribute('aria-label', t('Replacement candidate for {path}', { path: change.from }));
+      dropdown.addOption('', t('Choose after comparing the documents'));
+      for (const candidate of change.candidates) {
+        dropdown.addOption(candidate.id, (candidate.path ?? candidate.title ?? candidate.id) + ' · ID ' + candidate.id);
+        const option = [...dropdown.selectEl.options].find(option => option.value === candidate.id);
+        if (option) option.disabled = candidate.selectable === false;
+      }
+      dropdown.setValue(choice.id ?? '').setDisabled(modal.busy).onChange(async id => {
+        modal.recoveryChoices[change.key] = { id, confirmed: false }; await modal.load();
+      });
+    });
+    if (choice.id) {
+      const candidate = change.candidates.find(candidate => candidate.id === choice.id);
+      if (candidate?.reason) item.createEl('p', { text: t(candidate.reason), cls: 'cfs-field-hint' });
+      if (candidate?.url) item.createEl('a', { text: t('Open selected candidate'), href: candidate.url, attr: { target: '_blank', rel: 'noopener noreferrer' } });
+      new Setting(item).setName(t('I compared the old and new connections and confirm this is the intended document.'))
+        .setDesc(t('Matching titles or content alone cannot distinguish a copied document. This choice never deletes the old page.'))
+        .addToggle(toggle => {
+          toggle.toggleEl?.setAttribute('aria-label', t('Confirm replacement identity for {path}', { path: change.from }));
+          toggle.setValue(choice.confirmed === true).setDisabled(modal.busy).onChange(async confirmed => {
+            modal.recoveryChoices[change.key] = { id: choice.id, confirmed }; await modal.load();
+          });
+        });
+    }
+  }
+  if (change.localCandidates?.length) {
+    const choice = modal.localRecoveryChoices[change.key] ?? {};
+    new Setting(item).setName(t('Moved local file')).addDropdown(dropdown => {
+      dropdown.selectEl.setAttribute('aria-label', t('Moved file for {path}', { path: change.from }));
+      dropdown.addOption('', t('Choose an existing local file'));
+      for (const candidate of change.localCandidates) {
+        const path = typeof candidate === 'string' ? candidate : candidate.path;
+        dropdown.addOption(path, path);
+        const option = [...dropdown.selectEl.options].find(option => option.value === path);
+        if (option && candidate.selectable === false) option.disabled = true;
+      }
+      dropdown.setValue(choice.path ?? '').setDisabled(modal.busy).onChange(async path => {
+        modal.localRecoveryChoices[change.key] = { path, confirmed: false }; await modal.load();
+      });
+    });
+    if (choice.path) new Setting(item).setName(t('I confirm the selected local file continues this existing document.'))
+      .addToggle(toggle => {
+        toggle.toggleEl?.setAttribute('aria-label', t('Confirm local move for {path}', { path: change.from }));
+        toggle.setValue(choice.confirmed === true).setDisabled(modal.busy).onChange(async confirmed => {
+          modal.localRecoveryChoices[change.key] = { path: choice.path, confirmed }; await modal.load();
+        });
+      });
+  }
+  if (typeof change.localText === 'string' && typeof change.remoteText === 'string') {
+    const comparison = item.createEl('details'); comparison.createEl('summary', { text: t('Compare local and candidate text') });
+    let shown = false;
+    comparison.addEventListener('toggle', () => { if (comparison.open && !shown) { shown = true; renderTextDiff(comparison, change.localText, change.remoteText, t); } });
+  }
+}
+
+async function applySyncRecoveryFromModal(modal, resume = false) {
+  if (modal.busy || !modal.opened) return;
+  const { plugin, t } = modal;
+  const keys = resume ? null : modal.selectedRows('Recovery').map(row => row.recovery.key);
+  if (!resume && !keys.length) return;
+  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal); modal.render();
+  try {
+    activateRemoteConnection(plugin, modal); modal.guard();
+    const options = { syncRecovery: true, readOnly: true, check: () => modal.guard(), onActivity: event => { modal.scanProgress?.network(event); updateReviewProgress(modal); } };
+    let plan;
+    if (!resume) {
+      plan = await plugin.withConnection(({ client, profile }) => prepareSyncRecovery(modal.app, client, profile,
+        { choices: modal.recoveryChoices, localChoices: modal.localRecoveryChoices, selectedKeys: keys }), options);
+      modal.guard();
+      const rows = plan.rows.filter(row => keys.includes(row.key));
+      const rewrites = plan.rewrites ?? plan.linkChanges ?? [];
+      const summary = rows.map(row => syncRecoverySummary(t, row)).join('\n\n') +
+        (rewrites.length ? '\n\n' + t('Reviewed local link updates: {count}', { count: rewrites.length }) + '\n' + rewrites.map(row => row.path ?? row.from).join('\n') : '');
+      if (!await plugin.confirm(t('Apply reviewed connection and location changes?'), summary, t('Apply reviewed changes'))) return;
+      modal.guard();
+    }
+    const result = await plugin.operation('Apply connection and location changes', ({ client, profile, save }) => resume ?
+      resumeSyncRecovery(modal.app, client, profile, save, { check: () => modal.guard() }) :
+      applySyncRecovery(modal.app, client, profile, save, plan, keys, { check: () => modal.guard() }), options);
+    modal.guard(); modal.recoveryResult = result; modal.selected.clear(); modal.review = null;
+    modal.status = t('Updated {updated} · Moved {moved} · Reconnected {rebound} · Remaining {remaining}', {
+      updated: result.updated ?? 0, moved: result.moved ?? 0, rebound: result.rebound ?? 0, remaining: result.remaining?.length ?? 0,
+    });
+  } catch (error) { modal.status = localizedError(error, plugin.language); }
+  finally { stopReviewProgress(modal); modal.busy = false; if (modal.opened) modal.render(); }
+  if (modal.opened && modal.recoveryResult?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load();
+}

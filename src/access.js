@@ -19,7 +19,7 @@ function accessOperation(method, path) {
   if (method === 'PUT') return 'pageUpdate';
   if (method === 'POST') return route.startsWith(REST + '/') ? 'attachmentUpload' : route === API + '/folders' ? 'folderCreate' : 'pageCreate';
   if (route === '/wiki/rest/api/content/search') return 'namespaceRead';
-  return /\/descendants$/.test(route) ? 'hierarchyRead' : /\/attachments$/.test(route) ? 'attachmentRead' : route.startsWith(API + '/folders/') ? 'folderRead' : 'pageRead';
+  return /\/(descendants|direct-children)$/.test(route) ? 'hierarchyRead' : /\/attachments$/.test(route) ? 'attachmentRead' : route.startsWith(API + '/folders/') ? 'folderRead' : 'pageRead';
 }
 function accessSession(plugin) {
   let token = null;

@@ -129,7 +129,52 @@ async function freshEmpty(app, path) {
   if(items.length) throw new SyncError('Folder is not empty: {path}\nFound {count} items: {items}\nChoose an empty folder or create a subfolder. Existing files are kept.', {path,count:items.length,items:items.slice(0,5).join(', ')+(items.length>5?' …':'')});
   return 'empty';
 }
+function freshRetirementView(profile) {
+  const fail=()=>{throw new SyncError('Resolve unknown or external pending operations before a new download.');};
+  const keys=(value,allowed)=>plainRecord(value)&&Object.keys(value).every(key=>allowed.includes(key));
+  const uuid=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
+  const receipt=value=>keys(value,['path','hash'])&&typeof value.path==='string'&&/^[a-f0-9]{64}$/.test(value.hash);
+  const history=profile.remoteTrashHistory??{},releases=profile.remoteLinkReleases??{};
+  if(!plainRecord(history)||!plainRecord(releases))fail();
+  for(const [id,job] of Object.entries(history)) {
+    if(!keys(job,['schema','id','target','settingsProof','exclusionKey','createdAt','state','rows','finishedAt'])||job.schema!==1||job.id!==id||!uuid(id)||!mappingProfileKey(job.target)||
+       !['complete','finished-partial'].includes(job.state)||!Array.isArray(job.rows)||!job.rows.length||job.rows.length>500||job.rows.some(row=>!plainRecord(row))||
+       new Set(job.rows.map(row=>row.id)).size!==job.rows.length)fail();
+    for(const row of job.rows) {
+      if(!keys(row,['id','kind','title','path','parent','children','selectable','reason','localPaths','remote','names','mappingHash','ancestry','depth','fingerprint','snapshot','state','backup','evidence','completedAt'])||!/^\d+$/.test(row.id)||!['page','folder'].includes(row.kind)||row.snapshot?.id!==row.id||
+         row.snapshot?.kind!==row.kind||!receipt(row.backup)||!['planned','denied','confirmed'].includes(row.state)||
+         job.state==='complete'&&row.state!=='confirmed')fail();
+      if(row.state==='confirmed'&&(!['delete-success','explicit-trashed-read'].includes(row.evidence)||typeof row.completedAt!=='string'))fail();
+    }
+  }
+  for(const [id,record] of Object.entries(releases)) {
+    if(!keys(record,['schema','id','mode','archiveExisted','target','context','exclusionKey','settingsProof','preparedAt','entries','backup','state'])||record.schema!==1||record.id!==id||!uuid(id)||!mappingProfileKey(record.target)||
+       !['release','restore'].includes(record.mode)||!['released','cancelled'].includes(record.state)||!receipt(record.backup)||
+       !Array.isArray(record.entries)||!record.entries.length||record.entries.length>500)fail();
+    for(const entry of record.entries)if(!keys(entry,['group','key','entry','restoredHash'])||!['pages','folders'].includes(entry.group)||
+      typeof entry.key!=='string'||!entry.key.startsWith(entry.group==='pages'?'file:':'dir:')||!/^\d+$/.test(entry.entry?.id))fail();
+  }
+  const recovery=profile.lastSyncRecovery;
+  if(recovery!==undefined&&(!keys(recovery,['schema','ticket','target','backup','updated','moved','rebound','links','completedAt','previousPaths'])||
+    recovery.schema!==1||!uuid(recovery.ticket)||!mappingProfileKey(recovery.target)||!receipt(recovery.backup)||typeof recovery.completedAt!=='string'||
+    ['updated','moved','rebound','links'].some(key=>!Number.isSafeInteger(recovery[key])||recovery[key]<0)||
+    !Array.isArray(recovery.previousPaths)||recovery.previousPaths.some(row=>!keys(row,['kind','from','to','id'])||
+      !['page','folder'].includes(row.kind)||typeof row.from!=='string'||typeof row.to!=='string'||!/^\d+$/.test(row.id))))fail();
+  // This is classification only: the real profile, receipts and backups remain
+  // intact in the existing verified retirement archive. Active intents are not
+  // removed from this view and still fail the strict allowlist below.
+  const view={...profile,pages:{...profile.pages},folders:{...profile.folders}};
+  delete view.remoteTrashHistory;delete view.remoteLinkReleases;delete view.lastSyncRecovery;
+  for(const group of ['pages','folders'])for(const [key,entry] of Object.entries(view[group]))if(entry.remoteRemoved) {
+    const marker=entry.remoteRemoved,row=history[marker.job]?.rows?.find(row=>row.id===entry.id);
+    if(!keys(marker,['id','job','evidence','time','backup'])||!uuid(marker.job)||marker.id!==entry.id||row?.state!=='confirmed'||row.kind!==(group==='pages'?'page':'folder')||
+       marker.evidence!==row.evidence||marker.time!==row.completedAt||!freshEqual(marker.backup,row.backup))fail();
+    view[group][key]={...entry};delete view[group][key].remoteRemoved;
+  }
+  return view;
+}
 function freshUnknown(profile) {
+  profile=freshRetirementView(profile);
   const fail=()=>{throw new SyncError('Resolve unknown or external pending operations before a new download.');};
   const keys=(value,allowed)=>plainRecord(value)&&Object.keys(value).every(k=>allowed.includes(k));
   const ticket=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
@@ -336,8 +381,18 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
         plugin.data.profiles[intent.newTarget] !== profile || publicationTarget(client.config) !== intent.newTarget ||
         !freshEqual(plugin.data.settings,intent.nextSettings) || !freshEqual(plugin.data.connections[intent.connectionId],intent.nextConnection)) throw new SyncError(LOCAL_PATH_STALE);
   };
-  let writeState,writeIndex;
-  FRESH_WRITES.set(client, { local:()=>{local();if(JSON.stringify(plugin.data)!==writeState||indexedPathState(plugin.app)!==writeIndex)throw new SyncError(LOCAL_PATH_STALE);}, fence: async row => {
+  let writeState,writeIndex,importReview;
+  FRESH_WRITES.set(client, { local:()=>{local();if(JSON.stringify(plugin.data)!==writeState||indexedPathState(plugin.app)!==writeIndex)throw new SyncError(LOCAL_PATH_STALE);}, reviewed: candidate => {
+    if (!importReview) return null;
+    const approved=importReview; importReview=null;
+    local();
+    if(candidate!==approved.value || JSON.stringify(candidate)!==approved.proof || JSON.stringify(plugin.data)!==approved.state ||
+       indexedPathState(plugin.app)!==approved.index || candidate.target!==publicationTarget(client.config) ||
+       candidate.context!==(client.config.connectionContext??null) || candidate.exclusionKey!==syncExclusionKey(client.config)) throw new SyncError(LOCAL_PATH_STALE);
+    // Reuse only this invocation's exact reviewed input. Every creation still
+    // crosses the uncached remote fence, and completion gets a new full review.
+    return candidate;
+  }, fence: async row => {
     await guard(); const state=JSON.stringify(plugin.data), indexed=indexedPathState(plugin.app);
     await freshWriteFence(client,row); await guard();
     if (state!==JSON.stringify(plugin.data) || indexed!==indexedPathState(plugin.app)) throw new SyncError(LOCAL_PATH_STALE);
@@ -357,6 +412,7 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
     const reportCommitted = () => reportReview(client,{fresh:{
       documents:{done:intent.remote.pages.filter(([id])=>confirmedPages.has(id)).length,total:intent.remote.pages.length},
       folders:{done:intent.remote.folders.filter(([id])=>confirmedFolders.has(id)).length,total:intent.remote.folders.length},validation:'pending'}});
+    importReview={value:review,proof:JSON.stringify(review),state:JSON.stringify(plugin.data),index:indexedPathState(plugin.app)};
     reportCommitted();
     FRESH_WRITES.get(client).committed = row => {
       if(row.kind==='folder')confirmedFolders.add(row.key);else confirmedPages.add(row.id);
