@@ -118,14 +118,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false) {
         row.folders.push({ path: directory, mapping });
       }
       const newPath = directory + "/" + workingComponent(page.title) + ".md";
-      if (key && key.slice(5) !== newPath && row.nameProofs.some(name => name.proof)) throw new SyncError('Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.');
       row.path = key ? key.slice(5) : newPath;
+      // An existing ID with a new title/location is a connection move, not a
+      // second download. Keep its current path until the reviewed recovery has
+      // preserved the file, its comparison baseline, and incoming local links.
+      if (entry && (entry.title !== page.title || entry.parent !== row.parent ||
+          row.path !== newPath && row.nameProofs.some(name => name.proof))) {
+        row.blocker = "remote-structure";
+        row.proposedPath = newPath;
+        throw new SyncError("Review connection and location changes before downloading this document. The existing local file and edits are kept.");
+      }
       if (!visibleSourcePath(row.path, source) || !/\.md$/i.test(row.path)) throw new Error("The linked local Markdown file is unavailable.");
       assertSyncIncluded(client.config, row.path);
       guardMappedPath(profile, row.path);
-      if (entry && (entry.title !== page.title || entry.parent !== row.parent)) {
-        throw new Error("Resolve page moves or title changes before resolving text.");
-      }
       const folded = normalized(row.path).toLowerCase();
       if (plannedPaths.has(folded) && plannedPaths.get(folded) !== id ||
           localPaths.has(folded) && localPaths.get(folded) !== row.path ||

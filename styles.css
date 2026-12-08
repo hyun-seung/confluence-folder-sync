@@ -359,3 +359,11 @@
 .cfs-sync-row[data-direction=Recovery] button { white-space: normal; max-width: 100%; }
 @media(max-width:600px) { .cfs-sync-row[data-direction=Recovery] .setting-item { flex-wrap: wrap; } }
 .cfs-sync-actions { max-height: 32vh; overflow-y: auto; }
+
+/* The order review shares the normal sync panel and wraps long paths on mobile. */
+.cfs-page-order { margin: 12px 0; max-height: 32vh; overflow-y: auto; flex-shrink: 0; }
+.cfs-page-order-plan { border-top: 1px solid var(--background-modifier-border); padding: 8px 0; }
+.cfs-page-order .cfs-order-list { white-space: normal; overflow-wrap: anywhere; font-size: var(--font-smaller); }
+.cfs-page-order .setting-item { flex-wrap: wrap; gap: 8px; }
+
+.cfs-sync-rows .cfs-page-order { max-height: none; overflow: visible; }

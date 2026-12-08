@@ -328,6 +328,12 @@ class ConfluenceCloud {
     return this.list(API + `/${kind}s/${numericId(id)}/direct-children`, { limit: 100 });
   }
 
+  async movePage(id, position, targetId) {
+    assertRemoteWrite(this);
+    if (!['before', 'after'].includes(position) || numericId(id) === numericId(targetId)) throw new SyncError('Invalid page order move.');
+    return confluenceJson(await this.call('PUT', REST + '/content/' + numericId(id) + '/move/' + position + '/' + numericId(targetId)));
+  }
+
   page(id, version, readBody = false) {
     const query = readBody ? { "body-format": "storage" } : {};
     if (version !== undefined) query.version = version;
