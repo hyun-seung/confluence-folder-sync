@@ -51,7 +51,7 @@ class AutomaticSync {
   async run() {
     const plugin = this.plugin;
     const context = connectionContext(plugin);
-    if (activePathProfile(plugin)?.syncRecovery || activePathProfile(plugin)?.remoteTrash || activePathProfile(plugin)?.remoteLinkReleasePending || plugin.persistenceHold || automaticSettingsSaving(plugin) || (freshPending(plugin.data) || cleanupPending(plugin.data)) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
+    if (activePathProfile(plugin)?.pageOrder || activePathProfile(plugin)?.syncRecovery || activePathProfile(plugin)?.remoteTrash || activePathProfile(plugin)?.remoteLinkReleasePending || plugin.persistenceHold || automaticSettingsSaving(plugin) || (freshPending(plugin.data) || cleanupPending(plugin.data)) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
     if (this.busy || plugin.running || Date.now() - (this.lastAttempt ?? 0) < 60_000) {
       this.schedule(60_000);
       return;

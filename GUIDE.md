@@ -31,6 +31,20 @@ Supported internal Markdown and wiki links within the configured source are proj
 
 A verified connection/path backup and durable per-action record precede local changes. Interrupted moves resume from verified files and saved results; changed settings, remote state or local edits invalidate continuation. Completion rechecks the remote snapshot and local paths, then reloads normal changes with remaining connections, conflicts, uploads and imports counted. Old files/folders require their own local cleanup review; remote old folders require the existing ownership/backup/empty-folder trash review. Recovery itself never performs either cleanup. **Download to a new folder** remains an exceptional clean-copy option, and PC-specific plugin data files do not need copying between machines.
 
+## Numbered document order (0.32.0)
+
+Use filenames such as `01. Document.md`, then expand **Numbered document order** in the normal **Check changes** review to compare each folder's current and numeric order. Numbers are never assigned automatically. Use Obsidian's name sort for the local file list.
+
+- **Upload:** the default **Order numbered pages after upload** applies reviewed positions in affected folders after the selected title changes/new pages publish successfully. Final confirmation includes this ordering. Partial uploads defer order when other titles still differ. New parents or parent moves need a subsequent ordinary change review before ordering.
+- **Order only:** select several ready folder orders and choose **Apply selected page orders**, even when their bodies are unchanged. Only positions change; page IDs, text, attachments and local files remain intact.
+- **Download:** renamed numbered documents follow existing page IDs through **Connections and locations**. Review that recovery before downloading; existing files, comparison baselines and local edits are retained. Unrelated occupied paths never get overwritten or silently linked. Independent body edits retain separate conflict review. A remote position-only change creates no duplicate imports.
+
+Numeric prefixes (`00.`, `02.`, `10.`) are compared within one parent. `02.` and `2.` are duplicates and block that order. Numbered managed pages must form one contiguous run: an intervening unmanaged page, unnumbered item or folder blocks ordering, preserving other visible slots. Folder sibling positions are not supported.
+
+Changed titles, sibling order, ancestor positions, mappings or physical local filenames invalidate a review. The saved before-order and move checkpoints are verified before writes. Lost responses are reconciled from exact remote state; uncertain moves are never blindly retried. **Check and continue page order** resumes unstarted moves. Explicit **Keep current order** archives the before-state, uncertainty and current read results and releases the saved operation without moving anything back.
+
+Ordering observes items visible to the account. It cannot guarantee absolute positions around permission-hidden items or atomic exclusion of simultaneous edits. Inspect Confluence's default tree view; other views such as recently updated follow their own sort rules.
+
 ## Download again into a new folder
 
 Choose **Download to a new folder** on the dashboard. Enter a vault-relative empty or absent destination, or use **Choose or create a folder** to create a new subfolder. Select **Preview download**, then confirm **Download**. The current Confluence documents and hierarchy, including empty folders, become editable working copies with current comparison baselines. Existing local files are kept, even when the old folder is missing or a known local folder-change plan is stale. The existing account/token and read permissions are sufficient.

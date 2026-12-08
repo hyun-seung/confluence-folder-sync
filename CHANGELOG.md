@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.32.0
+
+- Review numbered sibling page positions in normal Check changes and apply them after approved uploads or as an order-only action, preserving page IDs and all document/attachment content. Use minimal moves with fresh visible sibling, ancestor, ownership and physical file-index guards.
+- Save and verify move checkpoints, reconcile unknown responses without blind retries, and offer explicit read-only archival of stale/inaccessible jobs. Block competing saved-connection operations while ordering is unfinished.
+- Direct renamed-document downloads to existing connection/location recovery; preserve local drafts, baselines and unrelated occupied paths. Add numeric permutation, two-PC roundtrip, loss/restart and UI/native synthetic scenarios.
+- Folder sibling moves, interspersed unmanaged items and permission-hidden absolute positions remain outside the supported ordering scope. New parents need a subsequent reviewed order action.
+
 ## 0.31.1
 
 - Ship the collaborative connection/location recovery, independent remote item management and read-efficiency improvements detailed in 0.31.0 below.

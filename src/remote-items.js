@@ -12,6 +12,7 @@ function remoteItemsCheckScope(config, expected, restart = false) {
       !restart && JSON.stringify(actual.context) !== JSON.stringify(expected.context)) throw new SyncError(REMOTE_ITEMS_STALE);
 }
 function remoteItemsBlocker(profile, pendingAllowed = false) {
+  if (profile.pageOrder) return PAGE_ORDER_PENDING;
   if (!pendingAllowed && profile.remoteTrash) return REMOTE_TRASH_PENDING;
   if (profile.localFolderCleanup || profile.folderNameOperation || profile.localPathOperation || profile.workingRootImport || profile.remoteLinkReleasePending ||
       profile.linkRepair || profile.reconnect?.state === 'pending' || profile.movedTo || pendingFolderImports(profile)) return 'Finish pending connection or folder changes before managing Confluence items.';

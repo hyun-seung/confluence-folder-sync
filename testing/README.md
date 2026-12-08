@@ -105,3 +105,9 @@ The 0.28.1 correction also gives RoughJS a fixed internal per-shape seed. A fram
 The 0.31.0 read optimization adds `read-optimization.test.cjs` and `check-read-fixture.cjs`. The same 100-document unchanged review uses 205 → 105 GETs; the fresh reference uses 1,985 → 1,488. Body batching retains hash and attachment checks; one-shot fresh reuse retains every raw create fence and the final fresh review. See [current performance budgets](PERFORMANCE.md#current-read-optimization--0310).
 
 Run only the integrated multi-PC actual-app scenario with `CFS_NATIVE_SCENARIO=sync-recovery OBSIDIAN_EXECUTABLE="/Applications/Obsidian.app/Contents/MacOS/Obsidian" node testing/native.cjs`. This keeps the disposable profile/Vault and synthetic-cloud guards; results declare the narrower scope explicitly.
+
+## Numbered page order (0.32.0)
+
+`page-order.test.cjs` covers numeric prefixes, every permutation through six pages with minimal moves, visible foreign-slot preservation, approval-scoped post-upload projection, metadata drift, durable readback, unknown outcomes and ordinary upload integration. `page-order-edge.test.cjs` adds physical/index drift and safe read-only archival after ancestor changes, deletion or lost access. `numbered-download.test.cjs` checks independent PC renumbering, retained drafts/IDs/links, unrelated occupied paths, repeated downloads and interrupted local renames.
+
+`page-order-scenario.cjs` runs the same real normal-review UI and Vault operations in browser and isolated native Obsidian: rename/upload/order, second-PC draft-preserving recovery, order-only lost response and verified resume. Use `CFS_NATIVE_SCENARIO=page-order` with the native runner for this scope. EN/KO and desktop/narrow viewports are declared by each runner; native captures record actual geometry. These fixtures use synthetic Confluence responses; they do not validate live Confluence permissions or the move endpoint against an account.

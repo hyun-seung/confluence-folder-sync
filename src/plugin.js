@@ -288,9 +288,9 @@ class ConfluenceFolderSync extends Plugin {
     if (this.running) { new Notice(this.t("A Confluence command is already running in this vault.")); return false; }
     if (freshConnectionWriteReason(this)) { new Notice(this.t(freshConnectionWriteReason(this))); return false; }
     const pathProfile = activePathProfile(this);
-    if ((pathProfile?.syncRecovery || pathProfile?.remoteTrash || pathProfile?.remoteLinkReleasePending) && key !== 'language' &&
+    if ((pathProfile?.pageOrder || pathProfile?.syncRecovery || pathProfile?.remoteTrash || pathProfile?.remoteLinkReleasePending) && key !== 'language' &&
         !(['autoCheck', 'autoPublish'].includes(key) && value === false)) {
-      new Notice(this.t('Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
+      new Notice(this.t(pathProfile?.pageOrder ? PAGE_ORDER_PENDING : 'Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
     }
     if (pathProfile?.folderNameOperation) { new Notice(this.t(FOLDER_NAMES_PENDING)); return false; }
     if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }
@@ -465,8 +465,8 @@ class ConfluenceFolderSync extends Plugin {
       const key = publicationTarget(config);
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       const remotePeers = Object.entries(this.data.profiles).filter(([peer, candidate]) => peer !== key &&
-        mappingProfileKey(peer)?.[0] === config.origin && (candidate.syncRecovery || candidate.remoteTrash || candidate.remoteLinkReleasePending));
-      const pendingIds = candidate => (candidate.syncRecovery?.plan?.rows ?? candidate.syncRecovery?.rows ?? candidate.remoteTrash?.rows ?? candidate.remoteLinkReleasePending?.entries ?? []).flatMap(row => [row.id, row.oldId, row.entry?.id].filter(Boolean).map(String));
+        mappingProfileKey(peer)?.[0] === config.origin && (candidate.pageOrder || candidate.syncRecovery || candidate.remoteTrash || candidate.remoteLinkReleasePending));
+      const pendingIds = candidate => [...(candidate.syncRecovery?.plan?.rows ?? candidate.syncRecovery?.rows ?? candidate.remoteTrash?.rows ?? candidate.remoteLinkReleasePending?.entries ?? []).flatMap(row => [row.id, row.oldId, row.entry?.id].filter(Boolean).map(String)), ...(candidate.pageOrder?.parents ?? []).flatMap(parent => [parent.plan.parent.id, ...parent.plan.trail.map(item => item.id), ...parent.plan.notes.map(item => item.id)])];
       config.pendingRemoteItem = id => remotePeers.some(([, candidate]) => pendingIds(candidate).includes(String(id)));
       if (remotePeers.some(([peer, candidate]) => mappingProfileKey(peer)?.[1] === config.folderId || pendingIds(candidate).includes(config.folderId))) {
         throw new SyncError('Another saved connection has an interrupted operation for this Confluence target. Return to that connection and check its saved result.');
@@ -494,6 +494,13 @@ class ConfluenceFolderSync extends Plugin {
         if (JSON.stringify(stored?.profiles?.[key]) !== JSON.stringify(expected)) throw new SyncError('The connection recovery record could not be verified. Check the saved recovery before continuing.');
         checkLocalPathWrite();
       };
+      config.verifyPageOrderPersistence = async expected => {
+        await this.saving;
+        const stored = await this.loadData();
+        if (JSON.stringify(stored?.profiles?.[key]) !== JSON.stringify(expected)) throw new SyncError('The page order record could not be verified. Check the saved result before continuing.');
+        checkLocalPathWrite();
+      };
+      if (profile.pageOrder && !options.pageOrder) throw new SyncError(PAGE_ORDER_PENDING);
       if (profile.syncRecovery && !options.syncRecovery) throw new SyncError('Continue the saved connection and location changes before syncing or editing this connection.');
       if (profile.remoteLinkReleasePending && !options.remoteItems) throw new SyncError('Check the pending local link release before syncing or changing this connection.');
       if (profile.remoteTrash && !options.remoteItems) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');

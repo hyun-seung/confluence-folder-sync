@@ -65,6 +65,7 @@ class ReviewReads {
   }
 
   catalog() { return this.read("catalog", []); }
+  directChildren(kind, id) { return typeof this.client.directChildren === 'function' ? this.read('directChildren', [kind, id]) : Promise.reject(new SyncError('Direct child verification is unavailable.')); }
   get(path, params = {}) { return this.read("get", [path, params]); }
   contentTitles(titles) { return typeof this.client.contentTitles === "function" ? this.read("contentTitles", [titles]) : Promise.resolve([]); }
   folderNameProperty(id) { return this.read("folderNameProperty", [id]); }

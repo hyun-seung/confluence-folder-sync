@@ -76,6 +76,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
   client.check = async () => { await previous?.(); await check(); };
   try {
     await client.check();
+    if (profile.pageOrder) return { rows: [], pageOrder: { scope: remoteItemsScope(client.config), plans: [], pending: structuredClone(profile.pageOrder) } };
     await assertSyncIndexReady(app, client.config, () => client.check?.());
     const reads = new ReviewReads(client);
     const incoming = await reviewWorkingFolder(app, reads, profile);
@@ -96,6 +97,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       merged.recovery = await prepareSyncRecovery(app, reads, profile, options);
       attachSyncRecoveryRows(merged);
     }
+    merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
@@ -129,9 +131,25 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage);
     const rows = checkedSyncSelection(review, fresh, direction, keys);
     await control.check?.();
-    return await (direction === "Incoming" ? applyWorkingFolder(app, client, profile, save, fresh.incoming,
-      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress, contentBackupPolicy(control.backupOptions)) :
-      publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), { ...control, structure: fresh.publication.structure === true }));
+    if (direction === "Incoming") return applyWorkingFolder(app, client, profile, save, fresh.incoming,
+      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress, contentBackupPolicy(control.backupOptions));
+    // Freeze the ordering review before publication. A fresh body review cannot
+    // authorize a different sibling order on the user's behalf.
+    const orderReview = control.orderAfterUpload === false || !review.pageOrder?.plans.some(plan =>
+      !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? null : review.pageOrder;
+    if (orderReview) for (const plan of orderReview.plans.filter(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path)))) {
+      const current = fresh.pageOrder.plans.find(item => item.key === plan.key);
+      if (!current || !pageOrderEqual(current, plan)) throw new SyncError(PAGE_ORDER_STALE);
+    }
+    const result = await publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), { ...control, structure: fresh.publication.structure === true });
+    if (orderReview) {
+      try {
+        const ordered = await pageOrderAfterUpload(app, client, profile, save, orderReview, rows.map(row => row.path), control);
+        control.orderResult?.(ordered);
+      }
+      catch (error) { throw new SyncError('Documents were uploaded, but page ordering needs review. {reason}', { reason: localizedError(error, client.config.language) }); }
+    }
+    return result;
   } finally { client.reviewProgress = previousProgress; }
 }
 
@@ -200,6 +218,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl.hidden = !this.status;
     mountReviewProgress(this, contentEl);
     if (!this.review) return;
+    if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.recovery?.rows.length) new Setting(contentEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
@@ -269,6 +288,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
     this.rowsEl.empty();
+    renderPageOrderReview(this, this.rowsEl);
     for (const [group, tab] of this.tabButtons ?? []) {
       tab.setAttribute("aria-selected", String(group === this.group));
       tab.tabIndex = group === this.group ? 0 : -1;
@@ -384,13 +404,13 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load() {
     if (this.busy || !this.opened) return;
-    resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
+    resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
     startReviewProgress(this); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices }), {
-          syncRecovery: true, readOnly: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
+          syncRecovery: true, pageOrder: true, readOnly: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
       if (this.requestedImportIds) {
@@ -410,7 +430,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!rows.length) return;
     const review = this.review;
     this.busy = true; this.cancelled = false; this.render();
-    let started = false, completed = 0;
+    let started = false, completed = 0, orderResult = null;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming", policy = incoming ? reviewedContentBackup(this) : contentBackupPolicy();
@@ -418,7 +438,7 @@ class SyncChangesModal extends WorkingFolderModal {
       const message = incoming ? "Import reviewed documents and folders into this PC folder? Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
-      const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
+      const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (!incoming && this.orderAfterUpload !== false && review.pageOrder?.plans.some(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? "\n" + this.t("Reviewed numbered page orders for these uploads will also be applied.") : "") + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
       if (!await this.plugin.confirm(title, confirmation, this.t("Apply changes"))) return;
       this.guard();
@@ -431,6 +451,7 @@ class SyncChangesModal extends WorkingFolderModal {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
         return applySyncChanges(this.app, client, profile, save, review, direction, rows.map(row => row.key),
           receipt => this.plugin.recordBackup(receipt), {
+            orderAfterUpload: this.orderAfterUpload !== false, orderResult: result => { orderResult = result; },
             backupOptions: policy, check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
       }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
@@ -438,6 +459,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.review = null; this.selected.clear();
       this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
         "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
+      if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();

@@ -4,6 +4,7 @@ const LOCAL_PATH_PENDING = 'Continue the interrupted folder change before syncin
 function localPathBase(profile) { const base = structuredClone(profile); delete base.localPathOperation; return base; }
 function replacePathRecord(record, next) { for (const key of Object.keys(record)) delete record[key]; Object.assign(record, structuredClone(next)); }
 function assertNoLocalPathJob(profile) {
+  if (profile?.pageOrder) throw new SyncError(PAGE_ORDER_PENDING);
   if (profile?.syncRecovery) throw new SyncError('Continue the saved connection and location changes before syncing or editing this connection.');
   if (profile?.remoteLinkReleasePending) throw new SyncError('Check the pending local link release before syncing or changing this connection.');
   if (profile?.remoteTrash) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');
