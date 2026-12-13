@@ -1579,3 +1579,37 @@ Object.assign(KOREAN, {
  'Result uncertain; will verify before retry':'결과 미확정 · 재시도 전에 확인', 'Not started':'시작 전'
 });
 Object.assign(KOREAN, {'Recovery':'연결·위치 변경'});
+
+Object.assign(KOREAN, {
+  "Time breakdown": "시간 상세",
+  "Other processing": "기타 처리",
+  "Activity times do not overlap. Phase times describe the same elapsed time; do not add the two breakdowns.": "읽기 대기·재시도·기타 시간은 서로 겹치지 않습니다. 단계별 시간은 같은 경과 시간을 다른 기준으로 보여주므로 두 내역을 더하지 마세요.",
+  "Read wait {read}s · Retry wait {retry}s · Other processing {other}s": "읽기 대기 {read}초 · 재시도 대기 {retry}초 · 기타 처리 {other}초",
+  "The reviewed download changed. Completed locations are kept; review the remaining changes before continuing.": "검토한 가져오기 내용이 달라졌습니다. 완료한 위치 변경은 보존합니다. 남은 변경사항을 다시 검토하세요.",
+  "No eligible downloads. Review the items needing attention.": "바로 가져올 항목이 없습니다. 확인이 필요한 항목을 검토하세요.",
+  "Locations {locations} · Download candidates {documents} · Need attention {attention}": "위치 변경 {locations}개 · 가져오기 후보 {documents}개 · 별도 확인 {attention}개",
+  "Import reviewed remote content": "검토한 Confluence 본문으로 갱신",
+  "Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.": "불명확한 연결과 로컬 수정은 별도 검토로 남깁니다. 원격 문서나 이전 폴더는 삭제하지 않습니다.",
+  "Bring this folder up to date?": "이 폴더를 검토한 최신 상태로 가져올까요?",
+  "Apply reviewed download": "검토한 변경 가져오기",
+  "Locations updated {locations} · Imported {imported} · Remaining {remaining}": "위치 반영 {locations}개 · 가져오기 {imported}개 · 남은 확인 {remaining}개",
+  "Locations updated {locations} · Imported {imported}. Review remaining changes.": "위치 반영 {locations}개 · 가져오기 {imported}개 완료. 남은 변경사항을 다시 검토하세요.",
+  "Bring folder up to date": "최신 상태로 가져오기",
+  "Review {locations} location updates and {imports} downloads together. Local edits and uncertain connections need separate attention.": "위치 변경 {locations}개와 가져오기 {imports}개를 함께 검토합니다. 로컬 수정과 불명확한 연결은 별도로 확인합니다.",
+  "Review latest download": "최신 변경 함께 검토",
+  "Review remaining changes": "남은 변경사항 확인",
+  "A different file occupies the download path. Keep it and review its location.": "받을 위치에 다른 파일이 있습니다. 해당 파일을 보존하고 위치를 확인하세요.",
+  "Both document bodies changed. Compare the two versions below.": "양쪽 본문이 모두 수정됐습니다. 아래에서 두 버전을 비교하세요.",
+  "This document moved remotely. Review its connection and location first.": "Confluence에서 위치가 바뀐 문서입니다. 연결·위치 변경을 먼저 검토하세요.",
+  "Local attachments or conversion settings changed. Keep them until reviewed.": "로컬 첨부파일이나 변환 설정이 바뀌었습니다. 검토할 때까지 보존합니다.",
+  "The comparison baseline is missing. Review the existing connection before replacing text.": "비교 기준이 없습니다. 본문을 교체하기 전에 기존 연결을 확인하세요.",
+  "Open local document": "로컬 문서 열기",
+  "Review connection changes": "연결 변경 검토",
+  "Recovery and new copies": "연결 복구·새 사본 받기",
+  "For ordinary remote edits or moves, use Bring folder up to date. Choose recovery only for a broken connection or a separate new copy.": "일반적인 Confluence 수정·이동은 최신 상태로 가져오기를 사용하세요. 연결이 끊겼거나 별도 사본이 필요할 때 아래 기능을 선택하세요.",
+  "Keep this folder and review its remote links": "현재 폴더를 유지하고 원격 연결 확인",
+  "Review saved document links": "저장된 문서 연결 확인",
+  "Page {id} · Version {version}": "페이지 {id} · 버전 {version}"
+});
+
+Object.assign(KOREAN, {"Last recovery: {updated} updated · Need attention {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}": "연결·위치 갱신 {updated}개 · 확인 필요 {conflicts}개 · 업로드 {uploads}개 · 가져오기 {imports}개 · 남은 연결 검토 {connections}개"});

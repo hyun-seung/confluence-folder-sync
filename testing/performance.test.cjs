@@ -125,6 +125,51 @@ test("the connection never runs more than four API requests at once", async () =
   assert.equal(api.requests.queue.length, 0);
 });
 
+test("throttled reads reduce admission and recover one slot after eight fast successes", async () => {
+  let calls = 0;
+  const api = client(async () => ++calls === 1 ? { status: 429, headers: { 'Retry-After': '1' } } : { status: 200, json: {} });
+  await api.get('/wiki/api/v2/pages/201');
+  assert.equal(api.requests.readLimit, 2);
+  for (let i = 0; i < 11; i++) await api.get('/wiki/api/v2/pages/201'); // Four baseline samples, then eight successes.
+  assert.equal(api.requests.readLimit, 3);
+  for (let i = 0; i < 16; i++) await api.get('/wiki/api/v2/pages/201');
+  assert.equal(api.requests.readLimit, 4);
+});
+
+test("latency regression reduces concurrency but a consistently slow connection does not", async () => {
+  const timing = clock(); let duration = 2500;
+  const api = client(async () => { await timing.sleep(duration); return { status: 200, json: {} }; }, timing);
+  for (let i = 0; i < 12; i++) await api.get('/wiki/api/v2/pages/201');
+  assert.equal(api.requests.readLimit, 4);
+  duration = 6000;
+  await api.get('/wiki/api/v2/pages/201'); assert.equal(api.requests.readLimit, 4);
+  await api.get('/wiki/api/v2/pages/201'); assert.equal(api.requests.readLimit, 3);
+  duration = 2500;
+  for (let i = 0; i < 8; i++) await api.get('/wiki/api/v2/pages/201');
+  assert.equal(api.requests.readLimit, 4);
+});
+
+test("reduced read admission preserves transport slots and does not block an eligible mutation", async () => {
+  const queue = new lib.RequestQueue(); queue.readLimit = 1;
+  const starts = [], releases = [];
+  const read = id => queue.run(async () => { starts.push(id); await new Promise(resolve => releases.push(resolve)); return id; }, undefined, Date.now() + 60000, { read: true });
+  const first = read(1), second = read(2);
+  const mutation = queue.run(async () => { starts.push('write'); }, undefined, Date.now() + 60000);
+  await nextTurn(); assert.deepEqual(starts, [1, 'write']); assert.equal(queue.activeReads, 1);
+  releases.shift()(); await first; await nextTurn(); assert.deepEqual(starts, [1, 'write', 2]);
+  releases.shift()(); await Promise.all([second, mutation]); assert.equal(queue.active, 0); assert.equal(queue.activeReads, 0);
+});
+
+test("a late throttled response cannot change admission or cooldown after cancellation", async () => {
+  let resolve, cancelled = false;
+  const api = client(() => new Promise(done => { resolve = done; }));
+  api.check = () => { if (cancelled) { const error = new Error('cancelled'); error.name = 'AbortError'; throw error; } };
+  const pending = api.get('/wiki/api/v2/pages/201'); await nextTurn(); cancelled = true;
+  resolve({ status: 429, headers: { 'Retry-After': '30' } });
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.equal(api.requests.readLimit, 4); assert.equal(api.requests.blockedUntil, 0); assert.equal(api.requests.activeReads, 0);
+});
+
 test("a shared cooldown delays queued requests and cancellation stops a waiting retry", async () => {
   const timing = clock();
   let cancelled = false;
@@ -271,4 +316,13 @@ test("an automatic attachment failure drains other in-flight readers before rele
   assert.equal(active, 0);
   assert.equal(automatic.busy, false);
   assert.match(fixture.plugin.automaticStatus, /Synthetic attachment failure/);
+});
+
+test('latency baseline relearns a sustained slowdown and restores parallelism',()=>{
+ const queue=new lib.RequestQueue();
+ for(let i=0;i<4;i++)queue.observeRead(200,100,null);
+ for(let i=0;i<30;i++)queue.observeRead(200,2500,null);
+ assert.equal(queue.readLimit,4);assert.equal(queue.latencyBaseline,2500);assert.equal(queue.readLatencies.length,8);
+ for(let i=0;i<30;i++)queue.observeRead(200,i%2?100:2500,null);
+ assert.equal(queue.readLimit,4);
 });

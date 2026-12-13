@@ -694,5 +694,5 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
   const pending = isRoot ? structuredClone(profile.workingRootImport) : structuredClone(profile.folders[key]);
   if (isRoot) { delete profile.workingRootImport; config.freshRootComplete?.(); } else delete profile.folders[key].workingFolderImport;
   try { await save(); } catch (error) { if (isRoot) profile.workingRootImport = pending; else profile.folders[key] = pending; throw error; }
-  FRESH_WRITES.get(client)?.committed(approved);
+  await FRESH_WRITES.get(client)?.committed(approved);
 }

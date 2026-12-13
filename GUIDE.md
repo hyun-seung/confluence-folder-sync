@@ -2,6 +2,19 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
+## Bring the folder up to date (0.34.0)
+
+In **Check changes → Bring folder up to date → Review latest download**, review eligible downloads and same-ID location changes with unchanged local inputs together. Confirmation lists old/new paths, page IDs and versions, content replacements, internal-link changes and the backup policy. This reviews all eligible changes in the connection, not just the current search or selection. Use the existing selected-item import for a smaller scope.
+
+After approval, the existing recovery writer updates locations and links. A fresh comparison then imports only approved content. Changed remote bodies, attachments, local edits or connections stop the operation; completed moves remain. Use **Review remaining changes** for a new review. Two-sided edits, replacement IDs, inaccessible connections and occupied paths require separate attention. No remote pages or old folders are deleted. Restarting the app does not replay a content approval.
+
+The final comparison remains in the review with location/import/remaining counts. Each connection's last full/download review mode is remembered for this Obsidian session only, without changing permissions or automatic publication. Exceptional tools share **Advanced tools → Recovery and new copies**. Conflict rows explain known causes and offer the local document alongside existing text comparison and connection review.
+
+Fresh imports no longer scan all saved files at every network poll. Start, actual write boundaries, row commits and completion retain disk verification. A bounded memory cache reuses only conversions with identical inputs between reviews; remote bodies, attachment inventories and access are still read afresh. Read concurrency stays at most four and decreases on throttling or repeated slow responses.
+
+**Time breakdown** shows phase durations and a separate, non-overlapping read-wait/retry-wait/other breakdown of the same elapsed time. Do not add the two breakdowns. Other time is not measured CPU time. Only numeric summaries remain in memory after completion. Synthetic measurements are not live-server timing guarantees.
+
+
 ## Which download should I use?
 
 **Import keeps your existing files and folders. It does not erase the old tree and replace it with Confluence.**
@@ -51,11 +64,11 @@ Large reviews display 50 items per page and retain selections across pages. **Se
 
 Attachment inventories are read with at most four concurrent requests and reused within that review. Fresh checks before writes remain mandatory. This reduces serial waiting and conversion work; it does not promise fewer requests or a fixed completion time. Local edits, changed assets, occupied paths and uncertain connections remain protected.
 
-## Follow remote locations without local edits (0.33.0)
+## Follow remote locations without local edits
 
-When a colleague moves or renames the same Confluence page, **Remote location updates without local edits** gathers documents whose local text, attachments and conversion inputs still match their saved baseline. **Review remote location updates** includes dependent folder/document changes together and uses the existing backup, final confirmation and verified recovery writer. Inputs are checked again before confirmation, so edits made after review leave this shortcut and need another check.
+The integrated **Review latest download** includes same-ID moves whose local text, attachments and conversion inputs still match their baseline, together with their required folders. Use **Connections and locations** to review and apply locations alone while keeping the local body. Changed remote bodies can then be imported separately or through the integrated flow described above.
 
-This action updates local paths and connections and preserves document text. If the remote body also changed, a fresh comparison selects only the affected same-ID documents ready to import; use the ordinary **Import selected** action next. Other imports and actual conflicts remain separate. Occupied paths, local edits, missing baselines, replacement IDs and uncertain ownership need their existing individual review. No unrelated file or old folder is deleted.
+Occupied paths, local edits, missing baselines, replacement IDs and uncertain ownership remain in individual review. No unrelated file or old folder is deleted.
 
 ## Numbered document order (0.32.0)
 
@@ -84,7 +97,7 @@ Reopen the same entry to **Resume download**. Before source handoff you can **Ca
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.29.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.29.0/confluence-folder-sync-0.29.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-VERSION.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/latest), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection settings** from the plugin settings or dashboard. The command palette has the same setup command.

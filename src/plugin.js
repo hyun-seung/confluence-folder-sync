@@ -198,6 +198,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   onunload() {
+    this.reviewTextCache?.clear(); this.reviewTextCache = null;
     this.unloaded = true;
     disposeSyncChangesWorkspace(this);
     this.connectionEpoch++;
@@ -460,6 +461,8 @@ class ConfluenceFolderSync extends Plugin {
           new Notice(this.t("Confluence is busy. Waiting {seconds} seconds before retrying a read.", { seconds: Math.ceil(milliseconds / 1000) }), 5000);
         },
       });
+      if (this.reviewTextContext !== context) { this.reviewTextCache?.clear(); this.reviewTextCache = new ReviewTextCache(); this.reviewTextContext = context; }
+      client.reviewTextCache = this.reviewTextCache;
       const checkLocalPathWrite = () => {
         options.check?.(); config.checkPreparation();
         if (pathSettingsProof({ ...validatedConfig({ ...this.data.settings, language: this.language }), connectionId: config.connectionId }) !== pathSettingsProof(config) || this.app.secretStorage.getSecret(config.secretId) !== token) throw new SyncError(CONNECTION_STALE);

@@ -1,4 +1,34 @@
-// One read-only review owns this cache. Never pass it to a writer or retain it across commands.
+// Only deterministic conversion output survives a review. Bodies, metadata and
+// permissions must still be read afresh; this cache never authorizes a write.
+class ReviewTextCache {
+  constructor() { this.values = new Map(); this.bytes = 0; this.generation = 0; }
+  clear() { this.values.clear(); this.bytes = 0; this.generation++; }
+  async convert(body, url, images, convert = workingText) {
+    const key = JSON.stringify([IMPORT_FORMAT_REVISION, body, url, images]);
+    if (this.values.has(key)) {
+      const value = this.values.get(key); this.values.delete(key); this.values.set(key, value); return value;
+    }
+    const generation = this.generation;
+    const value = await convert(body, url, undefined, images);
+    const size = (key.length + value.length) * 2, limit = 8 * 1024 * 1024;
+    if (size <= limit && generation === this.generation) {
+      // A concurrent conversion may already have populated this exact key.
+      if (this.values.has(key)) return this.values.get(key);
+      while (this.values.size >= 128 || this.bytes + size > limit) {
+        const oldest = this.values.keys().next().value;
+        this.bytes -= (oldest.length + this.values.get(oldest).length) * 2; this.values.delete(oldest);
+      }
+      this.values.set(key, value); this.bytes += size;
+    }
+    return value;
+  }
+}
+function reviewWorkingText(reads, body, url, images) {
+  return reads instanceof ReviewReads && reads.client.reviewTextCache ?
+    reads.client.reviewTextCache.convert(body, url, images) : workingText(body, url, undefined, images);
+}
+
+// One read-only review owns this network cache. Never pass it to a writer or retain it across commands.
 class ReviewReads {
   constructor(client, options = {}) {
     this.client = client;
