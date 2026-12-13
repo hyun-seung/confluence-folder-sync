@@ -317,7 +317,7 @@ async function freshArchiveProof(plugin, intent, hash = digest) {
   const file=plugin.app.vault.getFileByPath(intent.archivePath);
   if(!file || await plugin.app.vault.read(file)!==intent.archiveText) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
 }
-async function freshVerifyIntent(plugin, intent, hash = digest) {
+async function freshVerifyIntent(plugin, intent, hash = digest, readArchive = true) {
   if(plugin.data.freshPersistence!==1 || !intent || intent.schema!==1 || !['prepared','importing'].includes(intent.phase) || !/^[a-f0-9-]{36}$/.test(intent.ticket) || intent.connectionId!==plugin.data.activeConnectionId || intent!==plugin.data.freshFolderImport || await hash(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
   let archive;try{archive=JSON.parse(intent.archiveText);}catch{throw new SyncError(LOCAL_PATH_STALE);}
   const oldConfig=validatedConfig(intent.settings),newConfig={...oldConfig,source:intent.destination};
@@ -327,7 +327,7 @@ async function freshVerifyIntent(plugin, intent, hash = digest) {
   } else {
     const tomb=plugin.data.profiles[intent.oldTarget];
     if(tomb?.freshArchive?.ticket!==intent.ticket || tomb.movedTo!==intent.newTarget || publicationTarget(validatedConfig(plugin.data.settings))!==intent.newTarget || !freshEqual(plugin.data.connections[intent.connectionId],intent.nextConnection) || !freshEqual(plugin.data.settings,intent.nextSettings)) throw new SyncError(LOCAL_PATH_STALE);
-    await freshArchiveProof(plugin,intent,hash);
+    if (readArchive) await freshArchiveProof(plugin,intent,hash);
   }
 }
 async function freshOutputProof(plugin,intent,hash = digest) {
@@ -337,7 +337,7 @@ async function freshOutputProof(plugin,intent,hash = digest) {
     const list=await plugin.app.vault.adapter.list(path);
     if(list.files.length || list.folders.some(child=>child!==intent.destination && !(intent.ancestors??[]).includes(child))) throw new SyncError('An unexplained file or folder appeared in the download destination.');
   }
-  const profile=plugin.data.profiles[intent.newTarget],allowedFiles=new Map(),allowedDirs=new Set([intent.destination]);
+  const profile=plugin.data.profiles[intent.newTarget],allowedFiles=new Map(),allowedDirs=new Set([intent.destination]),seenFiles=new Set();
   for(const row of intent.remote.pages) { const path=row[1]; let p=parentPath(path); while(pathIn(p,intent.destination)) {allowedDirs.add(p); if(p===intent.destination) break; p=parentPath(p);} }
   for(const row of intent.remote.folders) allowedDirs.add(row[1]);
   for(const [key,e] of Object.entries(profile?.pages??{})) allowedFiles.set(key.slice(5),e.workingImport?.sourceHash??e.sourceHash);
@@ -348,10 +348,14 @@ async function freshOutputProof(plugin,intent,hash = digest) {
     for(const filePath of list.files) {
       const file=plugin.app.vault.getFileByPath(filePath),text=file&&await plugin.app.vault.read(file);
       if(!allowedFiles.has(filePath) || !file || await hash(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
+      seenFiles.add(filePath);
     }
     for(const folder of list.folders) await visit(folder);
   };
   await visit(intent.destination);
+  for (const [key, entry] of Object.entries(profile?.pages ?? {})) if (!entry.workingImport &&
+      !seenFiles.has(key.slice(5)))
+    throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
   for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==intent.connectionId && [c.settings.source,c.settings.inbox].some(p=>freshOverlap(p,intent.destination))) throw new SyncError('Another connection owns this destination.');
 }
 async function startFreshFolder(plugin, client, preview, acknowledge=false, check=()=>{}) {
@@ -403,7 +407,15 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
   await freshOutputProof(plugin,intent,hash);
   const previous=client.check;
   const guard=async()=>{await check();await freshVerifyIntent(plugin,intent,hash);await freshOutputProof(plugin,intent,hash);};
-  client.check=async()=>{await previous?.();await guard();};
+  // Transport/queue polling must not recursively scan every saved file. This
+  // checks live intent values, never cached authority. Disk proofs stay at the
+  // write fences, row commits and completion boundaries below.
+  client.check=async()=>{
+    await previous?.(); await check(); await freshVerifyIntent(plugin,intent,hash,false);
+    for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==intent.connectionId &&
+      [c.settings.source,c.settings.inbox].some(p=>freshOverlap(p,intent.destination)))
+      throw new SyncError('Another connection owns this destination.');
+  };
   const local = () => {
     freshAssertReady(plugin); client.config.checkLocalPathWrite?.();
     if (plugin.data.freshFolderImport !== intent || intent.phase !== 'importing' ||
@@ -443,12 +455,14 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
       folders:{done:intent.remote.folders.filter(([id])=>confirmedFolders.has(id)).length,total:intent.remote.folders.length},validation:'pending'}});
     importReview={value:review,proof:JSON.stringify(review),state:JSON.stringify(plugin.data),index:indexedPathState(plugin.app)};
     reportCommitted();
-    FRESH_WRITES.get(client).committed = row => {
+    FRESH_WRITES.get(client).committed = async row => {
+      await guard();
       if(row.kind==='folder')confirmedFolders.add(row.key);else confirmedPages.add(row.id);
       reportCommitted();
     };
     const saveImport=async()=>{await plugin.persist();};
-    if(selected.length) await applyWorkingFolder(plugin.app,client,profile,saveImport,review,selected,()=>{},guard);
+    await guard();
+    if(selected.length) await applyWorkingFolder(plugin.app,client,profile,saveImport,review,selected,()=>{},check);
     await guard();
     reportReview(client,{phase:'finalChecks',total:null,fresh:{validation:'running'}});
     const finalReview=await reviewWorkingFolder(plugin.app,client,profile,true);

@@ -1,5 +1,24 @@
 const SYNC_GROUPS = ["Recovery", "Incoming", "Outgoing", "Conflict", "Unchanged"];
 const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"];
+function syncReviewModeKey(plugin) {
+  return JSON.stringify([plugin.data.activeConnectionId, plugin.data.settings.folderUrl, plugin.data.settings.source]);
+}
+
+function renderSyncConflictHelp(modal, host, row) {
+  const blocker = row.blocker ?? row.incoming?.blocker;
+  const label = blocker === 'occupied-local-path' ? 'A different file occupies the download path. Keep it and review its location.' :
+    blocker === 'both-changed' ? 'Both document bodies changed. Compare the two versions below.' :
+    blocker === 'remote-structure' ? 'This document moved remotely. Review its connection and location first.' :
+    blocker === 'local-assets' ? 'Local attachments or conversion settings changed. Keep them until reviewed.' :
+    blocker === 'missing-baseline' ? 'The comparison baseline is missing. Review the existing connection before replacing text.' : null;
+  if (label) host.createEl('p', {cls:'cfs-field-hint', text:modal.t(label)});
+  if (row.path && modal.app.vault.getFileByPath(row.path)) new Setting(host)
+    .addButton(button => button.setButtonText(modal.t('Open local document')).setDisabled(modal.busy)
+      .onClick(() => { if (modal.app.vault.getFileByPath(row.path)) void modal.app.workspace.openLinkText(row.path, '', true); }));
+  if (blocker === 'remote-structure' && modal.review.rows.some(item => item.group === 'Recovery')) new Setting(host)
+    .addButton(button => button.setButtonText(modal.t('Review connection changes')).setDisabled(modal.busy)
+      .onClick(() => { modal.group = 'Recovery'; modal.userGroupChosen = true; modal.renderRows(); }));
+}
 
 // Keep the original reviews intact: each direction is applied by its existing guarded writer.
 function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
@@ -188,7 +207,7 @@ function initialSyncGroup(review) {
 }
 
 class SyncChangesModal extends WorkingFolderModal {
-  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; }
+  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.incomingOnly = plugin.syncReviewModes?.get(syncReviewModeKey(plugin)) === true; }
   onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { if (this.transferringToView) return; this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
@@ -207,6 +226,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
+      this.incomingOnly = this.plugin.syncReviewModes?.get(syncReviewModeKey(this.plugin)) === true;
       resetContentBackupChoice(this);
       this.status = t('The connection changed. Check changes again in this tab.');
     }
@@ -222,9 +242,8 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     if(activePathProfile(this.plugin)?.localFolderCleanup){renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
-      .onClick(() => this.load(false)))
-      .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
+    new Setting(contentEl).addButton(button => { button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)); if (!this.incomingOnly) button.setCta(); })
+      .addButton(button => { button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)); if (this.incomingOnly) button.setCta(); })
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
         try {
           this.checkConnection();
@@ -243,15 +262,15 @@ class SyncChangesModal extends WorkingFolderModal {
     advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
     advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
     renderRemoteItemsEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
-    if (!pendingReload) renderReload(advanced);
-    renderFolderNameEntry(advanced,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
-    renderLocalPathEntries(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
+    renderSyncRecoveryTools(this,advanced,{pendingReload});
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy && !this.taskOwned) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
+    if (!this.review && this.status && !this.busy) new Setting(contentEl)
+      .addButton(button => button.setButtonText(t('Review remaining changes')).onClick(() => this.load()));
     mountReviewProgress(this, contentEl);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
@@ -325,7 +344,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.group !== 'Recovery' && this.review.recovery?.rows.length) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
       .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
     if (this.recoveryResult) {
-      this.rowsEl.createEl('p', { cls: 'cfs-field-hint', text: t('Last recovery: {updated} updated · Current conflicts {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}', {
+      this.rowsEl.createEl('p', { cls: 'cfs-field-hint', text: t('Last recovery: {updated} updated · Need attention {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}', {
         updated: this.recoveryResult.updated ?? 0, conflicts: this.review.rows.filter(row => row.group === 'Conflict').length,
         uploads: this.review.rows.filter(row => row.group === 'Outgoing').length, imports: this.review.rows.filter(row => row.group === 'Incoming').length, connections: this.review.rows.filter(row => row.group === 'Recovery').length,
       }), attr: { role: 'status' } });
@@ -375,6 +394,7 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
         (row.reason ? " · " + t(row.reason) : "") });
+      if (row.group === 'Conflict') renderSyncConflictHelp(this, item, row);
       if (row.group === 'Recovery') { renderSyncRecoveryRow(this, item, row); continue; }
       if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
       this.renderMermaidOptions(item, row);
@@ -467,9 +487,12 @@ class SyncChangesModal extends WorkingFolderModal {
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
     this.selectionEl.textContent = this.t("Selected: {count} · outside this page: {hidden}", { count: this.selected.size, hidden });
   }
-  async load(incomingOnly = this.incomingOnly ?? false) {
+  async load(incomingOnly) {
     if (this.busy || !this.opened) return;
+    if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
+      this.plugin.syncReviewModes?.get(syncReviewModeKey(this.plugin)) === true : this.incomingOnly ?? false;
     this.incomingOnly = incomingOnly === true;
+    (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.connectionContext = connectionContext(this.plugin);
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;

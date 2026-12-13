@@ -48,6 +48,10 @@ class RequestQueue {
     this.setTimer = timing.setTimeout ?? ((callback, milliseconds) => setTimeout(callback, milliseconds));
     this.clearTimer = timing.clearTimeout ?? (timer => clearTimeout(timer));
     this.active = 0;
+    this.activeReads = 0;
+    this.readLimit = REQUEST_CONCURRENCY;
+    this.fastReads = 0; this.slowReads = 0;
+    this.readLatencies = []; this.latencyBaseline = 0;
     this.queue = [];
     this.blockedUntil = 0;
   }
@@ -56,10 +60,44 @@ class RequestQueue {
     this.blockedUntil = Math.max(this.blockedUntil, this.now() + milliseconds);
   }
 
+  observeRead(status, milliseconds, retryAfter) {
+    const warming = this.readLatencies.length < 4, previousBaseline = this.latencyBaseline;
+    if (status >= 200 && status < 300) {
+      // Relearn after a network/response-size change, even while admission is
+      // reduced. A frozen fast baseline would otherwise prevent recovery.
+      this.readLatencies.push(milliseconds);
+      if (this.readLatencies.length > 8) this.readLatencies.shift();
+      const ordered = [...this.readLatencies].sort((a,b)=>a-b), middle = Math.floor(ordered.length / 2);
+      this.latencyBaseline = ordered.length % 2 ? ordered[middle] : (ordered[middle-1]+ordered[middle])/2;
+    }
+    if (status === 429 || status === 503 && retryAfter !== null) {
+      this.readLimit = Math.max(1, Math.floor(this.readLimit / 2));
+      this.fastReads = 0; this.slowReads = 0;
+    } else if (status < 200 || status >= 300) {
+      this.fastReads = 0; this.slowReads = 0;
+    } else if (warming) {
+      this.fastReads = 0; this.slowReads = 0;
+    } else if (milliseconds > Math.max(2000, previousBaseline * 2)) {
+      this.fastReads = 0;
+      if (++this.slowReads >= 2) { this.readLimit = Math.max(1, this.readLimit - 1); this.slowReads = 0; }
+    } else if (milliseconds <= Math.max(1000, this.latencyBaseline * 1.5)) {
+      // A consistently slow connection is not evidence of overload. Compare
+      // against observed successful reads, rather than serializing by timeout.
+      this.slowReads = 0;
+      if (++this.fastReads >= 8) { this.readLimit = Math.min(REQUEST_CONCURRENCY, this.readLimit + 1); this.fastReads = 0; }
+    } else { this.fastReads = 0; this.slowReads = 0; }
+    // Active transports keep their slots, including abandoned reads. Only the
+    // admission of later reads changes; mutations retain their existing policy.
+  }
+
   drain() {
     while (this.active < REQUEST_CONCURRENCY && this.queue.length) {
+      const index = this.queue.findIndex(start => !start.read || this.activeReads < this.readLimit);
+      if (index === -1) return;
+      const [start] = this.queue.splice(index, 1);
       this.active++;
-      this.queue.shift()();
+      if (start.read) this.activeReads++;
+      start();
     }
   }
 
@@ -106,8 +144,9 @@ class RequestQueue {
           }
           resolve(result);
         } catch (error) { reject(error); }
-        finally { this.active--; this.drain(); }
+        finally { this.active--; if (read) this.activeReads--; this.drain(); }
       };
+      start.read = read;
       this.queue.push(start); this.drain();
     });
     if (!read) return running;

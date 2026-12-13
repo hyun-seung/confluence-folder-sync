@@ -127,11 +127,17 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await lib.moveSyncChangesToWindow(panel);
     await options.capture?.('downloads', panel, options.width ?? 1280);
     assert(lib.routineRemoteLocationRows(panel.review).length === 15, 'Unedited moves were not separated from manual recovery');
-    await lib.applyRoutineRemoteLocations(panel);
-    assert(panel.group === 'Incoming' && panel.selected.size === 1 && panel.selected.has('page:1002'), 'Fresh content import was not selected after routine locations');
-    assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('Base 2'), 'Location recovery replaced content before import approval');
-    await panel.applyDirection('Incoming');
-    assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('New remote content after move'), 'Same-ID content could not be imported at the updated path: ' + panel.status);
+    const beforeLatestConfirm = confirmations;
+    plugin.confirm = async (_title, text) => { confirmations++; summary = text; return false; };
+    await lib.applyLatestImportFromModal(panel);
+    assert(app.vault.getFileByPath(source + '/02. Old 2.md'), 'Declined integrated download moved a file');
+    assert(summary.includes('1002') && summary.includes('02. New 2.md'), 'Integrated approval omitted page identity or destination');
+    plugin.confirm = async (_title, text) => { confirmations++; summary = text; return true; };
+    await lib.applyLatestImportFromModal(panel);
+    assert(confirmations === beforeLatestConfirm + 2, 'Integrated download required unexpected extra confirmations');
+    assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('New remote content after move'), 'Integrated download did not import at the reviewed new path: ' + panel.status);
+    assert(panel.review && !panel.busy, 'Integrated download did not retain its final verification');
+    await options.capture?.('downloads', panel, options.width ?? 1280);
     await panel.load();
     assert(!panel.review.rows.some(row => row.group === 'Recovery' || row.group === 'Incoming' || row.group === 'Conflict' && row.id !== '1001'), 'Pure remote changes left recovery, import or content conflicts');
     assert(panel.review.rows.find(row => row.id === '1001').incoming?.status === 'Local changes', 'Download review hid the intentionally edited local document');
@@ -187,7 +193,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await restored.setViewState({ type: lib.SYNC_CHANGES_VIEW, active: true, state: { review: 'untrusted persisted review' } });
     assert(restored.view.controller.review == null && restored.view.contentEl.textContent.includes(plugin.t('Connect Confluence first')), 'Restored view did not remain idle');
     lib.endSyncTask(restored.view.controller); restored.detach();
-    return { nonmodalEditorKeyboard: true, editorNavigationKeepsReview: true, sixteenSelectionsPreserved: true, nativePopout: true, noReadOnMove: true, localEditRevalidated: true, staleConnectionRejected: true, closedWindowContinues: true, reopenedSameProgress: true, hiddenConfirmationWaits: true, hiddenApprovedMove: true, explicitCancelStops: true, setupVerificationContinues: true, routineRemoteLocations: true, contentImportedAtNewPath: true, pagedReview:true, noReadsWhilePaging:true, noPrivateWorkspaceState: true, restoredIdle: true };
+    return { nonmodalEditorKeyboard: true, editorNavigationKeepsReview: true, sixteenSelectionsPreserved: true, nativePopout: true, noReadOnMove: true, localEditRevalidated: true, staleConnectionRejected: true, closedWindowContinues: true, reopenedSameProgress: true, hiddenConfirmationWaits: true, hiddenApprovedMove: true, explicitCancelStops: true, setupVerificationContinues: true, routineRemoteLocations: true, contentImportedAtNewPath: true, integratedLatestDownload: true, pagedReview:true, noReadsWhilePaging:true, noPrivateWorkspaceState: true, restoredIdle: true };
   } finally {
     for (const resolve of unblock) resolve(); gate = null;
     if (panel?.opened) { panel.close(); lib.endSyncTask(panel); }

@@ -165,7 +165,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       const files = await client.attachments(id);
       row.inventory = attachmentInventory(files);
       row.imageRecords = conversionImageRecords(files);
-      row.remote = await workingText(row.body, client.pageUrl(id), undefined, row.imageRecords);
+      row.remote = await reviewWorkingText(client, row.body, client.pageUrl(id), row.imageRecords);
       row.entryHash = await digest(JSON.stringify(entry ?? null));
       if (entry?.workingImport) {
         const intent = entry.workingImport;
@@ -211,16 +211,16 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
-async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}, options = {}) {
+async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}, options = {}, control = {}) {
   const policy = contentBackupPolicy(options);
   const previous = client.check;
   const scope = syncExclusionGuard(client.config, review.exclusionKey ?? "");
   client.check = async () => { scope(); await previous?.(); await check(); scope(); };
-  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress, policy); }
+  try { return await applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress, policy, control); }
   finally { client.check = previous; }
 }
 
-async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress, policy) {
+async function applyReviewedWorkingFolder(app, client, profile, save, review, selected, recordBackup, progress, policy, control = {}) {
   assertNoLocalPathJob(profile);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   const guard = async () => {
@@ -307,7 +307,8 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
           parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
       reportReview(client, { phase: "backups", current: row.path, total: null });
-      await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy);
+      await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy,
+        control.verifyLocalInputs ? after => control.verifyLocalInputs(row, after) : undefined);
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
       const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
@@ -411,7 +412,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       delete entry.syncContentReview;
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
-    FRESH_WRITES.get(client)?.committed(row);
+    await FRESH_WRITES.get(client)?.committed(row);
     completed++;
     await progress(completed, rows.length);
     await guard();

@@ -213,8 +213,9 @@ class ConfluenceCloud {
     // Never expose URLs, headers, tokens or response bodies to progress observers.
     const notify = type => { if (read && isCurrent()) { try { this.activity?.({ type }); } catch { /* Telemetry cannot affect a request. */ } } };
     notify("start");
-    let result;
-    try { result = await this.request(params); }
+    let result, duration;
+    const started = this.requests.now();
+    try { result = await this.request(params); duration = Math.max(0, this.requests.now() - started); }
     catch (error) {
       await settled();
       notify("error");
@@ -222,6 +223,7 @@ class ConfluenceCloud {
       throw error;
     }
     await settled();
+    if (read) this.requests.observeRead(result.status, duration, retryAfterMilliseconds(result.headers, this.requests.now()));
     notify("response");
     return result;
   }
@@ -257,6 +259,9 @@ class ConfluenceCloud {
           const delay = Math.max(backoff, retryAfter ?? 0) + Math.floor(this.random() * backoff * 0.2);
           this.requests.defer(delay);
           retry = method === "GET" && attempt < 3;
+          if (retry && this.requests.now() + delay <= deadline) {
+            try { this.activity?.({ type: "retry", milliseconds: delay }); } catch { /* Progress cannot affect retry policy. */ }
+          }
           if (retry && this.requests.now() + delay <= deadline &&
               (this.waitNoticeAt === undefined || this.requests.now() - this.waitNoticeAt >= 5000)) {
             this.waitNoticeAt = this.requests.now();

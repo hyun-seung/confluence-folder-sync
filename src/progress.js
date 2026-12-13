@@ -4,8 +4,29 @@ class ReviewProgress {
     this.now = now; this.started = now(); this.advanced = this.started;
     this.phase = "connection"; this.done = 0; this.total = null; this.current = ""; this.detail = "";
     this.responses = 0; this.pending = 0; this.lastResponse = null; this.pendingSince = null; this.retryUntil = 0;
+    this.timingAt = this.started;
+    this.phaseMilliseconds = {};
+    this.activityMilliseconds = { readWait: 0, retryWait: 0, other: 0 };
+  }
+  advanceTiming() {
+    const now = Math.max(this.timingAt, this.now()), elapsed = now - this.timingAt;
+    const phase = Object.hasOwn(REVIEW_PHASES, this.phase) ? this.phase : 'other';
+    this.phaseMilliseconds[phase] = (this.phaseMilliseconds[phase] ?? 0) + elapsed;
+    // Wall time, not the sum of parallel requests. Retry waiting takes priority
+    // when a retry delay overlaps another active read.
+    const retry = Math.max(0, Math.min(now, this.retryUntil) - this.timingAt);
+    this.activityMilliseconds.retryWait += retry;
+    this.activityMilliseconds[this.pending ? 'readWait' : 'other'] += elapsed - retry;
+    this.timingAt = now;
+  }
+  timingSummary() {
+    this.advanceTiming();
+    // Deliberately exclude current paths, details, bodies and connection fields.
+    return { elapsedMilliseconds: this.timingAt - this.started, responses: this.responses,
+      phases: { ...this.phaseMilliseconds }, activity: { ...this.activityMilliseconds } };
   }
   report(event) {
+    this.advanceTiming();
     const changed = ["phase", "done", "total", "current", "detail"].some(key => event[key] !== undefined && event[key] !== this[key]);
     if (event.phase !== undefined && event.phase !== this.phase) { this.done = 0; this.total = null; this.current = ""; this.detail = ""; }
     for (const key of ["phase", "done", "total", "current", "detail"]) if (event[key] !== undefined) this[key] = event[key];
@@ -13,6 +34,7 @@ class ReviewProgress {
     if (changed || event.fresh) this.advanced = this.now();
   }
   network(event) {
+    this.advanceTiming();
     const now = this.now();
     if (event.type === "start") { if (!this.pending) this.pendingSince = now; this.pending++; }
     if (event.type === "response" || event.type === "error") {
@@ -29,7 +51,7 @@ class ReviewProgress {
       elapsed: age(this.started), responses: this.responses, responseAge: this.lastResponse === null ? null : age(this.lastResponse),
       pending: this.pending, retry: Math.max(0, Math.ceil((this.retryUntil - now) / 1000)),
       waiting: this.pending > 0 && age(Math.max(this.pendingSince, this.lastResponse ?? this.pendingSince)) >= 10,
-      slow: age(this.advanced) >= 30 };
+      slow: age(this.advanced) >= 30, timings: this.timingSummary() };
   }
 }
 const REVIEW_PHASES = {
@@ -47,6 +69,7 @@ const REVIEW_PHASES = {
 function startReviewProgress(modal) {
   stopReviewProgress(modal);
   modal.lastFreshProgress = null;
+  modal.lastTimingSummary = null;
   modal.progressLocalOnly = false;
   modal.scanProgress = new ReviewProgress();
   startSyncTaskProgress(modal);
@@ -58,11 +81,15 @@ function startReviewProgress(modal) {
 function stopReviewProgress(modal) {
   if (modal.scanTimer !== undefined) clearInterval(modal.scanTimer);
   if (modal.scanProgress?.fresh) modal.lastFreshProgress=modal.scanProgress.snapshot();
+  if (modal.scanProgress?.timingSummary) modal.lastTimingSummary=modal.scanProgress.timingSummary();
   modal.scanTimer = undefined; modal.scanProgress = null; modal.scanElements = null;
 }
 function mountReviewProgress(modal, host) {
   modal.scanElements = null;
-  if (!modal.scanProgress && !modal.lastFreshProgress) return;
+  if (!modal.scanProgress && !modal.lastFreshProgress) {
+    if (modal.lastTimingSummary) renderReviewTimings(modal, host, modal.lastTimingSummary);
+    return;
+  }
   const box = host.createDiv({ cls: "cfs-scan-progress" });
   const heading = box.createDiv({ cls: "cfs-scan-heading", attr: { role: "status", "aria-live": "polite" } });
   heading.createSpan({ cls: "cfs-scan-indicator", attr: { "aria-hidden": "true" } });
@@ -74,7 +101,8 @@ function mountReviewProgress(modal, host) {
   const current = box.createDiv({ cls: "cfs-scan-current" });
   const timing = box.createDiv({ cls: "cfs-field-hint", attr: { "aria-live": "off" } });
   const hint = box.createDiv({ cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
-  modal.scanElements = { box, state, saved, validation, phase, bar, current, timing, hint };
+  const breakdown = renderReviewTimings(modal, box);
+  modal.scanElements = { box, state, saved, validation, phase, bar, current, timing, hint, breakdown };
   updateReviewProgress(modal);
 }
 function updateReviewProgress(modal) {
@@ -107,6 +135,32 @@ function updateReviewProgress(modal) {
     "This step is taking longer. Check the document or diagram shown above.") : "");
   elements.hint.hidden = !elements.hint.textContent;
   elements.box.setAttribute("data-waiting", String(Boolean(tracker && (state.waiting || state.retry > 0 || modal.cancelled))));
+  updateReviewTimings(modal, elements.breakdown, state.timings ?? modal.lastTimingSummary);
+}
+
+function renderReviewTimings(modal, host, summary) {
+  const details = host.createEl('details', { cls: 'cfs-timing-details' });
+  details.open = modal.timingDetailsOpen === true;
+  details.addEventListener('toggle', () => { modal.timingDetailsOpen = details.open; });
+  details.createEl('summary', { text: modal.t('Time breakdown') });
+  const activity = details.createDiv({ cls: 'cfs-field-hint' });
+  details.createEl('p', { cls: 'cfs-field-hint', text: modal.t('Activity times do not overlap. Phase times describe the same elapsed time; do not add the two breakdowns.') });
+  const phases = new Map(Object.entries({ ...REVIEW_PHASES, other: 'Other processing' }).map(([key, label]) =>
+    [key, { label, element: details.createDiv({ cls: 'cfs-field-hint' }) }]));
+  const elements = { activity, phases };
+  updateReviewTimings(modal, elements, summary);
+  return elements;
+}
+function updateReviewTimings(modal, elements, summary) {
+  if (!elements || !summary) return;
+  const seconds = value => (value / 1000).toFixed(1);
+  elements.activity.textContent = modal.t('Read wait {read}s · Retry wait {retry}s · Other processing {other}s', {
+    read: seconds(summary.activity.readWait), retry: seconds(summary.activity.retryWait), other: seconds(summary.activity.other),
+  });
+  for (const [key, { label, element }] of elements.phases) {
+    const value = summary.phases[key] ?? 0; element.hidden = value === 0;
+    if (value) element.textContent = modal.t(label) + ' · ' + seconds(value) + 's';
+  }
 }
 function reportReview(client, event) { client.reviewProgress?.(event); }
 

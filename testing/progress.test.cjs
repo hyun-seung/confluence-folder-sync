@@ -87,3 +87,25 @@ test('fresh durable counters survive phase changes without completing final vali
  assert.deepEqual(p.snapshot().fresh,{documents:{done:1,total:2},folders:{done:3,total:3},validation:'running'});
  const events=[],old={report:e=>events.push(e),network:e=>events.push(e)},modal={opened:true,scanProgress:old};const options=lib.modalProgressOptions(modal);modal.scanProgress={report:()=>{throw Error('late report reached replacement');},network:()=>{throw Error('late response reached replacement');}};options.onProgress({fresh:{validation:'complete'}});options.onActivity({type:'response'});assert.deepEqual(events,[]);
 });
+
+test('timings count parallel reads once and partition retry overlap without duplicating elapsed time',()=>{
+ let now=0;const p=new lib.ReviewProgress(()=>now);
+ p.report({phase:'catalog'});p.network({type:'start'});p.network({type:'start'});
+ now=1000;p.network({type:'response'});p.network({type:'retry',milliseconds:3000});
+ now=2000;p.report({phase:'local'});now=5000;p.network({type:'response'});
+ now=6000;const summary=p.timingSummary();
+ assert.deepEqual(summary.activity,{readWait:2000,retryWait:3000,other:1000});
+ assert.equal(summary.elapsedMilliseconds,6000);assert.deepEqual(summary.phases,{connection:0,catalog:2000,local:4000});
+ assert.equal(Object.values(summary.activity).reduce((a,b)=>a+b,0),6000);
+ assert.equal(Object.values(summary.phases).reduce((a,b)=>a+b,0),6000);
+ assert.deepEqual(p.timingSummary(),summary);
+});
+
+test('finished timing summaries retain only counters and known phase keys, never document details',()=>{
+ let now=0;const p=new lib.ReviewProgress(()=>now);
+ p.report({phase:'private-unknown-stage',current:'Private/Note.md',detail:'private content'});now=500;
+ const modal={scanProgress:p};lib.stopReviewProgress(modal);
+ assert.deepEqual(modal.lastTimingSummary,{elapsedMilliseconds:500,responses:0,phases:{connection:0,other:500},activity:{readWait:0,retryWait:0,other:500}});
+ now=1000;assert.equal(modal.lastTimingSummary.elapsedMilliseconds,500);
+ assert.ok(!JSON.stringify(modal.lastTimingSummary).includes('private'));
+});

@@ -34,11 +34,12 @@ function routineRemoteLocationRows(review) {
 
 function renderRoutineRemoteLocations(modal, host) {
   const rows = routineRemoteLocationRows(modal.review);
-  if (!rows.length) return;
-  new Setting(host).setName(modal.t('Remote location updates without local edits: {count}', {count: rows.length}))
-    .setDesc(modal.t('These documents kept their Confluence IDs and unchanged local inputs. Review and apply their locations together; document content is imported separately.'))
-    .addButton(button => button.setButtonText(modal.t('Review remote location updates')).setDisabled(modal.busy)
-      .onClick(() => applyRoutineRemoteLocations(modal)));
+  const incoming = modal.review.rows.filter(row => row.group === 'Incoming').length;
+  if (!rows.length && !incoming) return;
+  new Setting(host).setName(modal.t('Bring folder up to date'))
+    .setDesc(modal.t('Review {locations} location updates and {imports} downloads together. Local edits and uncertain connections need separate attention.', {locations:rows.length, imports:incoming}))
+    .addButton(button => button.setButtonText(modal.t('Review latest download')).setDisabled(modal.busy)
+      .onClick(() => applyLatestImportFromModal(modal)));
 }
 
 async function applyRoutineRemoteLocations(modal) {
@@ -67,6 +68,28 @@ function syncRecoverySummary(t, row) {
   return t(type) + '\n' + row.from + ' → ' + (row.to ?? row.from) + '\n' +
     t('Connection {old} → {next}', { old: row.oldId ?? row.id, next: row.id ?? row.oldId }) + '\n' +
     t(row.contentReviewRequired ? 'Local text kept; content needs a separate review.' : row.localEdits ? 'Unpublished local edits are kept.' : 'Local text and comparison baselines are kept.');
+}
+
+// One shared entry for exceptional recovery. Normal remote moves and imports
+// stay in the changes review; these tools retain their existing guarded writers.
+function renderSyncRecoveryTools(modal, host, options = {}) {
+  const {plugin, t} = modal;
+  const tools = host.createDiv({cls:'cfs-recovery-tools'});
+  tools.createEl('h3', {text:t('Recovery and new copies')});
+  tools.createEl('p', {cls:'cfs-field-hint', text:t('For ordinary remote edits or moves, use Bring folder up to date. Choose recovery only for a broken connection or a separate new copy.')});
+  const open = callback => () => {
+    try { modal.checkConnection(); modal.close(); callback(); }
+    catch(error) { modal.status=localizedError(error,plugin.language); if(modal.opened)modal.render(); }
+  };
+  if (!options.pendingReload) new Setting(tools).setName(t('Keep this folder and review its remote links'))
+    .addButton(button=>button.setButtonText(t('Review reload')).setDisabled(modal.busy||freshActive(plugin))
+      .onClick(open(()=>new ReloadConfluenceModal(plugin).open())));
+  if (!options.pendingFresh) renderFreshFolderEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
+  if (!options.pendingNames) renderFolderNameEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
+  if (!options.pendingPaths) renderLocalPathEntries(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
+  new Setting(tools).setName(t('Review saved document links'))
+    .addButton(button=>button.setButtonText(t('Repair local folder links')).setDisabled(modal.busy||freshActive(plugin))
+      .onClick(open(()=>new LocalLinkRepairModal(plugin).open())));
 }
 function renderSyncRecoveryPending(modal, host) {
   const { plugin, t } = modal, job = activePathProfile(plugin)?.syncRecovery;

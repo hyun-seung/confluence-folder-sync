@@ -44,7 +44,7 @@ class SyncDashboard extends ConnectionScopedModal {
           if (!requireConnectionEntry(this.plugin, this)) return;
           this.close(); void openSyncChanges(this.plugin);
         })));
-      renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
+      if(freshActive(this.plugin))renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
       if(pendingReload)renderReload(contentEl);
       new Setting(contentEl).setName(t("Connection setup and diagnostics"))
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
@@ -61,9 +61,7 @@ class SyncDashboard extends ConnectionScopedModal {
     advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
     advanced.createEl("summary", { text: t("Advanced tools") });
     const toolsEl = advanced.createDiv();
-    if(ready&&!pendingReload)renderReload(toolsEl);
-    if(!pendingPaths)renderLocalPathEntries(toolsEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
-    if(!pendingNames)renderFolderNameEntry(toolsEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
+    if(ready)renderSyncRecoveryTools(this,toolsEl,{pendingReload,pendingPaths,pendingNames,pendingFresh:freshActive(this.plugin)});
     if (ready && !pendingNames) {
     new Setting(toolsEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button("Review folder structure", () => { if (!requireConnectionEntry(this.plugin, this)) return; this.close(); new StructureModal(this.plugin).open(); }));
     new Setting(toolsEl).setName(t("Backup copies"))
@@ -81,8 +79,7 @@ class SyncDashboard extends ConnectionScopedModal {
     new Setting(toolsEl).setName(t("Activity and backups"))
       .addButton(button("Open history", () => { this.close(); new HistoryModal(this.plugin).open(); }));
 
-    new Setting(toolsEl).setName(t("Connections and recovery"))
-      .addButton(button("Repair local folder links", () => { this.close(); new LocalLinkRepairModal(this.plugin).open(); }))
+    new Setting(toolsEl).setName(t("Saved connections and templates"))
       .addButton(button("Manage connections", () => { this.close(); new MappingModal(this.plugin).open(); }));
 
     if (!ready || !this.pages.length) return;

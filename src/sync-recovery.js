@@ -67,7 +67,7 @@ async function syncRecoveryTarget(reads,profile,catalog,id,names=new Map()) {
   assertRemoteSyncIncluded(config,id,trail,profile,logicalNames);
   const bodyHash=listed.type==='page'?await digest(page.body.storage.value):null,version=page.version?.number??null;
   return {id,path,kind:listed.type,title:page.title,parent:String(page.parentId),version,bodyHash,inventory,imageRecords,leafLogical,
-    remoteText:listed.type==='page'?await workingText(page.body.storage.value,reads.pageUrl(id),undefined,imageRecords):null,ancestors,
+    remoteText:listed.type==='page'?await reviewWorkingText(reads,page.body.storage.value,reads.pageUrl(id),imageRecords):null,ancestors,
     proof:{id,kind:listed.type,title:page.title,parent:String(page.parentId),version,bodyHash,inventory,imageRecords,leafLogical:leafLogical?{localName:leafLogical.localName,proof:leafLogical.proof}:null,
       ancestors:ancestors.map(item=>{const mapping={...item.mapping};delete mapping.recoveredName;return [item.key,mapping];}),trail:trail.map(item=>[String(item.id),item.type,item.title,String(item.parentId)])}};
 }

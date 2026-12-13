@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.34.0
+
+- Review routine same-ID location changes and incoming content together. Bind approval to page IDs, destinations, content and attachment proofs, preserve local edits, keep existing recovery journals, and show a fresh comparison after applying. Do not replay content approval after restart.
+- Group exceptional recovery tools, explain known conflict causes with local-document navigation, retain the connection's review mode for the app session, and offer remaining-change review after failure. Replace outdated pinned installation links with the latest release page.
+- Move repeated fresh-import disk scans out of transport polling while retaining live intent checks, full pre/post-write fences, awaited row verification and completion checks. Detect missing committed files. The 30-page/5-folder synthetic fixture reduces local read calls from 100,173 to 1,600 with the same 418 GETs; this is not a live Confluence timing result.
+- Recompute the post-import comparison baseline for the imported document only. Revalidate approved local attachment inputs immediately before replacing content and before saving its baseline, while preserving journal-based download resume.
+- Reuse only exact-input conversion results in a bounded session cache. Keep fresh remote bodies, attachment inventories, permissions and writer checks. Adapt read concurrency below its existing ceiling of four after throttling or repeated slow responses.
+- Show phase timing and a separate non-overlapping wait/retry/other breakdown, keeping only numeric summaries in memory after completion.
+
 ## 0.33.0
 
 - Display large changes reviews in pages of 50, retain selections across pages, and distinguish current-page selection from selecting all search/category matches. Reopen an existing task using its last tab or separate-window host.

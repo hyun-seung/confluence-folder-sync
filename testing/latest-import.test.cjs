@@ -1,0 +1,87 @@
+const test=require('node:test'),assert=require('node:assert/strict'),{readFileSync}=require('node:fs');
+const {fixture,own,remote}=require('./local-paths-fixture.cjs');
+const lib=new Function('require','module',readFileSync('main.js','utf8')+'\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {prepareLatestImport,applyLatestImport,publicationTarget,IMPORT_FORMAT_REVISION};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
+async function setup(){const f=fixture();await own(f,'Docs/Old.md','201');f.profile.pages['file:Docs/Old.md'].importFormatRevision=lib.IMPORT_FORMAT_REVISION;
+ f.config.verifySyncRecoveryPersistence=async expected=>assert.deepEqual(f.disk.profiles[lib.publicationTarget(f.config)],expected);
+ const page=f.client.records.get('201');page.title='New';page.version.number=2;page.body.storage.value='<p>Updated</p>';return f;}
+const prepare=f=>lib.prepareLatestImport(f.app,f.client,f.profile);
+const apply=(f,p,control={})=>lib.applyLatestImport(f.app,f.client,f.profile,f.save,p,()=>{}, {backupOptions:{contentBackup:false},...control});
+const noWrites=f=>assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+test('one reviewed download moves the same ID, imports its new body and verifies no remaining changes',async()=>{
+ const f=await setup(),p=await prepare(f);assert.deepEqual(p.keys,['file:Docs/Old.md']);
+ const r=await apply(f,p);assert.equal(r.locations,1);assert.equal(r.imported,1);assert.equal(r.remaining,0);
+ assert.equal(f.profile.pages['file:Docs/New.md'].id,'201');assert.equal(f.bodies.get('Docs/New.md'),'Updated\n');assert(!f.bodies.has('Docs/Old.md'));noWrites(f);
+ await assert.rejects(apply(f,p),/review|Review/);
+});
+test('location-only change preserves text without importing it again',async()=>{
+ const f=await setup();f.client.records.get('201').body.storage.value='<p>Base</p>';
+ const r=await apply(f,await prepare(f));assert.equal(r.locations,1);assert.equal(r.imported,0);assert.equal(f.bodies.get('Docs/New.md'),'Base\n');noWrites(f);
+});
+test('normal incoming edits and a moved document share the same approval',async()=>{
+ const f=await setup();await own(f,'Docs/Other.md','202');f.profile.pages['file:Docs/Other.md'].importFormatRevision=lib.IMPORT_FORMAT_REVISION;
+ f.client.records.get('202').version.number++;f.client.records.get('202').body.storage.value='<p>Other changed</p>';
+ const r=await apply(f,await prepare(f));assert.equal(r.imported,2);assert.equal(f.bodies.get('Docs/Other.md'),'Other changed\n');noWrites(f);
+});
+test('a fresh document without any move is imported and checked',async()=>{
+ const f=fixture();remote(f,'201','page','New');const p=await prepare(f),r=await apply(f,p);
+ assert.equal(r.locations,0);assert.equal(r.imported,1);assert.equal(r.remaining,0);noWrites(f);
+});
+for(const drift of ['body','title','local','asset-baseline'])test('approval rejects '+drift+' drift before a location write',async()=>{
+ const f=await setup(),p=await prepare(f);
+ if(drift==='body')f.client.records.get('201').body.storage.value='<p>Unreviewed</p>';
+ if(drift==='title')f.client.records.get('201').title='Unreviewed';
+ if(drift==='local')f.bodies.set('Docs/Old.md','My edit\n');
+ if(drift==='asset-baseline')f.profile.pages['file:Docs/Old.md'].inputHash='changed';
+ await assert.rejects(apply(f,p));assert(f.bodies.has('Docs/Old.md'));assert(!f.bodies.has('Docs/New.md'));noWrites(f);
+});
+for(const drift of ['remote','local','cancel'])test('after moving, '+drift+' stops content replacement and preserves completed work',async()=>{
+ const f=await setup(),p=await prepare(f);let cancelled=false;
+ await assert.rejects(apply(f,p,{check:()=>{if(cancelled)throw Error('Cancelled');},locations:()=>{
+  if(drift==='remote')f.client.records.get('201').body.storage.value='<p>Later</p>';
+  if(drift==='local')f.bodies.set('Docs/New.md','My later edit\n');
+  if(drift==='cancel')cancelled=true;
+ }}));
+ assert(!f.profile.syncRecovery);assert.equal(f.profile.pages['file:Docs/New.md'].id,'201');
+ assert.equal(f.bodies.get('Docs/New.md'),drift==='local'?'My later edit\n':'Base\n');noWrites(f);
+});
+test('local modifications, occupied destinations and replaced IDs stay outside the routine approval',async()=>{
+ for(const kind of ['local','occupied','id']){const f=await setup();
+  if(kind==='local')f.bodies.set('Docs/Old.md','My changes\n');
+  if(kind==='occupied')f.bodies.set('Docs/New.md','Unrelated\n');
+  if(kind==='id'){f.client.records.delete('201');remote(f,'202','page','Old','100','<p>Base</p>');}
+  const p=await prepare(f);assert.equal(p.keys.length,0);assert(!p.documents.some(row=>row.moved));assert(p.attention>0);noWrites(f);
+ }
+});
+test('a failed content import is reviewed afresh without repeating the finished move',async()=>{
+ const f=await setup(),p=await prepare(f),process=f.vault.process;f.vault.process=async()=>{throw Error('disk unavailable');};
+ await assert.rejects(apply(f,p));assert.equal(f.events.length,1);assert.equal(f.bodies.get('Docs/New.md'),'Base\n');
+ f.vault.process=process;const next=await prepare(f);assert.equal(next.keys.length,0);await apply(f,next);assert.equal(f.events.length,1);assert.equal(f.bodies.get('Docs/New.md'),'Updated\n');noWrites(f);
+});
+test('default content backup retains the text at its new path',async()=>{
+ const f=await setup();await apply(f,await prepare(f),{backupOptions:{contentBackup:true}});
+ assert([...f.bodies].some(([path,text])=>path.startsWith(f.config.inbox+'/Backups/')&&text==='Base\n'));noWrites(f);
+});
+for(const stage of ['raw-read','backup','after-write'])test('late local attachment edits at '+stage+' are never adopted as the import baseline',async()=>{
+ const f=await setup();f.bodies.set('Docs/image.png','original-image');f.bodies.set('Docs/Old.md','Base\n![](image.png)\n');
+ const tree=await f.lib.preparedNotes(f.app,f.config,()=>{},new Set(['Docs/Old.md']),f.profile),note=tree.notes[0];
+ const entry=f.profile.pages['file:Docs/Old.md'];entry.sourceHash=note.sourceHash;entry.inputHash=note.inputHash;
+ const p=await prepare(f);assert.equal(p.keys.length,1);let armed=false,changed=false;
+ const page=f.client.page,create=f.vault.create,process=f.vault.process;
+ const change=()=>{if(!changed){changed=true;f.bodies.set('Docs/image.png','edited-image');}};
+ f.client.page=async(...args)=>{const result=await page(...args);if(armed&&stage==='raw-read'&&args[0]==='201'&&args[2]===true)change();return result;};
+ f.vault.create=async(path,text)=>{const result=await create(path,text);if(armed&&stage==='backup'&&path.includes('/Backups/'))change();return result;};
+ f.vault.process=async(file,fn)=>{const result=await process(file,fn);if(armed&&stage==='after-write'&&file.path==='Docs/New.md')change();return result;};
+ let baseline;
+ await assert.rejects(apply(f,p,{backupOptions:{contentBackup:true},locations:()=>{armed=true;baseline=structuredClone(f.profile.pages['file:Docs/New.md']);}}));
+ assert(changed);assert.equal(f.bodies.get('Docs/image.png'),'edited-image');assert(!f.bodies.has('Docs/Old.md'));
+ if(stage!=='after-write')assert.equal(f.bodies.get('Docs/New.md'),'Base\n![](image.png)\n');
+ const after=f.profile.pages['file:Docs/New.md'];for(const key of ['sourceHash','inputHash','migratedInputHash','bodyHash','version'])assert.equal(after[key],baseline[key],key);
+ noWrites(f);
+});
+test('a file created before a lost response resumes its download without a completed input baseline',async()=>{
+ const f=fixture();remote(f,'201','page','New');const create=f.vault.create;let failed=false;
+ f.vault.create=async(path,text)=>{const result=await create(path,text);if(!failed&&path==='Docs/New.md'){failed=true;throw Error('create response lost');}return result;};
+ await assert.rejects(apply(f,await prepare(f)));assert(f.profile.pages['file:Docs/New.md'].workingImport);assert(f.bodies.has('Docs/New.md'));
+ const plan=await prepare(f);assert.equal(plan.review.rows.find(row=>row.id==='201').incoming.status,'Resume download');
+ const result=await apply(f,plan);assert.equal(result.remaining,0);assert(!f.profile.pages['file:Docs/New.md'].workingImport);noWrites(f);
+});

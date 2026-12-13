@@ -37,7 +37,7 @@ async function prepareConflict(app, client, profile, page) {
     target: publicationTarget(client.config) };
 }
 
-async function resolveConflict(app, client, profile, save, review, text, recordBackup, options = {}) {
+async function resolveConflict(app, client, profile, save, review, text, recordBackup, options = {}, verifyLocalInputs) {
   const policy = contentBackupPolicy(options);
   assertNoLocalPathJob(profile);
   if (pendingFolderImports(profile) || profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
@@ -89,7 +89,9 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   await checkRemote();
   await client.check?.();
   scope();
+  const localInputsGuard = await verifyLocalInputs?.(false);
   await app.vault.process(file, current => {
+    localInputsGuard?.();
     scope();
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
@@ -109,7 +111,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   delete entry.inputHash;
   try {
     if (text === review.remote) {
-      const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile);
+      const tree = await preparedNotes(app, client.config, () => client.check?.(), new Set([path]), profile);
       const note = tree.notes.find(item => item.path === path);
       if (!note || note.sourceHash !== await digest(text) || file.path !== path || !editorMatches(app, path, text)) {
         throw new Error("The local note changed after review. Review it again.");
@@ -119,6 +121,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
       if (entry.workingCopy) entry.importFormatRevision = IMPORT_FORMAT_REVISION;
     }
     await client.check?.();
+    await verifyLocalInputs?.(true);
     scope(); await save();
   } catch (error) {
     for (const key of Object.keys(entry)) delete entry[key];
