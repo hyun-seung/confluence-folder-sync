@@ -51,6 +51,55 @@ test('duplicate IDs, path collisions and transitive link ambiguity cannot offer 
     review([incoming('Unchanged'),incoming('Unchanged',{id:'202',path:'Docs/Two.md'})],[outgoing('Changed',{path:'Docs/Two.md'})]),
   ]) assert.ok(result.rows.every(row=>row.group==='Conflict'));
 });
+test('bridged groups keep their first document and include later links through either original group', () => {
+  const result=review([
+    incoming('Unchanged',{id:'201',path:'Docs/A.md',title:'A'}),
+    incoming('Unchanged',{id:'202',path:'Docs/B.md',title:'B'}),
+    incoming('Unchanged',{id:'203',path:'Docs/C.md',title:'C'}),
+  ],[
+    outgoing('Changed',{id:'202',path:'Docs/A.md',title:'Bridge'}),
+    outgoing('Changed',{id:'203',path:'Docs/B.md',title:'Second bridge'}),
+    outgoing('Changed',{id:'202',path:'Docs/D.md',title:'Later'}),
+  ]);
+  assert.equal(result.rows.length,1);
+  assert.equal(result.rows[0].group,'Conflict');
+  assert.equal(result.rows[0].incoming.title,'A');
+  assert.equal(result.rows[0].outgoing.title,'Bridge');
+  assert.match(result.rows[0].reason,/ambiguous/);
+});
+test('large ordinary reviews avoid repeated scans of unrelated document identities', () => {
+  let accesses=0;
+  const tracked=(row,id)=>Object.defineProperty(row,'id',{get(){accesses++;return id;},enumerable:true});
+  const count=2000;
+  const ins=Array.from({length:count},(_,i)=>tracked(incoming('Unchanged',{path:`Docs/${i}.md`}),String(i+1)));
+  const outs=Array.from({length:count},(_,i)=>tracked(outgoing('Unchanged',{path:`Docs/${i}.md`}),String(i+1)));
+  const result=review(ins,outs);
+  assert.equal(result.rows.length,count);
+  assert.ok(result.rows.every(row=>row.group==='Unchanged'));
+  assert.ok(accesses<count*60,`identity reads: ${accesses}`);
+});
+test('bulk selection uses bounded key lookups while retaining order, deduplication and stale checks', () => {
+  let accesses=0;
+  const count=2000;
+  const make=()=>({target:'target',context:'ctx',rows:Array.from({length:count},(_,i)=>({
+    get key(){accesses++;return `page:${i}`;},id:String(i),path:`Docs/${i}.md`,group:'Incoming',
+    localInputState:'Unchanged',incoming:{fingerprint:`in-${i}`},
+  }))});
+  const prior=make(),current=make(),keys=Array.from({length:count},(_,i)=>`page:${count-1-i}`);
+  const selected=lib.checkedSyncSelection(prior,current,'Incoming',[...keys,keys[0]]);
+  assert.equal(selected.length,count);
+  assert.equal(selected[0],current.rows.at(-1));
+  assert.equal(selected.at(-1),current.rows[0]);
+  assert.ok(accesses<count*10,`key reads: ${accesses}`);
+  current.rows[0].incoming.fingerprint='changed';
+  assert.throws(()=>lib.checkedSyncSelection(prior,current,'Incoming',keys),/changed during review/);
+});
+test('a later duplicate selection key cannot hide a changed first row', () => {
+  const prior=review([incoming('Remote changes')],[remoteBlock()]);
+  const current=structuredClone(prior);
+  current.rows.unshift({...current.rows[0],incoming:{...current.rows[0].incoming,fingerprint:'changed'}});
+  assert.throws(()=>lib.checkedSyncSelection(prior,current,'Incoming',['page:201']),/changed during review/);
+});
 test('stable page/path keys survive reordering and search includes emoji folder paths', () => {
   const a=review([incoming('Unchanged')],[outgoing('Unchanged'),outgoing('New',{id:null,path:'Docs/📁/Other.md',title:'Other'})]);
   const b=review([incoming('Unchanged')],[outgoing('New',{id:null,path:'Docs/📁/Other.md',title:'Other'}),outgoing('Unchanged')]);

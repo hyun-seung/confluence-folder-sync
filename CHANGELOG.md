@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.1
+
+- Index document IDs and local paths when combining incoming and outgoing reviews, avoiding repeated scans of unrelated documents. Preserve transitive link conflicts, original row ordering and existing action eligibility.
+- Index review keys once for bulk selection revalidation while preserving selection order, deduplication and all fingerprint, context and local-input checks.
+
 ## 0.34.0
 
 - Review routine same-ID location changes and incoming content together. Bind approval to page IDs, destinations, content and attachment proofs, preserve local edits, keep existing recovery journals, and show a fresh comparison after applying. Do not replay content approval after restart.

@@ -25,18 +25,29 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   if ((incoming.exclusionKey ?? "") !== (publication.exclusionKey ?? "") || incoming.target !== publication.target || (incoming.context ?? null) !== (publication.connectionContext ?? null)) {
     throw new SyncError(CONNECTION_STALE);
   }
-  const groups = [];
+  const groups = new Set(), byId = new Map(), byPath = new Map();
+  let nextOrder = 0;
+  const index = (item, group) => {
+    if (item.row.id) byId.set(String(item.row.id), group);
+    if (item.row.path) byPath.set(item.row.path, group);
+  };
   for (const [direction, rows] of [["incoming", incoming.rows], ["outgoing", publication.rows]]) {
     for (const row of rows) {
-      const matches = groups.filter(group => group.some(item =>
-        row.id && item.row.id && String(row.id) === String(item.row.id) || row.path && row.path === item.row.path));
-      const group = matches[0] ?? [];
-      if (!matches.length) groups.push(group);
-      for (const extra of matches.slice(1)) { group.push(...extra); groups.splice(groups.indexOf(extra), 1); }
-      group.push({ direction, row });
+      const matches = [...new Set([row.id ? byId.get(String(row.id)) : null, row.path ? byPath.get(row.path) : null].filter(Boolean))]
+        .sort((a, b) => a.order - b.order);
+      const group = matches[0] ?? { order: nextOrder++, items: [] };
+      groups.add(group);
+      // A row can bridge two previously separate ID/path groups. Retarget every
+      // member so later rows cannot escape the resulting ambiguous connection.
+      for (const extra of matches.slice(1)) {
+        for (const item of extra.items) { group.items.push(item); index(item, group); }
+        groups.delete(extra);
+      }
+      const item = { direction, row };
+      group.items.push(item); index(item, group);
     }
   }
-  const rows = groups.map((items, index) => {
+  const rows = [...groups].map(({ items }, index) => {
     const ins = items.filter(item => item.direction === "incoming").map(item => item.row);
     const outs = items.filter(item => item.direction === "outgoing").map(item => item.row);
     const input = ins[0], output = outs[0];
@@ -154,8 +165,14 @@ function checkedSyncSelection(review, current, direction, keys) {
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
   const revision = row => JSON.stringify([row.group, row.id, row.path, row.localInputState,
     row.incoming?.fingerprint ?? null, row.outgoing?.fingerprint ?? null]);
+  const byKey = rows => {
+    const index = new Map();
+    for (const row of rows) { const key = row.key; if (!index.has(key)) index.set(key, row); }
+    return index;
+  };
+  const priorRows = byKey(review.rows), currentRows = byKey(current.rows);
   return [...new Set(keys)].map(key => {
-    const prior = review.rows.find(row => row.key === key), row = current.rows.find(row => row.key === key);
+    const prior = priorRows.get(key), row = currentRows.get(key);
     if (!prior || !row || row.group !== direction || prior.group !== direction || revision(row) !== revision(prior)) {
       throw new Error("The page changed during review. Check changes again.");
     }
