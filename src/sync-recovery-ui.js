@@ -1,15 +1,64 @@
-function attachSyncRecoveryRows(review) {
+function attachSyncRecoveryRows(review, localInputs = new Map()) {
   for (const change of review.recovery?.rows ?? []) {
     if (change.mode === 'unchanged') continue;
     const paths = [change.from, change.to, ...(change.localCandidates ?? []).map(candidate => typeof candidate === 'string' ? candidate : candidate.path)].filter(Boolean), ids = [change.oldId, change.id].filter(Boolean);
     review.rows = review.rows.filter(row => !paths.includes(row.path) && !(row.kind === change.kind && ids.includes(row.id)));
     review.rows.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
       path: change.to ?? change.from, title: change.title ?? (change.from ?? '').split('/').at(-1),
+      localInputState: localInputs.get(change.from) ?? 'Unknown',
       reason: change.mode === 'replace-id' ? 'The remote document connection changed.' : change.mode === 'local-move' ?
         'An existing local document moved.' : change.mode === 'same-id' ? 'The existing Confluence document moved or was renamed.' :
         'The existing connection needs verification.', recovery: change });
   }
   review.rows.sort((a, b) => SYNC_GROUPS.indexOf(a.group) - SYNC_GROUPS.indexOf(b.group) || (a.path ?? '').localeCompare(b.path ?? ''));
+}
+
+// This shortcut chooses only proven unchanged local inputs. It reuses the
+// ordinary guarded recovery writer and its final confirmation; no auto-merge.
+function routineRemoteLocationRows(review) {
+  if (review.recovery?.linkIssue || review.recovery?.pending) return [];
+  const candidates = review.rows.filter(row => row.group === 'Recovery' && row.recovery?.selectable &&
+    row.recovery.mode === 'same-id' && !row.recovery.localEdits && !row.recovery.contentReviewRequired &&
+    (row.kind === 'folder' || row.localInputState === 'Unchanged'));
+  const keys = new Set(candidates.map(row => row.recovery.key));
+  // Drop the whole dependent set if any related item requires human review.
+  let changed;
+  do {
+    changed = false;
+    for (const row of candidates) if (keys.has(row.recovery.key) && (row.recovery.dependencies ?? []).some(key => !keys.has(key))) {
+      keys.delete(row.recovery.key); changed = true;
+    }
+  } while (changed);
+  return candidates.filter(row => keys.has(row.recovery.key));
+}
+
+function renderRoutineRemoteLocations(modal, host) {
+  const rows = routineRemoteLocationRows(modal.review);
+  if (!rows.length) return;
+  new Setting(host).setName(modal.t('Remote location updates without local edits: {count}', {count: rows.length}))
+    .setDesc(modal.t('These documents kept their Confluence IDs and unchanged local inputs. Review and apply their locations together; document content is imported separately.'))
+    .addButton(button => button.setButtonText(modal.t('Review remote location updates')).setDisabled(modal.busy)
+      .onClick(() => applyRoutineRemoteLocations(modal)));
+}
+
+async function applyRoutineRemoteLocations(modal) {
+  if (modal.busy || !modal.opened || !modal.review) return;
+  try { modal.guard(); } catch (error) { modal.status = localizedError(error, modal.plugin.language); modal.render(); return; }
+  const expected = connectionContext(modal.plugin);
+  const rows = routineRemoteLocationRows(modal.review);
+  if (!rows.length) return;
+  const ids = new Set(rows.filter(row => row.kind === 'page').map(row => String(row.id)));
+  modal.selected.clear();
+  for (const row of rows) modal.selected.add(row.key);
+  modal.group = 'Recovery'; modal.userGroupChosen = true;
+  const result = await applySyncRecoveryFromModal(modal, false, {routineKeys: rows.map(row => row.recovery.key)});
+  if (!result?.verified || !modal.opened || !modal.review || expected !== connectionContext(modal.plugin)) return;
+  modal.selected.clear();
+  const imports = modal.review.rows.filter(row => row.group === 'Incoming' && row.kind !== 'folder' && ids.has(String(row.id)));
+  for (const row of imports) modal.selected.add(row.key);
+  if (imports.length) modal.group = 'Incoming';
+  modal.status = modal.t('Remote locations updated: {count}. Content updates ready to import: {imports}.', {count:result.updated, imports:imports.length});
+  modal.render();
 }
 
 function syncRecoverySummary(t, row) {
@@ -100,35 +149,45 @@ function renderSyncRecoveryRow(modal, item, row) {
   }
 }
 
-async function applySyncRecoveryFromModal(modal, resume = false) {
+async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
   if (modal.busy || !modal.opened) return;
   const { plugin, t } = modal;
   const keys = resume ? null : modal.selectedRows('Recovery').map(row => row.recovery.key);
   if (!resume && !keys.length) return;
+  let applied;
   modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal); modal.render();
   try {
     activateRemoteConnection(plugin, modal); modal.guard();
     const options = { syncRecovery: true, readOnly: true, check: () => modal.guard(), onActivity: event => { modal.scanProgress?.network(event); updateReviewProgress(modal); } };
     let plan;
     if (!resume) {
-      plan = await plugin.withConnection(({ client, profile }) => prepareSyncRecovery(modal.app, client, profile,
-        { choices: modal.recoveryChoices, localChoices: modal.localRecoveryChoices, selectedKeys: keys }), options);
+      plan = await plugin.withConnection(async ({ client, profile }) => {
+        const recoveryOptions = { choices: modal.recoveryChoices, localChoices: modal.localRecoveryChoices, selectedKeys: keys, incomingOnly: modal.incomingOnly === true };
+        if (!control.routineKeys) return prepareSyncRecovery(modal.app, client, profile, recoveryOptions);
+        const fresh = await prepareSyncChanges(modal.app, client, profile, () => modal.guard(),
+          event => { modal.scanProgress?.report(event); updateReviewProgress(modal); }, recoveryOptions);
+        const safe = new Set(routineRemoteLocationRows(fresh).map(row => row.recovery.key));
+        if (control.routineKeys.length !== keys.length || keys.some(key => !safe.has(key) || !control.routineKeys.includes(key)))
+          throw new SyncError('Local inputs or related locations changed. Check changes again before applying remote locations.');
+        return fresh.recovery;
+      }, options);
       modal.guard();
       const rows = plan.rows.filter(row => keys.includes(row.key));
       const rewrites = plan.rewrites ?? plan.linkChanges ?? [];
       const summary = rows.map(row => syncRecoverySummary(t, row)).join('\n\n') +
         (rewrites.length ? '\n\n' + t('Reviewed local link updates: {count}', { count: rewrites.length }) + '\n' + rewrites.map(row => row.path ?? row.from).join('\n') : '');
-      if (!await plugin.confirm(t('Apply reviewed connection and location changes?'), summary, t('Apply reviewed changes'))) return;
+      if (!await confirmSyncTask(modal, t('Apply reviewed connection and location changes?'), summary, t('Apply reviewed changes'))) return;
       modal.guard();
     }
     const result = await plugin.operation('Apply connection and location changes', ({ client, profile, save }) => resume ?
       resumeSyncRecovery(modal.app, client, profile, save, { check: () => modal.guard() }) :
       applySyncRecovery(modal.app, client, profile, save, plan, keys, { check: () => modal.guard() }), options);
-    modal.guard(); modal.recoveryResult = result; modal.selected.clear(); modal.review = null;
+    modal.guard(); applied = result; modal.recoveryResult = result; modal.selected.clear(); modal.review = null;
     modal.status = t('Updated {updated} · Moved {moved} · Reconnected {rebound} · Remaining {remaining}', {
       updated: result.updated ?? 0, moved: result.moved ?? 0, rebound: result.rebound ?? 0, remaining: result.remaining?.length ?? 0,
     });
   } catch (error) { modal.status = localizedError(error, plugin.language); }
   finally { stopReviewProgress(modal); modal.busy = false; if (modal.opened) modal.render(); }
-  if (modal.opened && modal.recoveryResult?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load();
+  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load();
+  return applied;
 }

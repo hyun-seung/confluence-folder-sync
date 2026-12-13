@@ -31,6 +31,32 @@ Supported internal Markdown and wiki links within the configured source are proj
 
 A verified connection/path backup and durable per-action record precede local changes. Interrupted moves resume from verified files and saved results; changed settings, remote state or local edits invalidate continuation. Completion rechecks the remote snapshot and local paths, then reloads normal changes with remaining connections, conflicts, uploads and imports counted. Old files/folders require their own local cleanup review; remote old folders require the existing ownership/backup/empty-folder trash review. Recovery itself never performs either cleanup. **Download to a new folder** remains an exceptional clean-copy option, and PC-specific plugin data files do not need copying between machines.
 
+## Review changes alongside other work (0.33.0)
+
+**Check changes** opens a nonmodal workspace tab beside the editor. Reopening reuses the current review and selections. Choose **Open in separate window**, or the **Open sync changes in separate window** command, to detach it. Moving the review retains its results, selections, candidate confirmations and backup choice. An existing idle modal can also transfer through **Open in separate window**.
+
+Opening or moving a review starts no remote request or synchronization. Run **Check changes** explicitly. Workspace restoration starts idle: document text, review results and selections are not serialized or automatically restored. While Obsidian stays open, closing the tab or popout hides the task: checks, connection verification and already-approved imports/uploads/location changes continue. Reopening reconnects to the same progress, draft, review and selections without another request. Use the Confluence status-bar item to reopen active work or its result. **Cancel** requests cancellation; plugin unload/app exit stops the session and existing durable recovery records preserve completed or uncertain writes. Restarted apps start idle and never automatically resume writes.
+
+If preparation reaches a new final confirmation while hidden, the status bar shows **confirmation needed**. Reopen the task and choose **Review prepared changes** to approve or decline it. The hidden task never approves changes or opens a blocking confirmation on its own.
+
+You can edit documents during review; applying still revalidates current files and remote state. A connection change invalidates old selections, candidate choices and backup consent and requires an explicit recheck. Final write/content-replacement confirmations remain explicit.
+
+## Download-focused review (0.33.0)
+
+Choose **Check downloads** in the changes tab when this PC mainly downloads. Remote structure/content and local edits are still checked, while upload conversion for unrelated local notes and page-order review are skipped. Existing import candidates and location-recovery notes retain publication-input validation. An empty local destination needs no upload conversion. Use **Check changes** for a full review before uploading.
+
+When applying downloads, the final content and attachment review is limited to selected documents. Names, locations and folder dependencies still include unselected pages so destination collision checks remain in place.
+
+Large reviews display 50 items per page and retain selections across pages. **Select visible changes** selects eligible items on the current page; **Select all matching changes** includes every eligible item matching the current search and category. The footer counts selections outside the current page. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
+
+Attachment inventories are read with at most four concurrent requests and reused within that review. Fresh checks before writes remain mandatory. This reduces serial waiting and conversion work; it does not promise fewer requests or a fixed completion time. Local edits, changed assets, occupied paths and uncertain connections remain protected.
+
+## Follow remote locations without local edits (0.33.0)
+
+When a colleague moves or renames the same Confluence page, **Remote location updates without local edits** gathers documents whose local text, attachments and conversion inputs still match their saved baseline. **Review remote location updates** includes dependent folder/document changes together and uses the existing backup, final confirmation and verified recovery writer. Inputs are checked again before confirmation, so edits made after review leave this shortcut and need another check.
+
+This action updates local paths and connections and preserves document text. If the remote body also changed, a fresh comparison selects only the affected same-ID documents ready to import; use the ordinary **Import selected** action next. Other imports and actual conflicts remain separate. Occupied paths, local edits, missing baselines, replacement IDs and uncertain ownership need their existing individual review. No unrelated file or old folder is deleted.
+
 ## Numbered document order (0.32.0)
 
 Use filenames such as `01. Document.md`, then expand **Numbered document order** in the normal **Check changes** review to compare each folder's current and numeric order. Numbers are never assigned automatically. Use Obsidian's name sort for the local file list.
@@ -99,7 +125,7 @@ The check verifies account/folder read access and one descendants response, with
 
 Before saving, changed fields or secrets, or checks older than five minutes, require another check. After saving, idle review remains available without rerunning the draft check; a changed secret or connection requires reopening setup. Reopen setup if saved settings changed in another window. Saving updates only the five connection fields and retains document links/history. Automatic checks and automatic uploads remain off.
 
-Cancel does not save the connection draft. Closing during a save restores the previous connection after in-flight file writes finish; restore failures are reported. Secret edits in Obsidian's secret store are separate and remain after cancellation. Explicitly created folders remain too; entering fields or checking alone creates no folders or notes. Individual settings and the existing connection-check button remain available. Saved local details do not prove current server authentication or permissions; actual requests check those. Existing complete connections need no new setup marker, and an empty or deleted working folder does not invalidate the saved connection or block restoration. Local history and backups remain available before connection setup.
+Closing setup preserves its draft in the current app session and lets verification or saving continue. Cancel requests a stop. Cancelling during a save restores the previous connection after in-flight file writes finish; restore failures are reported. Secret edits in Obsidian's secret store are separate and remain after cancellation. Explicitly created folders remain too; entering fields or checking alone creates no folders or notes. Individual settings and the existing connection-check button remain available. Saved local details do not prove current server authentication or permissions; actual requests check those. Existing complete connections need no new setup marker, and an empty or deleted working folder does not invalidate the saved connection or block restoration. Local history and backups remain available before connection setup.
 
 Failures show guidance for addresses, folders, secrets, authentication, permissions and server limits. **Copy troubleshooting info** contains only plugin ID, versions, check/error codes and optional HTTP status. Site/account details, vault paths, connection/secret IDs, token values/hashes and document contents are excluded. It is not automatically uploaded or saved in notes.
 

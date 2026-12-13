@@ -23,7 +23,7 @@ class FreshFolderModal extends ConnectionScopedModal {
     }else body.createEl('p',{text:t('New PC folder: {path}',{path:intent?.destination??this.destination})});
     if(this.review?.sameSource){
       body.createEl("p",{text:t("This is the current connection folder. Use Check changes to restore missing documents here.")});
-      new Setting(body).addButton(button=>button.setButtonText(t("Check changes in current folder")).setDisabled(this.busy).onClick(()=>{try{this.guard();if(!freshSameSourceDestination(this.plugin,this.destination)||this.review.context!==connectionContext(this.plugin))throw new SyncError(CONNECTION_STALE);this.close();new SyncChangesModal(this.plugin).open();}catch(error){this.status=localizedError(error,this.plugin.language);this.render();}}));
+      new Setting(body).addButton(button=>button.setButtonText(t("Check changes in current folder")).setDisabled(this.busy).onClick(()=>{try{this.guard();if(!freshSameSourceDestination(this.plugin,this.destination)||this.review.context!==connectionContext(this.plugin))throw new SyncError(CONNECTION_STALE);this.close();void openSyncChanges(this.plugin);}catch(error){this.status=localizedError(error,this.plugin.language);this.render();}}));
     }else if(this.review){
       body.createEl('p',{text:t('Download preview: {pages} documents, {folders} folders.',{pages:this.review.remote.pages.length,folders:this.review.remote.folders.length})});
       body.createEl('p',{text:t('Exclusions: {paths}',{paths:this.plugin.data.settings.excludedPaths||t('None')})});

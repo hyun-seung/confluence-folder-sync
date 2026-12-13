@@ -60,9 +60,10 @@ function workingRestorationCount(rows) {
   }).length;
 }
 
-async function reviewWorkingFolder(app, client, profile, freshReads = false) {
+async function reviewWorkingFolder(app, client, profile, freshReads = false, options = {}) {
+  const pageIds = options.pageIds ? new Set(options.pageIds) : null;
   // A new read owner for this invocation only. Writers always retain the raw client.
-  if (freshReads || !(client instanceof ReviewReads)) client = new ReviewReads(client instanceof ReviewReads ? client.client : client, { includeBodies: true });
+  if (freshReads || pageIds || !(client instanceof ReviewReads)) client = new ReviewReads(client instanceof ReviewReads ? client.client : client, { includeBodies: true, bodyIds: pageIds });
   else client.includeBodies = true;
   assertNoLocalPathJob(profile);
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
@@ -71,6 +72,10 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false) {
   const catalog = await client.catalog();
   const remote = await remotePages(client, catalog, profile);
   await client.check?.(); scope();
+  if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !pageIds || pageIds.has(id)), async id => {
+    try { await client.attachments(id); }
+    catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
+  });
   const source = client.config.source;
   const root = workingDestination(app.vault, source, true);
   const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
@@ -78,10 +83,11 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false) {
   const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
   const plannedPaths = new Map();
   const rows = [];
+  let inspected = 0;
   reportReview(client, { phase: "incoming", done: 0, total: remote.pages.size });
   for (const [id, page] of remote.pages) {
     await client.check?.(); scope();
-    reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "Reading page content" });
+    reportReview(client, { phase: "incoming", done: inspected++, total: remote.pages.size, current: page.title, detail: "Reading page content" });
     const row = { id, title: page.title, version: page.version.number, parent: String(page.parentId), status: "Conflict" };
     try {
       if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
@@ -145,6 +151,9 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false) {
         throw new Error("A file or folder already uses that name.");
       }
       if (file && file.extension?.toLowerCase() !== "md") throw new Error("A file or folder already uses that name.");
+      // Keep every remote name/path reservation above, including unselected pages.
+      // Only selected documents need another content review before the raw writer.
+      if (pageIds && !pageIds.has(id)) continue;
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
@@ -193,9 +202,10 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false) {
       row.reason = localizedError(error, client.config.language ?? "en");
     }
     row.fingerprint = await digest(JSON.stringify(row));
-    rows.push(row);
-    reportReview(client, { phase: "incoming", done: rows.length, total: remote.pages.size, current: page.title, detail: "" });
+    if (!pageIds || pageIds.has(id)) rows.push(row);
+    reportReview(client, { phase: "incoming", done: inspected, total: remote.pages.size, current: page.title, detail: "" });
   }
+  reportReview(client, { phase: "incoming", done: inspected, total: remote.pages.size, detail: "" });
   scope();
   const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
@@ -220,7 +230,9 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     }
   };
   await guard();
-  const current = FRESH_WRITES.get(client)?.reviewed?.(review) ?? await reviewWorkingFolder(app, client, profile, FRESH_WRITES.has(client));
+  const current = FRESH_WRITES.get(client)?.reviewed?.(review) ?? await reviewWorkingFolder(app, client, profile, FRESH_WRITES.has(client), {
+    pageIds: selected.filter(key => !String(key).startsWith('folder:')), prefetchAttachments: true,
+  });
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
   const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));

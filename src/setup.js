@@ -325,6 +325,7 @@ class SetupModal extends ConnectionScopedModal {
     super(plugin);
     this.plugin = plugin;
     this.t = (message, values) => plugin.t(message, values);
+    this.taskKind = "setup";
     this.baseline = JSON.stringify(plugin.data.settings);
     this.draft = setupDraft(plugin.data.settings);
     this.step = 0;
@@ -336,7 +337,7 @@ class SetupModal extends ConnectionScopedModal {
     this.plugin.connectionSetup = this;
     this.opened = true; this.contentEl.addClass("cfs-setup"); this.render();
   }
-  onClose() { this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; stopReviewProgress(this); this.contentEl.empty(); }
+  onClose() { if (this.transferringToView) return; this.opened = false; if (this.plugin.connectionSetup === this) this.plugin.connectionSetup = null; stopReviewProgress(this); this.contentEl.empty(); }
 
   change(key, value) {
     this.draft[key] = value;
@@ -349,17 +350,26 @@ class SetupModal extends ConnectionScopedModal {
 
   guard(fingerprint, settings = this.baseline) {
     this.checkConnection();
-    if (!this.opened || this.plugin.unloaded) { const error = new Error(); error.name = "AbortError"; throw error; }
+    if (!this.opened || this.plugin.unloaded || this.cancelled) { const error = new Error(); error.name = "AbortError"; throw error; }
     if (setupFingerprint(this.draft) !== fingerprint) throw new SetupIssue("STALE");
     if (JSON.stringify(this.plugin.data.settings) !== settings) throw new SetupIssue("SETTINGS_CHANGED");
   }
 
   render() {
+    if (!syncTaskRender(this)) return;
     const { contentEl, t, plugin } = this;
     contentEl.empty();
     this.reportContainer = null;
     this.issueContainer = null;
     contentEl.createEl("h2", { text: t("Connection setup and diagnostics") });
+    if (this.taskOwned) {
+      renderSyncTaskControls(this, contentEl);
+      if (this.connectionContext !== connectionContext(plugin) || this.baseline !== JSON.stringify(plugin.data.settings) && !this.saved) {
+        contentEl.createEl('p', {text:t('The connection changed. Start a fresh setup review when this task stops.')});
+        new Setting(contentEl).addButton(button=>button.setButtonText(t('Review current connection setup')).setDisabled(this.busy).onClick(()=>openSyncSetup(plugin,this.onSaved,{fresh:true})));
+        return;
+      }
+    }
     const connectionLock=freshConnectionWriteReason(plugin);
     if(connectionLock){contentEl.createEl('p',{text:t(connectionLock),attr:{role:'status'}});renderFreshFolderEntry(contentEl,plugin);new Setting(contentEl).addButton(b=>b.setButtonText(t('Close')).onClick(()=>this.close()));return;}
 
@@ -419,7 +429,7 @@ class SetupModal extends ConnectionScopedModal {
         }));
     }
     const navigation = new Setting(contentEl);
-    navigation.addButton(button => button.setButtonText(t("Cancel")).onClick(() => this.close()));
+    navigation.addButton(button => button.setButtonText(t(this.taskOwned ? "Close" : "Cancel")).onClick(() => this.close()));
     if (this.step > 0) navigation.addButton(button => button.setButtonText(t("Back")).setDisabled(this.busy)
       .onClick(() => { this.step--; this.issue = null; this.render(); }));
     if (this.step < 3) navigation.addButton(button => button.setButtonText(t("Next")).setDisabled(this.busy)
@@ -440,7 +450,8 @@ class SetupModal extends ConnectionScopedModal {
   }
 
   async verify() {
-    this.busy = true;
+    if (this.busy || !this.opened) return;
+    this.cancelled = false; this.busy = true;
     this.issue = null;
     this.verified = null;
     startReviewProgress(this); this.render();
@@ -470,15 +481,14 @@ class SetupModal extends ConnectionScopedModal {
       this.guard(setupFingerprint(this.draft), this.savedSettings);
       if (!requireConnectionEntry(this.plugin, this)) return;
       this.close();
-      const review = new SyncChangesModal(this.plugin);
-      review.open();
-      return review;
+      return await openSyncChanges(this.plugin);
     } catch (error) { this.issue = setupIssueCode(error); }
     finally { this.busy = false; if (this.opened) this.render(); }
   }
 
   async save() {
-    this.busy = true;
+    if (this.busy || !this.opened) return;
+    this.cancelled = false; this.busy = true;
     this.issue = null;
     startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "pathCommit" }); this.render();
     const fingerprint = setupFingerprint(this.draft);

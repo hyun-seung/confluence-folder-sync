@@ -142,7 +142,9 @@ module.exports = async function mermaidDeterminismScenario(lib, plugin, options 
  // A fresh renderer object models plugin reload; all actual input and output hashes must still agree.
  const previous=lib.mermaidRenderers.get(app);previous?.dispose();lib.mermaidRenderers.delete(app);
  const reloaded=await lib.prepareSyncChanges(app,client,profile);
- assert(reloaded.rows.find(r=>r.key===target).outgoing.fingerprint===primaryRow.outgoing.fingerprint,'reload changed ordinary review');
+ const reloadedRow=reloaded.rows.find(r=>r.key===target)?.outgoing;
+ const changedFields=Object.keys({...primaryRow.outgoing,...reloadedRow}).filter(key=>JSON.stringify(primaryRow.outgoing[key])!==JSON.stringify(reloadedRow?.[key]));
+ assert(reloadedRow?.fingerprint===primaryRow.outgoing.fingerprint,'reload changed ordinary review: '+JSON.stringify(changedFields.map(key=>({key,before:primaryRow.outgoing[key],after:reloadedRow?.[key]}))));
  stage('guarded full revalidation and selected upload');
  await lib.applySyncChanges(app,client,profile,async()=>{saves++;},reloaded,'Outgoing',[target],()=>{});
  assert(updates===1&&uploads===4&&saves>0,'guarded synthetic selected upload did not finish exactly once');

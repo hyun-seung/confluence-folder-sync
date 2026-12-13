@@ -7,6 +7,7 @@ class ReviewReads {
     this.cache = new Map();
     this.metadata = new Map();
     this.includeBodies = options.includeBodies === true;
+    this.bodyIds = options.bodyIds ? new Set(options.bodyIds) : null;
     this.reviewProgress = client.reviewProgress;
   }
 
@@ -25,11 +26,15 @@ class ReviewReads {
     const batches = [];
     let completed = 0;
     if (missing.length) reportReview(this, { phase: "metadata", done: 0, total: missing.length });
-    for (let start = 0; start < missing.length; start += 25) batches.push(missing.slice(start, start + 25));
-    await mapConcurrent(batches, async batch => {
+    const bodyIds = missing.filter(id => this.includeBodies && (!this.bodyIds || this.bodyIds.has(id)));
+    const metadataIds = missing.filter(id => !this.includeBodies || this.bodyIds && !this.bodyIds.has(id));
+    for (const [ids, readBody] of [[bodyIds, true], [metadataIds, false]]) {
+      for (let start = 0; start < ids.length; start += 25) batches.push({ ids: ids.slice(start, start + 25), readBody });
+    }
+    await mapConcurrent(batches, async ({ ids: batch, readBody }) => {
       await this.check();
       try {
-        const pages = await this.client.currentPages(batch, { allowMissing: true, ...(this.includeBodies ? { readBody: true } : {}) });
+        const pages = await this.client.currentPages(batch, { allowMissing: true, ...(readBody ? { readBody: true } : {}) });
         for (const id of batch) this.metadata.set(id, pages.has(id) ? { page: structuredClone(pages.get(id)) } :
           { error: new Error("A page changed location or became inaccessible. Run the command again.") });
       } catch (error) {

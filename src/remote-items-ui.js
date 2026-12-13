@@ -170,7 +170,7 @@ class RemoteItemsModal extends ConnectionScopedModal {
     if (this.busy || this.pending() || !this.review || !this.selected.size) return;
     try {
       this.guard(); const ids = [...this.selected]; this.close();
-      const panel = new SyncChangesModal(this.plugin, { importIds: ids }); panel.open(); void panel.load();
+      void openSyncChanges(this.plugin, { importIds: ids, load: true });
     } catch (error) { new Notice(localizedError(error, this.plugin.language)); }
   }
 }

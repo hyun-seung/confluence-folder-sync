@@ -79,11 +79,17 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     if (profile.pageOrder) return { rows: [], pageOrder: { scope: remoteItemsScope(client.config), plans: [], pending: structuredClone(profile.pageOrder) } };
     await assertSyncIndexReady(app, client.config, () => client.check?.());
     const reads = new ReviewReads(client);
-    const incoming = await reviewWorkingFolder(app, reads, profile);
+    const incoming = await reviewWorkingFolder(app, reads, profile, false, { prefetchAttachments: options.incomingOnly === true });
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
-    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
+    const canRecover = app.vault.adapter?.list && app.vault.adapter?.stat && app.vault.adapter?.readBinary && app.vault.getRoot;
+    const downloadRecovery = options.incomingOnly && canRecover ? await prepareSyncRecovery(app, reads, profile, options) : null;
+    const downloadPaths = options.incomingOnly ? new Set(incoming.rows.filter(row =>
+      row.path && app.vault.getFileByPath(row.path) && (INCOMING_STATUSES.includes(row.status) || row.blocker === 'remote-structure'))
+      .map(row => row.path)) : undefined;
+    for (const change of downloadRecovery?.rows ?? []) if (change.kind === 'page' && change.selectable && change.mode === 'same-id') downloadPaths.add(change.from);
+    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
     const publication = await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
@@ -93,11 +99,18 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }));
     reportReview(client, { phase: "merging", total: null });
     const merged = mergeSyncReviews(incoming, publication, localInputs);
-    if (app.vault.adapter?.list && app.vault.adapter?.stat && app.vault.adapter?.readBinary && app.vault.getRoot) {
-      merged.recovery = await prepareSyncRecovery(app, reads, profile, options);
-      attachSyncRecoveryRows(merged);
+    if (canRecover) {
+      merged.recovery = downloadRecovery ?? await prepareSyncRecovery(app, reads, profile, options);
+      attachSyncRecoveryRows(merged, localInputs);
     }
-    merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
+    if (options.incomingOnly) {
+      merged.mode = 'incoming';
+      // Never expose upload actions from the deliberately partial local tree.
+      for (const row of merged.rows) if (row.group === 'Outgoing' || row.incoming?.status === 'Local changes') {
+        row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
+      }
+      merged.pageOrder = { plans: [] };
+    } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
@@ -108,7 +121,16 @@ function visibleSyncRows(review, group, query) {
     normalized(row.title + "\n" + row.path).toLowerCase().includes(search));
 }
 
+const SYNC_REVIEW_PAGE_SIZE = 50;
+function syncReviewPage(review, group, query, page = 0) {
+  const matching = visibleSyncRows(review, group, query);
+  const index = Math.max(0, Math.min(Number.isInteger(page) ? page : 0, Math.ceil(matching.length / SYNC_REVIEW_PAGE_SIZE) - 1));
+  const start = index * SYNC_REVIEW_PAGE_SIZE;
+  return { matching, index, start, rows: matching.slice(start, start + SYNC_REVIEW_PAGE_SIZE) };
+}
+
 function checkedSyncSelection(review, current, direction, keys) {
+  if ((current.mode ?? 'both') !== (review.mode ?? 'both')) throw new SyncError('The review mode changed. Check changes again.');
   if (current.target !== review.target || current.context !== review.context || (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
   const revision = row => JSON.stringify([row.group, row.id, row.path, row.localInputState,
@@ -128,7 +150,8 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
   try {
     await control.check?.();
     control.stage?.({ phase: "revalidation", total: null });
-    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage);
+    if (review.mode === 'incoming' && direction !== 'Incoming') throw new SyncError('Use the full changes review before uploading.');
+    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage, { incomingOnly: review.mode === 'incoming' });
     const rows = checkedSyncSelection(review, fresh, direction, keys);
     await control.check?.();
     if (direction === "Incoming") return applyWorkingFolder(app, client, profile, save, fresh.incoming,
@@ -165,9 +188,9 @@ function initialSyncGroup(review) {
 }
 
 class SyncChangesModal extends WorkingFolderModal {
-  constructor(plugin, options = {}) { super(plugin); this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; }
+  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; }
   onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
-  onClose() { this.cancelled = true; stopReviewProgress(this); this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
+  onClose() { if (this.transferringToView) return; this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
     super.guard();
     if (this.cancelled || this.plugin.unloaded) {
@@ -177,9 +200,21 @@ class SyncChangesModal extends WorkingFolderModal {
     }
   }
   render() {
+    if (!syncTaskRender(this)) return;
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Sync changes") });
+    if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
+      this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
+      this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
+      resetContentBackupChoice(this);
+      this.status = t('The connection changed. Check changes again in this tab.');
+    }
+    renderSyncTaskControls(this, contentEl);
+    if (this.workspaceView && !connectionReadiness(this.plugin).ready) {
+      renderConnectFirst(contentEl, this.plugin, () => openConnectionSetup(this.plugin, () => { if (this.opened) this.render(); }));
+      return;
+    }
     contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     if (activePathProfile(this.plugin)?.syncRecovery) { renderSyncRecoveryPending(this, contentEl); return; }
     if (activePathProfile(this.plugin)?.remoteTrash || activePathProfile(this.plugin)?.remoteLinkReleasePending) {
@@ -188,7 +223,8 @@ class SyncChangesModal extends WorkingFolderModal {
     if(activePathProfile(this.plugin)?.localFolderCleanup){renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy)
-      .onClick(() => this.load()))
+      .onClick(() => this.load(false)))
+      .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
         try {
           this.checkConnection();
@@ -212,22 +248,16 @@ class SyncChangesModal extends WorkingFolderModal {
     renderLocalPathEntries(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
-    if (this.busy) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
+    if (this.busy && !this.taskOwned) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status;
     mountReviewProgress(this, contentEl);
-    if (!this.review) return;
+    if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
-    if (this.review.recovery?.rows.length) new Setting(contentEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
-      .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
     if (this.recoveryResult) {
-      contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Last recovery: {updated} updated · Current conflicts {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}', {
-        updated: this.recoveryResult.updated ?? 0, conflicts: this.review.rows.filter(row => row.group === 'Conflict').length,
-        uploads: this.review.rows.filter(row => row.group === 'Outgoing').length, imports: this.review.rows.filter(row => row.group === 'Incoming').length, connections: this.review.rows.filter(row => row.group === 'Recovery').length,
-      }), attr: { role: 'status' } });
       new Setting(advanced).setName(t('Previous items need a separate cleanup review.'))
         .addButton(button => button.setButtonText(t('Review old empty folders')).setDisabled(this.busy).onClick(() => {
           try { this.checkConnection(); const panel = new StructureModal(this.plugin); panel.open(); void panel.load(true); }
@@ -282,12 +312,26 @@ class SyncChangesModal extends WorkingFolderModal {
     this.renderRows();
   }
   eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" || row.group === 'Recovery' && row.recovery?.selectable === true; }
-  visibleRows() { return visibleSyncRows(this.review, this.group, this.query); }
+  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage).rows; }
   selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
   renderRows() {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
+    if (this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query) this.rowPage = 0;
+    this.pageReview = this.review; this.pageGroup = this.group; this.pageQuery = this.query;
+    const page = syncReviewPage(this.review, this.group, this.query, this.rowPage);
+    this.rowPage = page.index;
     this.rowsEl.empty();
+    if (this.group !== 'Recovery' && this.review.recovery?.rows.length) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
+      .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
+    if (this.recoveryResult) {
+      this.rowsEl.createEl('p', { cls: 'cfs-field-hint', text: t('Last recovery: {updated} updated · Current conflicts {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}', {
+        updated: this.recoveryResult.updated ?? 0, conflicts: this.review.rows.filter(row => row.group === 'Conflict').length,
+        uploads: this.review.rows.filter(row => row.group === 'Outgoing').length, imports: this.review.rows.filter(row => row.group === 'Incoming').length, connections: this.review.rows.filter(row => row.group === 'Recovery').length,
+      }), attr: { role: 'status' } });
+    }
+    if (this.incomingOnly) this.rowsEl.createEl('p', {cls:'cfs-field-hint', text:t('Download review: local edits are protected. Upload preparation and page ordering are skipped for unrelated notes.')});
+    if (["All", "Recovery"].includes(this.group)) renderRoutineRemoteLocations(this, this.rowsEl);
     renderPageOrderReview(this, this.rowsEl);
     for (const [group, tab] of this.tabButtons ?? []) {
       tab.setAttribute("aria-selected", String(group === this.group));
@@ -295,7 +339,24 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     const labels = { Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
-    const rows = this.visibleRows();
+    const rows = page.rows;
+    if (page.matching.length > SYNC_REVIEW_PAGE_SIZE) {
+      const pager = this.rowsEl.createDiv({ cls: 'cfs-sync-pagination', attr: { role: 'group', 'aria-label': t('Document pages') } });
+      new Setting(pager).setName(t('Showing {from}–{to} of {total}', { from: page.start + 1, to: page.start + rows.length, total: page.matching.length }))
+        .addButton(button => button.setButtonText(t('Previous page')).setDisabled(this.busy || page.index === 0).onClick(() => {
+          if (this.busy) return; this.rowPage--; this.renderRows(); this.rowsEl.scrollTop = 0; this.rowsEl.focus();
+        }))
+        .addButton(button => button.setButtonText(t('Next page')).setDisabled(this.busy || page.start + rows.length >= page.matching.length).onClick(() => {
+          if (this.busy) return; this.rowPage++; this.renderRows(); this.rowsEl.scrollTop = 0; this.rowsEl.focus();
+        }));
+      const eligible = page.matching.filter(row => this.eligible(row));
+      if (eligible.length) new Setting(pager).addButton(button => button
+        .setButtonText(t('Select all matching changes ({count})', { count: eligible.length })).setDisabled(this.busy).onClick(() => {
+          if (this.busy) return;
+          for (const row of eligible) this.selected.add(row.key);
+          this.renderRows();
+        }));
+    }
     if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
     for (const row of rows) {
       const item = this.rowsEl.createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
@@ -369,7 +430,7 @@ class SyncChangesModal extends WorkingFolderModal {
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const sourceOnly = mode === "code" || mode === "inherit" && this.plugin.data.settings.mermaidMode === "code";
-      if (sourceOnly && !await this.plugin.confirm(this.t("Use source-only Mermaid"),
+      if (sourceOnly && !await confirmSyncTask(this, this.t("Use source-only Mermaid"),
         this.t("This note will publish Mermaid code without images. Existing attachments stay in Confluence. Continue?"),
         this.t("Use source code only"))) return;
       this.guard();
@@ -397,19 +458,28 @@ class SyncChangesModal extends WorkingFolderModal {
     const visibleRows = this.visibleRows();
     const available = visibleRows.filter(row => this.eligible(row)).length;
     this.selectVisibleButton?.setDisabled(this.busy || !available);
-    if (this.eligibilityEl) this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available});
+    if (this.eligibilityEl) {
+      const page = syncReviewPage(this.review, this.group, this.query, this.rowPage);
+      this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
+        (page.matching.length > SYNC_REVIEW_PAGE_SIZE ? ' · ' + this.t('Showing {from}–{to} of {total}', {from:page.start+1,to:page.start+page.rows.length,total:page.matching.length}) : '');
+    }
     const visible = new Set(visibleRows);
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
-    this.selectionEl.textContent = this.t("Selected: {count} · hidden by filters: {hidden}", { count: this.selected.size, hidden });
+    this.selectionEl.textContent = this.t("Selected: {count} · outside this page: {hidden}", { count: this.selected.size, hidden });
   }
-  async load() {
+  async load(incomingOnly = this.incomingOnly ?? false) {
     if (this.busy || !this.opened) return;
+    this.incomingOnly = incomingOnly === true;
+    if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
+      this.connectionContext = connectionContext(this.plugin);
+      this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
+    }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
     startReviewProgress(this); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
-        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices }), {
+        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly }), {
           syncRecovery: true, pageOrder: true, readOnly: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
@@ -440,12 +510,13 @@ class SyncChangesModal extends WorkingFolderModal {
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (!incoming && this.orderAfterUpload !== false && review.pageOrder?.plans.some(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? "\n" + this.t("Reviewed numbered page orders for these uploads will also be applied.") : "") + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
-      if (!await this.plugin.confirm(title, confirmation, this.t("Apply changes"))) return;
+      if (!await confirmSyncTask(this, title, confirmation, this.t("Apply changes"))) return;
       this.guard();
       started = true; startReviewProgress(this); this.render();
       const progress = (done, total) => {
         completed = done; this.status = this.t("Syncing {done}/{total}", { done, total });
-        if (this.opened) { this.statusEl.hidden = false; this.statusEl.textContent = this.status; }
+        if (this.opened && !this.backgrounded && this.statusEl) { this.statusEl.hidden = false; this.statusEl.textContent = this.status; }
+        updateSyncTaskStatus(this.plugin);
       };
       const count = await this.plugin.operation(incoming ? "Import selected changes" : "Upload selected changes", async ({ client, profile, save }) => {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);

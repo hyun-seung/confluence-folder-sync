@@ -52,7 +52,7 @@ class RemovedRemoteLinksModal extends ConnectionScopedModal {
     });
     this.updateActions();
     if (this.result?.released || this.result?.restored) new Setting(footer).addButton(button => button.setButtonText(t('Review publication')).setDisabled(this.busy).onClick(() => {
-      try { this.guard(); this.close(); const panel = new SyncChangesModal(this.plugin); panel.open(); void panel.load(); }
+      try { this.guard(); this.close(); void openSyncChanges(this.plugin, { load: true }); }
       catch (error) { new Notice(localizedError(error, this.plugin.language)); }
     }));
   }

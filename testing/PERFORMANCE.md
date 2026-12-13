@@ -2,6 +2,33 @@
 
 [한국어 요약](#한국어-요약) · [Test guide](README.md)
 
+## Fresh-import hash computation — 0.33.0
+
+A local CPU profile of the synthetic fresh-import flow showed repeated SHA-256 work on identical strings. One resume invocation now reuses exact full-string digest results, bounded to 256 entries and 16 MiB of retained UTF-16 text. This caches a calculation, not a file read or proof of current state. Files, directories, open editors, settings and journal fields are still read and checked on every existing guard; a different string gets a new digest. Failed calculations are evicted and each resume starts with an empty cache.
+
+A same-fixture full import of 30 pages and 5 flat folders, with no artificial network latency, measured 3,894 ms before and 505 ms after. Instrumented digest computations fell from 120,059 to 734; both runs performed 100,173 local reads, 418 GETs and zero remote writes. These are local synthetic measurements, including the fixture's in-memory storage and scheduling. Actual Confluence/network/disk delays and the user's whole-folder download time were not measured. Reproduce the current operation with `performanceFixture({pages:30,folders:5,shape:'flat'}).run()` from `fresh-performance-fixture.cjs`; pass a separately loaded previous runtime to compare the same fixture. Do not infer that filesystem I/O or network calls were reduced by this change.
+
+Large normal reviews now mount at most 50 document rows. Searching and paging use the existing in-memory review and issue no remote requests; explicit all-matching selection still spans the full filtered result.
+
+## Selected download revalidation — 0.33.0
+
+The final content review before an ordinary import now reads bodies, attachment inventories and local text only for selected pages. It still reads current metadata for every page and checks the full namespace and folder dependencies. The initial unified revalidation and each raw per-file write fence remain separate fresh checks.
+
+In `selected-download.test.cjs`, a synthetic 60-note fixture selecting one changed document produced these counts for **that final review only**:
+
+| Measurement | Full content review | Selected content review |
+| --- | ---: | ---: |
+| Current page metadata | 60 | 60 |
+| Pages requested with bodies | 60 | 1 |
+| Attachment inventory requests | 60 | 1 |
+| Local note reads | 60 | 1 |
+
+Selected inventories run with at most four concurrent reads. Separating body and metadata batches may add one bulk request (three batches become four in this example). This tradeoff avoids 59 attachment calls and most body transfer/conversion in the example. An 8 ms artificial attachment delay yielded approximately 583 ms versus 13 ms locally; there is no timing assertion or live-server guarantee. These numbers exclude the initial review, backups, actual file writes, per-file final checks and completion review, and do not predict the duration of a full import.
+
+Reproduce after building with `node --test testing/selected-download.test.cjs`. The integrated test also checks that unselected inventories are fetched only during the initial unified revalidation, while selected pages retain independent final write checks. Older release measurements below describe different fixtures and operations.
+
+## Original automatic-check comparison — 0.7.0
+
 The benchmark runs the real automatic-check code against an in-memory HTTP adapter. It uses 1,000 unchanged linked notes in 110 nested folders, paginated descendant responses, and tracked empty attachment inventories. Each synthetic HTTP response incurs a 1ms timer; there is no connection to Atlassian or a personal vault. Setup and initial baseline hashing are outside the timer; the automatic check's own preparation is included.
 
 Measured on 2026-11-26 with Node.js 26:

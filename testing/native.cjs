@@ -73,7 +73,7 @@ const root = resolve(__dirname, "..");
       if (actual.replace(/\\/g, "/") !== expected.replace(/\\/g, "/")) throw new Error("Refusing a non-fixture vault.");
       await Promise.race([
         new Promise(resolve => app.workspace.onLayoutReady(resolve)),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Fixture layout readiness timed out")), 30000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Fixture layout readiness timed out: " + JSON.stringify({ready: app.workspace.layoutReady, loaded: Object.keys(app.plugins.plugins), text: document.body.innerText.slice(0,1200)}))), 30000)),
       ]);
     }, vault);
     ownedInstance = true;
@@ -168,11 +168,11 @@ const root = resolve(__dirname, "..");
     }
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
-      const selector=(kind.startsWith('sync-')||kind.startsWith('order-'))?'.cfs-changes':kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
+      const selector=kind.startsWith('view-')?'.cfs-changes-view':(kind.startsWith('sync-')||kind.startsWith('order-'))?'.cfs-changes':kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
       let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
-      const geometry=await owner.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal'),footer=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions')??c.querySelector('button:not([disabled])');const r=footer.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
+      const geometry=await owner.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal')??c,footer=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions')??c.querySelector('button:not([disabled])');const r=footer.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
       if(kind==='fresh-preview'){
         await owner.evaluate(()=>document.querySelector('.cfs-fresh-folder .cfs-advanced-footer .mod-cta').setAttribute('data-fresh-primary','true'));
         await owner.focus('.cfs-fresh-folder .cfs-advanced-footer button');let reached=false;for(let i=0;i<10;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-fresh-primary'));if(reached)break;}if(!reached)throw Error('Fresh download footer keyboard unreachable');
@@ -185,8 +185,8 @@ const root = resolve(__dirname, "..");
         await owner.evaluate(()=>document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true'));
         await owner.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}if(!reached)throw Error('Path native footer keyboard unreachable');
       }
-      if(kind==='fresh-rename-review'){if(!geometry.horizontal)throw Error('Ordinary rename horizontal overflow');console.log('Ordinary rename review geometry '+JSON.stringify({language,width,...geometry}));}else if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
       await owner.screenshot({path:join(process.env.CFS_NATIVE_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png')});
+      if(kind==='fresh-rename-review'){if(!geometry.horizontal)throw Error('Ordinary rename horizontal overflow');console.log('Ordinary rename review geometry '+JSON.stringify({language,width,...geometry}));}else if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
       await owner.setViewport({width:1280,height:900});
     });
     const mermaidEvidence=evidenceWriter(process.env.CFS_MERMAID_CAPTURE);
@@ -195,6 +195,7 @@ const root = resolve(__dirname, "..");
     page.on('console',message=>{if(message.text().startsWith('Mermaid stage:'))console.log(message.text());});
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { scope: process.env.CFS_NATIVE_SCENARIO ?? 'all', expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
+      changesViewScenario: readFileSync(join(__dirname, "changes-view-scenario.cjs"), "utf8"),
       pageOrderScenario: readFileSync(join(__dirname, "page-order-scenario.cjs"), "utf8"),
       syncRecoveryScenario: readFileSync(join(__dirname, "sync-recovery-scenario.cjs"), "utf8"),
       onboardingScenario: readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8"),
