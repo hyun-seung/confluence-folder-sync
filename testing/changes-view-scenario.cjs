@@ -12,6 +12,13 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     origin: 'https://example.atlassian.net', folderId: '100', email: 'fixture@example.com', secretId: secret,
     autoCheck: false, autoPublish: false, allowPublish: false, connectionMode: 'read-only', mermaidMode: 'code', excludedPaths: '', language: options.language ?? plugin.language };
   Object.defineProperty(settings, 'verifySyncRecoveryPersistence', {value: async () => true});
+  Object.defineProperties(settings, {
+    expectedSyncRename: {value: (from, to, ticket) => {
+      assert(profile.syncRecovery?.ticket === ticket, 'Unexpected synthetic recovery rename');
+      plugin.expectedPathRenames.push({from, to, ticket});
+    }},
+    finishSyncRename: {value: ticket => { plugin.expectedPathRenames = plugin.expectedPathRenames.filter(event => event.ticket !== ticket); }},
+  });
   for (let i = 1; i <= 16; i++) {
     const id = String(1000 + i), title = String(i).padStart(2, '0') + '. Old ' + i;
     records.set(id, { id, type: 'page', title, status: 'current', spaceId: '300', parentId: '100', version: { number: 1 }, body: { storage: { value: '<p>Base ' + i + '</p>' } } });
@@ -41,11 +48,13 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
       args[1]?.(); await plugin.persist();
       return saved.rememberSyncReviewMode?.apply(plugin,args);
     };
-    plugin.withConnection = async (task, control = {}) => {
+    // Keep production command serialization and rename-listener fencing while
+    // substituting only the synthetic remote client and profile.
+    plugin.withConnection = async (task, control = {}) => plugin.exclusive(async () => {
       const expected = lib.connectionContext(plugin), previous = client.check;
       client.check = async () => { control.check?.(); assert(lib.connectionContext(plugin) === expected, 'Connection changed during synthetic read'); };
-      try { return await task({ client, config: settings, profile, save: async () => {} }); } finally { client.check = previous; }
-    };
+      try { return await task({ client, config: settings, profile, save: () => plugin.persist() }); } finally { client.check = previous; }
+    });
     plugin.operation = async (_label, task, control) => plugin.withConnection(task, control);
     plugin.confirm = async (_title, text) => { confirmations++; summary = text; return false; };
     for (const record of records.values()) { record.title = record.title.replace('Old', 'New'); record.version.number++; }
