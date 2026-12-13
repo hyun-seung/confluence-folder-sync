@@ -9,6 +9,8 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
   let review,operations=0,confirmations=0;
   const row=group=>({key:'page:201',id:'201',title:'01. Service overview',path:settings.source+'/01. Service overview.md',group,reason:group==='Outgoing'?'Changed':group,outgoing:{status:group==='Outgoing'?'Changed':'Unchanged',dependencies:[]}});
   const setReview=groups=>{review={target,context:lib.connectionContext(ui),publication:{destination:'example.atlassian.net / 100'},rows:groups.map((group,i)=>({...row(group),key:'page:'+(201+i),id:String(201+i)}))};};
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  ui.rememberSyncReviewMode=async (_mode,check)=>check();
   ui.withConnection=async()=>structuredClone(review);
   ui.operation=async()=>{operations++;throw Error('Unreviewed remote operation');};
   ui.confirm=async()=>{confirmations++;return false;};

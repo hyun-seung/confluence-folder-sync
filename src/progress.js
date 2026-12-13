@@ -57,6 +57,9 @@ class ReviewProgress {
 const REVIEW_PHASES = {
   connection: "Connecting to Confluence…", catalog: "Reading the Confluence folder list",
   metadata: "Reading Confluence page details", incoming: "Checking Confluence documents",
+  pageContent: "Reading page content", attachmentMetadata: "Reading attachment metadata",
+  localRead: "Reading Markdown", localAttachments: "Reading a local attachment",
+  conversion: "Converting document content", diagrams: "Rendering a Mermaid diagram",
   local: "Checking PC documents", folders: "Checking folder links", outgoing: "Checking documents to upload",
   cleanup: "Checking missing local links", merging: "Organizing the results",
   preparingPublication: "Preparing publication links",
@@ -148,11 +151,21 @@ function renderReviewTimings(modal, host, summary) {
   const phases = new Map(Object.entries({ ...REVIEW_PHASES, other: 'Other processing' }).map(([key, label]) =>
     [key, { label, element: details.createDiv({ cls: 'cfs-field-hint' }) }]));
   const elements = { activity, phases };
+  details.createEl('p', { cls: 'cfs-field-hint', text: modal.t('Timing reports contain only durations, stage names and read counts. Document names and connection details are excluded.') });
+  new Setting(details).addButton(button => button.setButtonText(modal.t('Copy timing report')).onClick(async () => {
+    try {
+      const current = modal.scanProgress?.timingSummary() ?? elements.summary;
+      if (!current) return;
+      await navigator.clipboard.writeText(reviewTimingReport(current));
+      new Notice(modal.t('Timing report copied.'));
+    } catch { new Notice(modal.t('Could not copy the timing report. Try again.')); }
+  }));
   updateReviewTimings(modal, elements, summary);
   return elements;
 }
 function updateReviewTimings(modal, elements, summary) {
   if (!elements || !summary) return;
+  elements.summary = summary;
   const seconds = value => (value / 1000).toFixed(1);
   elements.activity.textContent = modal.t('Read wait {read}s · Retry wait {retry}s · Other processing {other}s', {
     read: seconds(summary.activity.readWait), retry: seconds(summary.activity.retryWait), other: seconds(summary.activity.other),
@@ -161,6 +174,15 @@ function updateReviewTimings(modal, elements, summary) {
     const value = summary.phases[key] ?? 0; element.hidden = value === 0;
     if (value) element.textContent = modal.t(label) + ' · ' + seconds(value) + 's';
   }
+}
+function reviewTimingReport(summary) {
+  const number = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+  return JSON.stringify({ schema: 'confluence-folder-sync/timing', version: 1,
+    elapsedMilliseconds: number(summary.elapsedMilliseconds), readResponses: number(summary.responses),
+    phases: Object.fromEntries([...Object.keys(REVIEW_PHASES), 'other'].filter(key => number(summary.phases?.[key]) > 0)
+      .map(key => [key, number(summary.phases[key])])),
+    activity: Object.fromEntries(['readWait', 'retryWait', 'other'].map(key => [key, number(summary.activity?.[key])])),
+  }, null, 2);
 }
 function reportReview(client, event) { client.reviewProgress?.(event); }
 

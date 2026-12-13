@@ -24,6 +24,8 @@ module.exports = async function remoteItemsScenario(lib, plugin, options = {}) {
   };
   const ui = Object.create(plugin);
   ui.data = { ...plugin.data, settings: config, profiles: { [lib.publicationTarget(config)]: profile } };
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  ui.rememberSyncReviewMode=async (_mode,check)=>check();
   ui.withConnection = async task => task({ client, profile, save });
   ui.operation = async (_action, task) => task({ client, profile, save }); ui.confirm = async () => accepted;
   const panel = new lib.RemoteItemsModal(ui); panel.open(); await panel.load();

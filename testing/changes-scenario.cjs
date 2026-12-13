@@ -38,6 +38,8 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   for(const id of ['502','503']){records.get(id).version.number++;records.get(id).body.storage.value='<p>Remote edit '+id+'</p>';}
   const uiPlugin=Object.create(plugin);
   uiPlugin.app=app;uiPlugin.data={...plugin.data,settings:config};
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection=async task=>task({client,config,profile,save});
   uiPlugin.operation=async(_action,task)=>task({client,config,profile,save});
   uiPlugin.confirm=async()=>accept;uiPlugin.recordBackup=async()=>{};

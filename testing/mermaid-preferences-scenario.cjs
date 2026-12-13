@@ -41,6 +41,8 @@ module.exports = async function mermaidPreferenceScenario(lib, plugin, options =
   uiPlugin.automatic = { configure: () => {} };
   uiPlugin.confirm = async () => { confirmations++; return accepted; };
   uiPlugin.configureNoteMermaid = (...args) => lib.ConfluenceFolderSync.prototype.configureNoteMermaid.call(uiPlugin, ...args);
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection = async task => task({ client, profile, save: () => uiPlugin.persist() });
   const panel = new lib.SyncChangesModal(uiPlugin); panel.open(); await panel.load();
   let row = panel.review?.rows.find(row => row.path === path);

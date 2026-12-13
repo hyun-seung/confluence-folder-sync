@@ -3,6 +3,28 @@ const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download
 function syncReviewModeKey(plugin) {
   return JSON.stringify([plugin.data.activeConnectionId, plugin.data.settings.folderUrl, plugin.data.settings.source]);
 }
+function savedSyncReviewMode(plugin) {
+  const preference = plugin.data.connections?.[plugin.data.activeConnectionId]?.reviewMode;
+  return plainRecord(preference) && typeof preference.incomingOnly === 'boolean' &&
+    typeof preference.target === 'string' && preference.target.length <= 8192 &&
+    preference.target === syncReviewModeKey(plugin) ? preference.incomingOnly : undefined;
+}
+function syncReviewMode(plugin) {
+  return plugin.syncReviewModes?.get(syncReviewModeKey(plugin)) ?? savedSyncReviewMode(plugin) ?? false;
+}
+async function rememberSyncReviewMode(plugin, incomingOnly, check = () => {}) {
+  if (savedSyncReviewMode(plugin) === incomingOnly) return;
+  const context = connectionContext(plugin), target = syncReviewModeKey(plugin);
+  await plugin.exclusive(async () => {
+    check(); assertConnection(plugin, context); assertFreshConnectionWrite(plugin);
+    if (syncReviewModeKey(plugin) !== target) throw new SyncError(CONNECTION_STALE);
+    const connection = plugin.data.connections?.[plugin.data.activeConnectionId];
+    if (!connection || target.length > 8192) throw new SyncError(CONNECTION_STALE);
+    connection.reviewMode = { target, incomingOnly: incomingOnly === true };
+    await plugin.persist();
+    check(); assertConnection(plugin, context);
+  }, { fresh: true });
+}
 
 function renderSyncConflictHelp(modal, host, row) {
   const blocker = row.blocker ?? row.incoming?.blocker;
@@ -224,7 +246,7 @@ function initialSyncGroup(review) {
 }
 
 class SyncChangesModal extends WorkingFolderModal {
-  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.incomingOnly = plugin.syncReviewModes?.get(syncReviewModeKey(plugin)) === true; }
+  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.incomingOnly = syncReviewMode(plugin); }
   onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { if (this.transferringToView) return; this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
@@ -243,7 +265,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
-      this.incomingOnly = this.plugin.syncReviewModes?.get(syncReviewModeKey(this.plugin)) === true;
+      this.incomingOnly = syncReviewMode(this.plugin);
       resetContentBackupChoice(this);
       this.status = t('The connection changed. Check changes again in this tab.');
     }
@@ -507,7 +529,7 @@ class SyncChangesModal extends WorkingFolderModal {
   async load(incomingOnly) {
     if (this.busy || !this.opened) return;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
-      this.plugin.syncReviewModes?.get(syncReviewModeKey(this.plugin)) === true : this.incomingOnly ?? false;
+      syncReviewMode(this.plugin) : this.incomingOnly ?? false;
     this.incomingOnly = incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
@@ -518,9 +540,10 @@ class SyncChangesModal extends WorkingFolderModal {
     startReviewProgress(this); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
+      await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly }), {
-          syncRecovery: true, pageOrder: true, readOnly: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
+          syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
       if (this.requestedImportIds) {

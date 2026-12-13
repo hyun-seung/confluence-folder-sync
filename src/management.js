@@ -43,6 +43,20 @@ function mappingOwners(profiles, config, id) {
   });
 }
 
+// Capture only ownership for one read-only review. Raw writers keep mappingOwners.
+function reviewMappingOwners(profiles, config) {
+  const records = () => Object.entries(profiles()).flatMap(([target, profile]) =>
+    mappingProfileKey(target)?.[0] === config.origin ? Object.entries(profile.pages ?? {}).map(([path, entry]) => [entry.id, target, path]) : []);
+  const captured = records(), proof = JSON.stringify(captured), byId = new Map();
+  for (const [id, target, path] of captured) {
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push({ target, path });
+  }
+  return { get: id => byId.get(id) ?? [], check: () => {
+    if (JSON.stringify(records()) !== proof) throw new SyncError('Local folders or saved connections changed during review. Check changes again.');
+  } };
+}
+
 function mappingPreparationProfile(data, config, request, profile) {
   const pages = { ...profile.pages };
   if (request.action === "migrate") {

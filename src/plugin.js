@@ -229,6 +229,8 @@ class ConfluenceFolderSync extends Plugin {
     return saved;
   }
 
+  rememberSyncReviewMode(incomingOnly, check) { return rememberSyncReviewMode(this, incomingOnly, check); }
+
   applyRenames() {
     freshAssertReady(this);
     if (this.applyingRenames) return this.applyingRenames;
@@ -513,6 +515,8 @@ class ConfluenceFolderSync extends Plugin {
       config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
       if(options.localCleanup)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
+      // Projected clients replace workingOwners and therefore cannot inherit this snapshot.
+      config.workingOwners.reviewSnapshot = () => reviewMappingOwners(() => this.data.profiles, config);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
       config.localPathConnections = path => Object.entries(this.data.connections ?? {}).filter(([id, entry]) => id !== config.connectionId && [entry.settings.source, entry.settings.inbox].some(value => {

@@ -72,11 +72,27 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   const catalog = await client.catalog();
   const remote = await remotePages(client, catalog, profile);
   await client.check?.(); scope();
+  if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
   if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !pageIds || pageIds.has(id)), async id => {
     try { await client.attachments(id); }
     catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
   });
   const source = client.config.source;
+  reportReview(client, { phase: 'folders', total: null });
+  const mappingProof = () => JSON.stringify([profile.pages, profile.folders]);
+  const beforeMappings = mappingProof(), ownersById = new Map();
+  for (const [key, entry] of Object.entries(profile.pages)) {
+    if (!ownersById.has(entry.id)) ownersById.set(entry.id, []);
+    ownersById.get(entry.id).push([key, entry]);
+  }
+  const ownerProvider = client.config.workingOwners, ownerSnapshot = ownerProvider?.reviewSnapshot?.();
+  const folderPaths = () => visibleVaultFolders(app.vault, source).filter(path => path.startsWith(source + '/'));
+  const visibleFolders = folderPaths(), folderProof = JSON.stringify(visibleFolders), foldersByName = new Map();
+  for (const path of visibleFolders) {
+    const folded = normalized(path).toLowerCase();
+    if (!foldersByName.has(folded)) foldersByName.set(folded, []);
+    foldersByName.get(folded).push(path);
+  }
   const root = workingDestination(app.vault, source, true);
   const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
   const localPaths = new Map(localFiles.map(file => [normalized(file.path).toLowerCase(), file.path]));
@@ -92,9 +108,9 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     try {
       if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
       row.nameProofs = remote.logicalNames.get(id) ?? [];
-      const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
+      const owners = ownersById.get(id) ?? [];
       if (owners.length > 1) throw new Error("The destination note already has a mapping.");
-      const allOwners = client.config.workingOwners?.(id) ?? [];
+      const allOwners = ownerSnapshot ? ownerSnapshot.get(id) : client.config.workingOwners?.(id) ?? [];
       if (allOwners.length > 1 || allOwners.some(owner => owner.target !== publicationTarget(client.config))) {
         throw new Error("The destination note already has a mapping.");
       }
@@ -116,8 +132,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         const reserved = plannedPaths.get(foldedDirectory);
         if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
         plannedPaths.set(foldedDirectory, mapping.id);
-        if (visibleVaultFolders(app.vault, directory).some(path => path.startsWith(source + "/") &&
-            normalized(path).toLowerCase() === foldedDirectory && path !== directory)) throw new Error("A file or folder already uses that name.");
+        if (foldersByName.get(foldedDirectory)?.some(path => path !== directory)) throw new Error("A file or folder already uses that name.");
         if (prior && (prior.id !== mapping.id || prior.creating)) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
         const occupied = app.vault.getAbstractFileByPath(directory);
         if (occupied && !app.vault.getFolderByPath(directory)) throw new Error("A file or folder already uses that name.");
@@ -155,16 +170,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
+      reportReview(client, { phase: 'localRead', total: null, current: row.path });
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
       scope(); assertSyncIncluded(client.config, row.path);
+      reportReview(client, { phase: 'pageContent', total: null, current: page.title });
       row.body = await checkedBody(client, page, undefined, trail);
       scope(); assertSyncIncluded(client.config, row.path);
       row.bodyHash = await digest(row.body);
-      reportReview(client, { phase: "incoming", detail: "Reading attachment metadata" });
+      reportReview(client, { phase: 'attachmentMetadata', total: null, current: page.title });
       const files = await client.attachments(id);
       row.inventory = attachmentInventory(files);
       row.imageRecords = conversionImageRecords(files);
+      reportReview(client, { phase: 'conversion', total: null, current: page.title });
       row.remote = await reviewWorkingText(client, row.body, client.pageUrl(id), row.imageRecords);
       row.entryHash = await digest(JSON.stringify(entry ?? null));
       if (entry?.workingImport) {
@@ -207,7 +225,12 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   reportReview(client, { phase: "incoming", done: inspected, total: remote.pages.size, detail: "" });
   scope();
+  reportReview(client, { phase: 'folders', total: null });
   const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
+  if (mappingProof() !== beforeMappings || JSON.stringify(folderPaths()) !== folderProof || client.config.workingOwners !== ownerProvider) {
+    throw new SyncError('Local folders or saved connections changed during review. Check changes again.');
+  }
+  ownerSnapshot?.check();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
@@ -312,6 +335,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
       const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
+      reportReview(client, { phase: 'conversion', total: null, current: row.path });
       const text = await workingText(row.body, client.pageUrl(row.id), ticket, row.imageRecords);
       const sourceHash = await digest(text);
       await guard();

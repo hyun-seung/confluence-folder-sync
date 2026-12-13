@@ -152,7 +152,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   progress({ phase: "local", done: 0, total: files.length });
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
-    progress({ phase: "local", done: notes.length, total: files.length, current: file.path, detail: "Reading Markdown" });
+    progress({ phase: "localRead", done: notes.length, total: files.length, current: file.path, detail: "Reading Markdown" });
     for (const path of ancestors(file.path, config.source)) folders.add(path);
     const path = file.path;
     assertSyncIncluded(config, path);
@@ -166,6 +166,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     await guard();
     if (file.path !== path) throw new Error("The source folder hierarchy changed. Reload the review.");
     if (limits && source.length > limits.maxSourceChars) throw new SyncError("This document is too large for conversion preview.");
+    progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     const assets = new Map();
     const diagrams = new Map();
     const references = [];
@@ -179,7 +180,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
         if (token.type !== "fence" || token.info.trim().split(/\s+/)[0].toLowerCase() !== "mermaid") continue;
         await guard();
         try {
-          progress({ phase: "local", current: file.path, detail: "Rendering a Mermaid diagram" });
+          progress({ phase: "diagrams", current: file.path, detail: "Rendering a Mermaid diagram" });
           renderer ??= localMermaid(app);
           const asset = await renderer.render(token.content.replace(/\n$/, ""));
           await guard();
@@ -196,6 +197,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
         }
       }
     }
+    progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     for (const reference of references) {
       const target = vaultReference(reference, file, app, config.source);
       if (!target) continue;
@@ -217,7 +219,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
           continue;
         }
         let data;
-        progress({ phase: "local", current: assetPath, detail: "Reading a local attachment" });
+        progress({ phase: "localAttachments", current: assetPath, detail: "Reading a local attachment" });
         await guard(); assertSyncIncluded(config, assetPath);
         try { data = await app.vault.readBinary(target.file); } catch (error) { problem = error; continue; }
         await guard(); assertSyncIncluded(config, assetPath);
@@ -237,6 +239,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
       }
       assets.set(assetPath, asset);
     }
+    progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     const sourceHash = await digest(source);
     const assetHashes = Array.from(assets, ([path, asset]) => [path, asset.hash])
       .sort(([left], [right]) => left.localeCompare(right));

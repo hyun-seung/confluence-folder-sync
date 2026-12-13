@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0
+
+- Index page ownership and visible local folders once per incoming review, then recheck the snapshot after the final awaited folder review. Preserve duplicate ownership, case/Unicode conflicts and live write guards.
+- Remember each connection target’s full/download comparison mode across restarts with guarded storage readback. Restore only the mode; reviews, selections and write approval remain transient.
+- Separate document reads, attachment metadata, local reads, conversion and diagram rendering in phase timing. Copy a numeric timing report without document names, paths, URLs, bodies or credentials.
+- Log fixed scenario names and elapsed durations in browser/native verification, including cleanup, without changing timeouts or checks.
+
 ## 0.34.1
 
 - Index document IDs and local paths when combining incoming and outgoing reviews, avoiding repeated scans of unrelated documents. Preserve transitive link conflicts, original row ordering and existing action eligibility.

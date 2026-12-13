@@ -79,7 +79,7 @@ function loadConnections(stored) {
 
 function syncActiveConnection(data) {
   const active = data.connections?.[data.activeConnectionId];
-  if (active) active.settings = connectionSettings(data.settings);
+  if (active) active.settings = { ...active.settings, ...connectionSettings(data.settings) };
 }
 
 function connectionDisplayName(plugin, id = plugin.data.activeConnectionId) {

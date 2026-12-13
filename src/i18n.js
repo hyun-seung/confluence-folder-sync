@@ -1582,6 +1582,12 @@ Object.assign(KOREAN, {'Recovery':'연결·위치 변경'});
 
 Object.assign(KOREAN, {
   "Time breakdown": "시간 상세",
+  "Local folders or saved connections changed during review. Check changes again.": "검토 중 로컬 폴더 또는 저장된 연결이 변경됐습니다. 변경사항을 다시 확인해 주세요.",
+  "Converting document content": "문서 내용 변환 중",
+  "Timing reports contain only durations, stage names and read counts. Document names and connection details are excluded.": "시간 보고서에는 소요 시간, 단계명, 읽기 횟수만 포함됩니다. 문서명과 연결 정보는 제외됩니다.",
+  "Copy timing report": "시간 보고서 복사",
+  "Timing report copied.": "시간 보고서를 복사했습니다.",
+  "Could not copy the timing report. Try again.": "시간 보고서를 복사하지 못했습니다. 다시 시도해 주세요.",
   "Other processing": "기타 처리",
   "Activity times do not overlap. Phase times describe the same elapsed time; do not add the two breakdowns.": "읽기 대기·재시도·기타 시간은 서로 겹치지 않습니다. 단계별 시간은 같은 경과 시간을 다른 기준으로 보여주므로 두 내역을 더하지 마세요.",
   "Read wait {read}s · Retry wait {retry}s · Other processing {other}s": "읽기 대기 {read}초 · 재시도 대기 {retry}초 · 기타 처리 {other}초",

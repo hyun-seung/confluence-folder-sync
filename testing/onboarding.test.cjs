@@ -227,6 +227,8 @@ test('a deliberate check after cancellation can retry, and incomplete retry rout
   for (const Type of [lib.PublicationModal, lib.WorkingFolderModal, lib.SyncChangesModal, lib.AuthoritativeModal]) {
     const f = fixture(); const owner = new Type(f.plugin, { rows: [] }); owner.open();
     let prepares = 0;
+    // This fixture checks entry/cancellation routing; storage readback is covered by review-mode.test.cjs.
+    f.plugin.rememberSyncReviewMode = async (_mode, check) => check();
     f.plugin.preparePublication = f.plugin.withConnection = async () => { prepares++; return { rows: [] }; };
     owner.cancelled = true;
     const check = () => Type === lib.PublicationModal ? owner.refresh() : owner.load();

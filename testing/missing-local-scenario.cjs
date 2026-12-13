@@ -50,6 +50,8 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
   const uiPlugin = Object.create(plugin);
   uiPlugin.app = app;
   uiPlugin.data = { ...plugin.data, settings: config, profiles: { [lib.publicationTarget(config)]: profile } };
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection = async task => task({ client, profile, save });
   uiPlugin.operation = async (_title, task) => task({ client, profile, save });
   uiPlugin.confirm = async (_title, text) => { confirmation = text; return accepted; };

@@ -50,6 +50,8 @@ module.exports = async function pageOrderScenario(lib, plugin, options = {}) {
     Object.defineProperty(ui.app, 'secretStorage', { value: { getSecret: () => 'synthetic-order-only' } });
     ui.connectionEpoch = 0; ui.data = { ...plugin.data, settings: config, activeConnectionId: 'default',
       connections: { default: { name: 'Synthetic numbered documents', settings: lib.connectionSettings(config) } }, profiles: { [lib.publicationTarget(config)]: profile } };
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  ui.rememberSyncReviewMode=async (_mode,check)=>check();
     ui.withConnection = async task => task({ client, config, profile, save }); ui.operation = async (_label, task) => ui.withConnection(task);
     ui.confirm = async () => true; ui.recordBackup = async () => {}; return ui;
   };
