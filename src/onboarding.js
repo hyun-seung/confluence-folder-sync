@@ -27,6 +27,10 @@ function connectionReadiness(plugin) {
 }
 
 function openConnectionSetup(plugin, onSaved = () => {}) {
+  if (hasSyncChangesWorkspace(plugin)) {
+    const current = plugin.syncTaskSessions.get('setup');
+    return openSyncSetup(plugin, onSaved, { fresh: Boolean(current && !current.busy && (current.saved || current.connectionContext !== connectionContext(plugin) || current.baseline !== JSON.stringify(plugin.data.settings))) });
+  }
   if (plugin.unloaded) return;
   const current = plugin.connectionSetup;
   if (current?.opened && current.busy) return current;

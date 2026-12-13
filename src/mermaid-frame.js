@@ -29,6 +29,12 @@ window.addEventListener("message", async function receive(event) {
     const isolated = parentBlocked && ["require", "process", "app", "secretStorage"].every(name => typeof globalThis[name] === "undefined");
     if (!isolated) throw new Error("sandbox-unavailable");
     const { source, options } = parseMermaidInput(event.data.source);
+    // A newly attached Electron frame can receive its message before its first
+    // layout. Mermaid measures SVG text during render; wait for layout first.
+    document.body.style.cssText = 'margin:0;display:block;visibility:visible';
+    document.body.getBoundingClientRect();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await document.fonts.ready;
     // RoughJS uses this per-shape seed even for classic rounded paths.
     // Keep geometry independent of unrelated calls to the frame-wide random stream.
     mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false,

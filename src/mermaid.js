@@ -1,3 +1,5 @@
+// Layout readiness changes do not change the image format or valid output hashes.
+// Keep existing comparison baselines valid for correctly rendered diagrams.
 const MERMAID_RENDER_REVISION = "mermaid-tiny-12.3.0-local-v3";
 // Only the opaque rendering frame uses this reproducible non-security random stream.
 const MERMAID_RANDOM_SCRIPT = "(()=>{let state=305419896;Math.random=()=>{state=(state+1831565813)|0;let t=Math.imul(state^(state>>>15),state|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};})();";
@@ -26,13 +28,20 @@ function checkMermaidSource(source) {
 }
 
 class LocalMermaid {
-  constructor() { this.cache = new Map(); this.bytes = 0; this.jobs = new Set(); this.disposed = false; }
+  constructor() { this.cache = new Map(); this.pending = new Map(); this.bytes = 0; this.jobs = new Set(); this.disposed = false; }
   async render(source) {
     checkMermaidSource(source);
     if (this.disposed || typeof document === "undefined") throw new SyncError(MERMAID_ERROR);
     const key = await digest(MERMAID_RENDER_REVISION + "\n" + source);
     if (this.disposed) throw new SyncError(MERMAID_ERROR);
     if (this.cache.has(key)) return this.cache.get(key);
+    if (this.pending.has(key)) return this.pending.get(key);
+    const pending = this.renderAsset(source, key);
+    this.pending.set(key, pending);
+    try { return await pending; }
+    finally { if (this.pending.get(key) === pending) this.pending.delete(key); }
+  }
+  async renderAsset(source, key) {
     const data = await this.renderFrame(source);
     const hash = await digest(data);
     const asset = { data, hash, sourceHash: await digest(source), name: "cfs-" + hash.slice(0, 24) + "-mermaid.png" };
@@ -49,8 +58,9 @@ class LocalMermaid {
     if (this.disposed) return Promise.reject(new SyncError(MERMAID_ERROR));
     return new Promise((resolve, reject) => {
       const frame = document.createElement("iframe");
+      frame.tabIndex = -1;
       frame.setAttribute("sandbox", "allow-scripts"); frame.setAttribute("aria-hidden", "true");
-      frame.style.cssText = "position:fixed;left:-10000px;top:0;width:1200px;height:800px;visibility:hidden;pointer-events:none";
+      frame.style.cssText = "position:fixed;left:0;top:0;width:1200px;height:800px;opacity:0.001;pointer-events:none;z-index:-1";
       const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
       const channel = new MessageChannel();
       const cleanup = () => { clearTimeout(timer); channel.port1.close(); channel.port2.close(); frame.remove(); this.jobs.delete(cancel); };
@@ -76,7 +86,7 @@ class LocalMermaid {
   dispose() {
     this.disposed = true;
     for (const cancel of [...this.jobs]) cancel();
-    this.cache.clear(); this.bytes = 0;
+    this.cache.clear(); this.pending.clear(); this.bytes = 0;
   }
 }
 function localMermaid(app) {

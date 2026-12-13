@@ -43,7 +43,7 @@ async function applyPageOrderFromModal(modal, action) {
     const message = action === 'keep' ? 'Read and keep the current remote order? The saved before-order and any uncertain response are archived. An uncertain request might still finish later; check changes again before a new order review.' :
       action === 'resume' ? 'Verify the saved position changes and continue only unstarted moves? Uncertain moves are never blindly repeated.' :
       'Apply the selected numbered page orders? Page IDs, document text, attachments and local files are kept.';
-    if (!await modal.plugin.confirm(modal.t('Numbered document order'), modal.t(message), modal.t(action === 'keep' ? 'Keep current order' : 'Apply'))) return;
+    if (!await confirmSyncTask(modal, modal.t('Numbered document order'), modal.t(message), modal.t(action === 'keep' ? 'Keep current order' : 'Apply'))) return;
     modal.guard();
     const result = await modal.plugin.operation('Numbered document order', ({ client, profile, save }) => {
       const control = { check: () => modal.guard() };

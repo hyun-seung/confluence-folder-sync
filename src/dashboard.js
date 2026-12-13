@@ -42,7 +42,7 @@ class SyncDashboard extends ConnectionScopedModal {
         .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
         .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy || pendingNames || freshActive(this.plugin)).onClick(action(() => {
           if (!requireConnectionEntry(this.plugin, this)) return;
-          this.close(); new SyncChangesModal(this.plugin).open();
+          this.close(); void openSyncChanges(this.plugin);
         })));
       renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
       if(pendingReload)renderReload(contentEl);

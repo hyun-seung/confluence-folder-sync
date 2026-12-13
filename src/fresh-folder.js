@@ -285,25 +285,52 @@ async function prepareFreshFolder(plugin, client, destination) {
   if(state!==JSON.stringify(plugin.data) || destinationState!==await freshDestination(plugin,client.config,admission,destination)) throw new SyncError(LOCAL_PATH_STALE);
   return {schema:1,destination,destinationState,stateHash:await digest(state),oldTarget:admission.target,newTarget:publicationTarget(projected.config),remote:freshRemoteProof(review),retained:admission.journals.retained,journalObservation:admission.journals.observations,review};
 }
-async function freshArchiveProof(plugin, intent) {
-  if(await digest(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
+// Cache only a pure string-to-hash calculation within one resume invocation.
+// Every caller still rereads files, folders, editors and current intent fields.
+function freshProofHasher(hash = digest) {
+  const values = new Map(), maxBytes = 16 * 1024 * 1024;
+  let bytes = 0, disposed = false;
+  const calculate = async text => {
+    if (disposed || typeof text !== 'string' || text.length * 2 > maxBytes) return hash(text);
+    if (values.has(text)) {
+      const value = values.get(text); values.delete(text); values.set(text, value);
+      return value;
+    }
+    while (values.size >= 256 || bytes + text.length * 2 > maxBytes) {
+      const oldest = values.keys().next().value;
+      values.delete(oldest); bytes -= oldest.length * 2;
+    }
+    const value = Promise.resolve().then(() => hash(text));
+    values.set(text, value); bytes += text.length * 2;
+    try { return await value; }
+    catch (error) {
+      if (values.get(text) === value) { values.delete(text); bytes -= text.length * 2; }
+      throw error;
+    }
+  };
+  calculate.dispose = () => { disposed = true; values.clear(); bytes = 0; };
+  return calculate;
+}
+
+async function freshArchiveProof(plugin, intent, hash = digest) {
+  if(await hash(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
   const file=plugin.app.vault.getFileByPath(intent.archivePath);
   if(!file || await plugin.app.vault.read(file)!==intent.archiveText) throw new SyncError('The mapping backup could not be verified. No local notes were changed.');
 }
-async function freshVerifyIntent(plugin, intent) {
-  if(plugin.data.freshPersistence!==1 || !intent || intent.schema!==1 || !['prepared','importing'].includes(intent.phase) || !/^[a-f0-9-]{36}$/.test(intent.ticket) || intent.connectionId!==plugin.data.activeConnectionId || intent!==plugin.data.freshFolderImport || await digest(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
+async function freshVerifyIntent(plugin, intent, hash = digest) {
+  if(plugin.data.freshPersistence!==1 || !intent || intent.schema!==1 || !['prepared','importing'].includes(intent.phase) || !/^[a-f0-9-]{36}$/.test(intent.ticket) || intent.connectionId!==plugin.data.activeConnectionId || intent!==plugin.data.freshFolderImport || await hash(intent.archiveText)!==intent.archiveHash) throw new SyncError(LOCAL_PATH_STALE);
   let archive;try{archive=JSON.parse(intent.archiveText);}catch{throw new SyncError(LOCAL_PATH_STALE);}
   const oldConfig=validatedConfig(intent.settings),newConfig={...oldConfig,source:intent.destination};
-  if(archive.destination!==intent.destination || archive.newTarget!==intent.newTarget || archive.remoteHash!==await digest(JSON.stringify(intent.remote)) || !freshEqual(archive.ancestors,intent.ancestors) || archive.schema!=='confluence-fresh-folder/v1'||archive.ticket!==intent.ticket||archive.target!==intent.oldTarget||archive.connectionId!==intent.connectionId||!freshEqual(archive.settings,intent.settings)||!freshEqual(archive.connection,intent.connection)||await digest(JSON.stringify(archive.profile))!==intent.profileHash||publicationTarget(oldConfig)!==intent.oldTarget||publicationTarget(newConfig)!==intent.newTarget||intent.archivePath!==oldConfig.inbox+'/Mappings/fresh-'+intent.ticket+'.json'||!freshEqual(intent.endpoints,[oldConfig.source,...(archive.profile.localPathOperation?[archive.profile.localPathOperation.plan.fromSource,archive.profile.localPathOperation.plan.toSource]:[])].filter(Boolean)))throw new SyncError(LOCAL_PATH_STALE);
+  if(archive.destination!==intent.destination || archive.newTarget!==intent.newTarget || archive.remoteHash!==await hash(JSON.stringify(intent.remote)) || !freshEqual(archive.ancestors,intent.ancestors) || archive.schema!=='confluence-fresh-folder/v1'||archive.ticket!==intent.ticket||archive.target!==intent.oldTarget||archive.connectionId!==intent.connectionId||!freshEqual(archive.settings,intent.settings)||!freshEqual(archive.connection,intent.connection)||await hash(JSON.stringify(archive.profile))!==intent.profileHash||publicationTarget(oldConfig)!==intent.oldTarget||publicationTarget(newConfig)!==intent.newTarget||intent.archivePath!==oldConfig.inbox+'/Mappings/fresh-'+intent.ticket+'.json'||!freshEqual(intent.endpoints,[oldConfig.source,...(archive.profile.localPathOperation?[archive.profile.localPathOperation.plan.fromSource,archive.profile.localPathOperation.plan.toSource]:[])].filter(Boolean)))throw new SyncError(LOCAL_PATH_STALE);
   if(intent.phase==='prepared') {
-    if(await digest(JSON.stringify(plugin.data.profiles[intent.oldTarget]??{pages:{},folders:{},imports:{}}))!==intent.profileHash || !freshEqual(plugin.data.connections[intent.connectionId],intent.connection) || !freshEqual(plugin.data.settings,intent.settings)) throw new SyncError(LOCAL_PATH_STALE);
+    if(await hash(JSON.stringify(plugin.data.profiles[intent.oldTarget]??{pages:{},folders:{},imports:{}}))!==intent.profileHash || !freshEqual(plugin.data.connections[intent.connectionId],intent.connection) || !freshEqual(plugin.data.settings,intent.settings)) throw new SyncError(LOCAL_PATH_STALE);
   } else {
     const tomb=plugin.data.profiles[intent.oldTarget];
     if(tomb?.freshArchive?.ticket!==intent.ticket || tomb.movedTo!==intent.newTarget || publicationTarget(validatedConfig(plugin.data.settings))!==intent.newTarget || !freshEqual(plugin.data.connections[intent.connectionId],intent.nextConnection) || !freshEqual(plugin.data.settings,intent.nextSettings)) throw new SyncError(LOCAL_PATH_STALE);
-    await freshArchiveProof(plugin,intent);
+    await freshArchiveProof(plugin,intent,hash);
   }
 }
-async function freshOutputProof(plugin,intent) {
+async function freshOutputProof(plugin,intent,hash = digest) {
   for(const path of intent.ancestors??[]) {
     const stat=await plugin.app.vault.adapter.stat(path); if(!stat) continue;
     if(stat.type!=='folder'||!plugin.app.vault.getFolderByPath(path)) throw new SyncError(LOCAL_PATH_STALE);
@@ -320,7 +347,7 @@ async function freshOutputProof(plugin,intent) {
     const list=await plugin.app.vault.adapter.list(path);
     for(const filePath of list.files) {
       const file=plugin.app.vault.getFileByPath(filePath),text=file&&await plugin.app.vault.read(file);
-      if(!allowedFiles.has(filePath) || !file || await digest(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
+      if(!allowedFiles.has(filePath) || !file || await hash(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
     }
     for(const folder of list.folders) await visit(folder);
   };
@@ -344,7 +371,9 @@ async function startFreshFolder(plugin, client, preview, acknowledge=false, chec
 }
 async function resumeFreshFolder(plugin, client, check=()=>{}) {
   client = client instanceof ReviewReads ? client.client : client;
-  const intent=plugin.data.freshFolderImport; await freshVerifyIntent(plugin,intent); await check();
+  const hash = freshProofHasher();
+  try {
+  const intent=plugin.data.freshFolderImport; await freshVerifyIntent(plugin,intent,hash); await check();
   if(intent.phase==='prepared') {
     const admission=await freshAdmission(plugin,client);
     if(!freshEqual(admission.journals.observations,intent.journalObservation)) throw new SyncError(LOCAL_PATH_STALE);
@@ -352,11 +381,11 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
     const projected=freshClient(client,intent.destination,freshOwnerProfiles(plugin.data.profiles,intent.oldTarget),intent.oldTarget),review=await reviewWorkingFolder(plugin.app,projected,{pages:{},folders:{},imports:{}},true);
     if(!freshEqual(freshRemoteProof(review),intent.remote) || [...review.rows,...review.folderRows].some(r=>r.status==='Conflict')) throw new SyncError(FRESH_CHANGED);
     reportReview(client,{phase:'pathBackup',total:null});
-    await makeVaultFolders(plugin.app.vault,parentPath(intent.archivePath),client.config.inbox,async()=>{await check();await client.check?.();await freshVerifyIntent(plugin,intent);assertLocalPathOwnership(client.config,intent.archivePath,'folder');});
+    await makeVaultFolders(plugin.app.vault,parentPath(intent.archivePath),client.config.inbox,async()=>{await check();await client.check?.();await freshVerifyIntent(plugin,intent,hash);assertLocalPathOwnership(client.config,intent.archivePath,'folder');});
     let file=plugin.app.vault.getAbstractFileByPath(intent.archivePath);
     if(!file) {await check(); await plugin.app.vault.create(intent.archivePath,intent.archiveText);}
-    await freshArchiveProof(plugin,intent); intent.archiveVerified=true; await plugin.persist();
-    await check(); await client.check?.(); await freshVerifyIntent(plugin,intent);
+    await freshArchiveProof(plugin,intent,hash); intent.archiveVerified=true; await plugin.persist();
+    await check(); await client.check?.(); await freshVerifyIntent(plugin,intent,hash);
     if(!freshEqual((await freshJournalObservation(plugin,admission.profile,intent.oldTarget)).observations,intent.journalObservation)) throw new SyncError(LOCAL_PATH_STALE);
     await freshDestination(plugin,client.config,admission,intent.destination);
     const nextSettings={...intent.settings,source:intent.destination,autoCheck:false,autoPublish:false};
@@ -371,9 +400,9 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
   }
   const profile=plugin.data.profiles[intent.newTarget];
   client.config.freshRootComplete=()=>{intent.rootReady=true;};
-  await freshOutputProof(plugin,intent);
+  await freshOutputProof(plugin,intent,hash);
   const previous=client.check;
-  const guard=async()=>{await check();await freshVerifyIntent(plugin,intent);await freshOutputProof(plugin,intent);};
+  const guard=async()=>{await check();await freshVerifyIntent(plugin,intent,hash);await freshOutputProof(plugin,intent,hash);};
   client.check=async()=>{await previous?.();await guard();};
   const local = () => {
     freshAssertReady(plugin); client.config.checkLocalPathWrite?.();
@@ -434,6 +463,7 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
     reportReview(client,{fresh:{validation:'complete'}});
     return receipt;
   } finally {client.check=previous;FRESH_WRITES.delete(client);}
+  } finally { hash.dispose(); }
 }
 async function finishFreshFolder(plugin, outcome, completionCheck = null) {
   freshAssertReady(plugin); const intent=plugin.data.freshFolderImport;

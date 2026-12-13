@@ -168,10 +168,12 @@ class ConfluenceFolderSync extends Plugin {
     this.addSettingTab(new SyncSettings(this));
     const openDashboard = () => new SyncDashboard(this).open();
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
+    registerSyncChangesWorkspace(this);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
-      { id: "workspace", name: "Working folder sync", callback: () => { if (requireConnectionEntry(this)) new SyncChangesModal(this).open(); } },
+      { id: "workspace", name: "Working folder sync", callback: () => openSyncChanges(this) },
+      { id: "workspace-window", name: "Open sync changes in separate window", callback: () => openSyncChanges(this, { target: 'window' }) },
       { id: "remote-items", name: "Manage Confluence items", callback: () => { if (requireConnectionEntry(this)) new RemoteItemsModal(this).open(); } },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },
       { id: "saved-connections", name: "Saved connections and templates", callback: () => new ConnectionsModal(this).open() },
@@ -197,6 +199,7 @@ class ConfluenceFolderSync extends Plugin {
 
   onunload() {
     this.unloaded = true;
+    disposeSyncChangesWorkspace(this);
     this.connectionEpoch++;
     this.automatic?.dispose();
     mermaidRenderers.get(this.app)?.dispose();

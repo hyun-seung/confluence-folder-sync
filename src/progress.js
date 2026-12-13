@@ -49,6 +49,7 @@ function startReviewProgress(modal) {
   modal.lastFreshProgress = null;
   modal.progressLocalOnly = false;
   modal.scanProgress = new ReviewProgress();
+  startSyncTaskProgress(modal);
   modal.scanTimer = setInterval(() => {
     if (!modal.opened || modal.plugin.unloaded) { stopReviewProgress(modal); return; }
     updateReviewProgress(modal);
@@ -77,6 +78,7 @@ function mountReviewProgress(modal, host) {
   updateReviewProgress(modal);
 }
 function updateReviewProgress(modal) {
+  updateSyncTaskStatus(modal.plugin);
   const elements = modal.scanElements, tracker = modal.scanProgress;
   if (!elements || !tracker && !modal.lastFreshProgress) return;
   const { t } = modal, state = tracker?.snapshot() ?? modal.lastFreshProgress;

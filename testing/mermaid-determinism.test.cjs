@@ -26,3 +26,14 @@ test('renderer retains the existing 32 entry and 32MiB cache bounds and disposes
  assert.equal(renderer.cache.size,4);assert.equal(renderer.bytes,32*1024*1024);assert(renderer.cache.size<=32);
  renderer.dispose();assert.equal(renderer.bytes,0);assert.equal(renderer.cache.size,0);
 });
+
+test('simultaneous identical diagrams share one render and failed renders can be retried',async()=>{
+ const renderer=new lib.LocalMermaid();let calls=0,release;
+ renderer.renderFrame=()=>{calls++;return new Promise(resolve=>{release=resolve;});};
+ const a=renderer.render('flowchart LR\n A-->B'),b=renderer.render('flowchart LR\n A-->B');
+ for(let i=0;i<30&&!release;i++)await new Promise(resolve=>setTimeout(resolve,1));
+ assert.equal(calls,1);release(new Uint8Array(100).buffer);assert.equal(await a,await b);assert.equal(renderer.pending.size,0);
+ renderer.renderFrame=async()=>{calls++;throw Error('synthetic renderer failure');};
+ await assert.rejects(renderer.render('flowchart LR\n C-->D'));assert.equal(renderer.pending.size,0);
+ renderer.renderFrame=async()=>{calls++;return new Uint8Array(200).buffer;};await renderer.render('flowchart LR\n C-->D');assert.equal(calls,3);renderer.dispose();
+});

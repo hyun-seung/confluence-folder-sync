@@ -1,0 +1,199 @@
+// Actual workspace/popout host test. Remote responses and every document are synthetic.
+module.exports = async function changesViewScenario(lib, plugin, options = {}) {
+  const assert = (value, message) => { if (!value) throw Error(message); };
+  const wait = async predicate => { for (let n = 0; n < 150; n++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); } throw Error('View lifecycle wait expired'); };
+  const app = plugin.app, workspace = app.workspace, suffix = Date.now() + '-' + Math.random().toString(16).slice(2, 6);
+  const source = 'Nonmodal docs ' + suffix, inbox = 'Nonmodal backups ' + suffix, editorPath = 'Nonmodal editor ' + suffix + '.md', secret = 'cfs-nonmodal-' + suffix;
+  const saved = { data: plugin.data, epoch: plugin.connectionEpoch, withConnection: plugin.withConnection, operation: plugin.operation, confirm: plugin.confirm, testSetup: plugin.testSetup };
+  let panel, setup, editorLeaf, gate, gateReached = false, reads = 0, confirmations = 0, summary = '';
+  const unblock = [];
+  const records = new Map(), profile = { pages: {}, folders: {}, imports: {} };
+  const settings = { ...plugin.data.settings, source, inbox, folderUrl: 'https://example.atlassian.net/wiki/spaces/DOC/folder/100',
+    origin: 'https://example.atlassian.net', folderId: '100', email: 'fixture@example.com', secretId: secret,
+    autoCheck: false, autoPublish: false, allowPublish: false, connectionMode: 'read-only', mermaidMode: 'code', excludedPaths: '', language: options.language ?? plugin.language };
+  Object.defineProperty(settings, 'verifySyncRecoveryPersistence', {value: async () => true});
+  for (let i = 1; i <= 16; i++) {
+    const id = String(1000 + i), title = String(i).padStart(2, '0') + '. Old ' + i;
+    records.set(id, { id, type: 'page', title, status: 'current', spaceId: '300', parentId: '100', version: { number: 1 }, body: { storage: { value: '<p>Base ' + i + '</p>' } } });
+  }
+  const clone = value => structuredClone(value), client = { config: settings, spaceId: '300', check: async () => {},
+    catalog: async () => { reads++; if (gate) { gateReached = true; await gate; } return new Map([...records].map(([id, item]) => [id, clone(item)])); },
+    get: async path => { reads++; return path.endsWith('/100') ? { id: '100', type: 'folder', status: 'current', spaceId: '300', title: 'Root' } : clone(records.get(path.split('/').at(-1))); },
+    page: async id => { reads++; return clone(records.get(id)); },
+    currentPages: async ids => { reads++; return new Map(ids.map(id => [id, clone(records.get(id))])); },
+    attachments: async () => { reads++; return []; }, folderNameProperty: async () => null,
+    contentTitles: async titles => [...records.values()].filter(item => titles.includes(item.title)).map(clone),
+    pageTitles: async title => [...records.values()].filter(item => item.title === title).map(clone),
+    pageUrl: id => settings.origin + '/wiki/pages/viewpage.action?pageId=' + id,
+    create: async () => { throw Error('No remote creation permitted'); }, update: async () => { throw Error('No remote update permitted'); },
+    upload: async () => { throw Error('No remote upload permitted'); }, trash: async () => { throw Error('No remote delete permitted'); },
+  };
+  try {
+    await app.secretStorage.setSecret(secret, 'synthetic-not-a-credential');
+    await app.vault.createFolder(source);
+    const editorFile = await app.vault.create(editorPath, 'Editable note\n');
+    await lib.applyWorkingFolder(app, client, profile, async () => {}, await lib.reviewWorkingFolder(app, client, profile), [...records.keys()], () => {});
+    plugin.data = { ...saved.data, settings, activeConnectionId: 'default', connections: { default: { name: 'Nonmodal fixture', settings: lib.connectionSettings(settings) } }, profiles: { [lib.publicationTarget(settings)]: profile } };
+    plugin.connectionEpoch++;
+    plugin.withConnection = async (task, control = {}) => {
+      const expected = lib.connectionContext(plugin), previous = client.check;
+      client.check = async () => { control.check?.(); assert(lib.connectionContext(plugin) === expected, 'Connection changed during synthetic read'); };
+      try { return await task({ client, config: settings, profile, save: async () => {} }); } finally { client.check = previous; }
+    };
+    plugin.operation = async (_label, task, control) => plugin.withConnection(task, control);
+    plugin.confirm = async (_title, text) => { confirmations++; summary = text; return false; };
+    for (const record of records.values()) { record.title = record.title.replace('Old', 'New'); record.version.number++; }
+    editorLeaf = workspace.getLeaf('tab');
+    await editorLeaf.setViewState({ type: 'markdown', state: { file: editorPath, mode: 'source' }, active: true });
+    await workspace.revealLeaf(editorLeaf);
+    const beforeOpen = reads;
+    panel = await lib.openSyncChanges(plugin); assert(panel?.workspaceView, 'A workspace review was not opened');
+    const view = panel.workspaceView;
+    assert(!panel.containerEl.isConnected, 'The native modal overlay was attached');
+    assert(reads === beforeOpen, 'Opening an idle workspace view read Confluence');
+    let release; gate = new Promise(resolve => { release = resolve; unblock.push(resolve); });
+    const pending = panel.load(); await wait(() => gateReached);
+    assert(panel.busy, 'The synthetic read did not remain in progress');
+    await workspace.openLinkText(editorPath, '', false);
+    assert(panel.opened && view.controller === panel, 'Opening another document replaced the review tab');
+    const editable = editorLeaf.view.containerEl.querySelector('.cm-content[contenteditable=true]'); assert(editable, 'The real Markdown editor is unavailable');
+    editable.setAttribute('data-cfs-keyboard-toggle', 'true'); const beforeText = editorLeaf.view.editor.getValue();
+    await window.__cfsKeyboardToggle(); editable.removeAttribute('data-cfs-keyboard-toggle');
+    assert(editorLeaf.view.editor.getValue().length === beforeText.length + 1, 'Keyboard editing was blocked while checking changes');
+    gate = null; release(); await pending;
+    const rows = panel.review?.rows.filter(row => row.group === 'Recovery' && row.recovery.selectable) ?? [];
+    assert(rows.length === 16, 'Expected sixteen recoverable documents: ' + panel.status);
+    for (const row of rows) panel.selected.add(row.key); panel.updateActions();
+    panel.contentBackup = false; panel.noCopyAcknowledged = true;
+    const review = panel.review, beforeMove = reads;
+    await options.capture?.('split', panel, 1280);
+    await lib.moveSyncChangesToWindow(panel);
+    assert(panel.workspaceView === view && view.controller === panel, 'Moving a view recreated its controller');
+    assert(view.contentEl.ownerDocument !== workspace.containerEl.ownerDocument, 'The review did not move to a native popout');
+    assert(panel.review === review && panel.selected.size === 16, 'Popout migration lost the review or selections');
+    assert(panel.contentBackup === false && panel.noCopyAcknowledged, 'Popout migration reset backup consent');
+    assert(reads === beforeMove, 'Popout migration re-read Confluence');
+    assert(JSON.stringify(view.getState()) === '{}' && JSON.stringify(view.getEphemeralState()) === '{}', 'Private review state was serialized');
+    await options.capture?.('popout', panel, options.width ?? 1280);
+    const oldPath = source + '/01. Old 1.md';
+    await app.vault.process(app.vault.getFileByPath(oldPath), text => text + '\nUnpublished edit while reviewing\n');
+    await panel.applyRecovery();
+    assert(confirmations === 1 && summary.includes(plugin.t('Unpublished local edits are kept.')), 'Apply did not review the latest local edit');
+    assert(app.vault.getFileByPath(oldPath) && !app.vault.getFileByPath(source + '/01. New 1.md'), 'Declined confirmation moved a local document');
+    const beforeContextChange = reads; plugin.connectionEpoch++;
+    assert((() => { try { panel.guard(); return false; } catch { return true; } })(), 'A stale connection retained apply capability');
+    panel.render(); assert(panel.review === null && panel.selected.size === 0 && panel.contentBackup === true && !panel.noCopyAcknowledged, 'Stale review or consent survived a connection change');
+    assert(reads === beforeContextChange, 'Connection invalidation started network activity');
+    await panel.load(); assert(panel.review, 'Explicit recheck could not refresh the view context: ' + panel.status);
+    let closeRelease; gateReached = false; gate = new Promise(resolve => { closeRelease = resolve; unblock.push(resolve); });
+    const closing = panel.load(); await wait(() => gateReached);
+    const tracker = panel.scanProgress, beforeReopen = reads;
+    const popout = view.contentEl.ownerDocument.defaultView; popout.close();
+    await wait(() => panel.backgrounded);
+    assert(panel.opened && panel.busy && !panel.cancelled, 'Closing the window cancelled its app-owned job');
+    assert(await lib.openSyncChanges(plugin) === panel && panel.scanProgress === tracker && panel.busy, 'Reopening lost the active background task');
+    assert(reads === beforeReopen, 'Reopening started another remote request');
+    panel.close(); gate = null; closeRelease(); await closing;
+    assert(panel.backgrounded && panel.review && !panel.busy && !panel.cancelled, 'Hidden read did not finish into the retained session');
+    assert(editorLeaf.view.editor.getValue().length >= beforeText.length + 1, 'Closing review removed the editor work');
+    await lib.openSyncChanges(plugin);
+    // Finish preflight while hidden. The final confirmation must wait for a
+    // conscious action after reopening; a hidden job never summons a modal.
+    let prepareRelease; gateReached = false; gate = new Promise(resolve => { prepareRelease = resolve; unblock.push(resolve); });
+    panel.selected.add(panel.review.rows.find(row => row.group === 'Recovery' && row.recovery.selectable).key);
+    const confirmationBefore = confirmations, waiting = panel.applyRecovery(); await wait(() => gateReached);
+    panel.close(); gate = null; prepareRelease(); await wait(() => panel.pendingTaskConfirmation);
+    assert(confirmations === confirmationBefore && app.vault.getFileByPath(oldPath), 'A hidden confirmation wrote or interrupted the editor');
+    await lib.openSyncChanges(plugin);
+    const reviewButton = [...panel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Review prepared changes'));
+    assert(reviewButton, 'Reopened task has no pending confirmation action'); reviewButton.click(); await waiting;
+    assert(confirmations === confirmationBefore + 1 && app.vault.getFileByPath(oldPath), 'Declined deferred confirmation changed the document');
+    // An approved write remains one operation while its window is hidden.
+    panel.selected.add(panel.review.rows.find(row => row.group === 'Recovery' && row.recovery.selectable).key);
+    let writeRelease, writeReached = false;
+    plugin.confirm = async () => true;
+    plugin.operation = async (_label, task, control) => { writeReached = true; await new Promise(resolve => { writeRelease = resolve; unblock.push(resolve); }); return plugin.withConnection(task, control); };
+    const writing = panel.applyRecovery(); await wait(() => writeReached); panel.close(); writeRelease(); await writing;
+    assert(panel.backgrounded && !panel.busy && panel.recoveryResult?.verified, 'Hidden approved recovery did not finish');
+    assert(!app.vault.getFileByPath(oldPath) && app.vault.getFileByPath(source + '/01. New 1.md'), 'Approved recovery did not perform its reviewed move exactly once');
+    assert((await app.vault.read(app.vault.getFileByPath(source + '/01. New 1.md'))).includes('Unpublished edit while reviewing'), 'Background recovery lost a local edit');
+    await lib.openSyncChanges(plugin);
+    // A downloader can follow all remaining verified remote locations as one
+    // batch, then import only the same-ID content update from the new paths.
+    records.get('1002').body.storage.value = '<p>New remote content after move</p>'; records.get('1002').version.number++;
+    plugin.operation = async (_label, task, control) => plugin.withConnection(task, control);
+    await panel.load(true);
+    assert(panel.review.mode === "incoming", "Download review mode was not retained");
+    await lib.moveSyncChangesToWindow(panel);
+    await options.capture?.('downloads', panel, options.width ?? 1280);
+    assert(lib.routineRemoteLocationRows(panel.review).length === 15, 'Unedited moves were not separated from manual recovery');
+    await lib.applyRoutineRemoteLocations(panel);
+    assert(panel.group === 'Incoming' && panel.selected.size === 1 && panel.selected.has('page:1002'), 'Fresh content import was not selected after routine locations');
+    assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('Base 2'), 'Location recovery replaced content before import approval');
+    await panel.applyDirection('Incoming');
+    assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('New remote content after move'), 'Same-ID content could not be imported at the updated path: ' + panel.status);
+    await panel.load();
+    assert(!panel.review.rows.some(row => row.group === 'Recovery' || row.group === 'Incoming' || row.group === 'Conflict' && row.id !== '1001'), 'Pure remote changes left recovery, import or content conflicts');
+    assert(panel.review.rows.find(row => row.id === '1001').incoming?.status === 'Local changes', 'Download review hid the intentionally edited local document');
+    // Large lists stay local to the existing review; only current-page rows mount.
+    const actualReview = panel.review, readsBeforePaging = reads;
+    panel.review = { rows: Array.from({length:101}, (_,i) => ({key:'page:paging-'+i,id:'paging-'+i,
+      title:'Paging document '+String(i).padStart(3,'0'),path:source+'/Paging '+i+'.md',group:'Incoming'})),
+      publication:{rows:[],destination:'synthetic'},pageOrder:{plans:[]} };
+    panel.group = 'Incoming'; panel.query = ''; panel.selected.clear(); panel.render();
+    const click = (text, values) => {
+      const label = panel.t(text, values), button = [...panel.contentEl.querySelectorAll('button')].find(b => b.textContent === label);
+      assert(button && !button.disabled, 'Missing paging action: '+label); button.click();
+    };
+    assert(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===50, 'Large review rendered more than one page');
+    click('Select visible changes'); assert(panel.selected.size===50, 'Page selection included hidden rows');
+    click('Next page'); assert(panel.rowPage===1 && panel.selected.size===50, 'Paging lost selections');
+    assert(panel.selectionEl.textContent.includes(panel.t('Selected: {count} · outside this page: {hidden}',{count:50,hidden:50})), 'Other-page selection count missing');
+    click('Next page'); assert(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1, 'Last page boundary failed');
+    click('Select all matching changes ({count})',{count:101}); assert(panel.selected.size===101, 'Whole-result selection lost items');
+    const search = panel.contentEl.querySelector('input[aria-label="'+panel.t('Search documents')+'"]');
+    search.value='Paging document 100'; search.dispatchEvent(new Event('input',{bubbles:true}));
+    assert(panel.rowPage===0 && panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1, 'Search did not reset page or find the last document');
+    search.value=''; search.dispatchEvent(new Event('input',{bubbles:true})); click('Next page');
+    panel.close(); await lib.openSyncChanges(plugin);
+    assert(panel.rowPage===1 && panel.selected.size===101, 'Reopening discarded the page or selections');
+    panel.busy=true; panel.render();
+    assert([...panel.contentEl.querySelectorAll('button')].find(b=>b.textContent===panel.t('Next page'))?.disabled,'Busy task left page controls active');
+    panel.busy=false; panel.render();
+    await options.capture?.('pagination',panel,options.width??1280);
+    assert(reads===readsBeforePaging,'Paging or searching repeated remote reads');
+    panel.review=actualReview; panel.selected.clear(); panel.query=''; panel.render();
+    // Explicit cancellation still rejects late responses and stops progress.
+    let cancelRelease; gateReached = false; gate = new Promise(resolve => { cancelRelease = resolve; unblock.push(resolve); });
+    const cancelled = panel.load(); await wait(() => gateReached); panel.close();
+    settings.secretId = '';
+    assert(await lib.openSyncChanges(plugin) === panel, 'Missing credentials made the active task unreachable');
+    const cancelButton = [...panel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Cancel'));
+    assert(cancelButton, 'Missing credentials hid the explicit cancellation control'); cancelButton.click();
+    settings.secretId = secret; panel.close(); gate = null; cancelRelease(); await cancelled;
+    assert(panel.cancelled && !panel.busy && panel.scanTimer === undefined && !panel.review, 'Cancel did not stop the hidden read');
+    lib.endSyncTask(panel);
+    // Connection verification uses the same app-owned lifetime and keeps draft.
+    let verifyRelease, verifyReached = false;
+    plugin.testSetup = async (_draft, check) => { verifyReached = true; await new Promise(resolve => { verifyRelease = resolve; unblock.push(resolve); }); check(); return {ok:true,checks:[{id:'readAccess',status:'pass'}]}; };
+    setup = await lib.openSyncSetup(plugin); setup.step = 3;
+    const draft = setup.draft, verification = setup.verify(); await wait(() => verifyReached); setup.close();
+    assert(await lib.openSyncSetup(plugin) === setup && setup.busy && setup.draft === draft, 'Setup verification was restarted or lost its draft');
+    setup.close(); verifyRelease(); await verification;
+    assert(setup.backgrounded && setup.verified?.ok && !setup.busy, 'Hidden setup verification lost its result');
+    lib.endSyncTask(setup);
+    // A restored view with incomplete setup stays idle and never opens setup.
+    settings.secretId = ''; const restored = workspace.getLeaf('split');
+    await restored.setViewState({ type: lib.SYNC_CHANGES_VIEW, active: true, state: { review: 'untrusted persisted review' } });
+    assert(restored.view.controller.review == null && restored.view.contentEl.textContent.includes(plugin.t('Connect Confluence first')), 'Restored view did not remain idle');
+    lib.endSyncTask(restored.view.controller); restored.detach();
+    return { nonmodalEditorKeyboard: true, editorNavigationKeepsReview: true, sixteenSelectionsPreserved: true, nativePopout: true, noReadOnMove: true, localEditRevalidated: true, staleConnectionRejected: true, closedWindowContinues: true, reopenedSameProgress: true, hiddenConfirmationWaits: true, hiddenApprovedMove: true, explicitCancelStops: true, setupVerificationContinues: true, routineRemoteLocations: true, contentImportedAtNewPath: true, pagedReview:true, noReadsWhilePaging:true, noPrivateWorkspaceState: true, restoredIdle: true };
+  } finally {
+    for (const resolve of unblock) resolve(); gate = null;
+    if (panel?.opened) { panel.close(); lib.endSyncTask(panel); }
+    if (setup?.opened) { setup.close(); lib.endSyncTask(setup); }
+    editorLeaf?.detach();
+    plugin.data = saved.data; plugin.connectionEpoch++; plugin.withConnection = saved.withConnection; plugin.operation = saved.operation; plugin.confirm = saved.confirm; plugin.testSetup = saved.testSetup;
+    await app.secretStorage.setSecret(secret, '');
+  }
+};

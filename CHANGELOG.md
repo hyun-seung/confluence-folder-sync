@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.33.0
+
+- Display large changes reviews in pages of 50, retain selections across pages, and distinguish current-page selection from selecting all search/category matches. Reopen an existing task using its last tab or separate-window host.
+- Reuse exact-string hash calculations within one fresh-download resume, with a bounded in-memory cache released on completion, handoff or failure. Keep every filesystem read, namespace/editor check, current journal comparison and remote write fence.
+
+- Limit the final import content review to selected documents, while retaining the full remote namespace, local path checks, folder dependencies and fresh per-file write guards. Batch selected bodies separately from other page metadata and read selected attachment inventories with bounded concurrency.
+
+- Wait for the isolated Mermaid frame to establish layout before measuring SVG text, preventing intermittent empty geometry in Electron. Share simultaneous renders of identical diagrams and retry failed work without retaining failed cache entries. Preserve valid existing diagram comparison hashes.
+
+- Add download-focused review that prepares only existing import/recovery candidates, skips upload ordering, and bounds attachment inventory reads to four concurrent requests. Keep review-mode binding and fresh pre-write checks.
+
+- Open ordinary changes review in a nonmodal workspace tab with native popout support, preserving the active review, selected items and backup choice during window migration. Keep explicit final confirmations and current-input revalidation.
+- Keep workspace restoration idle and exclude private review state from serialization. Keep plugin-owned checks, setup verification and approved ordinary sync running while tabs/windows are hidden; reconnect progress on reopen, provide explicit cancellation and defer hidden confirmations. Cancel on plugin unload; invalidate old connection consent and protect populated or busy review handoffs.
+
+- Separate proven unchanged same-ID remote location changes into one reviewed batch, including required folders. Recheck local inputs before approval, preserve document text and select only affected fresh content imports afterward.
+
 ## 0.32.0
 
 - Review numbered sibling page positions in normal Check changes and apply them after approved uploads or as an order-only action, preserving page IDs and all document/attachment content. Use minimal moves with fresh visible sibling, ancestor, ownership and physical file-index guards.

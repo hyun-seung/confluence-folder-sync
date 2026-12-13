@@ -30,7 +30,7 @@ config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,p])=>[id,str
   const ui=Object.create(plugin);ui.data={...plugin.data,settings:config,profiles:{[lib.publicationTarget(config)]:profile}};
   ui.withConnection=async task=>task({client,profile,save});ui.operation=async(_title,task)=>task({client,profile,save});ui.confirm=async()=>accepted;
   const panel=new lib.AuthoritativeModal(ui);panel.open();await panel.load();
-  check(panel.review&&panel.selected.size===4&&!panel.cleanupEnabled&&panel.cleanupSelected.size===0,'Whole-folder review or default-off cleanup failed: '+panel.status);
+  check(panel.review&&panel.selected.size===4&&!panel.cleanupEnabled&&panel.cleanupSelected.size===0,'Whole-folder review or default-off cleanup failed: '+panel.status+' '+JSON.stringify({selected:panel.selected.size,rows:panel.review?.rows.map(row=>({path:row.path,status:row.status,reason:row.reason})),cleanup:panel.cleanupEnabled}));
   check(panel.review.cleanup.length===1&&panel.review.cleanup[0].path===source+'/Removed.md','Removed note not separately reviewed');
   check(writes===0&&saves===0,'Read-only preview wrote mappings or remote');
   const rowToggle=[...panel.rowsEl.querySelectorAll('[aria-label]')].find(node=>node.getAttribute('aria-label')===source+'/Architecture.md');
