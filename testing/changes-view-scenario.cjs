@@ -4,7 +4,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
   const wait = async predicate => { for (let n = 0; n < 150; n++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); } throw Error('View lifecycle wait expired'); };
   const app = plugin.app, workspace = app.workspace, suffix = Date.now() + '-' + Math.random().toString(16).slice(2, 6);
   const source = 'Nonmodal docs ' + suffix, inbox = 'Nonmodal backups ' + suffix, editorPath = 'Nonmodal editor ' + suffix + '.md', secret = 'cfs-nonmodal-' + suffix;
-  const saved = { data: plugin.data, epoch: plugin.connectionEpoch, withConnection: plugin.withConnection, operation: plugin.operation, confirm: plugin.confirm, testSetup: plugin.testSetup };
+  const saved = { data: plugin.data, epoch: plugin.connectionEpoch, withConnection: plugin.withConnection, operation: plugin.operation, confirm: plugin.confirm, testSetup: plugin.testSetup, rememberSyncReviewMode: plugin.rememberSyncReviewMode };
   let panel, setup, editorLeaf, gate, gateReached = false, reads = 0, confirmations = 0, summary = '';
   const unblock = [];
   const records = new Map(), profile = { pages: {}, folders: {}, imports: {} };
@@ -12,6 +12,13 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     origin: 'https://example.atlassian.net', folderId: '100', email: 'fixture@example.com', secretId: secret,
     autoCheck: false, autoPublish: false, allowPublish: false, connectionMode: 'read-only', mermaidMode: 'code', excludedPaths: '', language: options.language ?? plugin.language };
   Object.defineProperty(settings, 'verifySyncRecoveryPersistence', {value: async () => true});
+  Object.defineProperties(settings, {
+    expectedSyncRename: {value: (from, to, ticket) => {
+      assert(profile.syncRecovery?.ticket === ticket, 'Unexpected synthetic recovery rename');
+      plugin.expectedPathRenames.push({from, to, ticket});
+    }},
+    finishSyncRename: {value: ticket => { plugin.expectedPathRenames = plugin.expectedPathRenames.filter(event => event.ticket !== ticket); }},
+  });
   for (let i = 1; i <= 16; i++) {
     const id = String(1000 + i), title = String(i).padStart(2, '0') + '. Old ' + i;
     records.set(id, { id, type: 'page', title, status: 'current', spaceId: '300', parentId: '100', version: { number: 1 }, body: { storage: { value: '<p>Base ' + i + '</p>' } } });
@@ -35,11 +42,19 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await lib.applyWorkingFolder(app, client, profile, async () => {}, await lib.reviewWorkingFolder(app, client, profile), [...records.keys()], () => {});
     plugin.data = { ...saved.data, settings, activeConnectionId: 'default', connections: { default: { name: 'Nonmodal fixture', settings: lib.connectionSettings(settings) } }, profiles: { [lib.publicationTarget(settings)]: profile } };
     plugin.connectionEpoch++;
-    plugin.withConnection = async (task, control = {}) => {
+    // This lifecycle fixture injects profiles and a fake writer. Persist that
+    // synthetic setup before exercising the production preference storage guard.
+    plugin.rememberSyncReviewMode = async (...args) => {
+      args[1]?.(); await plugin.persist();
+      return saved.rememberSyncReviewMode?.apply(plugin,args);
+    };
+    // Keep production command serialization and rename-listener fencing while
+    // substituting only the synthetic remote client and profile.
+    plugin.withConnection = async (task, control = {}) => plugin.exclusive(async () => {
       const expected = lib.connectionContext(plugin), previous = client.check;
       client.check = async () => { control.check?.(); assert(lib.connectionContext(plugin) === expected, 'Connection changed during synthetic read'); };
-      try { return await task({ client, config: settings, profile, save: async () => {} }); } finally { client.check = previous; }
-    };
+      try { return await task({ client, config: settings, profile, save: () => plugin.persist() }); } finally { client.check = previous; }
+    });
     plugin.operation = async (_label, task, control) => plugin.withConnection(task, control);
     plugin.confirm = async (_title, text) => { confirmations++; summary = text; return false; };
     for (const record of records.values()) { record.title = record.title.replace('Old', 'New'); record.version.number++; }
@@ -114,7 +129,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     plugin.confirm = async () => true;
     plugin.operation = async (_label, task, control) => { writeReached = true; await new Promise(resolve => { writeRelease = resolve; unblock.push(resolve); }); return plugin.withConnection(task, control); };
     const writing = panel.applyRecovery(); await wait(() => writeReached); panel.close(); writeRelease(); await writing;
-    assert(panel.backgrounded && !panel.busy && panel.recoveryResult?.verified, 'Hidden approved recovery did not finish');
+    assert(panel.backgrounded && !panel.busy && panel.recoveryResult?.verified, 'Hidden approved recovery did not finish: ' + panel.status);
     assert(!app.vault.getFileByPath(oldPath) && app.vault.getFileByPath(source + '/01. New 1.md'), 'Approved recovery did not perform its reviewed move exactly once');
     assert((await app.vault.read(app.vault.getFileByPath(source + '/01. New 1.md'))).includes('Unpublished edit while reviewing'), 'Background recovery lost a local edit');
     await lib.openSyncChanges(plugin);
@@ -199,7 +214,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     if (panel?.opened) { panel.close(); lib.endSyncTask(panel); }
     if (setup?.opened) { setup.close(); lib.endSyncTask(setup); }
     editorLeaf?.detach();
-    plugin.data = saved.data; plugin.connectionEpoch++; plugin.withConnection = saved.withConnection; plugin.operation = saved.operation; plugin.confirm = saved.confirm; plugin.testSetup = saved.testSetup;
+    plugin.data = saved.data; plugin.connectionEpoch++; plugin.withConnection = saved.withConnection; plugin.operation = saved.operation; plugin.confirm = saved.confirm; plugin.testSetup = saved.testSetup; plugin.rememberSyncReviewMode = saved.rememberSyncReviewMode;
     await app.secretStorage.setSecret(secret, '');
   }
 };

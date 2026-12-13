@@ -43,6 +43,8 @@ module.exports = async function workspaceScenario(lib, plugin, options = {}) {
   const uiPlugin = Object.create(plugin);
   uiPlugin.data = { ...plugin.data, settings: config };
   uiPlugin.confirm = async () => true;
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection = async task => task({ client, config, profile, save });
   uiPlugin.operation = async (_title, task) => task({ client, config, profile, save });
   const panel = new lib.WorkingFolderModal(uiPlugin);

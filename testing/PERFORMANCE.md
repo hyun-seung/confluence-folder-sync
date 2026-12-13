@@ -2,6 +2,12 @@
 
 [한국어 요약](#한국어-요약) · [Test guide](README.md)
 
+## Incoming-review indices — 0.35.0
+
+On the same 300-document/one-folder synthetic fixture, complete page-mapping scans fell from 601 to 6 and visible-folder scans from 300 to 2. Serialized review results and client calls were identical: one catalog call, 12 current-page batches and 300 attachment inventory calls. This measures local review work, not HTTP savings or a real download duration. Reproduce the bounded scans with `node --test testing/review-index.test.cjs` after building.
+
+The indices belong to one review. Mapping, ownership and folder snapshots are checked again after the final awaited folder review; later writes retain their existing live checks. **Time breakdown → Copy timing report** exports numeric timings and response counts for diagnosing actual slow runs without document content or connection details.
+
 ## Fresh-import hash computation — 0.33.0
 
 A local CPU profile of the synthetic fresh-import flow showed repeated SHA-256 work on identical strings. One resume invocation now reuses exact full-string digest results, bounded to 256 entries and 16 MiB of retained UTF-16 text. This caches a calculation, not a file read or proof of current state. Files, directories, open editors, settings and journal fields are still read and checked on every existing guard; a different string gets a new digest. Failed calculations are evicted and each resume starts with an empty cache.

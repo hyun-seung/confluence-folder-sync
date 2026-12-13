@@ -8,6 +8,7 @@ const puppeteer = require("puppeteer-core");
 const {evidenceWriter}=require("./mermaid-evidence.cjs");
 const scenario = require("./native-scenario.cjs");
 const root = resolve(__dirname, "..");
+const timings = require("./scenario-timing.cjs").scenarioTiming();
 
 (async () => {
   if (!process.env.CFS_NATIVE_CAPTURE && process.env.CFS_UI_CAPTURE) process.env.CFS_NATIVE_CAPTURE = process.env.CFS_UI_CAPTURE;
@@ -193,8 +194,11 @@ const root = resolve(__dirname, "..");
     console.log('Mermaid evidence directory: '+mermaidEvidence.root);
     await page.exposeFunction('__cfsMermaidEvidence',mermaidEvidence.capture);
     page.on('console',message=>{if(message.text().startsWith('Mermaid stage:'))console.log(message.text());});
+    await page.exposeFunction("__cfsScenarioStage", name => timings.stage(name));
+    timings.stage("native-scenarios");
     console.log("Native host: " + process.platform + ", " + await browser.version());
     const result = await page.evaluate(scenario, { scope: process.env.CFS_NATIVE_SCENARIO ?? 'all', expectedVault: vault, source: readFileSync(join(root, "main.js"), "utf8"),
+      reviewDiagnosticsScenario: readFileSync(join(__dirname, "review-diagnostics-scenario.cjs"), "utf8"),
       changesViewScenario: readFileSync(join(__dirname, "changes-view-scenario.cjs"), "utf8"),
       pageOrderScenario: readFileSync(join(__dirname, "page-order-scenario.cjs"), "utf8"),
       syncRecoveryScenario: readFileSync(join(__dirname, "sync-recovery-scenario.cjs"), "utf8"),
@@ -225,7 +229,9 @@ const root = resolve(__dirname, "..");
       workspaceScenario: readFileSync(join(__dirname, "workspace-scenario.cjs"), "utf8") });
     console.log(JSON.stringify(result));
     if (!result.passed) throw new Error("Native scenario did not pass.");
-  } finally {
+    timings.finish("passed");
+  } catch (error) { timings.finish("failed"); throw error; } finally {
+    timings.stage("native-cleanup");
     if (browser) {
       if (ownedInstance) await browser.close().catch(() => {});
       else browser.disconnect();
@@ -239,6 +245,7 @@ const root = resolve(__dirname, "..");
       for (let attempt = 0; attempt < 20 && child.exitCode === null && child.signalCode === null; attempt++) await delay(100);
     }
     rmSync(temp, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    timings.finish("completed");
     console.log("Native disposable cleanup: " + JSON.stringify({ownedInstance,profileRemoved:!existsSync(temp),childExited:child.exitCode!==null||child.signalCode!==null}));
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {ReviewProgress,ConfluenceCloud,validatedConfig,preparedNotes,publicationReview,publishSelection,prepareSyncChanges,authoritativeReview,stopReviewProgress,modalProgressTask,modalProgressOptions};')(
+const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {reviewTimingReport,ReviewProgress,ConfluenceCloud,validatedConfig,preparedNotes,publicationReview,publishSelection,prepareSyncChanges,authoritativeReview,stopReviewProgress,modalProgressTask,modalProgressOptions};')(
   ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const {fixtureConfig} = require('./fixtures.cjs');
 const {authorityFixture} = require('./authoritative-fixture.cjs');
@@ -108,4 +108,11 @@ test('finished timing summaries retain only counters and known phase keys, never
  assert.deepEqual(modal.lastTimingSummary,{elapsedMilliseconds:500,responses:0,phases:{connection:0,other:500},activity:{readWait:0,retryWait:0,other:500}});
  now=1000;assert.equal(modal.lastTimingSummary.elapsedMilliseconds,500);
  assert.ok(!JSON.stringify(modal.lastTimingSummary).includes('private'));
+});
+test('copied timing reports allow only finite counters and known stage names',()=>{
+ const text=lib.reviewTimingReport({elapsedMilliseconds:1250.4,responses:7,current:'Private/Note.md',url:'https://private.example',secret:'token',
+  phases:{localRead:250,conversion:1000,'Private/Note.md':99,other:Infinity},activity:{readWait:10,retryWait:NaN,other:-1,private:700}});
+ assert.deepEqual(JSON.parse(text),{schema:'confluence-folder-sync/timing',version:1,elapsedMilliseconds:1250,readResponses:7,
+  phases:{localRead:250,conversion:1000},activity:{readWait:10,retryWait:0,other:0}});
+ assert.ok(!/Private|private|token|https/.test(text));
 });

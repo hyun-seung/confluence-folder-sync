@@ -4594,6 +4594,12 @@ Object.assign(KOREAN, {'Recovery':'연결·위치 변경'});
 
 Object.assign(KOREAN, {
   "Time breakdown": "시간 상세",
+  "Local folders or saved connections changed during review. Check changes again.": "검토 중 로컬 폴더 또는 저장된 연결이 변경됐습니다. 변경사항을 다시 확인해 주세요.",
+  "Converting document content": "문서 내용 변환 중",
+  "Timing reports contain only durations, stage names and read counts. Document names and connection details are excluded.": "시간 보고서에는 소요 시간, 단계명, 읽기 횟수만 포함됩니다. 문서명과 연결 정보는 제외됩니다.",
+  "Copy timing report": "시간 보고서 복사",
+  "Timing report copied.": "시간 보고서를 복사했습니다.",
+  "Could not copy the timing report. Try again.": "시간 보고서를 복사하지 못했습니다. 다시 시도해 주세요.",
   "Other processing": "기타 처리",
   "Activity times do not overlap. Phase times describe the same elapsed time; do not add the two breakdowns.": "읽기 대기·재시도·기타 시간은 서로 겹치지 않습니다. 단계별 시간은 같은 경과 시간을 다른 기준으로 보여주므로 두 내역을 더하지 마세요.",
   "Read wait {read}s · Retry wait {retry}s · Other processing {other}s": "읽기 대기 {read}초 · 재시도 대기 {retry}초 · 기타 처리 {other}초",
@@ -4844,6 +4850,9 @@ class ReviewProgress {
 const REVIEW_PHASES = {
   connection: "Connecting to Confluence…", catalog: "Reading the Confluence folder list",
   metadata: "Reading Confluence page details", incoming: "Checking Confluence documents",
+  pageContent: "Reading page content", attachmentMetadata: "Reading attachment metadata",
+  localRead: "Reading Markdown", localAttachments: "Reading a local attachment",
+  conversion: "Converting document content", diagrams: "Rendering a Mermaid diagram",
   local: "Checking PC documents", folders: "Checking folder links", outgoing: "Checking documents to upload",
   cleanup: "Checking missing local links", merging: "Organizing the results",
   preparingPublication: "Preparing publication links",
@@ -4935,11 +4944,21 @@ function renderReviewTimings(modal, host, summary) {
   const phases = new Map(Object.entries({ ...REVIEW_PHASES, other: 'Other processing' }).map(([key, label]) =>
     [key, { label, element: details.createDiv({ cls: 'cfs-field-hint' }) }]));
   const elements = { activity, phases };
+  details.createEl('p', { cls: 'cfs-field-hint', text: modal.t('Timing reports contain only durations, stage names and read counts. Document names and connection details are excluded.') });
+  new Setting(details).addButton(button => button.setButtonText(modal.t('Copy timing report')).onClick(async () => {
+    try {
+      const current = modal.scanProgress?.timingSummary() ?? elements.summary;
+      if (!current) return;
+      await navigator.clipboard.writeText(reviewTimingReport(current));
+      new Notice(modal.t('Timing report copied.'));
+    } catch { new Notice(modal.t('Could not copy the timing report. Try again.')); }
+  }));
   updateReviewTimings(modal, elements, summary);
   return elements;
 }
 function updateReviewTimings(modal, elements, summary) {
   if (!elements || !summary) return;
+  elements.summary = summary;
   const seconds = value => (value / 1000).toFixed(1);
   elements.activity.textContent = modal.t('Read wait {read}s · Retry wait {retry}s · Other processing {other}s', {
     read: seconds(summary.activity.readWait), retry: seconds(summary.activity.retryWait), other: seconds(summary.activity.other),
@@ -4948,6 +4967,15 @@ function updateReviewTimings(modal, elements, summary) {
     const value = summary.phases[key] ?? 0; element.hidden = value === 0;
     if (value) element.textContent = modal.t(label) + ' · ' + seconds(value) + 's';
   }
+}
+function reviewTimingReport(summary) {
+  const number = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+  return JSON.stringify({ schema: 'confluence-folder-sync/timing', version: 1,
+    elapsedMilliseconds: number(summary.elapsedMilliseconds), readResponses: number(summary.responses),
+    phases: Object.fromEntries([...Object.keys(REVIEW_PHASES), 'other'].filter(key => number(summary.phases?.[key]) > 0)
+      .map(key => [key, number(summary.phases[key])])),
+    activity: Object.fromEntries(['readWait', 'retryWait', 'other'].map(key => [key, number(summary.activity?.[key])])),
+  }, null, 2);
 }
 function reportReview(client, event) { client.reviewProgress?.(event); }
 
@@ -5586,7 +5614,7 @@ function loadConnections(stored) {
 
 function syncActiveConnection(data) {
   const active = data.connections?.[data.activeConnectionId];
-  if (active) active.settings = connectionSettings(data.settings);
+  if (active) active.settings = { ...active.settings, ...connectionSettings(data.settings) };
 }
 
 function connectionDisplayName(plugin, id = plugin.data.activeConnectionId) {
@@ -6538,7 +6566,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   progress({ phase: "local", done: 0, total: files.length });
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
-    progress({ phase: "local", done: notes.length, total: files.length, current: file.path, detail: "Reading Markdown" });
+    progress({ phase: "localRead", done: notes.length, total: files.length, current: file.path, detail: "Reading Markdown" });
     for (const path of ancestors(file.path, config.source)) folders.add(path);
     const path = file.path;
     assertSyncIncluded(config, path);
@@ -6552,6 +6580,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     await guard();
     if (file.path !== path) throw new Error("The source folder hierarchy changed. Reload the review.");
     if (limits && source.length > limits.maxSourceChars) throw new SyncError("This document is too large for conversion preview.");
+    progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     const assets = new Map();
     const diagrams = new Map();
     const references = [];
@@ -6565,7 +6594,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
         if (token.type !== "fence" || token.info.trim().split(/\s+/)[0].toLowerCase() !== "mermaid") continue;
         await guard();
         try {
-          progress({ phase: "local", current: file.path, detail: "Rendering a Mermaid diagram" });
+          progress({ phase: "diagrams", current: file.path, detail: "Rendering a Mermaid diagram" });
           renderer ??= localMermaid(app);
           const asset = await renderer.render(token.content.replace(/\n$/, ""));
           await guard();
@@ -6582,6 +6611,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
         }
       }
     }
+    progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     for (const reference of references) {
       const target = vaultReference(reference, file, app, config.source);
       if (!target) continue;
@@ -6603,7 +6633,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
           continue;
         }
         let data;
-        progress({ phase: "local", current: assetPath, detail: "Reading a local attachment" });
+        progress({ phase: "localAttachments", current: assetPath, detail: "Reading a local attachment" });
         await guard(); assertSyncIncluded(config, assetPath);
         try { data = await app.vault.readBinary(target.file); } catch (error) { problem = error; continue; }
         await guard(); assertSyncIncluded(config, assetPath);
@@ -6623,6 +6653,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
       }
       assets.set(assetPath, asset);
     }
+    progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     const sourceHash = await digest(source);
     const assetHashes = Array.from(assets, ([path, asset]) => [path, asset.hash])
       .sort(([left], [right]) => left.localeCompare(right));
@@ -11009,6 +11040,20 @@ function mappingOwners(profiles, config, id) {
   });
 }
 
+// Capture only ownership for one read-only review. Raw writers keep mappingOwners.
+function reviewMappingOwners(profiles, config) {
+  const records = () => Object.entries(profiles()).flatMap(([target, profile]) =>
+    mappingProfileKey(target)?.[0] === config.origin ? Object.entries(profile.pages ?? {}).map(([path, entry]) => [entry.id, target, path]) : []);
+  const captured = records(), proof = JSON.stringify(captured), byId = new Map();
+  for (const [id, target, path] of captured) {
+    if (!byId.has(id)) byId.set(id, []);
+    byId.get(id).push({ target, path });
+  }
+  return { get: id => byId.get(id) ?? [], check: () => {
+    if (JSON.stringify(records()) !== proof) throw new SyncError('Local folders or saved connections changed during review. Check changes again.');
+  } };
+}
+
 function mappingPreparationProfile(data, config, request, profile) {
   const pages = { ...profile.pages };
   if (request.action === "migrate") {
@@ -12358,11 +12403,27 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   const catalog = await client.catalog();
   const remote = await remotePages(client, catalog, profile);
   await client.check?.(); scope();
+  if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
   if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !pageIds || pageIds.has(id)), async id => {
     try { await client.attachments(id); }
     catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
   });
   const source = client.config.source;
+  reportReview(client, { phase: 'folders', total: null });
+  const mappingProof = () => JSON.stringify([profile.pages, profile.folders]);
+  const beforeMappings = mappingProof(), ownersById = new Map();
+  for (const [key, entry] of Object.entries(profile.pages)) {
+    if (!ownersById.has(entry.id)) ownersById.set(entry.id, []);
+    ownersById.get(entry.id).push([key, entry]);
+  }
+  const ownerProvider = client.config.workingOwners, ownerSnapshot = ownerProvider?.reviewSnapshot?.();
+  const folderPaths = () => visibleVaultFolders(app.vault, source).filter(path => path.startsWith(source + '/'));
+  const visibleFolders = folderPaths(), folderProof = JSON.stringify(visibleFolders), foldersByName = new Map();
+  for (const path of visibleFolders) {
+    const folded = normalized(path).toLowerCase();
+    if (!foldersByName.has(folded)) foldersByName.set(folded, []);
+    foldersByName.get(folded).push(path);
+  }
   const root = workingDestination(app.vault, source, true);
   const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
   const localPaths = new Map(localFiles.map(file => [normalized(file.path).toLowerCase(), file.path]));
@@ -12378,9 +12439,9 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     try {
       if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
       row.nameProofs = remote.logicalNames.get(id) ?? [];
-      const owners = Object.entries(profile.pages).filter(([, entry]) => entry.id === id);
+      const owners = ownersById.get(id) ?? [];
       if (owners.length > 1) throw new Error("The destination note already has a mapping.");
-      const allOwners = client.config.workingOwners?.(id) ?? [];
+      const allOwners = ownerSnapshot ? ownerSnapshot.get(id) : client.config.workingOwners?.(id) ?? [];
       if (allOwners.length > 1 || allOwners.some(owner => owner.target !== publicationTarget(client.config))) {
         throw new Error("The destination note already has a mapping.");
       }
@@ -12402,8 +12463,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         const reserved = plannedPaths.get(foldedDirectory);
         if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
         plannedPaths.set(foldedDirectory, mapping.id);
-        if (visibleVaultFolders(app.vault, directory).some(path => path.startsWith(source + "/") &&
-            normalized(path).toLowerCase() === foldedDirectory && path !== directory)) throw new Error("A file or folder already uses that name.");
+        if (foldersByName.get(foldedDirectory)?.some(path => path !== directory)) throw new Error("A file or folder already uses that name.");
         if (prior && (prior.id !== mapping.id || prior.creating)) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
         const occupied = app.vault.getAbstractFileByPath(directory);
         if (occupied && !app.vault.getFolderByPath(directory)) throw new Error("A file or folder already uses that name.");
@@ -12441,16 +12501,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
+      reportReview(client, { phase: 'localRead', total: null, current: row.path });
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
       scope(); assertSyncIncluded(client.config, row.path);
+      reportReview(client, { phase: 'pageContent', total: null, current: page.title });
       row.body = await checkedBody(client, page, undefined, trail);
       scope(); assertSyncIncluded(client.config, row.path);
       row.bodyHash = await digest(row.body);
-      reportReview(client, { phase: "incoming", detail: "Reading attachment metadata" });
+      reportReview(client, { phase: 'attachmentMetadata', total: null, current: page.title });
       const files = await client.attachments(id);
       row.inventory = attachmentInventory(files);
       row.imageRecords = conversionImageRecords(files);
+      reportReview(client, { phase: 'conversion', total: null, current: page.title });
       row.remote = await reviewWorkingText(client, row.body, client.pageUrl(id), row.imageRecords);
       row.entryHash = await digest(JSON.stringify(entry ?? null));
       if (entry?.workingImport) {
@@ -12493,7 +12556,12 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   reportReview(client, { phase: "incoming", done: inspected, total: remote.pages.size, detail: "" });
   scope();
+  reportReview(client, { phase: 'folders', total: null });
   const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
+  if (mappingProof() !== beforeMappings || JSON.stringify(folderPaths()) !== folderProof || client.config.workingOwners !== ownerProvider) {
+    throw new SyncError('Local folders or saved connections changed during review. Check changes again.');
+  }
+  ownerSnapshot?.check();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
@@ -12598,6 +12666,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
       const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
+      reportReview(client, { phase: 'conversion', total: null, current: row.path });
       const text = await workingText(row.body, client.pageUrl(row.id), ticket, row.imageRecords);
       const sourceHash = await digest(text);
       await guard();
@@ -17208,6 +17277,28 @@ const INCOMING_STATUSES = ["New remote page", "Remote changes", "Resume download
 function syncReviewModeKey(plugin) {
   return JSON.stringify([plugin.data.activeConnectionId, plugin.data.settings.folderUrl, plugin.data.settings.source]);
 }
+function savedSyncReviewMode(plugin) {
+  const preference = plugin.data.connections?.[plugin.data.activeConnectionId]?.reviewMode;
+  return plainRecord(preference) && typeof preference.incomingOnly === 'boolean' &&
+    typeof preference.target === 'string' && preference.target.length <= 8192 &&
+    preference.target === syncReviewModeKey(plugin) ? preference.incomingOnly : undefined;
+}
+function syncReviewMode(plugin) {
+  return plugin.syncReviewModes?.get(syncReviewModeKey(plugin)) ?? savedSyncReviewMode(plugin) ?? false;
+}
+async function rememberSyncReviewMode(plugin, incomingOnly, check = () => {}) {
+  if (savedSyncReviewMode(plugin) === incomingOnly) return;
+  const context = connectionContext(plugin), target = syncReviewModeKey(plugin);
+  await plugin.exclusive(async () => {
+    check(); assertConnection(plugin, context); assertFreshConnectionWrite(plugin);
+    if (syncReviewModeKey(plugin) !== target) throw new SyncError(CONNECTION_STALE);
+    const connection = plugin.data.connections?.[plugin.data.activeConnectionId];
+    if (!connection || target.length > 8192) throw new SyncError(CONNECTION_STALE);
+    connection.reviewMode = { target, incomingOnly: incomingOnly === true };
+    await plugin.persist();
+    check(); assertConnection(plugin, context);
+  }, { fresh: true });
+}
 
 function renderSyncConflictHelp(modal, host, row) {
   const blocker = row.blocker ?? row.incoming?.blocker;
@@ -17429,7 +17520,7 @@ function initialSyncGroup(review) {
 }
 
 class SyncChangesModal extends WorkingFolderModal {
-  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.incomingOnly = plugin.syncReviewModes?.get(syncReviewModeKey(plugin)) === true; }
+  constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.incomingOnly = syncReviewMode(plugin); }
   onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { if (this.transferringToView) return; this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
@@ -17448,7 +17539,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
-      this.incomingOnly = this.plugin.syncReviewModes?.get(syncReviewModeKey(this.plugin)) === true;
+      this.incomingOnly = syncReviewMode(this.plugin);
       resetContentBackupChoice(this);
       this.status = t('The connection changed. Check changes again in this tab.');
     }
@@ -17712,7 +17803,7 @@ class SyncChangesModal extends WorkingFolderModal {
   async load(incomingOnly) {
     if (this.busy || !this.opened) return;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
-      this.plugin.syncReviewModes?.get(syncReviewModeKey(this.plugin)) === true : this.incomingOnly ?? false;
+      syncReviewMode(this.plugin) : this.incomingOnly ?? false;
     this.incomingOnly = incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
@@ -17723,9 +17814,10 @@ class SyncChangesModal extends WorkingFolderModal {
     startReviewProgress(this); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
+      await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly }), {
-          syncRecovery: true, pageOrder: true, readOnly: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
+          syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
       if (this.requestedImportIds) {
@@ -19079,6 +19171,8 @@ class ConfluenceFolderSync extends Plugin {
     return saved;
   }
 
+  rememberSyncReviewMode(incomingOnly, check) { return rememberSyncReviewMode(this, incomingOnly, check); }
+
   applyRenames() {
     freshAssertReady(this);
     if (this.applyingRenames) return this.applyingRenames;
@@ -19363,6 +19457,8 @@ class ConfluenceFolderSync extends Plugin {
       config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
       if(options.localCleanup)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
+      // Projected clients replace workingOwners and therefore cannot inherit this snapshot.
+      config.workingOwners.reviewSnapshot = () => reviewMappingOwners(() => this.data.profiles, config);
       config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
       config.localPathConnections = path => Object.entries(this.data.connections ?? {}).filter(([id, entry]) => id !== config.connectionId && [entry.settings.source, entry.settings.inbox].some(value => {

@@ -40,6 +40,8 @@ module.exports = async function syncRecoveryScenario(lib, plugin, options = {}) 
   check([...records.values()].filter(row=>row.type==='page').length===2,'PC A created a duplicate page');
   const writesBefore=creates+updates;
   const ui=Object.create(plugin);ui.app=Object.create(app);Object.defineProperty(ui.app,'secretStorage',{value:{getSecret:()=> 'synthetic-multi-pc-only'}});ui.connectionEpoch=0;ui.data={...plugin.data,settings:configB,activeConnectionId:'default',connections:{default:{name:'Synthetic PC B',settings:lib.connectionSettings(configB)}},profiles:{[lib.publicationTarget(configB)]:profileB}};
+  // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
+  ui.rememberSyncReviewMode=async (_mode,check)=>check();
   ui.withConnection=async task=>task({client:clientB,config:configB,profile:profileB,save:saveB});ui.operation=async(_label,task)=>ui.withConnection(task);ui.confirm=async()=>true;ui.recordBackup=async()=>{};
   let panel=new lib.SyncChangesModal(ui);panel.open();await panel.load();
   check(panel.group==='Recovery'&&panel.review?.recovery.rows.some(row=>row.oldId==='702'&&row.selectable),'Normal check changes did not expose same-ID recovery: '+panel.status);

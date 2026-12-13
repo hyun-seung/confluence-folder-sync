@@ -1,5 +1,5 @@
 // Executed inside the real Electron renderer, using real Obsidian APIs and a fake remote.
-module.exports = async function nativeScenario({ scope = 'all', changesViewScenario, pageOrderScenario, syncRecoveryScenario, expectedVault, source, determinismScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario, cleanupScenario }) {
+module.exports = async function nativeScenario({ scope = 'all', reviewDiagnosticsScenario, changesViewScenario, pageOrderScenario, syncRecoveryScenario, expectedVault, source, determinismScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, markdownScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario, cleanupScenario }) {
   const check = (value, message) => { if (!value) throw new Error(message); };
   check(app.vault.adapter.getBasePath().replace(/\\/g, "/") === expectedVault.replace(/\\/g, "/"), "Fixture vault guard failed");
   const api = window.__cfsTestApi;
@@ -7,7 +7,7 @@ module.exports = async function nativeScenario({ scope = 'all', changesViewScena
       fixtureActions.boundOpen=(...args)=>fixtureActions.open(...args);
       const fixtureNavigator=new Proxy(navigator,{get(target,key){if(key==='clipboard')return fixtureActions.clipboard;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
       const fixtureWindow=new Proxy(window,{get(target,key){if(key==='open')return fixtureActions.boundOpen;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
-      const lib = new Function("require", "module", "navigator", "window", source + "\nreturn { applyLatestImportFromModal, openSyncSetup, cancelSyncTask, endSyncTask, routineRemoteLocationRows, applyRoutineRemoteLocations, openSyncChanges, moveSyncChangesToWindow, SYNC_CHANGES_VIEW, applyPageOrderFromModal, prepareSyncPublication, prepareSyncRecovery, applySyncRecovery, resumeSyncRecovery, loadPluginData, Confirmation, translate, LocalFolderCleanupModal, prepareLocalFolderCleanup, applyLocalFolderCleanup, resumeLocalFolderCleanup, endLocalFolderCleanup, FreshFolderModal, prepareFreshFolder, startFreshFolder, resumeFreshFolder, finishFreshFolder, physicalPathOwners, updateReviewProgress, externalBindings:()=>({clipboard:navigator.clipboard,open:window.open}), FolderNameAlignmentModal, reviewFolderNames, prepareFolderNames, checkFolderNames, finishFolderNames, RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, ConfluenceCloud, SyncSettings, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, ApiError, validatedConfig, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, loadConnections, connectionContext, setupTemplate, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, ConflictModal, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
+      const lib = new Function("require", "module", "navigator", "window", source + "\nreturn {renderReviewTimings,syncReviewMode, applyLatestImportFromModal, openSyncSetup, cancelSyncTask, endSyncTask, routineRemoteLocationRows, applyRoutineRemoteLocations, openSyncChanges, moveSyncChangesToWindow, SYNC_CHANGES_VIEW, applyPageOrderFromModal, prepareSyncPublication, prepareSyncRecovery, applySyncRecovery, resumeSyncRecovery, loadPluginData, Confirmation, translate, LocalFolderCleanupModal, prepareLocalFolderCleanup, applyLocalFolderCleanup, resumeLocalFolderCleanup, endLocalFolderCleanup, FreshFolderModal, prepareFreshFolder, startFreshFolder, resumeFreshFolder, finishFreshFolder, physicalPathOwners, updateReviewProgress, externalBindings:()=>({clipboard:navigator.clipboard,open:window.open}), FolderNameAlignmentModal, reviewFolderNames, prepareFolderNames, checkFolderNames, finishFolderNames, RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, ConfluenceCloud, SyncSettings, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, ApiError, validatedConfig, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, loadConnections, connectionContext, setupTemplate, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, ConflictModal, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, PublicationModal, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, preparedNotes, publicationReview, publishSelection, Publisher, selectionTree, VaultFolderPicker, configuredFolders, ConfluenceFolderSync, DEFAULT_SETTINGS, downloadSnapshot, remotePages, ConnectionsModal, xml, LocalMermaid, MERMAID_ERROR, SetupModal, verifySetup, setupDiagnostics, SyncDashboard, HistoryModal, incoming, digest, prepareLocalReview, applyLocalReview, publicationTarget };")(
     name => { if (name === "obsidian") return api; return window.__cfsTestNativeRequire(name); }, { exports: {} }, fixtureNavigator, fixtureWindow);
       lib.fixtureActions=fixtureActions;
   let plugin = app.plugins.plugins["confluence-folder-sync"];
@@ -20,12 +20,16 @@ module.exports = async function nativeScenario({ scope = 'all', changesViewScena
   check(!plugin.data.settings.autoPublish && !plugin.data.settings.allowPublish, "Initial publishing guards changed");
   const sourceFile = app.vault.getFileByPath("Docs/One.md");
   check(sourceFile && await app.vault.read(sourceFile) === original, "Initial fixture missing");
-  const results = [];
+  const diagnostics={exports:{}};new Function("module",reviewDiagnosticsScenario)(diagnostics);
+  await window.__cfsScenarioStage?.("review-diagnostics");
+  const reviewDiagnostics=await diagnostics.exports(lib,plugin,{nativeStorage:true});
+  const results = [{reviewDiagnostics}];
   if (!['all','sync-recovery','page-order','changes-view','fresh-folder','authoritative','workflows'].includes(scope)) throw Error('Unknown native scenario scope');
   if (scope === 'fresh-folder') {
     const fixture = {exports:{}}; new Function('module',freshFolderScenario)(fixture);
     for (const language of ['en','ko']) {
       plugin.data.settings.language = language;
+      await window.__cfsScenarioStage?.('freshFolderScenario');
       for (const width of [1280,390]) results.push({language,width,...await fixture.exports(lib,plugin,{width,capture:async kind=>window.__cfsCapturePaths?.(kind,language,width)})});
     }
     await app.secretStorage.setSecret(secretId,'');
@@ -34,12 +38,14 @@ module.exports = async function nativeScenario({ scope = 'all', changesViewScena
   if (scope === 'authoritative') {
     plugin.data.settings = {...plugin.data.settings,source:'Docs',inbox:'Incoming',folderUrl:'https://example.atlassian.net/wiki/spaces/DOC/folder/100',email:'fixture@example.com',secretId};
     const fixture={exports:{}};new Function('module',authoritativeScenario)(fixture);
+    await window.__cfsScenarioStage?.('authoritativeScenario');
     for(const language of ['en','ko']){plugin.data.settings.language=language;results.push({language,...await fixture.exports(lib,plugin)});}
     return {passed:true,scope,results,remote:'synthetic'};
   }
   if (scope === 'changes-view') {
     const fixture = { exports: {} }; new Function('module', changesViewScenario)(fixture);
     for (const language of ['en', 'ko']) for (const width of [1280, 390]) {
+      await window.__cfsScenarioStage?.('changesViewScenario');
       results.push({ language, width, ...await fixture.exports(lib, plugin, {language, width, capture: async (kind, _panel, actualWidth) => window.__cfsCapturePaths?.('view-' + kind, language, actualWidth)}) });
     }
     await app.secretStorage.setSecret(secretId, '');
@@ -58,14 +64,21 @@ module.exports = async function nativeScenario({ scope = 'all', changesViewScena
   new Function("module", markdownScenario)(conversionFixture);
   const connectionsFixture = { exports: {} };
   new Function("module", connectionsScenario)(connectionsFixture);
-  if (scope !== 'workflows') results.push({ conversion: await conversionFixture.exports(lib) });
+  if (scope !== 'workflows') {
+    await window.__cfsScenarioStage?.('markdownScenario');
+    results.push({ conversion: await conversionFixture.exports(lib) });
+  }
   const determinismFixture={exports:{}};new Function('module',determinismScenario)(determinismFixture);
-  if (scope !== 'workflows') results.push({mermaidDeterminism:await determinismFixture.exports(lib,plugin,{capture:record=>window.__cfsMermaidEvidence(record),environment:{obsidianApiVersion:api.apiVersion},stage:message=>console.log('Mermaid stage: '+message)})});
+  if (scope !== 'workflows') {
+    await window.__cfsScenarioStage?.('determinismScenario');
+    results.push({mermaidDeterminism:await determinismFixture.exports(lib,plugin,{capture:record=>window.__cfsMermaidEvidence(record),environment:{obsidianApiVersion:api.apiVersion},stage:message=>console.log('Mermaid stage: '+message)})});
+  }
   for (const language of ["en", "ko"]) {
     plugin.data.settings = { ...plugin.data.settings, language, source: "Docs", inbox: "Incoming-" + language,
       folderUrl: "https://example.atlassian.net/wiki/spaces/DOC/folder/100", email: "fixture@example.com", secretId,
       allowPublish: false, autoCheck: false, autoPublish: false };
     const onboardingFixture={exports:{}};new Function('module',onboardingScenario)(onboardingFixture);
+    await window.__cfsScenarioStage?.('onboardingScenario');
     const onboarding=await onboardingFixture.exports(lib,plugin,{onState:async(state,modal)=>{
       modal.contentEl.classList.add('cfs-onboarding-capture');
       await window.__cfsCaptureUI?.('onboarding-'+state+'-'+language);
@@ -161,17 +174,22 @@ module.exports = async function nativeScenario({ scope = 'all', changesViewScena
     check(attachment && new Uint8Array(await app.vault.readBinary(attachment))[1] === 37, "Native binary attachment bytes mismatch");
     const textFixture = { exports: {} };
     new Function("module", textOnlyScenario)(textFixture);
+    await window.__cfsScenarioStage?.('textOnlyScenario');
     await textFixture.exports(lib, plugin, client, profile);
     const mergeFixture = { exports: {} };
     new Function("module", mergeScenario)(mergeFixture);
+    await window.__cfsScenarioStage?.('mergeScenario');
     await mergeFixture.exports(lib, plugin, { onMerge: async () => { await window.__cfsCaptureUI?.("merge-" + language); },
       onUpload: async () => { await window.__cfsCaptureUI?.("merge-upload-" + language); } });
     const diffFixture = { exports: {} };
     new Function("module", diffScenario)(diffFixture);
+    await window.__cfsScenarioStage?.('diffScenario');
     await diffFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("conflict-" + language); } });
+    await window.__cfsScenarioStage?.('manualUploadScenario');
     const manualFixture={exports:{}};new Function('module',manualUploadScenario)(manualFixture);await manualFixture.exports(lib,plugin);
     const unifiedFixture = { exports: {} };
     new Function("module", changesScenario)(unifiedFixture);
+    await window.__cfsScenarioStage?.('changesScenario');
     await unifiedFixture.exports(lib, plugin, { onProgress: async () => { await window.__cfsCaptureUI?.("progress-" + language); }, onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },
       onFooter: async element => {
         const button = [...element.querySelectorAll("button")].find(node => node.textContent === plugin.t("Import selected ({count})", { count: 1 }));
@@ -181,33 +199,53 @@ module.exports = async function nativeScenario({ scope = 'all', changesViewScena
       } });
     const missingFixture = { exports: {} };
     new Function("module", missingScenario)(missingFixture);
+    await window.__cfsScenarioStage?.('missingScenario');
     await missingFixture.exports(lib, plugin, { onLoaded: async () => { await window.__cfsCaptureUI?.("missing-" + language); } });
     const preferenceFixture = { exports: {} };
     new Function("module", preferenceScenario)(preferenceFixture);
+    await window.__cfsScenarioStage?.('preferenceScenario');
     await preferenceFixture.exports(lib, plugin, { onControls: async () => { await window.__cfsCaptureUI?.("preferences-" + language); } });
     const previewFixture={exports:{}};new Function('module',previewScenario)(previewFixture);
+    await window.__cfsScenarioStage?.('previewScenario');
     check(Object.values(await previewFixture.exports(lib,plugin,{onPreview:async()=>await window.__cfsCaptureUI?.('conversion-'+language),onMedia:async()=>await window.__cfsCaptureUI?.('conversion-media-'+language)})).every(Boolean),'Native preview UI scenario failed');
     const exclusionFixture={exports:{}};new Function('module',exclusionsScenario)(exclusionFixture);
+    await window.__cfsScenarioStage?.('exclusionsScenario');
     check(Object.values(await exclusionFixture.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureUI?.('exclusions-'+language)})).every(Boolean),'Native exclusion UI scenario failed');
+    await window.__cfsScenarioStage?.('rendererScenario');
     const rendererFixture={exports:{}};new Function('module',rendererScenario)(rendererFixture);await rendererFixture.exports(lib);
+    await window.__cfsScenarioStage?.('roundtripScenario');
     const roundtripFixture={exports:{}};new Function("module",roundtripScenario)(roundtripFixture);const roundtrip=await roundtripFixture.exports(lib,plugin);check(Object.values(roundtrip).every(Boolean),"Native real DOM round trip failed");
+    await window.__cfsScenarioStage?.('structureScenario');
     const structureFixture={exports:{}};new Function('module',structureScenario)(structureFixture);await structureFixture.exports(lib,plugin,{onIdle:async()=>await window.__cfsCaptureUI?.('structure-idle-'+language),onMoves:async()=>await window.__cfsCaptureUI?.('structure-moves-'+language),onApplied:async()=>await window.__cfsCaptureUI?.('structure-applied-'+language),onCleanup:async()=>await window.__cfsCaptureUI?.('structure-cleanup-'+language)});
+    await window.__cfsScenarioStage?.('folderNameAlignmentScenario');
     const nameResults=[];const namesFixture={exports:{}};new Function('module',folderNameAlignmentScenario)(namesFixture);for(const width of [1280,390]){const nameResult=await namesFixture.exports(lib,plugin,{width,capture:async kind=>window.__cfsCapturePaths?.('names-'+kind,language,width)});if(!Object.values(nameResult).every(Boolean))throw Error('Native folder names failed');nameResults.push({width,...nameResult});}
+    await window.__cfsScenarioStage?.('cleanupScenario');
     const cleanupFixture={exports:{}};new Function('module',cleanupScenario)(cleanupFixture);const cleanupResult=await cleanupFixture.exports(lib,plugin,{language,width:1280,nativeFs:window.__cfsTestNativeRequire('node:fs/promises')});
+    await window.__cfsScenarioStage?.('freshFolderScenario');
     const freshResults=[];const freshFixture={exports:{}};new Function('module',freshFolderScenario)(freshFixture);for(const width of [1280,390])freshResults.push({width,...await freshFixture.exports(lib,plugin,{width,capture:async kind=>await window.__cfsCapturePaths?.(kind,language,width)})});
+    await window.__cfsScenarioStage?.('changesViewScenario');
     const changesViewFixture={exports:{}};new Function('module',changesViewScenario)(changesViewFixture);const changesViewResult=await changesViewFixture.exports(lib,plugin,{language,width:1280,capture:async(kind,_panel,actualWidth)=>window.__cfsCapturePaths?.('view-'+kind,language,actualWidth)});
+    await window.__cfsScenarioStage?.('pageOrderScenario');
     const orderResults=[];const orderFixture={exports:{}};new Function('module',pageOrderScenario)(orderFixture);for(const width of [1280,390])orderResults.push({width,...await orderFixture.exports(lib,plugin,{width,capture:async(kind)=>window.__cfsCapturePaths?.('order-'+kind,language,width)})});
+    await window.__cfsScenarioStage?.('syncRecoveryScenario');
     const syncRecoveryResults=[];const syncRecoveryFixture={exports:{}};new Function('module',syncRecoveryScenario)(syncRecoveryFixture);for(const width of [1280,390])syncRecoveryResults.push({width,...await syncRecoveryFixture.exports(lib,plugin,{width,capture:async(kind)=>window.__cfsCapturePaths?.('sync-'+kind,language,width)})});
+    await window.__cfsScenarioStage?.('localPathsScenario');
     const pathResults=[];const pathsFixture={exports:{}};new Function('module',localPathsScenario)(pathsFixture);for(const width of [1280,390])pathResults.push({width,...await pathsFixture.exports(lib,plugin,{width,capture:async(kind)=>await window.__cfsCapturePaths?.(kind,language,width)})});
+    await window.__cfsScenarioStage?.('reconnectHierarchyScenario');
     const reloadFixture={exports:{}};new Function('module',reconnectHierarchyScenario)(reloadFixture);await reloadFixture.exports(lib,plugin,{onConnections:async()=>await window.__cfsCaptureUI?.('reload-connections-'+language),onReload:async()=>await window.__cfsCaptureUI?.('reload-review-'+language),onFolders:async()=>await window.__cfsCaptureUI?.('reload-folders-'+language),onRepair:async()=>await window.__cfsCaptureUI?.('reload-repair-'+language),onDuplicate:async()=>await window.__cfsCaptureUI?.('reload-duplicate-'+language)});
+    await window.__cfsScenarioStage?.('authoritativeScenario');
     const authorityFixture={exports:{}};new Function('module',authoritativeScenario)(authorityFixture);const authorityResult=await authorityFixture.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureUI?.('authoritative-'+language),onRecovery:async()=>await window.__cfsCaptureUI?.('authoritative-recovery-'+language),onForce:async()=>await window.__cfsCaptureUI?.('authoritative-force-'+language)});
+    await window.__cfsScenarioStage?.('accessScenario');
     const accessFixture={exports:{}};new Function('module',accessScenario)(accessFixture);const accessResult=await accessFixture.exports(lib,plugin,{onNormal:async()=>await window.__cfsCaptureUI?.('access-'+language),onDenied:async()=>await window.__cfsCaptureUI?.('access-denied-'+language)});
     const workingFixture = { exports: {} };
     new Function("module", workspaceScenario)(workingFixture);
+    await window.__cfsScenarioStage?.('workspaceScenario');
     await workingFixture.exports(lib, plugin);
     const folderFixture = { exports: {} };
     new Function("module", folderPickerScenario)(folderFixture);
+    await window.__cfsScenarioStage?.('folderPickerScenario');
     await folderFixture.exports(lib, plugin);
+    await window.__cfsScenarioStage?.('connectionsScenario');
     check(Object.values(await connectionsFixture.exports(lib, plugin,{onManual:async()=>await window.__cfsCaptureUI?.('settings-'+language)})).every(Boolean), "Native connection/template scenario failed");
     check(app.secretStorage.getSecret(secretId) === secretValue, "Connection management changed the stored secret");
     results.push({ language, nonmodalReview:changesViewResult, syncRecovery:syncRecoveryResults,pageOrder:orderResults, localFolderCleanup:cleanupResult, folderNames: nameResults, localPaths: pathResults, freshFolders:freshResults, onboarding, roundtrip, authoritative: authorityResult, access: accessResult, connectionsAndTemplates: true, setupWizard: true, redactedDiagnostics: true, ui: true, textOnlySnapshots: true, folderPickerAndCreation: true, selectedApplication: true, backupRestoration: true, binaryImport: true });

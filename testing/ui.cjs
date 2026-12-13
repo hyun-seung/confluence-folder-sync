@@ -4,6 +4,7 @@ const { findBrowser } = require("./browser.cjs");
 const root = join(__dirname, "..");
 const assert = require("node:assert/strict");
 const puppeteer = require("puppeteer-core");
+const timings = require("./scenario-timing.cjs").scenarioTiming();
 (async () => {
   const browser = await puppeteer.launch({
     executablePath: findBrowser(), pipe: true, headless: true,
@@ -13,6 +14,7 @@ const puppeteer = require("puppeteer-core");
   try {
     console.log("Browser: " + await browser.version());
     const page = await browser.newPage();
+    await page.exposeFunction("__cfsScenarioStage", name => timings.stage(name));
     await page.emulateMediaFeatures([{name:"prefers-color-scheme",value:"light"}]);
     const errors = [];
     const externalRequests = [];
@@ -26,6 +28,7 @@ const puppeteer = require("puppeteer-core");
     await page.goto("http://localhost/synthetic");
     await page.addStyleTag({ content: readFileSync(join(root, "styles.css"), "utf8") });
     const bundle = readFileSync(join(root, "main.js"), "utf8");
+    const reviewDiagnosticsScenario = readFileSync(join(__dirname, "review-diagnostics-scenario.cjs"), "utf8");
     const fixtures = readFileSync(join(__dirname, "fixtures.cjs"), "utf8");
     const onboardingScenario = readFileSync(join(__dirname, "onboarding-scenario.cjs"), "utf8");
     const roundtripScenario = readFileSync(join(__dirname, "roundtrip-scenario.cjs"), "utf8");
@@ -148,7 +151,8 @@ const puppeteer = require("puppeteer-core");
     for (const width of [1280, 390]) {
     await page.setViewport({ width, height: 900 });
     for (const language of ["en", "ko"]) {
-    const result = await page.evaluate(async ({ source, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario, remoteItemsScenario, syncRecoveryScenario, pageOrderScenario }) => {
+    timings.stage(`ui-${language}-${width}`);
+    const result = await page.evaluate(async ({ source, language, fixtures, reviewDiagnosticsScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario, remoteItemsScenario, syncRecoveryScenario, pageOrderScenario }) => {
       function make(tag, parent, options = {}) {
         const node = document.createElement(tag);
         if (options.text !== undefined) node.textContent = options.text;
@@ -244,7 +248,7 @@ const puppeteer = require("puppeteer-core");
       fixtureActions.boundOpen=(...args)=>fixtureActions.open(...args);
       const fixtureNavigator=new Proxy(navigator,{get(target,key){if(key==='clipboard')return fixtureActions.clipboard;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
       const fixtureWindow=new Proxy(window,{get(target,key){if(key==='open')return fixtureActions.boundOpen;const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
-      const lib = new Function("require", "module", "navigator", "window", source + "\nreturn { applyPageOrderFromModal, prepareSyncPublication, prepareSyncRecovery, applySyncRecovery, resumeSyncRecovery, RemovedRemoteLinksModal, reviewRemovedRemoteLinks, applyRemovedRemoteLinks, reconcileRemovedRemoteLinks, cancelRemovedRemoteLinks, restoreRemovedRemoteLinks, RemoteItemsModal, reviewRemoteItems, prepareRemoteTrash, applyRemoteTrash, reconcileRemoteTrash, finishRemoteTrash, FreshFolderModal, prepareFreshFolder, startFreshFolder, resumeFreshFolder, finishFreshFolder, physicalPathOwners, updateReviewProgress, externalBindings:()=>({clipboard:navigator.clipboard,open:window.open}), FolderNameAlignmentModal, reviewFolderNames, prepareFolderNames, checkFolderNames, finishFolderNames, RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
+      const lib = new Function("require", "module", "navigator", "window", source + "\nreturn {renderReviewTimings,syncReviewMode,loadPluginData, applyPageOrderFromModal, prepareSyncPublication, prepareSyncRecovery, applySyncRecovery, resumeSyncRecovery, RemovedRemoteLinksModal, reviewRemovedRemoteLinks, applyRemovedRemoteLinks, reconcileRemovedRemoteLinks, cancelRemovedRemoteLinks, restoreRemovedRemoteLinks, RemoteItemsModal, reviewRemoteItems, prepareRemoteTrash, applyRemoteTrash, reconcileRemoteTrash, finishRemoteTrash, FreshFolderModal, prepareFreshFolder, startFreshFolder, resumeFreshFolder, finishFreshFolder, physicalPathOwners, updateReviewProgress, externalBindings:()=>({clipboard:navigator.clipboard,open:window.open}), FolderNameAlignmentModal, reviewFolderNames, prepareFolderNames, checkFolderNames, finishFolderNames, RootTransferModal, StructureRecoveryModal, prepareRootTransfer, applyRootTransfer, prepareStructureRecovery, applyStructureRecovery, connectionSettings, LocalLinkRepairModal, prepareLocalLinkRepair, applyLocalLinkRepair, ReloadConfluenceModal, publishFolderStructure, prepareConfluenceReload, applyConfluenceReload, connectionReadiness, requireConnectionEntry, openConnectionSetup, StructureModal, structureReview, applyStructure, recoverStructureTrash, rekeySource, recoverAuthoritativePublication, authoritativeReview, publishAuthoritative, recoverAuthoritativeTrash, AuthoritativeModal, AccessModal, accessSession, accessSnapshot, observeAccess, verifyAccess, LocalMermaid, setupTemplate, canonicalSyncExclusions, syncExclusionRules, syncExclusionKey, syncPathFold, isSyncExcluded, exclusionSourceEntries, localSyncExclusionPreview, saveSyncExclusions, SyncExclusionsModal, preparePublicationPreview, openPublicationPreview, mountPublicationPreview, normalizePublicationPreviewStorage, publicationPreviewImage, PublicationPreviewModal, markdownMergeModel, composeMarkdownMerge, prepareResolutionPublication, textDiffModel, renderTextDiff, SyncChangesModal, prepareSyncChanges, applySyncChanges, prepareLocalReview, mermaidRenderers, markdownLines, toStorage, fromStorage, reviewWorkingFolder, applyWorkingFolder, recoverWorkingImport, WorkingFolderModal, selectionTree, VaultFolderPicker, configuredFolders, downloadSnapshot, remotePages, DEFAULT_SETTINGS, ConnectionsModal, SyncSettings, loadConnections, connectionContext, changeConnection, ConfluenceFolderSync, SetupModal, verifySetup, commitSetup, setupDiagnostics, ApiError, SyncDashboard, incoming, digest, translate, PublicationModal, ConflictModal, HistoryModal, prepareConflict, validatedConfig, ConfluenceCloud, Publisher, preparedNotes, publicationReview, publishSelection, MappingModal, publicationTarget };")(
         name => {
           if (name !== "obsidian") throw new Error("Unexpected runtime dependency: " + name);
           return mockObsidian;
@@ -362,7 +366,11 @@ const puppeteer = require("puppeteer-core");
         recordBackup: async receipt => plugin.data.backups.push(receipt),
         confirm: async () => confirm, run: async () => {} };
       plugin.app.secretStorage={getSecret:id=>id==="fixture"?"synthetic-ui-token":null,listSecrets:()=>["fixture"]};
+      const diagnosticsModule={exports:{}};new Function("module",reviewDiagnosticsScenario)(diagnosticsModule);
+      await window.__cfsScenarioStage("review-diagnostics");
+      await diagnosticsModule.exports(lib,plugin,{language});
       const onboardingModule={exports:{}};new Function("module",onboardingScenario)(onboardingModule);
+      await window.__cfsScenarioStage?.('onboardingScenario');
       const onboarding=await onboardingModule.exports(lib,plugin,{onState:async(state,modal)=>{
         modal.contentEl.classList.add('cfs-onboarding-capture');
         await window.__cfsCaptureOnboarding(state,language,innerWidth);
@@ -442,9 +450,11 @@ const puppeteer = require("puppeteer-core");
       remote.downloadAttachment = oldDownload;
       const textModule = { exports: {} };
       new Function("module", textOnlyScenario)(textModule);
+      await window.__cfsScenarioStage?.('textOnlyScenario');
       const textOnlyVerified = await textModule.exports(lib, plugin, remote, profile);
       const workingModule = { exports: {} };
       new Function("module", workspaceScenario)(workingModule);
+      await window.__cfsScenarioStage?.('workspaceScenario');
       await workingModule.exports(lib, plugin, {
         onPreview: element => { window.__cfsWorkingPreview = element.outerHTML; },
         onLoaded: element => { window.__cfsIncomingPreview = element.outerHTML; },
@@ -456,18 +466,23 @@ const puppeteer = require("puppeteer-core");
         for (const [index, editor] of [...element.querySelectorAll('textarea')].entries()) copy.querySelectorAll('textarea')[index].textContent = editor.value;
         return copy.outerHTML;
       };
+      await window.__cfsScenarioStage?.('mergeScenario');
       await mergeModule.exports(lib, plugin, { onMerge: element => { window.__cfsMergePreview = snapshotEditor(element); },
         onUpload: element => { window.__cfsMergeUploadPreview = snapshotEditor(element); } });
       const diffModule = { exports: {} };
       new Function("module", diffScenario)(diffModule);
+      await window.__cfsScenarioStage?.('diffScenario');
       await diffModule.exports(lib, plugin, { createHost: () => make("div", document.body) });
       const changesModule = { exports: {} };
       new Function("module", changesScenario)(changesModule);
+      await window.__cfsScenarioStage?.('changesScenario');
       await changesModule.exports(lib, plugin, { onProgress: element => { window.__cfsProgressPreview = element.outerHTML; }, onLoaded: element => { window.__cfsUnifiedPreview = element.outerHTML; } });
       const manualModule={exports:{}};new Function('module',manualUploadScenario)(manualModule);
+      await window.__cfsScenarioStage?.('manualUploadScenario');
       await manualModule.exports(lib,plugin);
       const missingModule = { exports: {} };
       new Function("module", missingScenario)(missingModule);
+      await window.__cfsScenarioStage?.('missingScenario');
       await missingModule.exports(lib, plugin, { onLoaded: element => {
         const copy = element.cloneNode(true);
         const originals = element.querySelectorAll("input");
@@ -478,6 +493,7 @@ const puppeteer = require("puppeteer-core");
       } });
       const preferenceModule = { exports: {} };
       new Function("module", preferenceScenario)(preferenceModule);
+      await window.__cfsScenarioStage?.('preferenceScenario');
       await preferenceModule.exports(lib, plugin, { onControls: element => {
           const copy = element.cloneNode(true);
           const selects = element.querySelectorAll("select");
@@ -488,6 +504,7 @@ const puppeteer = require("puppeteer-core");
         } });
       const folderModule = { exports: {} };
       new Function("module", folderPickerScenario)(folderModule);
+      await window.__cfsScenarioStage?.('folderPickerScenario');
       await folderModule.exports(lib, plugin, { onPreview: element => { window.__cfsFolderTreePreview = element.outerHTML; } });
       const report = await lib.incoming({ vault }, remote, catalog, profile, async () => {}, true);
       await lib.incoming({ vault }, remote, catalog, profile, async () => {}, true);
@@ -774,6 +791,7 @@ const puppeteer = require("puppeteer-core");
       const connectionModule = { exports: {} };
       new Function("module", connectionsScenario)(connectionModule);
       const originalConnectionDocs = JSON.stringify([...connectionFixture.bodies]);
+      await window.__cfsScenarioStage?.('connectionsScenario');
       const connectionsVerified = await connectionModule.exports(lib, connectionPlugin, { download: true,
         onTemplateStart: () => { templateReadBaseline=templateSecretReads; },
         onTemplateEnd: () => { if(templateSecretReads!==templateReadBaseline)throw new Error("Template UI read credentials"); },
@@ -792,28 +810,42 @@ const puppeteer = require("puppeteer-core");
       if (!Object.values(connectionsVerified).every(Boolean) || JSON.stringify([...connectionFixture.bodies]) !== originalConnectionDocs) throw new Error("Connection UI changed notes");
 
       const previewModule={exports:{}};new Function('module',previewScenario)(previewModule);
+      await window.__cfsScenarioStage?.('previewScenario');
       const previewResults=await previewModule.exports(lib,plugin,{onPreview:async()=>await window.__cfsCaptureConversion(language,innerWidth),onMedia:async()=>await window.__cfsCaptureConversion(language,innerWidth,true)});
       if(!Object.values(previewResults).every(Boolean))throw new Error('Preview UI scenario failed');
       const exclusionModule={exports:{}};new Function('module',exclusionsScenario)(exclusionModule);
+      await window.__cfsScenarioStage?.('exclusionsScenario');
       const exclusionResults=await exclusionModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureExclusions(language,innerWidth)});
       if(!Object.values(exclusionResults).every(Boolean))throw new Error('Exclusion UI scenario failed');
       const rendererModule={exports:{}};new Function('module',rendererScenario)(rendererModule);
+      await window.__cfsScenarioStage?.('rendererScenario');
       await rendererModule.exports(lib);
 
       const roundtripModule={exports:{}};new Function("module",roundtripScenario)(roundtripModule);
+      await window.__cfsScenarioStage?.('roundtripScenario');
       const roundtrip=await roundtripModule.exports(lib,plugin);if(!Object.values(roundtrip).every(Boolean))throw Error("Real DOM round trip failed");console.log(JSON.stringify({roundtrip,language}));
+      await window.__cfsScenarioStage?.('structureScenario');
       const structureModule={exports:{}};new Function('module',structureScenario)(structureModule);await structureModule.exports(lib,plugin,{onIdle:async()=>await window.__cfsCaptureAdvanced('structure-idle',language,innerWidth),onMoves:async()=>await window.__cfsCaptureAdvanced('structure-moves',language,innerWidth),onApplied:async()=>await window.__cfsCaptureAdvanced('structure-applied',language,innerWidth),onCleanup:async()=>await window.__cfsCaptureAdvanced('structure-cleanup',language,innerWidth)});
+      await window.__cfsScenarioStage?.('folderNameAlignmentScenario');
       const namesModule={exports:{}};new Function('module',folderNameAlignmentScenario)(namesModule);const nameChecks=await namesModule.exports(lib,plugin,{width:innerWidth,capture:async kind=>window.__cfsCapturePaths?.('names-'+kind,language,innerWidth)});if(!Object.values(nameChecks).every(Boolean))throw Error('Folder names scenario failed');
+      await window.__cfsScenarioStage?.('freshFolderScenario');
       const freshModule={exports:{}};new Function('module',freshFolderScenario)(freshModule);const freshChecks=await freshModule.exports(lib,plugin,{width:innerWidth,capture:async kind=>window.__cfsCapturePaths?.(kind,language,innerWidth)});if(!Object.values(freshChecks).every(Boolean))throw Error('Fresh scenario failed');
+      await window.__cfsScenarioStage?.('localPathsScenario');
       const pathsModule={exports:{}};new Function('module',localPathsScenario)(pathsModule);const pathChecks=await pathsModule.exports(lib,plugin,{width:innerWidth,capture:async(kind)=>window.__cfsCapturePaths?.(kind,language,innerWidth)});if(!Object.values(pathChecks).every(Boolean))throw Error('Local path scenario failed');
+      await window.__cfsScenarioStage?.('reconnectHierarchyScenario');
       const reloadModule={exports:{}};new Function('module',reconnectHierarchyScenario)(reloadModule);await reloadModule.exports(lib,plugin,{onConnections:async()=>await window.__cfsCaptureAdvanced('reload-connections',language,innerWidth),onReload:async()=>await window.__cfsCaptureAdvanced('reload-review',language,innerWidth),onFolders:async()=>await window.__cfsCaptureAdvanced('reload-folders',language,innerWidth),onRepair:async()=>await window.__cfsCaptureAdvanced('reload-repair',language,innerWidth),onDuplicate:async()=>await window.__cfsCaptureAdvanced('reload-duplicate',language,innerWidth)});
+      await window.__cfsScenarioStage?.('pageOrderScenario');
       const pageOrderModule={exports:{}};new Function('module',pageOrderScenario)(pageOrderModule);await pageOrderModule.exports(lib,plugin,{capture:async(kind)=>window.__cfsCapturePaths?.('order-'+kind,language,innerWidth)});
+      await window.__cfsScenarioStage?.('syncRecoveryScenario');
       const syncRecoveryModule={exports:{}};new Function('module',syncRecoveryScenario)(syncRecoveryModule);await syncRecoveryModule.exports(lib,plugin,{capture:async(kind)=>window.__cfsCapturePaths?.('sync-'+kind,language,innerWidth)});
       const remoteItemsModule={exports:{}};new Function('module',remoteItemsScenario)(remoteItemsModule);
+      await window.__cfsScenarioStage?.('remoteItemsScenario');
       await remoteItemsModule.exports(lib,plugin,{capture:async(language,width)=>window.__cfsCaptureRemote(language,width)});
       const authorityModule={exports:{}};new Function('module',authoritativeScenario)(authorityModule);
+      await window.__cfsScenarioStage?.('authoritativeScenario');
       await authorityModule.exports(lib,plugin,{onLoaded:async()=>await window.__cfsCaptureAdvanced('authoritative',language,innerWidth),onRecovery:async()=>await window.__cfsCaptureAdvanced('authoritative-recovery',language,innerWidth),onForce:async()=>await window.__cfsCaptureAdvanced('authoritative-force',language,innerWidth)});
       const accessModule={exports:{}};new Function('module',accessScenario)(accessModule);
+      await window.__cfsScenarioStage?.('accessScenario');
       await accessModule.exports(lib,plugin,{onNormal:async()=>await window.__cfsCaptureAdvanced('access',language,innerWidth),onDenied:async()=>await window.__cfsCaptureAdvanced('access-denied',language,innerWidth)});
 
       // A's pending consent must not authorize B after the Settings tab re-renders.
@@ -865,7 +897,7 @@ const puppeteer = require("puppeteer-core");
         baselinePreserved: profile.pages["file:Docs/One.md"].version === 2,
         savedSnapshots: opened.length,
       };
-    }, { source: bundle, language, fixtures, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario, remoteItemsScenario, syncRecoveryScenario, pageOrderScenario });
+    }, { source: bundle, language, fixtures, reviewDiagnosticsScenario, onboardingScenario, roundtripScenario, mergeScenario, diffScenario, connectionsScenario, textOnlyScenario, folderPickerScenario, workspaceScenario, changesScenario, manualUploadScenario, preferenceScenario, missingScenario, previewScenario, rendererScenario, exclusionsScenario, structureScenario, reconnectHierarchyScenario, localPathsScenario, freshFolderScenario, folderNameAlignmentScenario, authoritativeScenario, accessScenario, remoteItemsScenario, syncRecoveryScenario, pageOrderScenario });
     assert.deepEqual(result, { onboardingVerified: true, roundtripVerified: true, newFeaturesVerified: true, folderNamesVerified: true, localPathsVerified: true, diffVerified: true, originalProtected: true, baselinePreserved: true, savedSnapshots: 2 });
     if (process.env.CFS_UI_CAPTURE) {
       mkdirSync(process.env.CFS_UI_CAPTURE, { recursive: true });
@@ -882,7 +914,10 @@ const puppeteer = require("puppeteer-core");
     }
     assert.deepEqual(errors, [], "Browser page errors");
     assert.deepEqual(externalRequests, [], "Unexpected network requests during UI fixtures");
-  } finally {
+    timings.finish("passed");
+  } catch (error) { timings.finish("failed"); throw error; } finally {
+    timings.stage("browser-cleanup");
     await browser.close();
+    timings.finish("completed");
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
