@@ -18,6 +18,9 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
   config.folderOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.folders??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
   config.localPathOwners=(path,kind)=>lib.physicalPathOwners(ui.data.profiles,path,kind);config.localPathConnections=()=>[];
   const profile=ui.data.profiles[lib.publicationTarget(config)]??{pages:{},folders:{},imports:{}};
+  client.readOnly=opts.readOnly===true;
+  if(profile.syncRecovery&&!opts.syncRecovery)throw Error('Recovery pending');
+  config.verifySyncRecoveryPersistence=async expected=>JSON.stringify(disk.profiles[lib.publicationTarget(config)])===JSON.stringify(expected);
   return task({client,profile,config,save:()=>ui.persist()});
  });ui.operation=(_action,task,opts)=>ui.withConnection(task,opts);
 
@@ -118,7 +121,7 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  // this uses the real test vault and Obsidian's local trash.
  ui.data.settings.downloadOnly=true;
  await ui.persist();
- const only=new lib.SyncChangesModal(ui);only.open();
+ let only=new lib.SyncChangesModal(ui);only.open();
  const action=key=>[...only.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t(key));
  const backupControl=()=>only.contentEl.querySelector('input[type=checkbox],.checkbox-container');
  check(action('Sync latest changes')&&action('Reset and download again'),'download actions missing');
@@ -135,6 +138,36 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(approved&&only.status.startsWith(done)&&!ui.data.folderRebuild,'reset: '+only.status);
  if(app.vault.adapter.getBasePath)check(only.status===done,'desktop cleanup: '+only.status);
  check(!only.keepFolderBackup,'backup persisted');
+ // Stop just after a saved location plan, close the panel, and reopen it.
+ // Change the remote again so continuing the old plan cannot solve this.
+ const target=lib.publicationTarget(client.config), originalSave=ui.saveData;
+ records.get('802').title='Temporary remote name';
+ records.get('802').version.number++;
+ ui.saveData=async data=>{
+   await originalSave(data);
+   if(data.profiles[target]?.syncRecovery) only.cancelled=true;
+ };
+ try{action('Sync latest changes').click();await waitIdle();}finally{ui.saveData=originalSave;}
+ check(disk.profiles[target].syncRecovery,'cancelled move was not saved: '+only.status);
+ const pendingTicket=disk.profiles[target].syncRecovery.ticket;
+ only.close();only=new lib.SyncChangesModal(ui);only.open();
+ check(action('Verify and continue saved changes')&&action('Reset and download again')&&!action('Sync latest changes'),'reset missing on interrupted location screen');
+ check(!only.keepFolderBackup,'recovery screen opted into a full backup');
+ for(const name of ['Reset and download again','Verify and continue saved changes']){
+   const button=action(name);
+   button.scrollIntoView({block:'nearest'});
+   const box=button.getBoundingClientRect(),pane=only.contentEl.getBoundingClientRect();
+   check(box.width>0&&box.height>0&&box.left>=pane.left-1&&box.right<=pane.right+1&&box.top>=pane.top-1&&box.bottom<=pane.bottom+1,'unreachable recovery action '+name);
+ }
+ records.get('802').title='Current document';
+ records.get('802').version.number++;
+ let asked=false;
+ ui.confirm=async(_title,summary)=>{asked=summary.includes(ui.t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.'));return false;};
+ action('Reset and download again').click();await waitIdle();
+ check(asked&&disk.profiles[target].syncRecovery?.ticket===pendingTicket&&!disk.folderRebuild,'cancelled reset lost recovery: '+only.status);
+ ui.confirm=async()=>true;
+ action('Reset and download again').click();await waitIdle();
+ check(only.status.startsWith(done)&&!disk.profiles[target].syncRecovery&&!disk.folderRebuild&&action('Sync latest changes'),'interrupted reset did not finish: '+only.status);
  only.close();ui.confirm=originalConfirm;
  ui.data.settings.downloadOnly=false;await ui.persist();
  // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
@@ -146,5 +179,5 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
 
  check(await app.vault.read(app.vault.getFileByPath(from+'/Previous.md'))===original,'original bytes changed');check(writes===0,'remote mutation');check(JSON.stringify(disk.connections[peerId])===JSON.stringify(peerConnection)&&JSON.stringify(disk.profiles[peerTarget])===JSON.stringify(peerProfile),'peer metadata changed');
  check(await readHidden()===hiddenText,'hidden metadata changed after downloading');
- return {downloadOnlyActions:true,folderBackupDefaultOff:true,sameFolderReset:true,occupiedHiddenExplained:true,createAndChooseChild:true,hiddenMetadataKept:true,diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,durableCounts:true,finalValidationCounts:true,finalFailureCounts:true,renameOrdinaryReview:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
+ return {cancelledLocationReset:true,downloadOnlyActions:true,folderBackupDefaultOff:true,sameFolderReset:true,occupiedHiddenExplained:true,createAndChooseChild:true,hiddenMetadataKept:true,diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,durableCounts:true,finalValidationCounts:true,finalFailureCounts:true,renameOrdinaryReview:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
 };

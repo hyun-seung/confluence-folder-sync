@@ -259,7 +259,7 @@ class ConfluenceFolderSync extends Plugin {
           const retired=retirementFence();
           previous=structuredClone(this.data.profiles);
           for (const [key, profile] of Object.entries(this.data.profiles)) {
-            if(retired.has(key))continue;
+            if(retired.has(key) || this.retiredRenameTargets?.get(event)?.has(key))continue;
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
             const sourceRoot = mappingProfileKey(key)?.[2];
@@ -303,7 +303,9 @@ class ConfluenceFolderSync extends Plugin {
     const pathProfile = activePathProfile(this);
     if ((pathProfile?.pageOrder || pathProfile?.syncRecovery || pathProfile?.remoteTrash || pathProfile?.remoteLinkReleasePending) && key !== 'language' &&
         !(['autoCheck', 'autoPublish'].includes(key) && value === false)) {
-      new Notice(this.t(pathProfile?.pageOrder ? PAGE_ORDER_PENDING : 'Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
+      new Notice(this.t(pathProfile?.pageOrder ? PAGE_ORDER_PENDING : pathProfile?.syncRecovery ?
+        'Open Import / upload to continue the interrupted location change or reset from Confluence.' :
+        'Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
     }
     if (pathProfile?.folderNameOperation) { new Notice(this.t(FOLDER_NAMES_PENDING)); return false; }
     if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }

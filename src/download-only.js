@@ -37,15 +37,17 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   return {locations,imported,remaining:pending.length,pending};
 }
 
-function renderDownloadOnly(modal) {
+function renderDownloadOnly(modal, recovery = null) {
   const {plugin,t,contentEl:host,busy} = modal, job = plugin.data.folderRebuild;
   const context = connectionContext(plugin);
+  const recoveryTicket = job?.recoveryTicket ?? recovery?.ticket;
   const button = (label,action,primary=false) => b => {
     b.setButtonText(t(label)).setDisabled(busy).onClick(()=>{
-      if (context !== connectionContext(plugin) || job !== plugin.data.folderRebuild) {
+      if (context !== connectionContext(plugin) || job !== plugin.data.folderRebuild ||
+          recovery && (activePathProfile(plugin)?.syncRecovery !== recovery || recovery.ticket !== recoveryTicket)) {
         modal.status=t(CONNECTION_STALE); modal.render(); return;
       }
-      return downloadOnlyAction(modal,action);
+      return downloadOnlyAction(modal,action,recoveryTicket);
     });
     if (primary) b.setCta();
   };
@@ -55,17 +57,19 @@ function renderDownloadOnly(modal) {
       .addButton(button('Restore previous folder','restore'));
     host.createEl('p',{text:t(job.keepBackup ? 'Previous folder backup on' : 'Previous folder backup off')});
   } else {
-    new Setting(host).setName(t('Download only'))
+    if (!recovery) new Setting(host).setName(t('Download only'))
       .setDesc(t('Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.'))
       .addButton(button('Sync latest changes','latest',true));
-    new Setting(host).setName(t('Rebuild in the same folder'))
-      .setDesc(t('Download and verify a new copy before replacing this folder.'))
+    new Setting(host).setName(t(recovery ? 'Start over from Confluence' : 'Rebuild in the same folder'))
+      .setDesc(t(recovery ? 'Skip the remaining moves. The interrupted task is retired only after the new copy is verified.' :
+        'Download and verify a new copy before replacing this folder.'))
       .addButton(button('Reset and download again','reset'));
     new Setting(host).setName(t('Keep a backup of the previous folder'))
       .setDesc(t('Off by default. Local edits, personal files and unverified items are kept separately.'))
       .addToggle(toggle=>toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy)
         .onChange(value=>{modal.keepFolderBackup=value;}));
   }
+  if (recovery) return;
   if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
   mountReviewProgress(modal,host);
   if (modal.downloadRemaining?.length) {
@@ -75,7 +79,7 @@ function renderDownloadOnly(modal) {
   }
 }
 
-async function downloadOnlyAction(modal, action) {
+async function downloadOnlyAction(modal, action, recoveryTicket) {
   if (!modal.opened || modal.busy) return;
   const {plugin,t} = modal, job = plugin.data.folderRebuild;
   const keepBackup = modal.keepFolderBackup === true;
@@ -112,13 +116,18 @@ async function downloadOnlyAction(modal, action) {
     const result = await plugin.withConnection(({client})=>{
       if (job !== plugin.data.folderRebuild || Boolean(job) !== (action==='resume')) throw new SyncError(CONNECTION_STALE);
       client.reviewProgress=stage;
-      return runRebuild(plugin,client,{check,keepBackup,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
+      return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
         t('Reset and download again'),[
+          ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
           t('Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous}),
           ...(!plan.keepBackup && protectedItems.length?[t('Protected items will be kept at {path}.',{path:plan.previous}),...protectedItems.map(item=>plan.source+item.path)]:[])
         ].join('\n\n'),t('Reset and download again'))});
-    },{...options,rebuild:true,ephemeralProfile:true});
+    },{...options,rebuild:true,ephemeralProfile:true,syncRecovery:Boolean(recoveryTicket)});
+    if (result && recoveryTicket) {
+      modal.review=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};
+      modal.recoveryResult=null; modal.requestedImportIds=null; modal.mermaidDrafts.clear(); modal.orderSelection?.clear();
+    }
     if (result) modal.status = t('Folder replaced · {count} documents verified',result) +
       (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
        result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');

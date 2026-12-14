@@ -93,9 +93,12 @@ function renderSyncRecoveryTools(modal, host, options = {}) {
 }
 function renderSyncRecoveryPending(modal, host) {
   const { plugin, t } = modal, job = activePathProfile(plugin)?.syncRecovery;
-  host.createEl('p', { text: t('Saved connection and location changes need verification. Completed moves are kept; only verified remaining work is continued.') });
+  const canReset = job?.ticket && !freshPending(plugin.data);
+  host.createEl('p', { cls:'cfs-location-pending', text: t(canReset ? 'Location changes stopped. Continue the saved work or start over from Confluence.' :
+    'Saved connection and location changes need verification. Completed moves are kept; only verified remaining work is continued.') });
   const actions = job?.actions ?? [], done = actions.filter(action => action.state === 'done').length;
   host.createEl('p', { text: t('Saved actions: completed {done} · Need verification {remaining}', { done, remaining: actions.length - done }), attr: { role: 'status' } });
+  if (canReset) renderDownloadOnly(modal, job);
   const body = host.createDiv({ cls: 'cfs-sync-rows' });
   for (const row of job?.plan?.rows ?? job?.rows ?? []) body.createEl('p', { text: syncRecoverySummary(t, row), cls: 'cfs-recovery-path' });
   for (const action of actions) body.createEl('p', { text: t(action.kind === 'move' ? 'Path move' : action.kind === 'links' ? 'Local link update' : 'Destination folder') + ': ' + action.path + ' · ' +

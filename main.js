@@ -4634,6 +4634,11 @@ Object.assign(KOREAN, {"Last recovery: {updated} updated · Need attention {conf
 
 Object.assign(KOREAN, {
   'Download only':'내려받기 전용',
+  'Location changes stopped. Continue the saved work or start over from Confluence.':'연결·위치 변경이 중단됐습니다. 저장된 작업을 계속하거나 Confluence에서 새로 받을 수 있습니다.',
+  'Start over from Confluence':'기존 작업을 중단하고 다시 받기',
+  'Skip the remaining moves. The interrupted task is retired only after the new copy is verified.':'남은 이동을 건너뜁니다. 새 사본을 검증하고 교체한 뒤에만 이전 작업을 종료합니다.',
+  'This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.':'폴더 교체 후 중단된 연결·위치 변경을 종료하고 기존 작업 기록을 보관합니다. Confluence에는 올리지 않습니다.',
+  'Open Import / upload to continue the interrupted location change or reset from Confluence.':'가져오기 / 올리기에서 중단된 연결·위치 변경을 계속하거나 전체 초기화 후 다시 받기를 선택하세요.',
   'Use Confluence as the source for this connection. Uploads and automatic sync are disabled.':'이 연결은 Confluence에서 내려받기만 합니다. 올리기와 자동 동기화가 꺼집니다.',
   'Sync latest changes':'최신 상태로 동기화',
   'Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.':'변경된 문서와 확인된 위치 변경을 반영합니다. 로컬 수정은 확인 후 처리하며 올리기는 하지 않습니다.',
@@ -13888,6 +13893,7 @@ async function freshReconcile(plugin) {
   if (!freshEqual(disk, held.before) && !freshEqual(disk, held.after)) throw new SyncError(FRESH_HOLD);
   if (freshEqual(disk,held.after) && (!freshEqual(held.before?.settings,held.after?.settings) || held.before?.activeConnectionId!==held.after?.activeConnectionId)) plugin.connectionEpoch=(plugin.connectionEpoch??0)+1;
   freshInstallConfirmed(plugin,disk);
+  if (held.rebuildRenames && freshEqual(disk,held.after)) retireRebuildRenames(plugin,held.rebuildRenames);
   plugin.persistenceHold = null;
 }
 async function freshPersist(plugin, snapshot) {
@@ -13966,6 +13972,17 @@ function freshRetirementView(profile) {
     for(const entry of record.entries)if(!keys(entry,['group','key','entry','restoredHash'])||!['pages','folders'].includes(entry.group)||
       typeof entry.key!=='string'||!entry.key.startsWith(entry.group==='pages'?'file:':'dir:')||!/^\d+$/.test(entry.entry?.id))fail();
   }
+  const order=profile.lastPageOrder;
+  if(order!==undefined) {
+    if (!keys(order,['version','ticket','scope','parents','result']) || order.version!==1 || !uuid(order.ticket) ||
+        !mappingProfileKey(order.scope?.target) || !Array.isArray(order.parents) || !order.parents.length ||
+        order.parents.some(parent=>!keys(parent,['plan','moves','completed','inFlight','done']) ||
+          parent.done!==true || parent.inFlight!==null || !Array.isArray(parent.moves) || !parent.moves.length ||
+          parent.completed!==parent.moves.length || !plainRecord(parent.plan) || !Array.isArray(parent.plan.notes) ||
+          !pageOrderEqual(pageOrderTarget(parent.plan.before,parent.plan.notes),parent.plan.target) ||
+          !pageOrderEqual(pageOrderMoves(parent.plan.before,parent.plan.target,parent.plan.notes.map(note=>note.id)),parent.moves)) ||
+        !freshEqual(order.result,pageOrderResult(order))) fail();
+  }
   const recovery=profile.lastSyncRecovery;
   if(recovery!==undefined&&(!keys(recovery,['schema','ticket','target','backup','updated','moved','rebound','links','completedAt','previousPaths'])||
     recovery.schema!==1||!uuid(recovery.ticket)||!mappingProfileKey(recovery.target)||!receipt(recovery.backup)||typeof recovery.completedAt!=='string'||
@@ -13976,7 +13993,7 @@ function freshRetirementView(profile) {
   // intact in the existing verified retirement archive. Active intents are not
   // removed from this view and still fail the strict allowlist below.
   const view={...profile,pages:{...profile.pages},folders:{...profile.folders}};
-  delete view.remoteTrashHistory;delete view.remoteLinkReleases;delete view.lastSyncRecovery;
+  delete view.remoteTrashHistory;delete view.remoteLinkReleases;delete view.lastSyncRecovery;delete view.lastPageOrder;
   for(const group of ['pages','folders'])for(const [key,entry] of Object.entries(view[group]))if(entry.remoteRemoved) {
     const marker=entry.remoteRemoved,row=history[marker.job]?.rows?.find(row=>row.id===entry.id);
     if(!keys(marker,['id','job','evidence','time','backup'])||!uuid(marker.job)||marker.id!==entry.id||row?.state!=='confirmed'||row.kind!==(group==='pages'?'page':'folder')||
@@ -14042,9 +14059,11 @@ async function freshJournalObservation(plugin, profile, target) {
   }
   return {retained,observations};
 }
-async function freshAdmission(plugin, client) {
-  const config=client.config,target=publicationTarget(config),profile=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
+async function freshAdmission(plugin, client, recoveryTicket) {
+  const config=client.config,target=publicationTarget(config),current=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
+  const profile=recoveryTicket ? await verifiedRebuildBase(plugin,client,current,recoveryTicket) : current;
   freshUnknown(profile);
+  if (profile.lastPageOrder && profile.lastPageOrder.scope.target!==target) throw new SyncError(LOCAL_PATH_STALE);
   if(profile.localFolderCleanup)throw new SyncError(CLEANUP_PENDING);
   if(!freshEqual(plugin.data.connections?.[plugin.data.activeConnectionId]?.settings,connectionSettings(plugin.data.settings)))throw new SyncError(LOCAL_PATH_STALE);
   for(const [group,prefix] of [['pages','file:'],['folders','dir:'],['retiredFolders','dir:']])for(const key of Object.keys(profile[group]??{}))if(!visibleSourcePath(key.slice(prefix.length),config.source))throw new SyncError(LOCAL_PATH_STALE);
@@ -14083,11 +14102,11 @@ async function freshDestination(plugin, config, admission, destination) {
   }
   return freshEmpty(plugin.app,destination);
 }
-async function prepareFreshFolder(plugin, client, destination) {
+async function prepareFreshFolder(plugin, client, destination, recoveryTicket) {
   client = client instanceof ReviewReads ? client.client : client;
   if(freshPending(plugin.data)) throw new SyncError(FRESH_PENDING);
   await freshValidateBase(plugin);
-  const admission=await freshAdmission(plugin,client);
+  const admission=await freshAdmission(plugin,client,recoveryTicket);
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
   const review=await reviewWorkingFolder(plugin.app,projected,profile,true);
@@ -15821,9 +15840,12 @@ function renderSyncRecoveryTools(modal, host, options = {}) {
 }
 function renderSyncRecoveryPending(modal, host) {
   const { plugin, t } = modal, job = activePathProfile(plugin)?.syncRecovery;
-  host.createEl('p', { text: t('Saved connection and location changes need verification. Completed moves are kept; only verified remaining work is continued.') });
+  const canReset = job?.ticket && !freshPending(plugin.data);
+  host.createEl('p', { cls:'cfs-location-pending', text: t(canReset ? 'Location changes stopped. Continue the saved work or start over from Confluence.' :
+    'Saved connection and location changes need verification. Completed moves are kept; only verified remaining work is continued.') });
   const actions = job?.actions ?? [], done = actions.filter(action => action.state === 'done').length;
   host.createEl('p', { text: t('Saved actions: completed {done} · Need verification {remaining}', { done, remaining: actions.length - done }), attr: { role: 'status' } });
+  if (canReset) renderDownloadOnly(modal, job);
   const body = host.createDiv({ cls: 'cfs-sync-rows' });
   for (const row of job?.plan?.rows ?? job?.rows ?? []) body.createEl('p', { text: syncRecoverySummary(t, row), cls: 'cfs-recovery-path' });
   for (const action of actions) body.createEl('p', { text: t(action.kind === 'move' ? 'Path move' : action.kind === 'links' ? 'Local link update' : 'Destination folder') + ': ' + action.path + ' · ' +
@@ -16148,15 +16170,17 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   return {locations,imported,remaining:pending.length,pending};
 }
 
-function renderDownloadOnly(modal) {
+function renderDownloadOnly(modal, recovery = null) {
   const {plugin,t,contentEl:host,busy} = modal, job = plugin.data.folderRebuild;
   const context = connectionContext(plugin);
+  const recoveryTicket = job?.recoveryTicket ?? recovery?.ticket;
   const button = (label,action,primary=false) => b => {
     b.setButtonText(t(label)).setDisabled(busy).onClick(()=>{
-      if (context !== connectionContext(plugin) || job !== plugin.data.folderRebuild) {
+      if (context !== connectionContext(plugin) || job !== plugin.data.folderRebuild ||
+          recovery && (activePathProfile(plugin)?.syncRecovery !== recovery || recovery.ticket !== recoveryTicket)) {
         modal.status=t(CONNECTION_STALE); modal.render(); return;
       }
-      return downloadOnlyAction(modal,action);
+      return downloadOnlyAction(modal,action,recoveryTicket);
     });
     if (primary) b.setCta();
   };
@@ -16166,17 +16190,19 @@ function renderDownloadOnly(modal) {
       .addButton(button('Restore previous folder','restore'));
     host.createEl('p',{text:t(job.keepBackup ? 'Previous folder backup on' : 'Previous folder backup off')});
   } else {
-    new Setting(host).setName(t('Download only'))
+    if (!recovery) new Setting(host).setName(t('Download only'))
       .setDesc(t('Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.'))
       .addButton(button('Sync latest changes','latest',true));
-    new Setting(host).setName(t('Rebuild in the same folder'))
-      .setDesc(t('Download and verify a new copy before replacing this folder.'))
+    new Setting(host).setName(t(recovery ? 'Start over from Confluence' : 'Rebuild in the same folder'))
+      .setDesc(t(recovery ? 'Skip the remaining moves. The interrupted task is retired only after the new copy is verified.' :
+        'Download and verify a new copy before replacing this folder.'))
       .addButton(button('Reset and download again','reset'));
     new Setting(host).setName(t('Keep a backup of the previous folder'))
       .setDesc(t('Off by default. Local edits, personal files and unverified items are kept separately.'))
       .addToggle(toggle=>toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy)
         .onChange(value=>{modal.keepFolderBackup=value;}));
   }
+  if (recovery) return;
   if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
   mountReviewProgress(modal,host);
   if (modal.downloadRemaining?.length) {
@@ -16186,7 +16212,7 @@ function renderDownloadOnly(modal) {
   }
 }
 
-async function downloadOnlyAction(modal, action) {
+async function downloadOnlyAction(modal, action, recoveryTicket) {
   if (!modal.opened || modal.busy) return;
   const {plugin,t} = modal, job = plugin.data.folderRebuild;
   const keepBackup = modal.keepFolderBackup === true;
@@ -16223,13 +16249,18 @@ async function downloadOnlyAction(modal, action) {
     const result = await plugin.withConnection(({client})=>{
       if (job !== plugin.data.folderRebuild || Boolean(job) !== (action==='resume')) throw new SyncError(CONNECTION_STALE);
       client.reviewProgress=stage;
-      return runRebuild(plugin,client,{check,keepBackup,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
+      return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
         t('Reset and download again'),[
+          ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
           t('Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous}),
           ...(!plan.keepBackup && protectedItems.length?[t('Protected items will be kept at {path}.',{path:plan.previous}),...protectedItems.map(item=>plan.source+item.path)]:[])
         ].join('\n\n'),t('Reset and download again'))});
-    },{...options,rebuild:true,ephemeralProfile:true});
+    },{...options,rebuild:true,ephemeralProfile:true,syncRecovery:Boolean(recoveryTicket)});
+    if (result && recoveryTicket) {
+      modal.review=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};
+      modal.recoveryResult=null; modal.requestedImportIds=null; modal.mermaidDrafts.clear(); modal.orderSelection?.clear();
+    }
     if (result) modal.status = t('Folder replaced · {count} documents verified',result) +
       (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
        result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');
@@ -16285,10 +16316,39 @@ function rebuildProtected(job, profile, config) {
   });
 }
 
+// A cancelled location job is local-only. Verify its original backup, but never
+// execute its plan or require today's Confluence tree to match that stale plan.
+// Only the admission check sees the projected base. The live record stays in
+// place until the new folder and links are committed together.
+async function verifiedRebuildBase(plugin,client,profile,ticket) {
+  const {config}=client, recovery=profile.syncRecovery;
+  requireRebuild(client.readOnly === true && recovery?.schema === 1 &&
+    /^[a-f0-9-]{36}$/.test(ticket) && recovery.ticket === ticket &&
+    ['prepared','files','committing'].includes(recovery.phase) &&
+    recovery.target === publicationTarget(config) && recovery.settingsProof === pathSettingsProof(config) &&
+    recovery.backup?.path === config.inbox + '/Mappings/sync-recovery-' + ticket + '.json' &&
+    recovery.plan?.rows?.length && !plugin.data.folderRebuild);
+  syncRecoveryScopeCheck(config,recovery.plan,true);
+  const base = syncRecoveryBase(profile);
+  assertLocalPathWritersReady(base);
+  requireRebuild(await digest(JSON.stringify(base)) === recovery.plan.beforeHash);
+  await rebuildPathCheck(plugin.app.vault,recovery.backup.path);
+  await syncRecoveryValidateBackup(plugin.app,client,recovery);
+  return base;
+}
+
+function rebuildModeMatches(plugin,config,job) {
+  const recovery = plugin.data.profiles[job.target]?.syncRecovery;
+  if (!job.recoveryTicket) return !recovery && config.downloadOnly === true && plugin.data.settings.downloadOnly === true;
+  return recovery?.ticket === job.recoveryTicket && recovery.target === job.target &&
+    recovery.settingsProof === job.settingsProof && job.downloadOnly === (config.downloadOnly === true) &&
+    job.downloadOnly === (plugin.data.settings.downloadOnly === true);
+}
+
 function rebuildScope(plugin, config, job) {
   freshAssertReady(plugin);
   const data = plugin.data;
-  requireRebuild(!plugin.unloaded && config.downloadOnly === true && data.settings.downloadOnly === true &&
+  requireRebuild(!plugin.unloaded && rebuildModeMatches(plugin,config,job) &&
     job.schema === 1 && /^[a-f0-9-]{36}$/.test(job.ticket) && job.connectionId === data.activeConnectionId &&
     job.target === publicationTarget(config) && job.source === config.source && job.settingsProof === pathSettingsProof(config) &&
     job.destination === 'CFS-stage-' + job.ticket && job.previous === config.inbox + '/Previous-' + job.ticket &&
@@ -16309,7 +16369,8 @@ function rebuildIndex(plugin,job) {
 
 function rebuildApproval(job) {
   const {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote} = job;
-  return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote};
+  return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote,
+    ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket,downloadOnly:job.downloadOnly} : {})};
 }
 
 async function verifyRebuild(plugin, config, job, check) {
@@ -16328,16 +16389,17 @@ async function verifyRebuild(plugin, config, job, check) {
 }
 
 async function beginRebuild(plugin, client, options) {
-  const {config} = client, {check,confirm,keepBackup} = options;
-  requireRebuild(config.downloadOnly === true && !freshPending(plugin.data));
+  const {config} = client, {check,confirm,keepBackup,recoveryTicket} = options;
+  requireRebuild((config.downloadOnly === true || recoveryTicket) && !freshPending(plugin.data));
   const ticket = crypto.randomUUID(), destination = 'CFS-stage-' + ticket;
-  const preview = await prepareFreshFolder(plugin,client,destination);
+  const preview = await prepareFreshFolder(plugin,client,destination,recoveryTicket);
   if (!preview.remote.pages.length) throw new SyncError(REBUILD_EMPTY);
   const profile = plugin.data.profiles[preview.oldTarget] ?? null;
-  assertLocalPathWritersReady(profile);
+  if (!recoveryTicket) assertLocalPathWritersReady(profile);
   requireRebuild(!preview.retained && preview.destinationState === 'absent');
   const job = {schema:1,ticket,connectionId:config.connectionId,target:preview.oldTarget,newTarget:preview.newTarget,
     source:config.source,settingsProof:pathSettingsProof(config),destination,previous:config.inbox + '/Previous-' + ticket,
+    ...(recoveryTicket ? {recoveryTicket,downloadOnly:config.downloadOnly === true} : {}),
     keepBackup:keepBackup === true,remote:preview.remote,rootReady:false,profile:{pages:{},folders:{},imports:{}},phase:'downloading'};
   rebuildScope(plugin,config,job);
   job.original = await rebuildManifest(plugin.app,job.source,check);
@@ -16350,6 +16412,7 @@ async function beginRebuild(plugin, client, options) {
   requireRebuild(preview.stateHash === await digest(JSON.stringify(plugin.data)) &&
     freshEqual(job.original,await rebuildManifest(plugin.app,job.source,check)) &&
     !await rebuildManifest(plugin.app,job.destination,check) && !await rebuildManifest(plugin.app,job.previous,check));
+  if (recoveryTicket) await verifiedRebuildBase(plugin,client,profile,recoveryTicket);
   await rebuildPathCheck(plugin.app.vault,config.inbox + '/Mappings');
   job.backup = await mappingPathBackup(plugin.app,config,{schema:'confluence-folder-reset/v1',ticket,
     profile,plan:rebuildApproval(job)},check);
@@ -16454,13 +16517,27 @@ async function retireRebuildFolder(plugin, config, job, old, check) {
   } catch { return {cleanupPending:job.previous}; }
 }
 
+// Rename events belong to the old physical tree. Skip them for the
+// replacement target only, after its new profile is durably committed.
+// Other connections and events arriving during save still run normally.
+function retireRebuildRenames(plugin, batch) {
+  if (!batch) return;
+  plugin.retiredRenameTargets ??= new WeakMap();
+  for (const event of batch.events) {
+    const targets = plugin.retiredRenameTargets.get(event) ?? new Set();
+    targets.add(batch.target);
+    plugin.retiredRenameTargets.set(event,targets);
+  }
+}
+
 async function runRebuild(plugin, client, options) {
   const {config} = client, {check} = options;
   const job = plugin.data.folderRebuild ?? await beginRebuild(plugin,client,options);
   if (!job) return null;
+  if (job.recoveryTicket) requireRebuild(client.readOnly === true && options.recoveryTicket === job.recoveryTicket);
   const local = () => {
     config.checkLocalPathWrite?.();
-    requireRebuild(plugin.data.folderRebuild === job && !plugin.unloaded && config.downloadOnly && !plugin.persistenceHold);
+    requireRebuild(plugin.data.folderRebuild === job && !plugin.unloaded && rebuildModeMatches(plugin,config,job) && !plugin.persistenceHold);
   };
   await verifyRebuild(plugin,config,job,check);
   local();
@@ -16504,9 +16581,18 @@ async function runRebuild(plugin, client, options) {
   requireRebuild(await position() === 'installed');
   local();
   next.imports = structuredClone(old.imports ?? {});
+  const batch = {target:job.target,events:(plugin.renameEvents ?? []).filter(event =>
+    freshOverlap(event.oldPath,job.source) || freshOverlap(event.newPath,job.source))};
   plugin.data.profiles[job.target] = next;
   delete plugin.data.folderRebuild;
-  await plugin.persist();
+  try { await plugin.persist(); }
+  catch (error) {
+    if (plugin.persistenceHold?.before?.folderRebuild?.ticket === job.ticket &&
+        freshEqual(plugin.persistenceHold.after?.profiles?.[job.target],next))
+      plugin.persistenceHold.rebuildRenames = batch;
+    throw error;
+  }
+  retireRebuildRenames(plugin,batch);
   return {count:job.remote.pages.length,...await retireRebuildFolder(plugin,config,job,old,check)};
 }
 
@@ -19705,7 +19791,7 @@ class ConfluenceFolderSync extends Plugin {
           const retired=retirementFence();
           previous=structuredClone(this.data.profiles);
           for (const [key, profile] of Object.entries(this.data.profiles)) {
-            if(retired.has(key))continue;
+            if(retired.has(key) || this.retiredRenameTargets?.get(event)?.has(key))continue;
             // A configured-root rename is transferred explicitly in management,
             // preserving the old baseline and folder ownership until confirmation.
             const sourceRoot = mappingProfileKey(key)?.[2];
@@ -19749,7 +19835,9 @@ class ConfluenceFolderSync extends Plugin {
     const pathProfile = activePathProfile(this);
     if ((pathProfile?.pageOrder || pathProfile?.syncRecovery || pathProfile?.remoteTrash || pathProfile?.remoteLinkReleasePending) && key !== 'language' &&
         !(['autoCheck', 'autoPublish'].includes(key) && value === false)) {
-      new Notice(this.t(pathProfile?.pageOrder ? PAGE_ORDER_PENDING : 'Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
+      new Notice(this.t(pathProfile?.pageOrder ? PAGE_ORDER_PENDING : pathProfile?.syncRecovery ?
+        'Open Import / upload to continue the interrupted location change or reset from Confluence.' :
+        'Check interrupted Confluence cleanup before syncing or changing this connection.')); return false;
     }
     if (pathProfile?.folderNameOperation) { new Notice(this.t(FOLDER_NAMES_PENDING)); return false; }
     if (pathProfile?.localPathOperation || pendingFolderImports(pathProfile) || pathProfile?.workingRootImport) { new Notice(this.t(LOCAL_PATH_PENDING)); return false; }

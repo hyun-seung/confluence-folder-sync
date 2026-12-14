@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { fixture, own, remote } = require('./local-paths-fixture.cjs');
 const lib = new Function('require', 'module', readFileSync('main.js', 'utf8') + `
 fromStorage = async body => body.replace(/<[^>]+>/g, '') + '\\n';
-return {pageNumber, pageOrderTarget, pageOrderMoves, pageOrderMove, preparePageOrder, applyPageOrder,
+return {freshUnknown, pageNumber, pageOrderTarget, pageOrderMoves, pageOrderMove, preparePageOrder, applyPageOrder,
 resumePageOrder, keepCurrentPageOrder, pageOrderAfterUpload, pageOrderChildren, prepareSyncChanges, applySyncChanges,
 publicationTarget, rekeySource, ConfluenceCloud, validatedConfig, RequestQueue, assertNoLocalPathJob, remoteItemsBlocker};
 `)(() => ({ Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class {} }), { exports: {} });
@@ -220,4 +220,18 @@ test('the transport never retries a throttled page-position mutation', async () 
   const client = new lib.ConfluenceCloud(f.config, 'synthetic-not-a-credential', async () => { calls++; return { status: 429, headers: { 'Retry-After': '1' }, json: {} }; });
   client.gateway = 'https://api.atlassian.com/ex/confluence/00000000-0000-0000-0000-000000000000';
   await assert.rejects(client.movePage('203', 'after', '202'), /429/); assert.equal(calls, 1);
+});
+
+test('a verified order receipt can be archived on reset, pending or unverified orders cannot',async()=>{
+  const f=await setup();
+  await apply(f,await review(f));
+  const receipt=structuredClone(f.profile.lastPageOrder);
+  assert.doesNotThrow(()=>lib.freshUnknown(f.profile));
+  assert.deepEqual(f.profile.lastPageOrder,receipt);
+  assert.throws(()=>lib.freshUnknown({...f.profile,pageOrder:receipt}));
+  for(const change of [{done:false},{inFlight:0},{completed:0},{pending:true}]) {
+    const profile=structuredClone(f.profile);
+    Object.assign(profile.lastPageOrder.parents[0],change);
+    assert.throws(()=>lib.freshUnknown(profile));
+  }
 });
