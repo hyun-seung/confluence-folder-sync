@@ -76,6 +76,7 @@ async function freshReconcile(plugin) {
   if (!freshEqual(disk, held.before) && !freshEqual(disk, held.after)) throw new SyncError(FRESH_HOLD);
   if (freshEqual(disk,held.after) && (!freshEqual(held.before?.settings,held.after?.settings) || held.before?.activeConnectionId!==held.after?.activeConnectionId)) plugin.connectionEpoch=(plugin.connectionEpoch??0)+1;
   freshInstallConfirmed(plugin,disk);
+  if (held.rebuildRenames && freshEqual(disk,held.after)) retireRebuildRenames(plugin,held.rebuildRenames);
   plugin.persistenceHold = null;
 }
 async function freshPersist(plugin, snapshot) {
@@ -154,6 +155,17 @@ function freshRetirementView(profile) {
     for(const entry of record.entries)if(!keys(entry,['group','key','entry','restoredHash'])||!['pages','folders'].includes(entry.group)||
       typeof entry.key!=='string'||!entry.key.startsWith(entry.group==='pages'?'file:':'dir:')||!/^\d+$/.test(entry.entry?.id))fail();
   }
+  const order=profile.lastPageOrder;
+  if(order!==undefined) {
+    if (!keys(order,['version','ticket','scope','parents','result']) || order.version!==1 || !uuid(order.ticket) ||
+        !mappingProfileKey(order.scope?.target) || !Array.isArray(order.parents) || !order.parents.length ||
+        order.parents.some(parent=>!keys(parent,['plan','moves','completed','inFlight','done']) ||
+          parent.done!==true || parent.inFlight!==null || !Array.isArray(parent.moves) || !parent.moves.length ||
+          parent.completed!==parent.moves.length || !plainRecord(parent.plan) || !Array.isArray(parent.plan.notes) ||
+          !pageOrderEqual(pageOrderTarget(parent.plan.before,parent.plan.notes),parent.plan.target) ||
+          !pageOrderEqual(pageOrderMoves(parent.plan.before,parent.plan.target,parent.plan.notes.map(note=>note.id)),parent.moves)) ||
+        !freshEqual(order.result,pageOrderResult(order))) fail();
+  }
   const recovery=profile.lastSyncRecovery;
   if(recovery!==undefined&&(!keys(recovery,['schema','ticket','target','backup','updated','moved','rebound','links','completedAt','previousPaths'])||
     recovery.schema!==1||!uuid(recovery.ticket)||!mappingProfileKey(recovery.target)||!receipt(recovery.backup)||typeof recovery.completedAt!=='string'||
@@ -164,7 +176,7 @@ function freshRetirementView(profile) {
   // intact in the existing verified retirement archive. Active intents are not
   // removed from this view and still fail the strict allowlist below.
   const view={...profile,pages:{...profile.pages},folders:{...profile.folders}};
-  delete view.remoteTrashHistory;delete view.remoteLinkReleases;delete view.lastSyncRecovery;
+  delete view.remoteTrashHistory;delete view.remoteLinkReleases;delete view.lastSyncRecovery;delete view.lastPageOrder;
   for(const group of ['pages','folders'])for(const [key,entry] of Object.entries(view[group]))if(entry.remoteRemoved) {
     const marker=entry.remoteRemoved,row=history[marker.job]?.rows?.find(row=>row.id===entry.id);
     if(!keys(marker,['id','job','evidence','time','backup'])||!uuid(marker.job)||marker.id!==entry.id||row?.state!=='confirmed'||row.kind!==(group==='pages'?'page':'folder')||
@@ -230,9 +242,11 @@ async function freshJournalObservation(plugin, profile, target) {
   }
   return {retained,observations};
 }
-async function freshAdmission(plugin, client) {
-  const config=client.config,target=publicationTarget(config),profile=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
+async function freshAdmission(plugin, client, recoveryTicket) {
+  const config=client.config,target=publicationTarget(config),current=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
+  const profile=recoveryTicket ? await verifiedRebuildBase(plugin,client,current,recoveryTicket) : current;
   freshUnknown(profile);
+  if (profile.lastPageOrder && profile.lastPageOrder.scope.target!==target) throw new SyncError(LOCAL_PATH_STALE);
   if(profile.localFolderCleanup)throw new SyncError(CLEANUP_PENDING);
   if(!freshEqual(plugin.data.connections?.[plugin.data.activeConnectionId]?.settings,connectionSettings(plugin.data.settings)))throw new SyncError(LOCAL_PATH_STALE);
   for(const [group,prefix] of [['pages','file:'],['folders','dir:'],['retiredFolders','dir:']])for(const key of Object.keys(profile[group]??{}))if(!visibleSourcePath(key.slice(prefix.length),config.source))throw new SyncError(LOCAL_PATH_STALE);
@@ -271,11 +285,11 @@ async function freshDestination(plugin, config, admission, destination) {
   }
   return freshEmpty(plugin.app,destination);
 }
-async function prepareFreshFolder(plugin, client, destination) {
+async function prepareFreshFolder(plugin, client, destination, recoveryTicket) {
   client = client instanceof ReviewReads ? client.client : client;
   if(freshPending(plugin.data)) throw new SyncError(FRESH_PENDING);
   await freshValidateBase(plugin);
-  const admission=await freshAdmission(plugin,client);
+  const admission=await freshAdmission(plugin,client,recoveryTicket);
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
   const review=await reviewWorkingFolder(plugin.app,projected,profile,true);

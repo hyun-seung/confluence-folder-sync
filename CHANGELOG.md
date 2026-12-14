@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.1
+
+- Choose **Reset and download again** directly from the interrupted connection and location review, even when **Download only** is off. You can still resume the saved changes instead.
+- Keep the interrupted review until the replacement folder is verified. Canceling the reset leaves the review available. Local edits and personal files remain protected.
+- Prevent queued renames from changing the new folder's connections after a successful reset.
+
 ## 0.36.0
 
 - Enable **Download only** per connection to disable uploads and automatic sync. **Sync latest changes** imports incoming edits and verified moves without preparing an upload review. Replacing local edits requires confirmation and a verified restore copy for each note.

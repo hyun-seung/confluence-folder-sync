@@ -35,6 +35,8 @@ Turn on **Download only** for the connection in plugin settings, then open **Wor
 - **Sync latest changes** imports changes and verified moves. If you edited a note, you can approve replacing the listed edits together. Each gets a verified restore copy first. Cancel to keep your edits. Uncertain links stay on the remaining items list.
 - **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. An empty remote result stops the reset. After an interruption, resume or restore the previous folder from the same screen.
 
+If a location change stops, open **Import / upload** and choose **Verify and continue saved changes** or **Reset and download again**. Reset is available here in both connection modes. It skips the remaining moves and retires the interrupted task only after the replacement is verified. Cancelling the confirmation keeps the original task.
+
 **Keep a backup of the previous folder** starts off for each reset. After verification, replaceable old copies go to the vault trash. Local edits, personal files and items missing from the verified remote set stay in a \`Previous-…\` folder under the configured backup location. Turn the option on to keep the entire previous folder. Both choices retain the connection recovery records.
 
 ## Need a little more detail?

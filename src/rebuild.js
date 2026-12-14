@@ -42,10 +42,39 @@ function rebuildProtected(job, profile, config) {
   });
 }
 
+// A cancelled location job is local-only. Verify its original backup, but never
+// execute its plan or require today's Confluence tree to match that stale plan.
+// Only the admission check sees the projected base. The live record stays in
+// place until the new folder and links are committed together.
+async function verifiedRebuildBase(plugin,client,profile,ticket) {
+  const {config}=client, recovery=profile.syncRecovery;
+  requireRebuild(client.readOnly === true && recovery?.schema === 1 &&
+    /^[a-f0-9-]{36}$/.test(ticket) && recovery.ticket === ticket &&
+    ['prepared','files','committing'].includes(recovery.phase) &&
+    recovery.target === publicationTarget(config) && recovery.settingsProof === pathSettingsProof(config) &&
+    recovery.backup?.path === config.inbox + '/Mappings/sync-recovery-' + ticket + '.json' &&
+    recovery.plan?.rows?.length && !plugin.data.folderRebuild);
+  syncRecoveryScopeCheck(config,recovery.plan,true);
+  const base = syncRecoveryBase(profile);
+  assertLocalPathWritersReady(base);
+  requireRebuild(await digest(JSON.stringify(base)) === recovery.plan.beforeHash);
+  await rebuildPathCheck(plugin.app.vault,recovery.backup.path);
+  await syncRecoveryValidateBackup(plugin.app,client,recovery);
+  return base;
+}
+
+function rebuildModeMatches(plugin,config,job) {
+  const recovery = plugin.data.profiles[job.target]?.syncRecovery;
+  if (!job.recoveryTicket) return !recovery && config.downloadOnly === true && plugin.data.settings.downloadOnly === true;
+  return recovery?.ticket === job.recoveryTicket && recovery.target === job.target &&
+    recovery.settingsProof === job.settingsProof && job.downloadOnly === (config.downloadOnly === true) &&
+    job.downloadOnly === (plugin.data.settings.downloadOnly === true);
+}
+
 function rebuildScope(plugin, config, job) {
   freshAssertReady(plugin);
   const data = plugin.data;
-  requireRebuild(!plugin.unloaded && config.downloadOnly === true && data.settings.downloadOnly === true &&
+  requireRebuild(!plugin.unloaded && rebuildModeMatches(plugin,config,job) &&
     job.schema === 1 && /^[a-f0-9-]{36}$/.test(job.ticket) && job.connectionId === data.activeConnectionId &&
     job.target === publicationTarget(config) && job.source === config.source && job.settingsProof === pathSettingsProof(config) &&
     job.destination === 'CFS-stage-' + job.ticket && job.previous === config.inbox + '/Previous-' + job.ticket &&
@@ -66,7 +95,8 @@ function rebuildIndex(plugin,job) {
 
 function rebuildApproval(job) {
   const {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote} = job;
-  return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote};
+  return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote,
+    ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket,downloadOnly:job.downloadOnly} : {})};
 }
 
 async function verifyRebuild(plugin, config, job, check) {
@@ -85,16 +115,17 @@ async function verifyRebuild(plugin, config, job, check) {
 }
 
 async function beginRebuild(plugin, client, options) {
-  const {config} = client, {check,confirm,keepBackup} = options;
-  requireRebuild(config.downloadOnly === true && !freshPending(plugin.data));
+  const {config} = client, {check,confirm,keepBackup,recoveryTicket} = options;
+  requireRebuild((config.downloadOnly === true || recoveryTicket) && !freshPending(plugin.data));
   const ticket = crypto.randomUUID(), destination = 'CFS-stage-' + ticket;
-  const preview = await prepareFreshFolder(plugin,client,destination);
+  const preview = await prepareFreshFolder(plugin,client,destination,recoveryTicket);
   if (!preview.remote.pages.length) throw new SyncError(REBUILD_EMPTY);
   const profile = plugin.data.profiles[preview.oldTarget] ?? null;
-  assertLocalPathWritersReady(profile);
+  if (!recoveryTicket) assertLocalPathWritersReady(profile);
   requireRebuild(!preview.retained && preview.destinationState === 'absent');
   const job = {schema:1,ticket,connectionId:config.connectionId,target:preview.oldTarget,newTarget:preview.newTarget,
     source:config.source,settingsProof:pathSettingsProof(config),destination,previous:config.inbox + '/Previous-' + ticket,
+    ...(recoveryTicket ? {recoveryTicket,downloadOnly:config.downloadOnly === true} : {}),
     keepBackup:keepBackup === true,remote:preview.remote,rootReady:false,profile:{pages:{},folders:{},imports:{}},phase:'downloading'};
   rebuildScope(plugin,config,job);
   job.original = await rebuildManifest(plugin.app,job.source,check);
@@ -107,6 +138,7 @@ async function beginRebuild(plugin, client, options) {
   requireRebuild(preview.stateHash === await digest(JSON.stringify(plugin.data)) &&
     freshEqual(job.original,await rebuildManifest(plugin.app,job.source,check)) &&
     !await rebuildManifest(plugin.app,job.destination,check) && !await rebuildManifest(plugin.app,job.previous,check));
+  if (recoveryTicket) await verifiedRebuildBase(plugin,client,profile,recoveryTicket);
   await rebuildPathCheck(plugin.app.vault,config.inbox + '/Mappings');
   job.backup = await mappingPathBackup(plugin.app,config,{schema:'confluence-folder-reset/v1',ticket,
     profile,plan:rebuildApproval(job)},check);
@@ -211,13 +243,27 @@ async function retireRebuildFolder(plugin, config, job, old, check) {
   } catch { return {cleanupPending:job.previous}; }
 }
 
+// Rename events belong to the old physical tree. Skip them for the
+// replacement target only, after its new profile is durably committed.
+// Other connections and events arriving during save still run normally.
+function retireRebuildRenames(plugin, batch) {
+  if (!batch) return;
+  plugin.retiredRenameTargets ??= new WeakMap();
+  for (const event of batch.events) {
+    const targets = plugin.retiredRenameTargets.get(event) ?? new Set();
+    targets.add(batch.target);
+    plugin.retiredRenameTargets.set(event,targets);
+  }
+}
+
 async function runRebuild(plugin, client, options) {
   const {config} = client, {check} = options;
   const job = plugin.data.folderRebuild ?? await beginRebuild(plugin,client,options);
   if (!job) return null;
+  if (job.recoveryTicket) requireRebuild(client.readOnly === true && options.recoveryTicket === job.recoveryTicket);
   const local = () => {
     config.checkLocalPathWrite?.();
-    requireRebuild(plugin.data.folderRebuild === job && !plugin.unloaded && config.downloadOnly && !plugin.persistenceHold);
+    requireRebuild(plugin.data.folderRebuild === job && !plugin.unloaded && rebuildModeMatches(plugin,config,job) && !plugin.persistenceHold);
   };
   await verifyRebuild(plugin,config,job,check);
   local();
@@ -261,9 +307,18 @@ async function runRebuild(plugin, client, options) {
   requireRebuild(await position() === 'installed');
   local();
   next.imports = structuredClone(old.imports ?? {});
+  const batch = {target:job.target,events:(plugin.renameEvents ?? []).filter(event =>
+    freshOverlap(event.oldPath,job.source) || freshOverlap(event.newPath,job.source))};
   plugin.data.profiles[job.target] = next;
   delete plugin.data.folderRebuild;
-  await plugin.persist();
+  try { await plugin.persist(); }
+  catch (error) {
+    if (plugin.persistenceHold?.before?.folderRebuild?.ticket === job.ticket &&
+        freshEqual(plugin.persistenceHold.after?.profiles?.[job.target],next))
+      plugin.persistenceHold.rebuildRenames = batch;
+    throw error;
+  }
+  retireRebuildRenames(plugin,batch);
   return {count:job.remote.pages.length,...await retireRebuildFolder(plugin,config,job,old,check)};
 }
 

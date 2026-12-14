@@ -1622,6 +1622,11 @@ Object.assign(KOREAN, {"Last recovery: {updated} updated · Need attention {conf
 
 Object.assign(KOREAN, {
   'Download only':'내려받기 전용',
+  'Location changes stopped. Continue the saved work or start over from Confluence.':'연결·위치 변경이 중단됐습니다. 저장된 작업을 계속하거나 Confluence에서 새로 받을 수 있습니다.',
+  'Start over from Confluence':'기존 작업을 중단하고 다시 받기',
+  'Skip the remaining moves. The interrupted task is retired only after the new copy is verified.':'남은 이동을 건너뜁니다. 새 사본을 검증하고 교체한 뒤에만 이전 작업을 종료합니다.',
+  'This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.':'폴더 교체 후 중단된 연결·위치 변경을 종료하고 기존 작업 기록을 보관합니다. Confluence에는 올리지 않습니다.',
+  'Open Import / upload to continue the interrupted location change or reset from Confluence.':'가져오기 / 올리기에서 중단된 연결·위치 변경을 계속하거나 전체 초기화 후 다시 받기를 선택하세요.',
   'Use Confluence as the source for this connection. Uploads and automatic sync are disabled.':'이 연결은 Confluence에서 내려받기만 합니다. 올리기와 자동 동기화가 꺼집니다.',
   'Sync latest changes':'최신 상태로 동기화',
   'Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.':'변경된 문서와 확인된 위치 변경을 반영합니다. 로컬 수정은 확인 후 처리하며 올리기는 하지 않습니다.',
