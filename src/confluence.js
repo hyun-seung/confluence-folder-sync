@@ -77,7 +77,7 @@ function validatedConfig(settings) {
     throw new SyncError("Choose a valid Confluence access mode.");
   }
   return { ...settings, excludedPaths: canonicalSyncExclusions(settings.excludedPaths ?? ""), ...confluenceTarget(settings.folderUrl), ...configuredFolders(settings.source, settings.inbox),
-    ...atlassianAccount(settings.email, settings.secretId), allowPublish: settings.connectionMode !== "read-only" && settings.allowPublish === true };
+    ...atlassianAccount(settings.email, settings.secretId), allowPublish: !settings.downloadOnly && settings.connectionMode !== "read-only" && settings.allowPublish === true };
 }
 
 async function digest(value) {
@@ -171,7 +171,7 @@ class ConfluenceCloud {
   constructor(config, token, request = requestUrl, timing = {}) {
     this.config = config;
     // Execution capability only: legacy saved access flags remain recovery-proof data.
-    Object.defineProperty(this, "readOnly", { value: timing.readOnly === true });
+    Object.defineProperty(this, "readOnly", { value: timing.readOnly === true || config.downloadOnly === true });
     this.request = request;
     this.requests = timing.requests ?? new RequestQueue(timing);
     this.random = timing.random ?? Math.random;

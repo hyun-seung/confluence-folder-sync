@@ -1,6 +1,6 @@
 // Legacy manual access fields are retained only as part of existing automatic consent.
 function automaticPublicationEnabled(settings) {
-  return settings.autoCheck === true && settings.autoPublish === true && settings.allowPublish === true && settings.connectionMode !== "read-only";
+  return !settings.downloadOnly && settings.autoCheck === true && settings.autoPublish === true && settings.allowPublish === true && settings.connectionMode !== "read-only";
 }
 function automaticSettingsSaving(plugin) {
   return plugin.configurationSaving || plugin.connectionSaving || plugin.setupSaving;

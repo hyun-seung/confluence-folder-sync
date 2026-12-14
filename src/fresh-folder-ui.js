@@ -1,4 +1,9 @@
 function renderFreshFolderEntry(container,plugin,busy=false,before=()=>{}) {
+  if (plugin.data.folderRebuild) {
+    new Setting(container).setName(plugin.t(REBUILD_PENDING)).addButton(button => button.setButtonText(plugin.t('Review saved change'))
+      .setDisabled(busy).onClick(() => { before(); void openSyncChanges(plugin); }));
+    return;
+  }
   new Setting(container).setName(plugin.t('Download to a new folder'))
     .setDesc(plugin.t(plugin.data.freshFolderImport&&!freshActive(plugin)?'Switch to the saved download connection to resume or finish.':'Download current documents and folders. Previous files are kept.'))
     .addButton(b=>b.setButtonText(plugin.t(freshActive(plugin)?'Resume fresh download':'Download to a new folder')).setDisabled(busy||Boolean(plugin.data.freshFolderImport&&!freshActive(plugin))).onClick(()=>{before();new FreshFolderModal(plugin).open();}));

@@ -3,7 +3,7 @@ const DEFAULT_SETTINGS = {
   email: "", secretId: "", allowPublish: false, language: "auto",
   autoCheck: false, autoPublish: false, autoMinutes: 5,
   mermaidMode: "code",
-  connectionMode: "publisher", excludedPaths: "",
+  connectionMode: "publisher", excludedPaths: "", downloadOnly: false,
 };
 
 class Confirmation extends Modal {
@@ -83,9 +83,14 @@ class SyncSettings extends PluginSettingTab {
     };
     refreshEntry();
     if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
-    if (ready) renderRemoteItemsEntry(containerEl, plugin, false, () => assertConnection(plugin, context));
-    if (ready) new Setting(containerEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button => button.setButtonText(t("Review folder structure")).onClick(action(() => requireConnectionEntry(plugin) && new StructureModal(plugin).open())));
-    if (ready) new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
+    new Setting(containerEl).setName(t('Download only'))
+      .setDesc(t('Use Confluence as the source for this connection. Uploads and automatic sync are disabled.'))
+      .addToggle(toggle => toggle.setValue(settings.downloadOnly === true).onChange(async enabled => {
+        await configure('downloadOnly', enabled); this.display();
+      }));
+    if (ready && !settings.downloadOnly) renderRemoteItemsEntry(containerEl, plugin, false, () => assertConnection(plugin, context));
+    if (ready && !settings.downloadOnly) new Setting(containerEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button => button.setButtonText(t("Review folder structure")).onClick(action(() => requireConnectionEntry(plugin) && new StructureModal(plugin).open())));
+    if (ready && !settings.downloadOnly) new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
     new Setting(containerEl).setName(t("Language"))
       .setDesc(t("Choose the plugin language."))
       .addDropdown(dropdown => dropdown.addOption("auto", t("Follow Obsidian"))
@@ -116,6 +121,7 @@ class SyncSettings extends PluginSettingTab {
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
+    if (settings.downloadOnly) return;
     new Setting(containerEl).setName(t("Automatic checks"))
       .setDesc(t("Check after source changes and at the selected interval while Obsidian is open. No automatic imports or deletions."))
       .addToggle(toggle => toggle.setValue(settings.autoCheck).onChange(async enabled => {
@@ -171,7 +177,7 @@ class ConfluenceFolderSync extends Plugin {
     registerSyncChangesWorkspace(this);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
-      { id: "structure", name: "Apply local folder structure", callback: () => { if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
+      { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
       { id: "workspace", name: "Working folder sync", callback: () => openSyncChanges(this) },
       { id: "workspace-window", name: "Open sync changes in separate window", callback: () => openSyncChanges(this, { target: 'window' }) },
       { id: "remote-items", name: "Manage Confluence items", callback: () => { if (requireConnectionEntry(this)) new RemoteItemsModal(this).open(); } },
@@ -234,6 +240,7 @@ class ConfluenceFolderSync extends Plugin {
   applyRenames() {
     freshAssertReady(this);
     if (this.applyingRenames) return this.applyingRenames;
+    if (this.data.folderRebuild) return Promise.resolve();
     if (!this.renameEvents.length) return Promise.resolve();
     this.applyingRenames = (async () => {
       while (this.renameEvents.length) {
@@ -305,6 +312,7 @@ class ConfluenceFolderSync extends Plugin {
     }
     if (key === "excludedPaths") return false; // Changes require their own reviewed save.
     if ((!CONNECTION_KEYS.includes(key) && key !== "language") || typeof value !== typeof DEFAULT_SETTINGS[key]) return false;
+    if (this.data.settings.downloadOnly && value && ['autoCheck','autoPublish','allowPublish'].includes(key)) return false;
     if ((key === "connectionMode" && !["publisher", "read-only"].includes(value)) ||
         (key === "allowPublish" && value && this.data.settings.connectionMode === "read-only") ||
         (key === "autoPublish" && value && !this.data.settings.autoCheck)) return false;
@@ -320,6 +328,9 @@ class ConfluenceFolderSync extends Plugin {
       this.data.settings.connectionMode = "publisher";
     }
     this.data.settings[key] = value;
+    if (key === 'downloadOnly' && value) {
+      this.data.settings.autoCheck = this.data.settings.autoPublish = this.data.settings.allowPublish = false;
+    }
     if (CONNECTION_KEYS.includes(key)) this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
     if (this.data.settings.connectionMode === "read-only") this.data.settings.allowPublish = this.data.settings.autoPublish = false;
     if (["folderUrl", "source", "inbox", "email", "secretId", "mermaidMode", "connectionMode"].includes(key) ||
@@ -425,6 +436,7 @@ class ConfluenceFolderSync extends Plugin {
     if (!connectionReadiness(this).ready) return Promise.reject(new SyncError("Connect Confluence before reviewing documents."));
     return this.exclusive(async () => {
       if (!connectionReadiness(this).ready) throw new SyncError("Connect Confluence before reviewing documents.");
+      if (this.data.folderRebuild && !options.rebuild) throw new SyncError(REBUILD_PENDING);
       if (freshPending(this.data) && !options.fresh) throw new SyncError(FRESH_PENDING);
       if (cleanupPending(this.data) && !options.localCleanup) throw new SyncError(CLEANUP_PENDING);
       const config = validatedConfig({ ...this.data.settings, language: this.language });
@@ -444,7 +456,7 @@ class ConfluenceFolderSync extends Plugin {
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const client = new ConfluenceCloud(config, token, requestUrl, {
-        readOnly: options.readOnly === true,
+        readOnly: options.readOnly === true || config.downloadOnly === true,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),
@@ -636,6 +648,7 @@ class ConfluenceFolderSync extends Plugin {
 
   async run(action) {
     if (!requireConnectionEntry(this)) return;
+    if (action === 'publish' && this.data.settings.downloadOnly) return openSyncChanges(this);
     const progress = new Notice(this.t("Connecting to Confluence…"), 0);
     try {
       await this.operation(action === "publish" ? "Review publication" : action === "preview" ? "Preview changes" :

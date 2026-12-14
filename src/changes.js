@@ -143,7 +143,9 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     for (const change of downloadRecovery?.rows ?? []) if (change.kind === 'page' && change.selectable && change.mode === 'same-id') downloadPaths.add(change.from);
     const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
-    const publication = await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
+    const publication = options.incomingOnly && client.config.downloadOnly === true ?
+      { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
+      await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
       const entry = profile.pages["file:" + note.path];
       const baseline = entry?.migratedInputHash ?? entry?.inputHash;
@@ -247,10 +249,11 @@ function initialSyncGroup(review) {
 
 class SyncChangesModal extends WorkingFolderModal {
   constructor(plugin, options = {}) { super(plugin); this.taskKind = "changes"; this.group = "All"; this.query = ""; this.mermaidDrafts = new Map(); this.requestedImportIds = options.importIds ? new Set(options.importIds) : null; this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.incomingOnly = syncReviewMode(plugin); }
-  onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
+  onOpen() { resetContentBackupChoice(this); this.opened = true; this.cancelled = false; if (!this.plugin.data.folderRebuild && !requireConnectionEntry(this.plugin, this)) return; this.contentEl.addClass("cfs-changes"); this.modalEl.addClass("cfs-changes-modal"); this.render(); }
   onClose() { if (this.transferringToView) return; this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null; this.selected.clear(); this.mermaidDrafts.clear(); super.onClose(); }
   guard() {
-    super.guard();
+    if (this.plugin.data.folderRebuild && this.offlineRestore) assertRemoteOwner(this.plugin,this);
+    else super.guard();
     if (this.cancelled || this.plugin.unloaded) {
       const error = new Error("The operation was cancelled. Completed changes are preserved.");
       error.name = "AbortError";
@@ -265,11 +268,13 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
+      this.keepFolderBackup = false; this.downloadRemaining = [];
       this.incomingOnly = syncReviewMode(this.plugin);
       resetContentBackupChoice(this);
       this.status = t('The connection changed. Check changes again in this tab.');
     }
     renderSyncTaskControls(this, contentEl);
+    if (this.plugin.data.folderRebuild) return renderDownloadOnly(this);
     if (this.workspaceView && !connectionReadiness(this.plugin).ready) {
       renderConnectFirst(contentEl, this.plugin, () => openConnectionSetup(this.plugin, () => { if (this.opened) this.render(); }));
       return;
@@ -281,6 +286,7 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     if(activePathProfile(this.plugin)?.localFolderCleanup){renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
+    if (this.plugin.data.settings.downloadOnly && !activePathProfile(this.plugin)?.reconnect && !freshActive(this.plugin)) return renderDownloadOnly(this);
     new Setting(contentEl).addButton(button => { button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)); if (!this.incomingOnly) button.setCta(); })
       .addButton(button => { button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)); if (this.incomingOnly) button.setCta(); })
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
@@ -530,7 +536,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.busy || !this.opened) return;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
-    this.incomingOnly = incomingOnly === true;
+    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.connectionContext = connectionContext(this.plugin);

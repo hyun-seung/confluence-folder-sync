@@ -50,7 +50,7 @@ function pathJobReady(profile) {
       Object.keys(profile.retiredFolders ?? {}).length || pendingFolderImports(profile)) throw new SyncError('Finish pending moves or downloads before repairing local links.');
 }
 // Vault.children omits dotfiles. Adapter.list/readBinary is the physical-tree proof.
-async function localPathManifest(app, source, guard = () => {}) {
+async function localPathManifest(app, source, guard = () => {}, inspectPath) {
   const root = workingDestination(app.vault, source, true), adapter = app.vault.adapter;
   if (!adapter?.list || !adapter?.readBinary || !adapter?.stat) throw new SyncError(LOCAL_PATH_STALE);
   if (!root) {
@@ -63,6 +63,7 @@ async function localPathManifest(app, source, guard = () => {}) {
     if (seen.has(syncPathFold(path)) || path !== source && (!pathIn(path, source) || parentPath(path) === path) ||
         path.includes('\\') || path.split('/').some(part => !part || part === '.' || part === '..')) throw new SyncError(LOCAL_PATH_STALE);
     seen.add(syncPathFold(path));
+    if (inspectPath) await inspectPath(path);
     const stat = await adapter.stat(path);
     if (!stat || stat.type !== kind) throw new SyncError(LOCAL_PATH_STALE);
     const relative = path.slice(source.length);
@@ -90,13 +91,15 @@ async function localPathManifest(app, source, guard = () => {}) {
 }
 // Seal live indexed state across asynchronous proof reads. The final comparison is
 // synchronous, so a late host edit cannot slip between the check and Vault.write.
-function indexedPathState(app) {
+function indexedPathState(app, roots) {
+  const relevant = path => !roots || typeof path === 'string' && roots.some(root => freshOverlap(root,path));
   const entries = [], visit = item => {
     entries.push([item.path, Array.isArray(item.children) ? 'folder' : 'file', item.stat?.mtime, item.stat?.size]);
-    for (const child of item.children ?? []) visit(child);
+    for (const child of item.children ?? []) if (relevant(child.path)) visit(child);
   };
   visit(app.vault.getRoot());
-  const editors = app.workspace.getLeavesOfType('markdown').map(({ view }) => [view.file?.path, view.editor?.getValue()]);
+  const editors = app.workspace.getLeavesOfType('markdown').filter(({view}) => relevant(view.file?.path))
+    .map(({view}) => [view.file?.path, view.editor?.getValue()]);
   return JSON.stringify([entries.sort(([a], [b]) => a.localeCompare(b)), editors]);
 }
 function assertPathJobWrite(app, client, profile, job, planState, indexedState, jobState) {
@@ -657,12 +660,13 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
         JSON.stringify(intent.identity) !== JSON.stringify(approved.ancestors) || JSON.stringify(intent.nameProofs) !== JSON.stringify(approved.nameProofs)) throw new SyncError(LOCAL_PATH_STALE);
     await save();
   }
+  const readIndex = FRESH_WRITES.get(client)?.readIndex ?? (() => indexedPathState(app));
   const fingerprint = JSON.stringify(intent), settingsState = pathSettingsProof(config); let indexedState;
   const finalWrite = path => {
     FRESH_WRITES.get(client)?.local();
     config.checkLocalPathWrite?.(); assertNoLocalPathJob(profile);
     assertLocalPathOwnership(config, approved.path, 'folder'); assertLocalPathOwnership(config, path, 'folder');
-    if (getIntent() !== intent || pathSettingsProof(config) !== settingsState || indexedPathState(app) !== indexedState) throw new SyncError(LOCAL_PATH_STALE);
+    if (getIntent() !== intent || pathSettingsProof(config) !== settingsState || readIndex() !== indexedState) throw new SyncError(LOCAL_PATH_STALE);
     if (!isRoot) {
       const owners = config.folderOwners?.(approved.id);
       if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError(LOCAL_PATH_STALE);
@@ -670,7 +674,7 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
       assertSyncIncluded(config, approved.path + '/');
     }
   };
-  const boundary = async () => { indexedState = indexedPathState(app); await guard(); if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE); };
+  const boundary = async () => { indexedState = readIndex(); await guard(); if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE); };
   await boundary();
   const existing = app.vault.getFolderByPath(approved.path);
   if (!intent.reuse && existing && (intent.phase !== 'creating' || existing.children.length)) throw new SyncError('The folder appeared or changed during import. Keep it and review its connection.');
@@ -681,7 +685,7 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
       await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary, finalWrite,
         async () => { await FRESH_WRITES.get(client)?.fence(approved); });
     }
-    await boundary(); intent.phase = 'creating'; await save(); indexedState = indexedPathState(app); await guard();
+    await boundary(); intent.phase = 'creating'; await save(); indexedState = readIndex(); await guard();
     if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
     if (JSON.stringify(intent) !== JSON.stringify({ ...JSON.parse(fingerprint), phase: 'creating' })) throw new SyncError(LOCAL_PATH_STALE);
     reportReview(client,{phase:'imports',current:approved.path,total:null});
