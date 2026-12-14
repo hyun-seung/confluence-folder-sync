@@ -114,8 +114,10 @@
 .modal.cfs-changes-modal, .modal.cfs-conflict-modal { max-height: calc(100dvh - 48px); }
 .cfs-changes, .cfs-conflict { display: flex; flex-direction: column; min-height: 0; max-height: calc(100dvh - 112px); overflow: hidden; }
 .cfs-changes > *, .cfs-conflict > * { flex-shrink: 0; }
-.cfs-changes:has(> .cfs-location-pending) { overflow-y: auto; }
-.cfs-changes:has(> .cfs-location-pending) button { max-width: 100%; height: auto; min-height: 30px; white-space: normal; overflow-wrap: anywhere; }
+.cfs-changes:has(> .cfs-location-pending, > .cfs-reset-controls) { overflow-y: auto; }
+.cfs-changes:has(> .cfs-location-pending) button, .cfs-reset-controls button { max-width: 100%; height: auto; min-height: 30px; white-space: normal; overflow-wrap: anywhere; }
+.cfs-changes > .cfs-reset-controls { justify-content: flex-end; }
+.cfs-reset-controls .setting-item-info { flex: 0 1 auto; }
 .cfs-changes > h2, .cfs-conflict > h2 { margin-top: 0; margin-bottom: 8px; }
 .cfs-changes > .setting-item { border: 0; padding: 6px 0; }
 .cfs-changes > .cfs-field-hint { margin: 0 0 4px; }

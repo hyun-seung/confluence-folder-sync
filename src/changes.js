@@ -274,7 +274,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.status = t('The connection changed. Check changes again in this tab.');
     }
     renderSyncTaskControls(this, contentEl);
-    if (this.plugin.data.folderRebuild) return renderDownloadOnly(this);
+    if (this.plugin.data.folderRebuild) return renderDownloadControls(this);
     if (this.workspaceView && !connectionReadiness(this.plugin).ready) {
       renderConnectFirst(contentEl, this.plugin, () => openConnectionSetup(this.plugin, () => { if (this.opened) this.render(); }));
       return;
@@ -286,7 +286,10 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     if(activePathProfile(this.plugin)?.localFolderCleanup){renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
-    if (this.plugin.data.settings.downloadOnly && !activePathProfile(this.plugin)?.reconnect && !freshActive(this.plugin)) return renderDownloadOnly(this);
+    const profile = activePathProfile(this.plugin);
+    const pendingReload = Boolean(profile?.reconnect);
+    const showDownloads = !pendingReload && !freshPending(this.plugin.data);
+    if (this.plugin.data.settings.downloadOnly && showDownloads) return renderDownloadControls(this);
     new Setting(contentEl).addButton(button => { button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)); if (!this.incomingOnly) button.setCta(); })
       .addButton(button => { button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)); if (this.incomingOnly) button.setCta(); })
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
@@ -299,7 +302,7 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
-    const pendingReload = Boolean(activePathProfile(this.plugin)?.reconnect);
+    if (showDownloads && !profile?.pageOrder && !profile?.localPathOperation && !profile?.linkRepair) renderDownloadControls(this);
     const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (pendingReload) renderReload(contentEl);
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });

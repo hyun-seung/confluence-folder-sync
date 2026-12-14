@@ -24,6 +24,55 @@ async function setup() {
   f.latest=confirm=>f.plugin.exclusive(()=>lib.syncDownloadOnly(f.plugin,{client:f.client,profile:f.profile,save:f.save},{check,confirm}),{fresh:true});
   return f;
 }
+async function standardConnection() {
+  const f=await setup();
+  Object.assign(f.data.settings,{downloadOnly:false,allowPublish:true,autoCheck:true,autoPublish:true});
+  f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+  f.rebind();f.syncDisk();
+  f.client.readOnly=true;
+  return f;
+}
+test('standard reset uses read-only access and preserves publication settings and local edits',async()=>{
+  const f=await standardConnection(),settings=structuredClone(f.data.settings);
+  f.bodies.set('Docs/A.md','Local draft');
+  const result=await f.reset();
+  assert.equal(f.bodies.get(result.kept+'/A.md'),'Local draft');
+  assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+  const saved=await f.plugin.loadData();
+  assert.deepEqual(saved.settings,settings);
+  assert.deepEqual(saved.connections.default.settings,f.lib.connectionSettings(settings));
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('standard reset refuses a writable client before approval',async()=>{
+  const f=await standardConnection();
+  f.client.readOnly=false;
+  await assert.rejects(f.reset({confirm:()=>assert.fail('unexpected approval')}),/could not be verified/);
+  assert.equal(f.data.folderRebuild,undefined);
+  assert.equal(f.events.length,0);
+});
+for (const restore of [true,false]) test('standard reset survives restart and supports '+(restore?'offline restore':'resume'),async()=>{
+  const f=await standardConnection(),rename=f.vault.rename;
+  f.vault.rename=async(...args)=>{await rename(...args);throw Error('lost response');};
+  await assert.rejects(f.reset(),/lost response/);
+  f.vault.rename=rename;
+  f.plugin.data=lib.loadPluginData(await f.plugin.loadData());
+  const saved=f.plugin.data;
+  assert.equal(saved.folderRebuild.downloadOnly,false);
+  saved.settings.downloadOnly=true;
+  await assert.rejects(f.reset(),/could not be verified/);
+  saved.settings.downloadOnly=false;
+  assert.equal(f.events.length,1);
+  if (restore) {
+    f.client.get=async()=>assert.fail('unexpected remote read');
+    await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true});
+    assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+  } else {
+    await f.reset({confirm:()=>assert.fail('unexpected second approval')});
+    assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+  }
+  assert.equal(saved.folderRebuild,undefined);
+  assert.equal(saved.settings.downloadOnly,false);
+});
 test('reset defaults to no retained previous folder and installs verified links at the original path',async()=>{
   const f=await setup();
   remote(f,'102','folder','Part');

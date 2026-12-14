@@ -1633,6 +1633,7 @@ Object.assign(KOREAN, {
   'Rebuild in the same folder':'기존 폴더에 다시 받기',
   'Download and verify a new copy before replacing this folder.':'Confluence에서 전체를 새로 받아 검증한 뒤 같은 경로에 교체합니다.',
   'Reset and download again':'전체 초기화 후 다시 받기',
+  'Nothing is uploaded during this reset. Your connection settings stay the same.':'초기화 중에는 Confluence에 올리지 않습니다. 기존 연결 설정은 유지됩니다.',
   'Keep a backup of the previous folder':'기존 폴더 백업',
   'Off by default. Local edits, personal files and unverified items are kept separately.':'기본값은 꺼짐입니다. 로컬 수정본, 개인 파일, 확인되지 않은 항목은 별도로 보존합니다.',
   'Previous folder backup on':'기존 폴더 백업 켜짐',

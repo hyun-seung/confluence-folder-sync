@@ -24,7 +24,8 @@ Fresh imports no longer scan all saved files at every network poll. Start, actua
 | New documents or updated text | **Sync documents → Check changes → To import** | Adds selected documents/folders or updates linked notes after review. Local edits and remote edits together need conflict review. |
 | Existing pages moved or renamed in Confluence | **Check changes → Connections and locations** | Review old/new paths together, then apply without replacing local text or its comparison baseline. |
 | Confluence was rebuilt with new page IDs | **Check changes → Connections and locations** | Compare replacement candidates and confirm document identity explicitly. Connection repair preserves local text; differing bodies require a separate content review. |
-| A clean copy of the current structure | **Download to a new folder** | Downloads into an empty new location and uses it as the working folder. Previous files remain. |
+| A fresh copy in the same folder | **Import / upload → Reset and download again** | Replaces the folder with a verified copy and keeps your connection settings in either mode. Full folder backup starts off. Local edits and personal files are kept separately. |
+| A fresh copy in another folder | **Download to a new folder** | Downloads into an empty new location and uses it as the working folder. Previous files remain. |
 
 Remote moves are reviewed in the same check-changes window before importing or uploading those documents. Recovery and reload keep previous folders for a separately approved cleanup. A local note deleted before upload cannot be recovered from Confluence unless its content was previously published.
 

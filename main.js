@@ -4645,6 +4645,7 @@ Object.assign(KOREAN, {
   'Rebuild in the same folder':'기존 폴더에 다시 받기',
   'Download and verify a new copy before replacing this folder.':'Confluence에서 전체를 새로 받아 검증한 뒤 같은 경로에 교체합니다.',
   'Reset and download again':'전체 초기화 후 다시 받기',
+  'Nothing is uploaded during this reset. Your connection settings stay the same.':'초기화 중에는 Confluence에 올리지 않습니다. 기존 연결 설정은 유지됩니다.',
   'Keep a backup of the previous folder':'기존 폴더 백업',
   'Off by default. Local edits, personal files and unverified items are kept separately.':'기본값은 꺼짐입니다. 로컬 수정본, 개인 파일, 확인되지 않은 항목은 별도로 보존합니다.',
   'Previous folder backup on':'기존 폴더 백업 켜짐',
@@ -15854,7 +15855,7 @@ function renderSyncRecoveryPending(modal, host) {
     'Saved connection and location changes need verification. Completed moves are kept; only verified remaining work is continued.') });
   const actions = job?.actions ?? [], done = actions.filter(action => action.state === 'done').length;
   host.createEl('p', { text: t('Saved actions: completed {done} · Need verification {remaining}', { done, remaining: actions.length - done }), attr: { role: 'status' } });
-  if (canReset) renderDownloadOnly(modal, job);
+  if (canReset) renderDownloadControls(modal, job);
   const body = host.createDiv({ cls: 'cfs-sync-rows' });
   for (const row of job?.plan?.rows ?? job?.rows ?? []) body.createEl('p', { text: syncRecoverySummary(t, row), cls: 'cfs-recovery-path' });
   for (const action of actions) body.createEl('p', { text: t(action.kind === 'move' ? 'Path move' : action.kind === 'links' ? 'Local link update' : 'Destination folder') + ': ' + action.path + ' · ' +
@@ -16179,7 +16180,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   return {locations,imported,remaining:pending.length,pending};
 }
 
-function renderDownloadOnly(modal, recovery = null) {
+function renderDownloadControls(modal, recovery = null) {
   const {plugin,t,contentEl:host,busy} = modal, job = plugin.data.folderRebuild;
   const context = connectionContext(plugin);
   const recoveryTicket = job?.recoveryTicket ?? recovery?.ticket;
@@ -16189,10 +16190,21 @@ function renderDownloadOnly(modal, recovery = null) {
           recovery && (activePathProfile(plugin)?.syncRecovery !== recovery || recovery.ticket !== recoveryTicket)) {
         modal.status=t(CONNECTION_STALE); modal.render(); return;
       }
-      return downloadOnlyAction(modal,action,recoveryTicket);
+      return runDownloadAction(modal,action,recoveryTicket);
     });
     if (primary) b.setCta();
   };
+  const backup = toggle => {
+    toggle.toggleEl?.setAttribute('aria-label',t('Keep a backup of the previous folder'));
+    toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy).onChange(value=>{modal.keepFolderBackup=value;});
+  };
+  if (!job && !recovery && !plugin.data.settings.downloadOnly) {
+    // The standard review owns its progress, status and change selections.
+    const row = new Setting(host).setName(t('Keep a backup of the previous folder'))
+      .addToggle(backup).addButton(button('Reset and download again','reset'));
+    row.settingEl.addClass('cfs-reset-controls');
+    return;
+  }
   if (job) {
     new Setting(host).setName(t(REBUILD_PENDING)).setDesc(job.source)
       .addButton(button('Resume reset','resume',true))
@@ -16208,8 +16220,7 @@ function renderDownloadOnly(modal, recovery = null) {
       .addButton(button('Reset and download again','reset'));
     new Setting(host).setName(t('Keep a backup of the previous folder'))
       .setDesc(t('Off by default. Local edits, personal files and unverified items are kept separately.'))
-      .addToggle(toggle=>toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy)
-        .onChange(value=>{modal.keepFolderBackup=value;}));
+      .addToggle(backup);
   }
   if (recovery) return;
   if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
@@ -16221,10 +16232,11 @@ function renderDownloadOnly(modal, recovery = null) {
   }
 }
 
-async function downloadOnlyAction(modal, action, recoveryTicket) {
+async function runDownloadAction(modal, action, recoveryTicket) {
   if (!modal.opened || modal.busy) return;
   const {plugin,t} = modal, job = plugin.data.folderRebuild;
   const keepBackup = modal.keepFolderBackup === true;
+  let resetApproved = false;
   modal.busy=true; modal.cancelled=false; modal.status=''; modal.downloadRemaining=[];
   modal.connectionContext=connectionContext(plugin);
   modal.offlineRestore=action==='restore';
@@ -16258,18 +16270,18 @@ async function downloadOnlyAction(modal, action, recoveryTicket) {
     const result = await plugin.withConnection(({client})=>{
       if (job !== plugin.data.folderRebuild || Boolean(job) !== (action==='resume')) throw new SyncError(CONNECTION_STALE);
       client.reviewProgress=stage;
-      return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
-        t('Reset and download again'),[
-          ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
+      const confirm = async (plan,protectedItems) => {
+        resetApproved = await confirmSyncTask(modal,t('Reset and download again'),[
+          t(recoveryTicket ? 'This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.' :
+            'Nothing is uploaded during this reset. Your connection settings stay the same.'),
           t('Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous}),
           ...(!plan.keepBackup && protectedItems.length?[t('Protected items will be kept at {path}.',{path:plan.previous}),...protectedItems.map(item=>plan.source+item.path)]:[])
-        ].join('\n\n'),t('Reset and download again'))});
+        ].join('\n\n'),t('Reset and download again'));
+        return resetApproved;
+      };
+      return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm});
     },{...options,rebuild:true,ephemeralProfile:true,syncRecovery:Boolean(recoveryTicket)});
-    if (result && recoveryTicket) {
-      modal.review=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};
-      modal.recoveryResult=null; modal.requestedImportIds=null; modal.mermaidDrafts.clear(); modal.orderSelection?.clear();
-    }
     if (result) modal.status = t('Folder replaced · {count} documents verified',result) +
       (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
        result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');
@@ -16278,6 +16290,14 @@ async function downloadOnlyAction(modal, action, recoveryTicket) {
       ? t('Confluence no longer matches the reset preview. The working folder is unchanged. To start a new review, choose Restore previous folder, then Reset and download again. The temporary download will be kept.')
       : localizedError(error,plugin.language);
   } finally {
+    if (job || resetApproved) {
+      modal.review=null; modal.pageReview=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};
+      modal.recoveryResult=null; modal.requestedImportIds=null; modal.mermaidDrafts.clear(); modal.orderSelection?.clear();
+      resetContentBackupChoice(modal);
+    }
+    // Startup skips automatic checks while a saved reset is pending.
+    if (job && !plugin.data.folderRebuild && !plugin.unloaded && plugin.data.settings.autoCheck && !plugin.automatic?.interval)
+      plugin.automatic?.configure();
     modal.offlineRestore=false; modal.keepFolderBackup=false; modal.busy=false; stopReviewProgress(modal);
     if (modal.opened) modal.render();
   }
@@ -16350,10 +16370,12 @@ async function verifiedRebuildBase(plugin,client,profile,ticket) {
 
 function rebuildModeMatches(plugin,config,job) {
   const recovery = plugin.data.profiles[job.target]?.syncRecovery;
-  if (!job.recoveryTicket) return !recovery && config.downloadOnly === true && plugin.data.settings.downloadOnly === true;
+  // Older resets without a recovery ticket were exclusively download-only.
+  const downloadOnly = Object.hasOwn(job,'downloadOnly') ? job.downloadOnly : true;
+  if (downloadOnly !== (config.downloadOnly === true) || downloadOnly !== (plugin.data.settings.downloadOnly === true)) return false;
+  if (!job.recoveryTicket) return !recovery;
   return recovery?.ticket === job.recoveryTicket && recovery.target === job.target &&
-    recovery.settingsProof === job.settingsProof && job.downloadOnly === (config.downloadOnly === true) &&
-    job.downloadOnly === (plugin.data.settings.downloadOnly === true);
+    recovery.settingsProof === job.settingsProof && Object.hasOwn(job,'downloadOnly');
 }
 
 function rebuildScope(plugin, config, job) {
@@ -16381,7 +16403,8 @@ function rebuildIndex(plugin,job) {
 function rebuildApproval(job) {
   const {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote} = job;
   return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote,
-    ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket,downloadOnly:job.downloadOnly} : {})};
+    ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket} : {}),
+    ...(Object.hasOwn(job,'downloadOnly') ? {downloadOnly:job.downloadOnly} : {})};
 }
 
 async function verifyRebuild(plugin, config, job, check) {
@@ -16401,7 +16424,7 @@ async function verifyRebuild(plugin, config, job, check) {
 
 async function beginRebuild(plugin, client, options) {
   const {config} = client, {check,confirm,keepBackup,recoveryTicket} = options;
-  requireRebuild((config.downloadOnly === true || recoveryTicket) && !freshPending(plugin.data));
+  requireRebuild(!freshPending(plugin.data));
   const ticket = crypto.randomUUID(), destination = 'CFS-stage-' + ticket;
   const preview = await prepareFreshFolder(plugin,client,destination,recoveryTicket);
   if (!preview.remote.pages.length) throw new SyncError(REBUILD_EMPTY);
@@ -16410,7 +16433,7 @@ async function beginRebuild(plugin, client, options) {
   requireRebuild(!preview.retained && preview.destinationState === 'absent');
   const job = {schema:1,ticket,connectionId:config.connectionId,target:preview.oldTarget,newTarget:preview.newTarget,
     source:config.source,settingsProof:pathSettingsProof(config),destination,previous:config.inbox + '/Previous-' + ticket,
-    ...(recoveryTicket ? {recoveryTicket,downloadOnly:config.downloadOnly === true} : {}),
+    ...(recoveryTicket ? {recoveryTicket} : {}),downloadOnly:config.downloadOnly === true,
     keepBackup:keepBackup === true,remote:preview.remote,rootReady:false,profile:{pages:{},folders:{},imports:{}},phase:'downloading'};
   rebuildScope(plugin,config,job);
   job.original = await rebuildManifest(plugin.app,job.source,check);
@@ -16543,6 +16566,7 @@ function retireRebuildRenames(plugin, batch) {
 
 async function runRebuild(plugin, client, options) {
   const {config} = client, {check} = options;
+  requireRebuild(client.readOnly === true || config.downloadOnly === true);
   const job = plugin.data.folderRebuild ?? await beginRebuild(plugin,client,options);
   if (!job) return null;
   if (job.recoveryTicket) requireRebuild(client.readOnly === true && options.recoveryTicket === job.recoveryTicket);
@@ -18140,7 +18164,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.status = t('The connection changed. Check changes again in this tab.');
     }
     renderSyncTaskControls(this, contentEl);
-    if (this.plugin.data.folderRebuild) return renderDownloadOnly(this);
+    if (this.plugin.data.folderRebuild) return renderDownloadControls(this);
     if (this.workspaceView && !connectionReadiness(this.plugin).ready) {
       renderConnectFirst(contentEl, this.plugin, () => openConnectionSetup(this.plugin, () => { if (this.opened) this.render(); }));
       return;
@@ -18152,7 +18176,10 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     if(activePathProfile(this.plugin)?.localFolderCleanup){renderLocalFolderCleanupEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
     if(activePathProfile(this.plugin)?.folderNameOperation){contentEl.createEl("p",{text:t(FOLDER_NAMES_PENDING)});renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});return;}
-    if (this.plugin.data.settings.downloadOnly && !activePathProfile(this.plugin)?.reconnect && !freshActive(this.plugin)) return renderDownloadOnly(this);
+    const profile = activePathProfile(this.plugin);
+    const pendingReload = Boolean(profile?.reconnect);
+    const showDownloads = !pendingReload && !freshPending(this.plugin.data);
+    if (this.plugin.data.settings.downloadOnly && showDownloads) return renderDownloadControls(this);
     new Setting(contentEl).addButton(button => { button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)); if (!this.incomingOnly) button.setCta(); })
       .addButton(button => { button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)); if (this.incomingOnly) button.setCta(); })
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
@@ -18165,7 +18192,7 @@ class SyncChangesModal extends WorkingFolderModal {
           this.exclusionsPanel.open();
         } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
       }));
-    const pendingReload = Boolean(activePathProfile(this.plugin)?.reconnect);
+    if (showDownloads && !profile?.pageOrder && !profile?.localPathOperation && !profile?.linkRepair) renderDownloadControls(this);
     const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (pendingReload) renderReload(contentEl);
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });

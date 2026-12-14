@@ -28,12 +28,12 @@ Requires Obsidian Desktop 1.14+ on Windows, macOS or Linux, and access to the se
 
 In regular sync, select and confirm the documents to change. Automatic uploads start off. Working downloads keep attachments as source links. Separate backup copies can include attachment files.
 
-## Downloading from Confluence only
+## Downloading from Confluence
 
-Turn on **Download only** for the connection in plugin settings, then open **Working folder sync**. This disables uploads and automatic sync for that connection.
+Open **Import / upload → Reset and download again** on a standard or download-only connection. Check the working folder path and document count before confirming. The reset uploads nothing and keeps your connection settings.
 
-- **Sync latest changes** imports changes and verified moves. If you edited a note, you can approve replacing the listed edits together. Each gets a verified restore copy first. Cancel to keep your edits. Uncertain links stay on the remaining items list.
 - **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. An empty remote result stops the reset. After an interruption, resume or restore the previous folder from the same screen.
+- **Sync latest changes** appears when you enable **Download only** in settings. This mode disables uploads and automatic sync. It imports changes and verified moves, asks before replacing local edits and creates a verified restore copy for each approved replacement.
 
 If a location change stops, open **Import / upload** and choose **Verify and continue saved changes** or **Reset and download again**. Reset is available here in both connection modes. It skips the remaining moves and retires the interrupted task only after the replacement is verified. Cancelling the confirmation keeps the original task.
 
