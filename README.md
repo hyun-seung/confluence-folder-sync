@@ -26,7 +26,16 @@ Requires Obsidian Desktop 1.14+ on Windows, macOS or Linux, and access to the se
 
 ## Stay in control
 
-Manual changes require your selection and confirmation. Automatic uploads are a separate opt-in and start off. Ordinary import keeps existing folders; it does **not** erase and rebuild the local tree. Working downloads keep attachments as source links; separate backup copies can include attachment files.
+In regular sync, select and confirm the documents to change. Automatic uploads start off. Working downloads keep attachments as source links. Separate backup copies can include attachment files.
+
+## Downloading from Confluence only
+
+Turn on **Download only** for the connection in plugin settings, then open **Working folder sync**. This disables uploads and automatic sync for that connection.
+
+- **Sync latest changes** imports changes and verified moves. If you edited a note, you can approve replacing the listed edits together. Each gets a verified restore copy first. Cancel to keep your edits. Uncertain links stay on the remaining items list.
+- **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. An empty remote result stops the reset. After an interruption, resume or restore the previous folder from the same screen.
+
+**Keep a backup of the previous folder** starts off for each reset. After verification, replaceable old copies go to the vault trash. Local edits, personal files and items missing from the verified remote set stay in a \`Previous-…\` folder under the configured backup location. Turn the option on to keep the entire previous folder. Both choices retain the connection recovery records.
 
 ## Need a little more detail?
 

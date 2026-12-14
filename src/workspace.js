@@ -234,6 +234,14 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
 }
 
+function workingContentConflict(row, prior, review) {
+  return { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
+        baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
+        imageRecords: row.imageRecords, nameProofs: row.nameProofs, target: review.target, exclusionKey: review.exclusionKey ?? "",
+        exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
+          parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
+}
+
 async function applyWorkingFolder(app, client, profile, save, review, selected, recordBackup, check = () => {}, progress = () => {}, options = {}, control = {}) {
   const policy = contentBackupPolicy(options);
   const previous = client.check;
@@ -324,11 +332,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     const prior = profile.pages[key];
     if (await digest(JSON.stringify(prior ?? null)) !== row.entryHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
     if (row.status === "Remote changes" || row.status === "Formatting update") {
-      const conflict = { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
-        baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
-        imageRecords: row.imageRecords, nameProofs: row.nameProofs, target: review.target, exclusionKey: review.exclusionKey ?? "",
-        exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
-          parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
+      const conflict = workingContentConflict(row, prior, review);
       reportReview(client, { phase: "backups", current: row.path, total: null });
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy,
         control.verifyLocalInputs ? after => control.verifyLocalInputs(row, after) : undefined);

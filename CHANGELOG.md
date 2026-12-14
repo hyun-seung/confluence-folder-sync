@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.36.0
+
+- Enable **Download only** per connection to disable uploads and automatic sync. **Sync latest changes** imports incoming edits and verified moves without preparing an upload review. Replacing local edits requires confirmation and a verified restore copy for each note.
+- **Reset and download again** verifies a temporary download before exchanging folders at the original path. Resume after interruption or restore the previous folder offline. Other folders remain editable during the reset.
+- **Keep a backup of the previous folder** starts off for each reset. Only verified replaceable notes go to the vault trash. Local edits, personal files and items missing from the verified remote set stay under the configured backup location.
+- Preserve older saved connections and interrupted downloads when the new setting is absent.
+
 ## 0.35.0
 
 - Index page ownership and visible local folders once per incoming review, then recheck the snapshot after the final awaited folder review. Preserve duplicate ownership, case/Unicode conflicts and live write guards.

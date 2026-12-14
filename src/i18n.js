@@ -1619,3 +1619,36 @@ Object.assign(KOREAN, {
 });
 
 Object.assign(KOREAN, {"Last recovery: {updated} updated · Need attention {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}": "연결·위치 갱신 {updated}개 · 확인 필요 {conflicts}개 · 업로드 {uploads}개 · 가져오기 {imports}개 · 남은 연결 검토 {connections}개"});
+
+Object.assign(KOREAN, {
+  'Download only':'내려받기 전용',
+  'Use Confluence as the source for this connection. Uploads and automatic sync are disabled.':'이 연결은 Confluence에서 내려받기만 합니다. 올리기와 자동 동기화가 꺼집니다.',
+  'Sync latest changes':'최신 상태로 동기화',
+  'Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.':'변경된 문서와 확인된 위치 변경을 반영합니다. 로컬 수정은 확인 후 처리하며 올리기는 하지 않습니다.',
+  'Rebuild in the same folder':'기존 폴더에 다시 받기',
+  'Download and verify a new copy before replacing this folder.':'Confluence에서 전체를 새로 받아 검증한 뒤 같은 경로에 교체합니다.',
+  'Reset and download again':'전체 초기화 후 다시 받기',
+  'Keep a backup of the previous folder':'기존 폴더 백업',
+  'Off by default. Local edits, personal files and unverified items are kept separately.':'기본값은 꺼짐입니다. 로컬 수정본, 개인 파일, 확인되지 않은 항목은 별도로 보존합니다.',
+  'Previous folder backup on':'기존 폴더 백업 켜짐',
+  'Previous folder backup off':'기존 폴더 백업 꺼짐',
+  'Resume the folder reset or restore the previous folder first.':'중단된 초기화를 이어서 진행하거나 이전 폴더를 복원하세요.',
+  'Resume reset':'초기화 계속',
+  'Restore previous folder':'이전 폴더 복원',
+  'The temporary download will be kept at {path}.':'임시로 받은 파일은 {path}에 남겨 둡니다.',
+  'Reset stopped. Previous folder retained. Temporary download path: {path}':'초기화를 중단하고 이전 폴더를 보존했습니다. 임시 다운로드 경로는 {path}입니다.',
+  'No documents were found. The previous folder has been kept.':'받을 문서가 없어 기존 폴더를 그대로 두었습니다.',
+  'The folder reset could not be verified. Keep both folders and check their contents.':'폴더 교체 상태를 확인할 수 없습니다. 두 폴더를 유지하고 내용을 확인하세요.',
+  'Replace {path} with {count} verified Confluence documents.':'Confluence 문서 {count}개를 검증한 뒤 {path} 폴더를 교체합니다.',
+  'Keep the previous folder at {path}.':'기존 폴더 전체를 {path}에 보관합니다.',
+  'Send verified old copies to the vault trash after replacement.':'교체 후 다시 받을 수 있는 이전 사본을 보관함 휴지통으로 옮깁니다.',
+  'Protected items will be kept at {path}.':'아래 항목은 {path}에 보존합니다.',
+  'Replace local edits?':'로컬에서 수정한 문서를 교체할까요?',
+  'Save a restore copy of each listed note and use the Confluence version. Cancel to keep local edits.':'아래 문서마다 복구 사본을 만든 뒤 Confluence 버전으로 교체합니다. 취소하면 로컬 수정본을 유지합니다.',
+  'Back up and replace':'백업 후 교체',
+  'The local restore copy could not be verified. The note was kept.':'복구 사본을 확인할 수 없어 로컬 문서를 유지했습니다.',
+  'Review remaining items':'남은 항목 확인',
+  'Folder replaced · {count} documents verified':'폴더 교체 완료 · 문서 {count}개 확인',
+  'Kept at {path}':'보존 위치 {path}',
+  'Check previous copies at {path}.':'이전 사본 정리가 끝났는지 {path}에서 확인하세요.'
+});

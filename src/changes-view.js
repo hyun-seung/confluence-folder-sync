@@ -107,7 +107,7 @@ async function openSyncChanges(plugin, options = {}) {
     if (plugin.unloaded) return null;
     // Status/cancellation must remain reachable even after credentials or the
     // active target change. Only starting actual work requires a ready target.
-    if (!(hasSyncChangesWorkspace(plugin) && plugin.syncTaskSessions.get('changes')?.opened) && !requireConnectionEntry(plugin)) return null;
+    if (!plugin.data.folderRebuild && !(hasSyncChangesWorkspace(plugin) && plugin.syncTaskSessions.get('changes')?.opened) && !requireConnectionEntry(plugin)) return null;
     if (!hasSyncChangesWorkspace(plugin)) {
       const modal = new SyncChangesModal(plugin, options); modal.open();
       if (options.load) await modal.load();

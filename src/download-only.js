@@ -1,0 +1,131 @@
+async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm}) {
+  const {app} = plugin, {config} = client;
+  if (!config.downloadOnly || freshPending(plugin.data)) throw new SyncError(CONNECTION_STALE);
+  const plan = await prepareLatestImport(app,client,profile,check,stage);
+  const backup = async receipt => {
+    const file = app.vault.getFileByPath(receipt.backup);
+    if (!file || await digest(await app.vault.read(file)) !== receipt.backupHash)
+      throw new SyncError('The local restore copy could not be verified. The note was kept.');
+    await check();
+    await plugin.recordBackup(receipt);
+  };
+  let {review,locations,imported} = plan.keys.length || plan.incomingKeys.length ?
+    await applyLatestImport(app,client,profile,save,plan,backup,{check,stage,backupOptions:{contentBackup:false}}) :
+    {review:plan.review,locations:0,imported:0};
+  const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
+    (row.incoming?.status === 'Local changes' || row.blocker === 'both-changed')).map(row=>row.incoming);
+  if (edits.length && await confirm(edits)) {
+    await assertSyncIndexReady(app,config,check);
+    for (const row of edits) {
+      const key = 'file:' + row.path, prior = profile.pages[key];
+      const guard = () => {
+        config.checkLocalPathWrite?.();
+        syncRecoveryScopeCheck(config,plan);
+        syncRecoveryOwner(config,profile,key,prior);
+        if (profile.pages[key] !== prior || prior.id !== row.id || prior.title !== row.title || prior.parent !== row.parent)
+          throw new SyncError(LATEST_IMPORT_STALE);
+      };
+      await check(); guard();
+      if (await digest(JSON.stringify(prior)) !== row.entryHash) throw new SyncError(LATEST_IMPORT_STALE);
+      await resolveConflict(app,client,profile,save,workingContentConflict(row,prior,review),row.remote,
+        backup,{contentBackup:true},async () => {await check();guard();return guard;});
+      imported++;
+    }
+    review = await prepareSyncChanges(app,client,profile,check,stage,{incomingOnly:true});
+  }
+  const pending = review.rows.filter(row=>row.group !== 'Unchanged');
+  return {locations,imported,remaining:pending.length,pending};
+}
+
+function renderDownloadOnly(modal) {
+  const {plugin,t,contentEl:host,busy} = modal, job = plugin.data.folderRebuild;
+  const context = connectionContext(plugin);
+  const button = (label,action,primary=false) => b => {
+    b.setButtonText(t(label)).setDisabled(busy).onClick(()=>{
+      if (context !== connectionContext(plugin) || job !== plugin.data.folderRebuild) {
+        modal.status=t(CONNECTION_STALE); modal.render(); return;
+      }
+      return downloadOnlyAction(modal,action);
+    });
+    if (primary) b.setCta();
+  };
+  if (job) {
+    new Setting(host).setName(t(REBUILD_PENDING)).setDesc(job.source)
+      .addButton(button('Resume reset','resume',true))
+      .addButton(button('Restore previous folder','restore'));
+    host.createEl('p',{text:t(job.keepBackup ? 'Previous folder backup on' : 'Previous folder backup off')});
+  } else {
+    new Setting(host).setName(t('Download only'))
+      .setDesc(t('Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.'))
+      .addButton(button('Sync latest changes','latest',true));
+    new Setting(host).setName(t('Rebuild in the same folder'))
+      .setDesc(t('Download and verify a new copy before replacing this folder.'))
+      .addButton(button('Reset and download again','reset'));
+    new Setting(host).setName(t('Keep a backup of the previous folder'))
+      .setDesc(t('Off by default. Local edits, personal files and unverified items are kept separately.'))
+      .addToggle(toggle=>toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy)
+        .onChange(value=>{modal.keepFolderBackup=value;}));
+  }
+  if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
+  mountReviewProgress(modal,host);
+  if (modal.downloadRemaining?.length) {
+    const details = host.createEl('details');
+    details.createEl('summary',{text:t('Review remaining items')});
+    for (const item of modal.downloadRemaining) details.createEl('p',{text:item});
+  }
+}
+
+async function downloadOnlyAction(modal, action) {
+  if (!modal.opened || modal.busy) return;
+  const {plugin,t} = modal, job = plugin.data.folderRebuild;
+  const keepBackup = modal.keepFolderBackup === true;
+  modal.busy=true; modal.cancelled=false; modal.status=''; modal.downloadRemaining=[];
+  modal.connectionContext=connectionContext(plugin);
+  modal.offlineRestore=action==='restore';
+  startReviewProgress(modal); modal.render();
+  const check = () => modal.guard();
+  const stage = event => {modal.scanProgress?.report(event);updateReviewProgress(modal);};
+  const options = {fresh:true,readOnly:true,check,onActivity:event=>{
+    modal.scanProgress?.network(event);updateReviewProgress(modal);
+  }};
+  try {
+    if (action === 'restore') {
+      const offline = () => {
+        modal.checkConnection();
+        if (modal.cancelled || !modal.opened || plugin.data.folderRebuild !== job) throw new SyncError(CONNECTION_STALE);
+      };
+      if (!await confirmSyncTask(modal,t('Restore previous folder'),t('The temporary download will be kept at {path}.',{path:job.destination}),t('Restore previous folder'))) return;
+      const path = await plugin.exclusive(()=>restoreRebuild(plugin,offline),{fresh:true});
+      modal.status=t('Reset stopped. Previous folder retained. Temporary download path: {path}',{path});
+      return;
+    }
+    activateRemoteConnection(plugin,modal); check();
+    if (action === 'latest') {
+      const result = await plugin.withConnection(context=>syncDownloadOnly(plugin,context,{check,stage,
+        confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Save a restore copy of each listed note and use the Confluence version. Cancel to keep local edits.'),
+          ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
+      modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
+      modal.downloadRemaining=result.pending.map(row=>(row.path || row.title) + ' · ' +
+        t(row.incoming?.status==='Local changes'?'Local changes':row.reason || row.group));
+      return;
+    }
+    const result = await plugin.withConnection(({client})=>{
+      if (job !== plugin.data.folderRebuild || Boolean(job) !== (action==='resume')) throw new SyncError(CONNECTION_STALE);
+      client.reviewProgress=stage;
+      return runRebuild(plugin,client,{check,keepBackup,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
+        t('Reset and download again'),[
+          t('Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
+          t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous}),
+          ...(!plan.keepBackup && protectedItems.length?[t('Protected items will be kept at {path}.',{path:plan.previous}),...protectedItems.map(item=>plan.source+item.path)]:[])
+        ].join('\n\n'),t('Reset and download again'))});
+    },{...options,rebuild:true,ephemeralProfile:true});
+    if (result) modal.status = t('Folder replaced · {count} documents verified',result) +
+      (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
+       result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');
+  } catch (error) {
+    modal.status=localizedError(error,plugin.language);
+  } finally {
+    modal.offlineRestore=false; modal.keepFolderBackup=false; modal.busy=false; stopReviewProgress(modal);
+    if (modal.opened) modal.render();
+  }
+}

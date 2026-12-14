@@ -34,8 +34,8 @@ const FRESH_HOLD = 'Saved download state could not be confirmed. Reopen this win
 const FRESH_REFRESH = 'Saved connections changed. Reopen this window and preview again. No download was started.';
 const FRESH_CHANGED = 'Confluence changed since preview. Keep downloaded files and finish, then review sync again.';
 function freshEqual(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
-function freshPending(data) { return Object.hasOwn(data, 'freshFolderImport'); }
-function freshConnectionWriteReason(plugin) { return plugin.persistenceHold ? FRESH_HOLD : freshPending(plugin.data) ? FRESH_PENDING : cleanupPending(plugin.data) ? CLEANUP_PENDING : null; }
+function freshPending(data) { return Object.hasOwn(data, 'freshFolderImport') || Object.hasOwn(data, 'folderRebuild'); }
+function freshConnectionWriteReason(plugin) { return plugin.persistenceHold ? FRESH_HOLD : plugin.data.folderRebuild ? REBUILD_PENDING : freshPending(plugin.data) ? FRESH_PENDING : cleanupPending(plugin.data) ? CLEANUP_PENDING : null; }
 function assertFreshConnectionWrite(plugin) { const reason=freshConnectionWriteReason(plugin); if(reason) throw new SyncError(reason); }
 function freshActive(plugin) { return Boolean(plugin.data.freshFolderImport && plugin.data.freshFolderImport.connectionId === plugin.data.activeConnectionId); }
 function freshAssertReady(plugin) { if (plugin.persistenceHold) throw new SyncError(FRESH_HOLD); }
@@ -330,14 +330,14 @@ async function freshVerifyIntent(plugin, intent, hash = digest, readArchive = tr
     if (readArchive) await freshArchiveProof(plugin,intent,hash);
   }
 }
-async function freshOutputProof(plugin,intent,hash = digest) {
+async function freshOutputProof(plugin,intent,hash = digest,profile = plugin.data.profiles[intent.newTarget]) {
   for(const path of intent.ancestors??[]) {
     const stat=await plugin.app.vault.adapter.stat(path); if(!stat) continue;
     if(stat.type!=='folder'||!plugin.app.vault.getFolderByPath(path)) throw new SyncError(LOCAL_PATH_STALE);
     const list=await plugin.app.vault.adapter.list(path);
     if(list.files.length || list.folders.some(child=>child!==intent.destination && !(intent.ancestors??[]).includes(child))) throw new SyncError('An unexplained file or folder appeared in the download destination.');
   }
-  const profile=plugin.data.profiles[intent.newTarget],allowedFiles=new Map(),allowedDirs=new Set([intent.destination]),seenFiles=new Set();
+  const allowedFiles=new Map(),allowedDirs=new Set([intent.destination]),seenFiles=new Set();
   for(const row of intent.remote.pages) { const path=row[1]; let p=parentPath(path); while(pathIn(p,intent.destination)) {allowedDirs.add(p); if(p===intent.destination) break; p=parentPath(p);} }
   for(const row of intent.remote.folders) allowedDirs.add(row[1]);
   for(const [key,e] of Object.entries(profile?.pages??{})) allowedFiles.set(key.slice(5),e.workingImport?.sourceHash??e.sourceHash);
@@ -422,22 +422,33 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
         plugin.data.profiles[intent.newTarget] !== profile || publicationTarget(client.config) !== intent.newTarget ||
         !freshEqual(plugin.data.settings,intent.nextSettings) || !freshEqual(plugin.data.connections[intent.connectionId],intent.nextConnection)) throw new SyncError(LOCAL_PATH_STALE);
   };
+  try {
+    return await writeFreshCopy(plugin,client,profile,intent,{check,guard,local,
+      confirmed:()=>plugin.confirmedFreshData?.profiles?.[intent.newTarget],
+      complete:verify=>finishFreshFolder(plugin,'complete',verify)});
+  } finally { client.check=previous; }
+  } finally { hash.dispose(); }
+}
+
+// New destinations and same-path rebuilds use the same guarded document writer.
+// Their connection handoffs and durable completion records are deliberately separate.
+async function writeFreshCopy(plugin,client,profile,intent,{check,guard,local,confirmed,complete,readIndex=()=>indexedPathState(plugin.app)}) {
   let writeState,writeIndex,importReview;
-  FRESH_WRITES.set(client, { local:()=>{local();if(JSON.stringify(plugin.data)!==writeState||indexedPathState(plugin.app)!==writeIndex)throw new SyncError(LOCAL_PATH_STALE);}, reviewed: candidate => {
+  FRESH_WRITES.set(client, { readIndex, local:()=>{local();if(JSON.stringify(plugin.data)!==writeState||readIndex()!==writeIndex)throw new SyncError(LOCAL_PATH_STALE);}, reviewed: candidate => {
     if (!importReview) return null;
     const approved=importReview; importReview=null;
     local();
     if(candidate!==approved.value || JSON.stringify(candidate)!==approved.proof || JSON.stringify(plugin.data)!==approved.state ||
-       indexedPathState(plugin.app)!==approved.index || candidate.target!==publicationTarget(client.config) ||
+       readIndex()!==approved.index || candidate.target!==publicationTarget(client.config) ||
        candidate.context!==(client.config.connectionContext??null) || candidate.exclusionKey!==syncExclusionKey(client.config)) throw new SyncError(LOCAL_PATH_STALE);
     // Reuse only this invocation's exact reviewed input. Every creation still
     // crosses the uncached remote fence, and completion gets a new full review.
     return candidate;
   }, fence: async row => {
-    await guard(); const state=JSON.stringify(plugin.data), indexed=indexedPathState(plugin.app);
+    await guard(); const state=JSON.stringify(plugin.data), indexed=readIndex();
     await freshWriteFence(client,row); await guard();
-    if (state!==JSON.stringify(plugin.data) || indexed!==indexedPathState(plugin.app)) throw new SyncError(LOCAL_PATH_STALE);
-    local(); writeState=JSON.stringify(plugin.data);writeIndex=indexedPathState(plugin.app);
+    if (state!==JSON.stringify(plugin.data) || indexed!==readIndex()) throw new SyncError(LOCAL_PATH_STALE);
+    local(); writeState=JSON.stringify(plugin.data);writeIndex=readIndex();
   } });
   try {
     const review=await reviewWorkingFolder(plugin.app,client,profile,true);
@@ -446,14 +457,14 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
     if(bad) throw new SyncError(bad.reason??FRESH_CHANGED);
     const selected=[...review.rows.filter(r=>r.status!=='Unchanged').map(r=>r.id),...review.folderRows.filter(r=>r.status!=='Unchanged').map(r=>r.key)];
     // Only unchanged, physically verified rows seed resumed progress. Journals and placeholders never count.
-    const confirmedProfile=plugin.confirmedFreshData?.profiles?.[intent.newTarget];
+    const confirmedProfile=confirmed();
     const verifiedPages=new Set(review.rows.filter(r=>r.status==='Unchanged' && freshEqual(confirmedProfile?.pages?.['file:'+r.path],profile.pages['file:'+r.path])).map(r=>r.id));
     const verifiedFolders=new Set(review.folderRows.filter(r=>r.key!=='folder:root' && r.status==='Unchanged' && freshEqual(confirmedProfile?.folders?.['dir:'+r.path],profile.folders['dir:'+r.path])).map(r=>r.key));
     const confirmedPages=new Set(verifiedPages),confirmedFolders=new Set(verifiedFolders);
     const reportCommitted = () => reportReview(client,{fresh:{
       documents:{done:intent.remote.pages.filter(([id])=>confirmedPages.has(id)).length,total:intent.remote.pages.length},
       folders:{done:intent.remote.folders.filter(([id])=>confirmedFolders.has(id)).length,total:intent.remote.folders.length},validation:'pending'}});
-    importReview={value:review,proof:JSON.stringify(review),state:JSON.stringify(plugin.data),index:indexedPathState(plugin.app)};
+    importReview={value:review,proof:JSON.stringify(review),state:JSON.stringify(plugin.data),index:readIndex()};
     reportCommitted();
     FRESH_WRITES.get(client).committed = async row => {
       await guard();
@@ -473,11 +484,10 @@ async function resumeFreshFolder(plugin, client, check=()=>{}) {
     const finalState=JSON.stringify(plugin.data);
     await freshRootProof(client); await guard(); local();
     if(JSON.stringify(plugin.data)!==finalState)throw new SyncError(LOCAL_PATH_STALE);
-    const receipt=await finishFreshFolder(plugin,'complete',async()=>{await guard();local();if(JSON.stringify(plugin.data)!==finalState)throw new SyncError(LOCAL_PATH_STALE);});
+    const receipt=await complete(async()=>{await guard();local();if(JSON.stringify(plugin.data)!==finalState)throw new SyncError(LOCAL_PATH_STALE);});
     reportReview(client,{fresh:{validation:'complete'}});
     return receipt;
-  } finally {client.check=previous;FRESH_WRITES.delete(client);}
-  } finally { hash.dispose(); }
+  } finally {FRESH_WRITES.delete(client);}
 }
 async function finishFreshFolder(plugin, outcome, completionCheck = null) {
   freshAssertReady(plugin); const intent=plugin.data.freshFolderImport;

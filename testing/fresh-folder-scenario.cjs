@@ -114,6 +114,29 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const download=()=>[...retire.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Download'));check(download()?.disabled,'local journals silently retired');
  const toggle=retire.contentEl.querySelector('input[type=checkbox],.checkbox-container');check(toggle,'acknowledgement control absent');toggle.click();check(retire.acknowledged&&!download()?.disabled,'acknowledgement did not enable download');await options.capture?.('fresh-local-only-retirement',retire);
  await retire.download();check(retire.completed&&!ui.data.freshFolderImport,'acknowledged fresh failed: '+retire.status);retire.close();
+ // Exercise the two actions with the same synthetic remote. On desktop
+ // this uses the real test vault and Obsidian's local trash.
+ ui.data.settings.downloadOnly=true;
+ await ui.persist();
+ const only=new lib.SyncChangesModal(ui);only.open();
+ const action=key=>[...only.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t(key));
+ const backupControl=()=>only.contentEl.querySelector('input[type=checkbox],.checkbox-container');
+ check(action('Sync latest changes')&&action('Reset and download again'),'download actions missing');
+ check(backupControl()&&!backupControl().checked&&!backupControl().classList.contains('is-enabled')&&!only.keepFolderBackup,'folder backup should default off');
+ backupControl().click();check(only.keepFolderBackup,'backup switch ignored');
+ backupControl().click();check(!only.keepFolderBackup,'backup switch did not turn off');
+ const waitIdle=async()=>{for(let i=0;i<1000&&only.busy;i++)await new Promise(r=>setTimeout(r,10));check(!only.busy,'download UI did not settle');};
+ action('Sync latest changes').click();await waitIdle();
+ check(only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'incremental review: '+only.status);
+ const originalConfirm=ui.confirm;let approved=false;
+ ui.confirm=async(_title,summary)=>{approved=summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));return approved;};
+ action('Reset and download again').click();await waitIdle();
+ const done=ui.t('Folder replaced · {count} documents verified',{count:1});
+ check(approved&&only.status.startsWith(done)&&!ui.data.folderRebuild,'reset: '+only.status);
+ if(app.vault.adapter.getBasePath)check(only.status===done,'desktop cleanup: '+only.status);
+ check(!only.keepFolderBackup,'backup persisted');
+ only.close();ui.confirm=originalConfirm;
+ ui.data.settings.downloadOnly=false;await ui.persist();
  // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
  const renamedFrom=ui.data.settings.source+'/Current document.md',renamedTo=ui.data.settings.source+'/Renamed document.md';
  const retired=Object.entries(ui.data.profiles).filter(([,p])=>p.freshArchive).map(([key,p])=>[key,JSON.stringify(p)]);
@@ -123,5 +146,5 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
 
  check(await app.vault.read(app.vault.getFileByPath(from+'/Previous.md'))===original,'original bytes changed');check(writes===0,'remote mutation');check(JSON.stringify(disk.connections[peerId])===JSON.stringify(peerConnection)&&JSON.stringify(disk.profiles[peerTarget])===JSON.stringify(peerProfile),'peer metadata changed');
  check(await readHidden()===hiddenText,'hidden metadata changed after downloading');
- return {occupiedHiddenExplained:true,createAndChooseChild:true,hiddenMetadataKept:true,diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,durableCounts:true,finalValidationCounts:true,finalFailureCounts:true,renameOrdinaryReview:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
+ return {downloadOnlyActions:true,folderBackupDefaultOff:true,sameFolderReset:true,occupiedHiddenExplained:true,createAndChooseChild:true,hiddenMetadataKept:true,diskRefreshPreservesPeers:true,pendingSettingsBlocked:true,mainEntry:true,readOnly:true,previewNoWrites:true,explicitConfirmation:true,liveProgress:true,partialResume:true,finishKeepsJournals:true,ordinaryRecovery:true,secondFreshComplete:true,durableCounts:true,finalValidationCounts:true,finalFailureCounts:true,renameOrdinaryReview:true,localOnlyAcknowledgement:true,originalBytesKept:true,noRemoteWrites:true};
 };
