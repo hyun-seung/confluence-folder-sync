@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.3
+
+- On a standard connection, open **Import / upload** and choose **Reset and download again** below the review buttons. The reset uses read-only access to Confluence and keeps your upload and automatic sync settings.
+- Review the folder path and document count before replacing the working folder. Full folder backup starts off. Local edits and personal files are kept separately.
+- Resume an interrupted reset or restore the previous folder in the same connection mode. Canceling the confirmation keeps your current review. A completed reset clears the old selections.
+
 ## 0.36.2
 
 - Fix a download that could stop after saving all folders and before saving the first document when Confluence omitted the page type. After updating, choose **Resume reset** to continue an interrupted reset.

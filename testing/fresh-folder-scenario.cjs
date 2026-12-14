@@ -188,6 +188,29 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(only.status.startsWith(done)&&!disk.profiles[target].syncRecovery&&!disk.folderRebuild&&action('Sync latest changes'),'interrupted reset did not finish: '+only.status);
  only.close();ui.confirm=originalConfirm;
  ui.data.settings.downloadOnly=false;await ui.persist();
+ // Normal connections can reset without changing modes or reusing a stale upload review.
+ only=new lib.SyncChangesModal(ui);only.open();
+ const reset=action('Reset and download again'),standardSettings=clone(ui.data.settings);
+ check(reset&&!reset.closest('details')&&action('Check changes')&&action('Check downloads')&&!action('Sync latest changes'),'standard reset not on the main screen');
+ const rect=reset.getBoundingClientRect(),view=only.contentEl.getBoundingClientRect();
+ check(rect.width>0&&rect.height>0&&rect.left>=view.left-1&&rect.right<=view.right+1&&rect.bottom<=view.bottom+1,'standard reset is clipped');
+ await only.load();
+ const standardReview=only.review;
+ check(standardReview&&action('Reset and download again'),'standard reset missing after review: '+only.status);
+ let standardApproval=false;
+ ui.confirm=async(_title,summary)=>{
+   standardApproval=summary.includes(ui.t('Nothing is uploaded during this reset. Your connection settings stay the same.'));
+   return false;
+ };
+ action('Reset and download again').click();await waitIdle();
+ check(standardApproval&&only.review===standardReview&&!disk.folderRebuild,'declined standard reset disturbed the review');
+ only.contentEl.querySelector('.cfs-reset-controls input[type=checkbox],.cfs-reset-controls .checkbox-container').click();
+ check(only.keepFolderBackup,'standard backup control failed');
+ ui.confirm=async()=>true;
+ action('Reset and download again').click();await waitIdle();
+ check(only.status.startsWith(done)&&!only.review&&!only.selected.size&&!only.keepFolderBackup&&action('Check changes'),'standard reset failed: '+only.status);
+ check(client.readOnly&&JSON.stringify(disk.settings)===JSON.stringify(standardSettings),'standard reset changed connection settings or used a writable client');
+ only.close();ui.confirm=originalConfirm;
  // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
  const renamedFrom=ui.data.settings.source+'/Current document.md',renamedTo=ui.data.settings.source+'/Renamed document.md';
  const retired=Object.entries(ui.data.profiles).filter(([,p])=>p.freshArchive).map(([key,p])=>[key,JSON.stringify(p)]);

@@ -65,10 +65,12 @@ async function verifiedRebuildBase(plugin,client,profile,ticket) {
 
 function rebuildModeMatches(plugin,config,job) {
   const recovery = plugin.data.profiles[job.target]?.syncRecovery;
-  if (!job.recoveryTicket) return !recovery && config.downloadOnly === true && plugin.data.settings.downloadOnly === true;
+  // Older resets without a recovery ticket were exclusively download-only.
+  const downloadOnly = Object.hasOwn(job,'downloadOnly') ? job.downloadOnly : true;
+  if (downloadOnly !== (config.downloadOnly === true) || downloadOnly !== (plugin.data.settings.downloadOnly === true)) return false;
+  if (!job.recoveryTicket) return !recovery;
   return recovery?.ticket === job.recoveryTicket && recovery.target === job.target &&
-    recovery.settingsProof === job.settingsProof && job.downloadOnly === (config.downloadOnly === true) &&
-    job.downloadOnly === (plugin.data.settings.downloadOnly === true);
+    recovery.settingsProof === job.settingsProof && Object.hasOwn(job,'downloadOnly');
 }
 
 function rebuildScope(plugin, config, job) {
@@ -96,7 +98,8 @@ function rebuildIndex(plugin,job) {
 function rebuildApproval(job) {
   const {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote} = job;
   return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote,
-    ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket,downloadOnly:job.downloadOnly} : {})};
+    ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket} : {}),
+    ...(Object.hasOwn(job,'downloadOnly') ? {downloadOnly:job.downloadOnly} : {})};
 }
 
 async function verifyRebuild(plugin, config, job, check) {
@@ -116,7 +119,7 @@ async function verifyRebuild(plugin, config, job, check) {
 
 async function beginRebuild(plugin, client, options) {
   const {config} = client, {check,confirm,keepBackup,recoveryTicket} = options;
-  requireRebuild((config.downloadOnly === true || recoveryTicket) && !freshPending(plugin.data));
+  requireRebuild(!freshPending(plugin.data));
   const ticket = crypto.randomUUID(), destination = 'CFS-stage-' + ticket;
   const preview = await prepareFreshFolder(plugin,client,destination,recoveryTicket);
   if (!preview.remote.pages.length) throw new SyncError(REBUILD_EMPTY);
@@ -125,7 +128,7 @@ async function beginRebuild(plugin, client, options) {
   requireRebuild(!preview.retained && preview.destinationState === 'absent');
   const job = {schema:1,ticket,connectionId:config.connectionId,target:preview.oldTarget,newTarget:preview.newTarget,
     source:config.source,settingsProof:pathSettingsProof(config),destination,previous:config.inbox + '/Previous-' + ticket,
-    ...(recoveryTicket ? {recoveryTicket,downloadOnly:config.downloadOnly === true} : {}),
+    ...(recoveryTicket ? {recoveryTicket} : {}),downloadOnly:config.downloadOnly === true,
     keepBackup:keepBackup === true,remote:preview.remote,rootReady:false,profile:{pages:{},folders:{},imports:{}},phase:'downloading'};
   rebuildScope(plugin,config,job);
   job.original = await rebuildManifest(plugin.app,job.source,check);
@@ -258,6 +261,7 @@ function retireRebuildRenames(plugin, batch) {
 
 async function runRebuild(plugin, client, options) {
   const {config} = client, {check} = options;
+  requireRebuild(client.readOnly === true || config.downloadOnly === true);
   const job = plugin.data.folderRebuild ?? await beginRebuild(plugin,client,options);
   if (!job) return null;
   if (job.recoveryTicket) requireRebuild(client.readOnly === true && options.recoveryTicket === job.recoveryTicket);

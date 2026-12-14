@@ -37,7 +37,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   return {locations,imported,remaining:pending.length,pending};
 }
 
-function renderDownloadOnly(modal, recovery = null) {
+function renderDownloadControls(modal, recovery = null) {
   const {plugin,t,contentEl:host,busy} = modal, job = plugin.data.folderRebuild;
   const context = connectionContext(plugin);
   const recoveryTicket = job?.recoveryTicket ?? recovery?.ticket;
@@ -47,10 +47,21 @@ function renderDownloadOnly(modal, recovery = null) {
           recovery && (activePathProfile(plugin)?.syncRecovery !== recovery || recovery.ticket !== recoveryTicket)) {
         modal.status=t(CONNECTION_STALE); modal.render(); return;
       }
-      return downloadOnlyAction(modal,action,recoveryTicket);
+      return runDownloadAction(modal,action,recoveryTicket);
     });
     if (primary) b.setCta();
   };
+  const backup = toggle => {
+    toggle.toggleEl?.setAttribute('aria-label',t('Keep a backup of the previous folder'));
+    toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy).onChange(value=>{modal.keepFolderBackup=value;});
+  };
+  if (!job && !recovery && !plugin.data.settings.downloadOnly) {
+    // The standard review owns its progress, status and change selections.
+    const row = new Setting(host).setName(t('Keep a backup of the previous folder'))
+      .addToggle(backup).addButton(button('Reset and download again','reset'));
+    row.settingEl.addClass('cfs-reset-controls');
+    return;
+  }
   if (job) {
     new Setting(host).setName(t(REBUILD_PENDING)).setDesc(job.source)
       .addButton(button('Resume reset','resume',true))
@@ -66,8 +77,7 @@ function renderDownloadOnly(modal, recovery = null) {
       .addButton(button('Reset and download again','reset'));
     new Setting(host).setName(t('Keep a backup of the previous folder'))
       .setDesc(t('Off by default. Local edits, personal files and unverified items are kept separately.'))
-      .addToggle(toggle=>toggle.setValue(modal.keepFolderBackup === true).setDisabled(busy)
-        .onChange(value=>{modal.keepFolderBackup=value;}));
+      .addToggle(backup);
   }
   if (recovery) return;
   if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
@@ -79,10 +89,11 @@ function renderDownloadOnly(modal, recovery = null) {
   }
 }
 
-async function downloadOnlyAction(modal, action, recoveryTicket) {
+async function runDownloadAction(modal, action, recoveryTicket) {
   if (!modal.opened || modal.busy) return;
   const {plugin,t} = modal, job = plugin.data.folderRebuild;
   const keepBackup = modal.keepFolderBackup === true;
+  let resetApproved = false;
   modal.busy=true; modal.cancelled=false; modal.status=''; modal.downloadRemaining=[];
   modal.connectionContext=connectionContext(plugin);
   modal.offlineRestore=action==='restore';
@@ -116,18 +127,18 @@ async function downloadOnlyAction(modal, action, recoveryTicket) {
     const result = await plugin.withConnection(({client})=>{
       if (job !== plugin.data.folderRebuild || Boolean(job) !== (action==='resume')) throw new SyncError(CONNECTION_STALE);
       client.reviewProgress=stage;
-      return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm:(plan,protectedItems)=>confirmSyncTask(modal,
-        t('Reset and download again'),[
-          ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
+      const confirm = async (plan,protectedItems) => {
+        resetApproved = await confirmSyncTask(modal,t('Reset and download again'),[
+          t(recoveryTicket ? 'This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.' :
+            'Nothing is uploaded during this reset. Your connection settings stay the same.'),
           t('Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous}),
           ...(!plan.keepBackup && protectedItems.length?[t('Protected items will be kept at {path}.',{path:plan.previous}),...protectedItems.map(item=>plan.source+item.path)]:[])
-        ].join('\n\n'),t('Reset and download again'))});
+        ].join('\n\n'),t('Reset and download again'));
+        return resetApproved;
+      };
+      return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm});
     },{...options,rebuild:true,ephemeralProfile:true,syncRecovery:Boolean(recoveryTicket)});
-    if (result && recoveryTicket) {
-      modal.review=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};
-      modal.recoveryResult=null; modal.requestedImportIds=null; modal.mermaidDrafts.clear(); modal.orderSelection?.clear();
-    }
     if (result) modal.status = t('Folder replaced · {count} documents verified',result) +
       (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
        result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');
@@ -136,6 +147,14 @@ async function downloadOnlyAction(modal, action, recoveryTicket) {
       ? t('Confluence no longer matches the reset preview. The working folder is unchanged. To start a new review, choose Restore previous folder, then Reset and download again. The temporary download will be kept.')
       : localizedError(error,plugin.language);
   } finally {
+    if (job || resetApproved) {
+      modal.review=null; modal.pageReview=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};
+      modal.recoveryResult=null; modal.requestedImportIds=null; modal.mermaidDrafts.clear(); modal.orderSelection?.clear();
+      resetContentBackupChoice(modal);
+    }
+    // Startup skips automatic checks while a saved reset is pending.
+    if (job && !plugin.data.folderRebuild && !plugin.unloaded && plugin.data.settings.autoCheck && !plugin.automatic?.interval)
+      plugin.automatic?.configure();
     modal.offlineRestore=false; modal.keepFolderBackup=false; modal.busy=false; stopReviewProgress(modal);
     if (modal.opened) modal.render();
   }
