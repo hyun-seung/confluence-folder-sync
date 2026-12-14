@@ -1,5 +1,39 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {performanceFixture}=require('./fresh-performance-fixture.cjs');
+test('resume after all 84 folders and the first page journal without re-creating folders',async()=>{
+ const f=performanceFixture({folders:84,pages:3});
+ Object.assign(f.data.settings,{downloadOnly:true,allowPublish:false});
+ f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+ f.rebind();f.syncDisk();
+ const reset=()=>f.plugin.exclusive(()=>f.lib.runRebuild(f.plugin,f.api,{
+  check:()=>{},confirm:async()=>true,keepBackup:true
+ }),{fresh:true});
+ let interrupt=true,progress={};
+ f.api.reviewProgress=e=>{if(e.fresh)Object.assign(progress,e.fresh);};
+ f.hook=({category,route})=>{
+  if(category!=='pageBody')return;
+  const page=structuredClone(f.records.get(route.split('/').at(-1)));
+  delete page.type;
+  if(interrupt&&Object.keys(f.plugin.data.folderRebuild?.profile.pages??{}).length)page.version.number++;
+  return {status:200,json:page};
+ };
+ await assert.rejects(reset(),/changed since preview/);
+ assert.deepEqual(progress.folders,{done:84,total:84});
+ assert.deepEqual(progress.documents,{done:0,total:3});
+ assert.equal(f.events.length,0);
+ f.plugin.data=f.lib.loadPluginData(await f.plugin.loadData());
+ const stage=f.plugin.data.folderRebuild.destination,createFolder=f.vault.createFolder;
+ f.vault.createFolder=async path=>{
+  assert(!path.startsWith(stage));
+  return createFolder(path);
+ };
+ interrupt=false;
+ assert.equal((await reset()).count,3);
+ assert.equal(progress.documents.done,3);
+ assert.equal(progress.validation,'complete');
+ assert.equal(f.plugin.data.folderRebuild,undefined);
+ assert.equal(f.counts.remoteWrites,0);
+});
 // Actual no-retry HTTP attempts over the entire preview -> start/handoff -> resume/final operation.
 function budget(f){
  const trails=new Map();const trail=id=>{if(trails.has(id))return trails.get(id);const row=f.records.get(id);const value=row.parentId==='100'?[row]:[...trail(row.parentId),row];trails.set(id,value);return value;};

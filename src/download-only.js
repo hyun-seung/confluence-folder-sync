@@ -132,7 +132,9 @@ async function downloadOnlyAction(modal, action, recoveryTicket) {
       (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
        result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');
   } catch (error) {
-    modal.status=localizedError(error,plugin.language);
+    modal.status=error?.template === FRESH_CHANGED && plugin.data.folderRebuild?.phase === 'downloading'
+      ? t('Confluence no longer matches the reset preview. The working folder is unchanged. To start a new review, choose Restore previous folder, then Reset and download again. The temporary download will be kept.')
+      : localizedError(error,plugin.language);
   } finally {
     modal.offlineRestore=false; modal.keepFolderBackup=false; modal.busy=false; stopReviewProgress(modal);
     if (modal.opened) modal.render();

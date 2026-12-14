@@ -4651,6 +4651,7 @@ Object.assign(KOREAN, {
   'Previous folder backup off':'기존 폴더 백업 꺼짐',
   'Resume the folder reset or restore the previous folder first.':'중단된 초기화를 이어서 진행하거나 이전 폴더를 복원하세요.',
   'Resume reset':'초기화 계속',
+  'Confluence no longer matches the reset preview. The working folder is unchanged. To start a new review, choose Restore previous folder, then Reset and download again. The temporary download will be kept.':'Confluence 응답이 초기화 미리보기와 다릅니다. 기존 작업 폴더는 교체되지 않았습니다. 새로 검토하려면 ‘이전 폴더 복원’ 후 ‘전체 초기화 후 다시 받기’를 선택하세요. 임시로 받은 파일은 유지됩니다.',
   'Restore previous folder':'이전 폴더 복원',
   'The temporary download will be kept at {path}.':'임시로 받은 파일은 {path}에 남겨 둡니다.',
   'Reset stopped. Previous folder retained. Temporary download path: {path}':'초기화를 중단하고 이전 폴더를 보존했습니다. 임시 다운로드 경로는 {path}입니다.',
@@ -13822,6 +13823,13 @@ async function freshRootProof(client) {
   if (!plainRecord(root) || String(root.id) !== client.config.folderId || root.type !== 'folder' ||
       root.status !== 'current' || String(root.spaceId) !== client.spaceId) throw new SyncError(FRESH_CHANGED);
 }
+// GET /pages/{id} can omit type. Only the page endpoint gets this exception.
+// The catalog supplied the kind and confirmParent still binds the exact page.
+async function freshPageDetail(client, id, readBody = false) {
+  const page = await client.page(id, undefined, readBody);
+  if (!plainRecord(page) || Object.hasOwn(page, 'type') && page.type !== 'page') throw new SyncError(FRESH_CHANGED);
+  return page;
+}
 async function freshWriteFence(client, row) {
   await freshRootProof(client);
   // Direct folder metadata does not prove that hierarchy access is still permitted.
@@ -13830,8 +13838,8 @@ async function freshWriteFence(client, row) {
       hierarchy.results.some(item => !plainRecord(item) || !/^\d+$/.test(item.id) || typeof item.type !== 'string' || typeof item.title !== 'string')) throw new SyncError(FRESH_CHANGED);
   const ancestors = row.kind === 'folder' ? row.ancestors : row.folders.map(({ mapping, path }) => ({ ...mapping, path }));
   for (const ancestor of ancestors) {
-    const remote = ancestor.remoteKind === 'page' ? await client.page(ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
-    if (remote?.type !== ancestor.remoteKind) throw new SyncError(FRESH_CHANGED);
+    const remote = ancestor.remoteKind === 'page' ? await freshPageDetail(client, ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
+    if (ancestor.remoteKind !== 'page' && (ancestor.remoteKind !== 'folder' || remote?.type !== 'folder')) throw new SyncError(FRESH_CHANGED);
     confirmParent(ancestor.remoteKind, remote, { id: ancestor.id }, ancestor.parent, ancestor.title, client.spaceId);
     if (ancestor.remoteKind === 'folder') {
       const name = await readFolderName(client, remote), approved = row.nameProofs.find(p => p.id === ancestor.id);
@@ -13839,11 +13847,12 @@ async function freshWriteFence(client, row) {
     }
   }
   if (row.kind !== 'folder') {
-    const page = await client.page(row.id, undefined, true), attachments = await client.attachments(row.id);
-    if (page?.type !== 'page') throw new SyncError(FRESH_CHANGED);
+    const page = await freshPageDetail(client, row.id, true);
     confirmParent('page', page, { id: row.id }, row.parent, row.title, client.spaceId);
-    if (page.version.number !== row.version || await digest(page.body?.storage?.value ?? '') !== row.bodyHash ||
-        !freshEqual(attachmentInventory(attachments), row.inventory) || !freshEqual(conversionImageRecords(attachments), row.imageRecords)) throw new SyncError(FRESH_CHANGED);
+    const body = page.body?.storage?.value;
+    if (page.version?.number !== row.version || typeof body !== 'string' || await digest(body) !== row.bodyHash) throw new SyncError(FRESH_CHANGED);
+    const attachments = await client.attachments(row.id);
+    if (!freshEqual(attachmentInventory(attachments), row.inventory) || !freshEqual(conversionImageRecords(attachments), row.imageRecords)) throw new SyncError(FRESH_CHANGED);
   }
 }
 const FRESH_PENDING = 'Finish or resume the download to a new folder before changing this connection.';
@@ -16265,7 +16274,9 @@ async function downloadOnlyAction(modal, action, recoveryTicket) {
       (result.cleanupPending ? ' · '+t('Check previous copies at {path}.',{path:result.cleanupPending}) :
        result.kept ? ' · '+t('Kept at {path}',{path:result.kept}) : '');
   } catch (error) {
-    modal.status=localizedError(error,plugin.language);
+    modal.status=error?.template === FRESH_CHANGED && plugin.data.folderRebuild?.phase === 'downloading'
+      ? t('Confluence no longer matches the reset preview. The working folder is unchanged. To start a new review, choose Restore previous folder, then Reset and download again. The temporary download will be kept.')
+      : localizedError(error,plugin.language);
   } finally {
     modal.offlineRestore=false; modal.keepFolderBackup=false; modal.busy=false; stopReviewProgress(modal);
     if (modal.opened) modal.render();
