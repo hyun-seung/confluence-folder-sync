@@ -3,6 +3,42 @@ const {freshFixture,begin,remote,lib}=require('./fresh-folder-fixture.cjs');
 const {performanceFixture}=require('./fresh-performance-fixture.cjs');
 const extra=new Function('require','module',fs.readFileSync('main.js','utf8')+'\nfromStorage = async body => body.replace(/<[^>]+>/g, "") + "\\n"; return{ReviewReads,ReviewProgress,freshWriteFence,prepareRenameRetirements,FRESH_WRITES,prepareFreshFolder,startFreshFolder,resumeFreshFolder,reviewRemoteItems,prepareRemoteTrash,applyRemoteTrash,finishRemoteTrash,freshUnknown};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const {reload}=require('./fresh-legacy-fixture.cjs');
+// Only the descendants list has to report the kind. Model the REST v2 page
+// endpoint separately so a catalog entry never stands in for PageSingle.
+function pageResponse(f, change=()=>{}) {
+ f.hook=({category,route})=>{
+  if(category!=='pageBody')return;
+  const page=structuredClone(f.records.get(route.split('/').at(-1)));
+  delete page.type;
+  change(page);
+  return {status:200,json:page};
+ };
+}
+test('a page without type can be a document and the parent of another document',async()=>{
+ const f=performanceFixture({shape:'page-parent',pages:2,folders:1});
+ pageResponse(f);
+ assert.equal((await f.run()).receipt.outcome,'complete');
+ assert.equal(f.counts.remoteWrites,0);
+});
+for(const [field,change] of Object.entries({
+ 'wrong type':p=>{p.type='folder';},'null type':p=>{p.type=null;},
+ 'wrong id':p=>{p.id='999';},'missing body':p=>{delete p.body;},
+ 'wrong space':p=>{p.spaceId='111';},'changed version':p=>{p.version.number++;},
+ 'changed body':p=>{p.body.storage.value='Other';}
+}))test('page detail check blocks '+field+' before writing',async()=>{
+ const f=performanceFixture({pages:1,folders:0});
+ f.records.get('2000').body.storage.value='';
+ let tested=false;
+ pageResponse(f,page=>{
+  if(Object.values(f.plugin.data.profiles).some(profile=>Object.values(profile.pages??{}).some(p=>p.workingImport))){
+   change(page);tested=true;
+  }
+ });
+ await assert.rejects(f.run(),/changed/);
+ assert(tested);
+ assert(!f.vault.getFileByPath('Fresh/Document 0.md'));
+ assert.equal(f.counts.remoteWrites,0);
+});
 for(const stage of ['prepared','importing','root','folder','page'])test('real serialized 0.27.1 '+stage+' resumes with fresh authority and no double create',async()=>{
  const f=reload(stage);let client=f.client;const first=await lib.resumeFreshFolder(f.plugin,client);if(first?.handoff){f.rebind();client=Object.create(f.client);await lib.resumeFreshFolder(f.plugin,client);}
  assert.equal(f.plugin.data.freshFolderReceipts.at(-1).outcome,'complete');assert.equal(f.bodies.get('Docs/Original.md'),'Original independent draft\n');assert.equal(f.client.stats.updates+f.client.stats.creates,0);

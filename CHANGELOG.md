@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.36.2
+
+- Fix a download that could stop after saving all folders and before saving the first document when Confluence omitted the page type. After updating, choose **Resume reset** to continue an interrupted reset.
+- Keep checking page identity, location, version, content and attachments before saving. If the download no longer matches the preview, the reset screen now explains how to start a new review while keeping the temporary files.
+
 ## 0.36.1
 
 - Choose **Reset and download again** directly from the interrupted connection and location review, even when **Download only** is off. You can still resume the saved changes instead.

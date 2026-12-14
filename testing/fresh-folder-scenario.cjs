@@ -133,7 +133,25 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'incremental review: '+only.status);
  const originalConfirm=ui.confirm;let approved=false;
  ui.confirm=async(_title,summary)=>{approved=summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));return approved;};
- action('Reset and download again').click();await waitIdle();
+ // The page endpoint can omit type even though the hierarchy identifies a page.
+ // A real change at the first write must still stop and keep the reset resumable.
+ const pageDetail=client.page;
+ let changeOnce=true;
+ client.page=async(...args)=>{
+   const page=await pageDetail(...args);
+   delete page.type;
+   if(changeOnce&&Object.values(ui.data.folderRebuild?.profile.pages??{}).some(entry=>entry.workingImport)){
+     page.version.number++;changeOnce=false;
+   }
+   return page;
+ };
+ try{
+   action('Reset and download again').click();await waitIdle();
+   check(!changeOnce&&action('Resume reset')&&only.status.includes(ui.t('Restore previous folder')),'missing reset recovery guidance: '+only.status);
+   check(only.lastFreshProgress?.fresh?.documents.done===0&&only.lastFreshProgress.fresh.folders.done===1,'incorrect interrupted reset counts');
+   only.close();only=new lib.SyncChangesModal(ui);only.open();
+   action('Resume reset').click();await waitIdle();
+ }finally{client.page=pageDetail;}
  const done=ui.t('Folder replaced · {count} documents verified',{count:1});
  check(approved&&only.status.startsWith(done)&&!ui.data.folderRebuild,'reset: '+only.status);
  if(app.vault.adapter.getBasePath)check(only.status===done,'desktop cleanup: '+only.status);
