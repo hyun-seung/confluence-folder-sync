@@ -16,6 +16,10 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
   const config={...lib.validatedConfig(ui.data.settings),language,connectionId:'default',connectionContext:lib.connectionContext(ui)};client.config=config;
   config.checkLocalPathWrite=()=>opts.check?.();config.workingOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.pages??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
   config.folderOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.folders??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
+  config.folderNameOwner=id=>{
+    const owners=config.folderOwners(id),owner=owners[0];
+    return owner&&{...owner,unique:owners.length===1,entry:ui.data.profiles[owner.target].folders[owner.path]};
+  };
   config.localPathOwners=(path,kind)=>lib.physicalPathOwners(ui.data.profiles,path,kind);config.localPathConnections=()=>[];
   const profile=ui.data.profiles[lib.publicationTarget(config)]??{pages:{},folders:{},imports:{}};
   client.readOnly=opts.readOnly===true;
@@ -236,14 +240,25 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
    !disk.profiles[target].renameConflicts&&!disk.settings.autoPublish,'stale work blocked reset: '+only.status);
  const missingPath=ui.data.settings.source, savedTree=missingPath+'-outside';
  await app.vault.rename(app.vault.getFolderByPath(missingPath),savedTree);
+ const nameProperty={id:'910',key:'confluence-folder-sync.logical-folder-name',version:{number:1},
+   value:{schema:'confluence-folder-sync/folder-name/v1',rootId:'999',folderId:'801',spaceId:'300',parentId:'100',remoteTitle:'Old folder',localName:'Old folder'}};
+ client.folderNameProperty=async id=>id==='801'?clone(nameProperty):null;
+ ui.confirm=async()=>{throw Error('unexpected confirmation for a foreign root');};
+ action('Reset and download again').click();await waitIdle();
+ check(only.status.includes('Empty folder [801]')&&only.status.includes(ui.t('Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.'))&&
+   !disk.folderRebuild&&!app.vault.getFolderByPath(missingPath),'missing folder diagnostic: '+only.status);
+ nameProperty.value.rootId='100';
  let createApproved=false;
  ui.confirm=async(_title,summary)=>{
    createApproved=summary.includes(ui.t('Create {path} with {count} verified Confluence documents. No previous folder exists.',{path:missingPath,count:1})) &&
+     summary.includes(ui.t('Use the current Confluence structure for {count} renamed or moved folders.\n{paths}',{count:1,paths:missingPath+'/Empty folder'})) &&
+     !summary.includes('CFS-stage-') &&
      !summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));
    return createApproved;
  };
  action('Reset and download again').click();await waitIdle();
  check(createApproved&&only.status===ui.t('Folder created · {count} documents verified',{count:1})&&
+   disk.profiles[target].folders['dir:'+missingPath+'/Empty folder']?.recoveredName?.ticket &&
    app.vault.getFileByPath(savedTree+'/Current document.md')&&app.vault.getFileByPath(missingPath+'/Current document.md'),
    'missing folder not recreated: '+only.status);
  only.close();ui.confirm=originalConfirm;

@@ -149,10 +149,16 @@ async function runDownloadAction(modal, action, recoveryTicket) {
       }
       client.reviewProgress=stage;
       const confirm = async (plan,protectedItems) => {
+        const changed = rebuildNameChanges(plan);
+        const paths = changed.slice(0, 5).map(([,path]) => plan.source + path.slice(plan.destination.length));
+        if (changed.length > paths.length) paths.push('…');
         resetApproved = await confirmSyncTask(modal,t('Reset and download again'),[
           ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
           t(plan.retirePending ? 'Archive previous tasks after replacement. No uploads or deletions will be retried. Automatic uploads will be off.' :
+            changed.length ? 'Nothing is uploaded. Automatic uploads will be off after folder recovery.' :
             'Nothing is uploaded during this reset. Your connection settings stay the same.'),
+          ...(changed.length ? [t('Use the current Confluence structure for {count} renamed or moved folders.\n{paths}',
+            {count:changed.length,paths:paths.join('\n')})] : []),
           t(plan.original === null ? 'Create {path} with {count} verified Confluence documents. No previous folder exists.' :
             'Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           ...(plan.original === null ? [] : [t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous})]),

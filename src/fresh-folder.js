@@ -307,9 +307,13 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
   const admission=reset ? rebuildAdmission(plugin,client) : await freshAdmission(plugin,client,recoveryTicket);
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
+  if (reset) REBUILD_NAME_READS.add(projected.config);
   const review=await reviewWorkingFolder(plugin.app,projected,profile,true);
-  const blockers=[...review.rows,...review.folderRows].filter(r=>r.status==='Conflict').map(r=>r.reason);
-  if(blockers.length) throw new SyncError(blockers.join('\n'));
+  const blockers=[...review.folderRows,...review.rows].filter(r=>r.status==='Conflict');
+  if (blockers.length) {
+    if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
+    throw new SyncError(blockers.map(r=>r.reason).join('\n'));
+  }
   await client.check?.();
   if(state!==JSON.stringify(plugin.data) || destinationState!==await freshDestination(plugin,client.config,admission,destination)) throw new SyncError(LOCAL_PATH_STALE);
   return {schema:1,destination,destinationState,stateHash:await digest(state),oldTarget:admission.target,newTarget:publicationTarget(projected.config),remote:freshRemoteProof(review),retained:admission.journals.retained,journalObservation:admission.journals.observations,review};

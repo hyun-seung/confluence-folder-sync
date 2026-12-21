@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {freshFixture,remote,own,lib} = require('./fresh-folder-fixture.cjs');
+const {freshFixture,remote,own,metadata,lib} = require('./fresh-folder-fixture.cjs');
 const check=()=>{};
 async function setup() {
   const f=freshFixture();
@@ -492,6 +492,145 @@ test('a reset cannot reuse approval when the interrupted publication changes',as
   assert.equal(f.events.length,0);
   assert.equal(f.data.folderRebuild,undefined);
   assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+});
+
+function renamedTree(f) {
+  remote(f,'110','folder','Original');
+  const property=metadata(f,'110','Original');
+  remote(f,'201','page','Report','110');
+  f.client.records.get('110').title='새 이름';
+  return property;
+}
+for (const missing of [true,false]) test('reset rebuilds moved and renamed folders without old PC links, missing='+missing,async()=>{
+  const f=missing?await absentFolder(true,'작업/문서'):await setup(),root=f.config.source;
+  renamedTree(f);
+  remote(f,'111','folder','Notes — Unit');
+  metadata(f,'111','Notes');
+  f.client.records.get('111').parentId='110';
+  remote(f,'112','folder','Part — Unit','111');
+  metadata(f,'112','Part');
+  remote(f,'202','page','Items','112');
+  const properties=structuredClone(f.client.properties);
+  f.client.writeFolderName=async()=>assert.fail('unexpected remote metadata write');
+  for (let n=0;n<2;n++) {
+    const result=await f.reset();
+    assert.equal(result.count,3);
+    assert.ok(f.bodies.has(root+'/새 이름/Notes/Part/Items.md'));
+    assert.ok(f.bodies.has(root+'/새 이름/Report.md'));
+    const saved=await f.plugin.loadData(),next=saved.profiles[f.lib.publicationTarget(f.config)];
+    assert.equal(saved.settings.autoPublish,false);
+    assert.equal(saved.connections.default.settings.autoPublish,false);
+    assert.ok(next.folders['dir:'+root+'/새 이름'].recoveredName.ticket);
+    assert.ok(next.folders['dir:'+root+'/새 이름/Notes'].recoveredName.ticket);
+    assert.equal(next.folders['dir:'+root+'/새 이름/Notes/Part'].recoveredName,undefined);
+    f.rebind();
+    const review=await f.lib.reviewWorkingFolder(f.app,f.client,next);
+    for (const row of [...review.rows,...review.folderRows]) assert.equal(row.status,'Unchanged',row.reason);
+    const ordinary=await f.lib.prepareSyncChanges(f.app,f.client,next,check,undefined,{incomingOnly:!missing});
+    assert.deepEqual(ordinary.rows.filter(row=>row.group==='Conflict'||row.recovery).map(row=>row.reason),[]);
+  }
+  assert.deepEqual(f.client.properties,properties);
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('declining reset does not grant recovery to ordinary reads or a different download',async()=>{
+  const f=await standardConnection();renamedTree(f);
+  await f.reset({confirm:()=>false});
+  await assert.rejects(f.lib.readFolderName(f.client,f.client.records.get('110')),/Folder names/);
+  await assert.rejects(lib.prepareFreshFolder(f.plugin,f.client,'Other'),/Folder names/);
+  assert.equal(f.data.settings.autoPublish,true);
+  assert.equal(f.events.length,0);
+});
+test('a reset receipt does not authorize changed metadata or a second move',async()=>{
+  const f=await setup(),property=renamedTree(f);
+  await f.reset();
+  const folder=f.client.records.get('110');
+  assert.equal((await f.lib.readFolderName(f.client,folder)).localName,'새 이름');
+  property.version.number++;
+  await assert.rejects(f.lib.readFolderName(f.client,folder),/Folder names/);
+  property.version.number--;
+  folder.parentId='112';
+  await assert.rejects(f.lib.readFolderName(f.client,folder),/Folder names/);
+});
+test('an excluded alias prunes inaccessible descendants before folder and page lookups',async()=>{
+  const f=await setup();
+  remote(f,'110','folder','Private — Team');metadata(f,'110','Private');
+  remote(f,'111','folder','Restricted','110');
+  remote(f,'201','page','Hidden','111');
+  f.data.settings.excludedPaths='private/';
+  f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+  f.rebind();f.syncDisk();
+  const reads=[];
+  for(const method of ['folderNameProperty','get','page','currentPages']) {
+    const read=f.client[method];
+    f.client[method]=async(...args)=>{
+      if(/(?:^|\/|,)(111|201)(?:$|,)/.test(String(args[0]))) {
+        reads.push(method);
+        throw new f.lib.ApiError('GET',403);
+      }
+      return read(...args);
+    };
+  }
+  assert.equal((await f.reset()).count,1);
+  assert.deepEqual(reads,[]);
+  assert.ok(!f.dirs.has('Docs/Private'));
+});
+for (const alias of [true,false]) test('reset respects an excluded folder after a move or rename, alias='+alias,async()=>{
+  const f=await setup(),property=renamedTree(f);
+  if(alias) Object.assign(property.value,{parentId:'900',remoteTitle:'새 이름',localName:'별칭'});
+  const excluded=alias?'별칭':'새 이름';
+  f.data.settings.excludedPaths=excluded+'/';
+  f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+  f.rebind();f.syncDisk();
+  assert.equal((await f.reset()).count,1);
+  assert.ok(!f.bodies.has('Docs/'+excluded+'/Report.md'));
+  assert.ok(!f.dirs.has('Docs/'+excluded));
+  const next=f.data.profiles[f.lib.publicationTarget(f.config)];
+  const review=await f.lib.reviewWorkingFolder(f.app,f.client,next);
+  assert.equal(review.folderRows.length,0);
+  assert.deepEqual(review.rows.map(row=>row.id),['101']);
+});
+for(const invalid of ['rootId','spaceId','folderId','parentId','schema','localName','version','403','404','collision']) {
+  test('reset identifies the affected folder and keeps the original for '+invalid,async()=>{
+    const f=await setup(),property=renamedTree(f);
+    if(invalid==='collision') remote(f,'120','folder','새 이름');
+    else if(invalid==='version') property.version.number=0;
+    else if(['403','404'].includes(invalid)) f.client.folderNameProperty=async()=>{throw new f.lib.ApiError('GET',Number(invalid));};
+    else property.value[invalid]=['parentId','localName'].includes(invalid)?'../':'999';
+    await assert.rejects(f.reset({confirm:()=>assert.fail('unexpected confirmation')}),err=>{
+      assert.match(err.message,/새 이름 \[110\]/);
+      assert.doesNotMatch(err.message,/CFS-stage-/);
+      assert.match(err.message,invalid==='collision'?/already uses|ambiguous/:['403','404'].includes(invalid)?new RegExp(invalid):/folder name metadata/);
+      return true;
+    });
+    assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+    assert.equal(f.data.folderRebuild,undefined);
+    assert.equal(f.events.length,0);
+  });
+}
+for(const change of ['property','title']) test('reset invalidates reviewed recovery on subsequent '+change+' change',async()=>{
+  const f=await setup(),property=renamedTree(f);
+  await assert.rejects(f.reset({confirm:()=>{
+    if(change==='property') property.version.number++;
+    else f.client.records.get('110').title='Later';
+    return true;
+  }}),/Confluence changed/);
+  assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+  assert.equal(f.events.length,0);
+});
+test('restart after a lost folder switch reply installs the approved folder proof exactly once',async()=>{
+  const f=await standardConnection(),rename=f.vault.rename;
+  renamedTree(f);
+  f.vault.rename=async(...args)=>{await rename(...args);throw Error('lost response');};
+  await assert.rejects(f.reset(),/lost response/);
+  f.vault.rename=rename;
+  f.plugin.data=lib.loadPluginData(await f.plugin.loadData());
+  const ticket=f.plugin.data.folderRebuild.ticket;
+  await f.reset({confirm:()=>assert.fail('unexpected second confirmation')});
+  assert.equal(f.events.length,2);
+  const saved=await f.plugin.loadData(),next=saved.profiles[f.lib.publicationTarget(f.config)];
+  assert.equal(next.folders['dir:Docs/새 이름'].recoveredName.ticket,ticket);
+  assert.equal(saved.folderRebuild,undefined);
+  assert.equal(saved.settings.autoPublish,false);
 });
 
 async function absentFolder(standard=false,source='Docs') {
