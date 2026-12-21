@@ -358,8 +358,12 @@ async function resumeSyncRecovery(app,client,profile,save,control={}) {
   for(const move of job.plan.moves){
     await guard();await syncRecoveryRemote(raw,profile,job);const physical=await syncRecoveryPhysical(app,raw,job,guard);
     if(physical.located.get(move.from)===move.from){
-      const state=indexedPathState(app);action('move',move.from,'started');await syncRecoveryPersist(raw,profile,save);await guard();await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);
-      if(indexedPathState(app)!==state||app.vault.getAbstractFileByPath(move.to))throw new SyncError(SYNC_RECOVERY_STALE);
+      // A background move owns the working tree and its recovery record.
+      // Typing in another tab outside those paths must not invalidate it.
+      const roots=[raw.config.source,job.backup.path],state=indexedPathState(app,roots);
+      action('move',move.from,'started');await syncRecoveryPersist(raw,profile,save);
+      await guard();await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);
+      if(indexedPathState(app,roots)!==state||app.vault.getAbstractFileByPath(move.to))throw new SyncError(SYNC_RECOVERY_STALE);
       raw.config.expectedSyncRename?.(move.from,move.to,job.ticket);
       try{await app.vault.rename(app.vault.getFileByPath(move.from),move.to);}finally{raw.config.finishSyncRename?.(job.ticket);}
     }
