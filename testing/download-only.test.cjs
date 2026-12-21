@@ -372,3 +372,233 @@ test('a lost final readback preserves the new mappings when rename processing re
   assert.equal(f.plugin.data.profiles[target].syncRecovery,undefined);
   assert.deepEqual(f.trash,[]);
 });
+
+for (const name of ['renamedFrom','structureMove','creating','pending','authoritative','uploadIntents','trashPending','workingImport','unknownJournal']) {
+  test('reset archives '+name+' without replay or discarding the affected note', async()=>{
+    const f=await standardConnection(), target=f.lib.publicationTarget(f.config);
+    const entry=f.profile.pages['file:Docs/A.md'];
+    entry[name]=name==='renamedFrom'?'Docs/Old.md':{state:'unknown'};
+    if (name==='creating') delete entry.id;
+    f.syncDisk();
+    const before=structuredClone(f.profile);
+    let ticket;
+    const result=await f.reset({confirm:async(plan,items)=>{
+      assert.equal(plan.retirePending,true);
+      assert.ok(items.some(row=>row.path==='/A.md'));
+      assert.deepEqual(f.profile,before);
+      ticket=plan.ticket;
+      return true;
+    }});
+    const backup=JSON.parse(f.bodies.get(f.config.inbox+'/Mappings/'+ticket+'.json'));
+    assert.deepEqual(backup.profile,before);
+    assert.equal(f.bodies.get(result.kept+'/A.md'),'Base\n');
+    assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+    const saved=await f.plugin.loadData();
+    assert.equal(saved.settings.autoPublish,false);
+    assert.equal(saved.connections.default.settings.autoPublish,false);
+    assert.equal(saved.profiles[target].pages['file:Docs/A.md'][name],undefined);
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  });
+}
+
+for (const name of ['renameConflicts','localFolderCleanup','remoteTrash','localPathOperation','remoteLinkReleasePending','pageOrder','linkRepair','folderNameOperation','reconnect','workingRootImport','unknownTask']) {
+  test('same-path reset replaces stale '+name+' only after confirmation and verification',async()=>{
+    const f=await setup(),target=f.lib.publicationTarget(f.config);
+    f.profile[name]=name==='renameConflicts'?[]:{state:'interrupted'};
+    f.syncDisk();
+    const before=structuredClone(await f.plugin.loadData());
+    await f.reset({confirm:async()=>false});
+    assert.deepEqual(await f.plugin.loadData(),before);
+    assert.equal(f.events.length,0);
+    assert.equal((await f.reset()).count,1);
+    assert.equal(f.data.profiles[target][name],undefined);
+    assert.deepEqual(f.data.profiles[target].imports,before.profiles[target].imports);
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  });
+}
+
+test('explicit start over ignores a missing old move backup but still checks its own backup before swapping',async()=>{
+  const {f,recovery,replace,target}=await interruptedLocation();
+  f.bodies.delete(recovery.backup.path);
+  const original=f.plugin.saveData;
+  f.plugin.saveData=async data=>{
+    await original(data);
+    if(data.folderRebuild?.phase==='ready')f.bodies.set(data.folderRebuild.backup.path,'changed');
+  };
+  await assert.rejects(replace({startOver:true}),/could not be verified/);
+  assert.equal(f.data.folderRebuild.phase,'ready');
+  assert.equal(f.events.length,0);
+  assert.equal(f.data.profiles[target].syncRecovery.ticket,recovery.ticket);
+  assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+});
+
+test('stopped remote operation is retained through a lost switch response, offline restore or final commit',async()=>{
+  for(const restore of [true,false]){
+    const f=await standardConnection(),target=f.lib.publicationTarget(f.config),rename=f.vault.rename;
+    f.profile.remoteTrash={rows:[{state:'unknown',id:'101'}]};
+    f.syncDisk();
+    f.vault.rename=async(...args)=>{await rename(...args);throw Error('reply lost');};
+    await assert.rejects(f.reset(),/reply lost/);
+    f.plugin.data=lib.loadPluginData(await f.plugin.loadData());
+    assert.deepEqual(f.plugin.data.profiles[target].remoteTrash,f.profile.remoteTrash);
+    f.vault.rename=rename;
+    if(restore)await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true,rebuild:true});
+    else await f.reset({confirm:()=>assert.fail('unexpected second approval')});
+    const saved=await f.plugin.loadData();
+    assert.equal(saved.folderRebuild,undefined);
+    assert.equal(saved.settings.autoPublish,restore);
+    assert.deepEqual(saved.profiles[target].remoteTrash,restore?f.profile.remoteTrash:undefined);
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  }
+});
+
+test('only a read-only reset can skip active connection locks and it never skips peer cleanup',async t=>{
+  const f=await standardConnection();
+  f.app.secretStorage={getSecret:()=> 'synthetic'};
+  t.mock.method(lib.ConfluenceCloud.prototype,'connect',async()=>({id:'100'}));
+  const open=options=>lib.ConfluenceFolderSync.prototype.withConnection.call(f.plugin,({client})=>client.readOnly,options);
+  const reset={rebuild:true,readOnly:true,fresh:true,ephemeralProfile:true};
+  for(const key of ['pageOrder','remoteTrash','syncRecovery','remoteLinkReleasePending','localFolderCleanup']){
+    f.profile[key]={};f.syncDisk();
+    await assert.rejects(open({...reset,rebuild:false}),/order|cleanup|link release|location changes/i);
+    await assert.rejects(open({...reset,readOnly:false}),/order|cleanup|link release|location changes/i);
+    assert.equal(await open(reset),true);
+    delete f.profile[key];
+  }
+  f.data.profiles.peer={localFolderCleanup:{}};
+  f.syncDisk();
+  await assert.rejects(open(reset),/cleanup/i);
+});
+
+test('a duplicate old page ID cannot authorize trash, and a stale snapshot intent stays in the archive',async()=>{
+  const f=await setup(),target=f.lib.publicationTarget(f.config);
+  f.profile.pages['file:Docs/Duplicate.md']=structuredClone(f.profile.pages['file:Docs/A.md']);
+  f.profile.imports['101'].pending={};
+  f.syncDisk();
+  const result=await f.reset();
+  assert.equal(f.bodies.get(result.kept+'/A.md'),'Base\n');
+  assert.deepEqual(f.data.profiles[target].imports,{});
+  assert.equal(f.trash.length,0);
+});
+
+test('a reset cannot reuse approval when the interrupted publication changes',async()=>{
+  const f=await standardConnection();
+  f.profile.pages['file:Docs/A.md'].pending={version:2};
+  f.syncDisk();
+  await assert.rejects(f.reset({confirm:async()=>{
+    f.profile.pages['file:Docs/A.md'].pending.version=3;
+    return true;
+  }}),/could not be verified/);
+  assert.equal(f.events.length,0);
+  assert.equal(f.data.folderRebuild,undefined);
+  assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+});
+
+async function absentFolder(standard=false,source='Docs') {
+  const f=await (standard?standardConnection():setup());
+  f.bodies.delete('Docs/A.md');
+  f.dirs.delete('Docs');
+  if(source!=='Docs'){
+    const previous=f.lib.publicationTarget(f.config);
+    f.data.settings.source=source;
+    f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+    f.rebind();
+    delete f.data.profiles[previous];
+    f.data.profiles[f.lib.publicationTarget(f.config)]={pages:{},folders:{},imports:{}};
+  }
+  f.syncDisk();
+  return f;
+}
+
+for(const standard of [false,true])for(const source of ['Docs','업무/하위/문서']){
+  test('reset creates absent '+source+' in '+(standard?'standard':'download-only')+' mode',async()=>{
+    const f=await absentFolder(standard,source);
+    const result=await f.reset({keepBackup:true,confirm:async(plan,items)=>{
+      assert.equal(plan.original,null);
+      assert.equal(plan.keepBackup,false);
+      assert.deepEqual(items,[]);
+      assert.equal(f.vault.getFolderByPath(source),null);
+      return true;
+    }});
+    assert.deepEqual(result,{count:1,created:true});
+    assert.match(f.bodies.get(source+'/A.md'),/Updated/);
+    for(const ancestor of source.split('/').slice(0,-1).keys())
+      assert.ok(f.dirs.has(source.split('/').slice(0,ancestor+1).join('/')));
+    assert.equal(f.events.length,1);
+    assert.equal(f.trash.length,0);
+    assert.equal(f.data.profiles[f.lib.publicationTarget(f.config)].pages['file:'+source+'/A.md'].id,'101');
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  });
+}
+
+test('an absent root stays absent when reset is declined or Confluence has no documents',async()=>{
+  const f=await absentFolder(true,'팀/문서');
+  assert.equal(await f.reset({confirm:()=>false}),null);
+  f.client.records.clear();
+  await assert.rejects(f.reset(),/No documents/);
+  assert.equal(f.dirs.size,0);
+  assert.equal(f.events.length,0);
+});
+
+for(const when of ['approval','ready']){
+  test('reset never replaces a newly occupied destination at '+when,async()=>{
+    const f=await absentFolder(),save=f.plugin.saveData;
+    const occupy=()=>{f.dirs.add('Docs');f.bodies.set('Docs/New.md','Local');};
+    f.plugin.saveData=async next=>{await save(next);if(when==='ready'&&next.folderRebuild?.phase==='ready')occupy();};
+    await assert.rejects(f.reset({confirm:()=>{if(when==='approval')occupy();return true;}}),/could not be verified/);
+    if(when==='ready')await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true,rebuild:true});
+    assert.equal(f.bodies.get('Docs/New.md'),'Local');
+    assert.equal(f.events.length,0);
+    assert.equal(f.trash.length,0);
+  });
+}
+for(const stop of [false,true])test('lost install response for missing root supports '+(stop?'offline stop':'resume'),async()=>{
+  const f=await absentFolder(),rename=f.vault.rename;
+  f.vault.rename=async(...args)=>{await rename(...args);throw Error('reply lost');};
+  await assert.rejects(f.reset(),/reply lost/);
+  f.plugin.data=lib.loadPluginData(await f.plugin.loadData());
+  f.vault.rename=rename;
+  if(stop)await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true,rebuild:true});
+  else assert.equal((await f.reset({confirm:()=>assert.fail('duplicate approval')})).created,true);
+  assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+  assert.equal(f.plugin.data.folderRebuild,undefined);
+  assert.equal(f.events.length,1);
+  assert.equal(f.trash.length,0);
+});
+
+test('an open editor for a missing note prevents creating a new folder over it',async()=>{
+  const f=await absentFolder();
+  f.app.workspace.getLeavesOfType=()=>[{view:{file:{path:'Docs/A.md'},editor:{getValue:()=>'Unsaved'}}}];
+  await assert.rejects(f.reset(),/open note/i);
+  assert.equal(f.events.length,0);
+  assert.equal(f.data.folderRebuild,undefined);
+});
+
+test('a disk-only folder missing from the index cannot be treated as absent',async()=>{
+  const f=await absentFolder(),stat=f.vault.adapter.stat;
+  f.vault.adapter.stat=async path=>path==='Docs'?{type:'folder'}:stat(path);
+  await assert.rejects(f.reset(),/Local paths/);
+  assert.equal(f.events.length,0);
+  assert.equal(f.data.folderRebuild,undefined);
+});
+
+test('a disk-only destination created during final verification stops the install before rename',async()=>{
+  const f=await absentFolder(),stat=f.vault.adapter.stat,read=f.vault.read;
+  let checkedEmpty=false,occupied=false;
+  f.vault.adapter.stat=async path=>{
+    if(path==='Docs' && f.data.folderRebuild?.phase==='ready'){
+      if(occupied)return {type:'folder'};
+      checkedEmpty=true;
+    }
+    return stat(path);
+  };
+  f.vault.read=async file=>{
+    if(checkedEmpty && file.path===f.data.folderRebuild?.backup.path)occupied=true;
+    return read(file);
+  };
+  await assert.rejects(f.reset(),/could not be verified/);
+  assert.equal(occupied,true);
+  assert.equal(f.events.length,0);
+  assert.equal(f.trash.length,0);
+  assert.ok(f.bodies.has(f.data.folderRebuild.destination+'/A.md'));
+});

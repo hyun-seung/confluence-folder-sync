@@ -30,12 +30,12 @@ In regular sync, select and confirm the documents to change. Automatic uploads s
 
 ## Downloading from Confluence
 
-Open **Import / upload → Reset and download again** on a standard or download-only connection. Check the working folder path and document count before confirming. The reset uploads nothing and keeps your connection settings.
+Open **Import / upload → Reset and download again** on a standard or download-only connection. Check the working folder path and document count before confirming. The reset reads Confluence and keeps the same target and working folder.
 
-- **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. An empty remote result stops the reset. After an interruption, resume or restore the previous folder from the same screen.
+- **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. If the working folder is missing, reset creates it and any missing parents at the configured path. A new occupant after preview stops installation. An empty remote result stops the reset before creating or replacing the working folder. After an interruption, choose **Resume reset**, **Restore previous folder**, or **Reset and download again**. Starting over ends the previous reset and restores the original folder before a new preview. Temporary files stay at the displayed path.
 - **Sync latest changes** appears when you enable **Download only** in settings. This mode disables uploads and automatic sync. It imports changes and verified moves, asks before replacing local edits and creates a verified restore copy for each approved replacement.
 
-If a location change stops, open **Import / upload** and choose **Verify and continue saved changes** or **Reset and download again**. Reset is available here in both connection modes. It skips the remaining moves and retires the interrupted task only after the replacement is verified. Cancelling the confirmation keeps the original task.
+If an operation is running, cancel it and wait for it to stop. You can then reset without resolving individual conflicts. Reset skips old moves, uploads and cleanup requests. On successful replacement it archives interrupted work under `Mappings` in the backup folder and disables automatic uploads. Previous changes already made in Confluence remain in place.
 
 **Keep a backup of the previous folder** starts off for each reset. After verification, replaceable old copies go to the vault trash. Local edits, personal files and items missing from the verified remote set stay in a \`Previous-…\` folder under the configured backup location. Turn the option on to keep the entire previous folder. Both choices retain the connection recovery records.
 
