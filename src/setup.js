@@ -297,6 +297,7 @@ async function commitSetup(plugin, draft, verified, baseline, check = async () =
     const previous = structuredClone(plugin.data.settings);
     plugin.data.settings = { ...previous, ...setupDraft({ ...draft, ...current.values }), folderUrl: draft.folderUrl.trim(),
       allowPublish: false, autoCheck: false, autoPublish: false };
+    delete plugin.data.downloadSchedule;
     const savedFingerprint = JSON.stringify(plugin.data.settings);
     try {
       await plugin.persist();

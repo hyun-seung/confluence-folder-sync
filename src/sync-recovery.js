@@ -99,7 +99,18 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
     for(const [kind,entries,prefix] of [['page',profile.pages,'file:'],['folder',profile.folders,'dir:']])for(const [key,entry] of Object.entries(entries??{}))if(kind!=='page'||!syncRecoveryDeferred(entry))rows.push({key,kind,mode:'unavailable',from:key.slice(prefix.length),to:key.slice(prefix.length),oldId:entry.id,id:entry.id,oldUrl:reads.pageUrl(entry.id),url:reads.pageUrl(entry.id),selectable:false,dependencies:[],candidates:[],evidence:[],reason:localizedError(error,config.language)});
     const unavailable={...scope,choices,localChoices,beforeHash,rows,rewrites:[],manifest:null};unavailable.fingerprint=await digest(JSON.stringify(unavailable));return unavailable;}
   const result={...scope,choices,localChoices,beforeHash,rows,rewrites:[],manifest:null};
-  if(!syncRecoveryDrift(profile,catalog,app,config)){result.fingerprint=await digest(JSON.stringify(result));return result;}
+  // Confluence can change the logical folder name without changing the title
+  // or parent. Reuse the metadata already fetched by this review.
+  const aliasChanges = new Set();
+  await mapConcurrent(Object.entries(profile.folders??{}), async ([key,entry])=>{
+    const id=String(entry.id), item=catalog.get(id);
+    if(item?.type!=='folder'||entry.structureMove||isSyncExcluded(config,key.slice(4)+'/'))return;
+    try {
+      const name=await readFolderName(reads,item);
+      if(name.localName!==(entry.localName??key.split('/').at(-1)))aliasChanges.add(id);
+    } catch(error) { if(error.name==='AbortError')throw error; } // ordinary rows report denied reads
+  });
+  if(!aliasChanges.size&&!syncRecoveryDrift(profile,catalog,app,config)){result.fingerprint=await digest(JSON.stringify(result));return result;}
   const manifest=await localPathManifest(app,config.source,guard);result.manifest=manifest;
   if(!manifest){if(syncRecoveryStructureDrift(profile,catalog,config))for(const [key,entry] of Object.entries(profile.pages??{}))if(!syncRecoveryDeferred(entry))rows.push({key,kind:'page',mode:'unavailable',from:key.slice(5),to:key.slice(5),oldId:entry.id,id:entry.id,selectable:false,dependencies:[],candidates:[],evidence:[],reason:'The current PC folder is unavailable. Restore its folder before applying connection changes.'});result.fingerprint=await digest(JSON.stringify(result));return result;}
   const locals=[];
@@ -117,6 +128,7 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
     const from=key.slice(5),item=catalog.get(String(entry.id)),file=app.vault.getFileByPath(from);
     let affected=!item||!file||item.title!==entry.title||String(item.parentId)!==entry.parent;
     if(!affected)try{affected=authorityTrail(catalog,String(entry.id),config.folderId).some(node=>{
+      if(aliasChanges.has(String(node.id)))return true;
       const own=Object.entries(profile.folders??{}).find(([,folder])=>String(folder.id)===String(node.id));return own&&(own[1].title!==node.title||String(node.parentId)!==own[1].parent);
     });}catch{affected=true;}
     if(!affected)continue;

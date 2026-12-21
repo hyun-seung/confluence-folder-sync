@@ -51,7 +51,7 @@ function remoteSyncExcluded(config, id, trail, profile, names) {
   if (names && remoteSyncExcluded(config, id, namedLogicalTrail(trail, names), profile)) return true;
   const titles = trail.map(item => item?.title);
   if (titles.some(title => typeof title !== "string")) return false;
-  return isSyncExcluded(config, config.source + "/" + titles.slice(0, -1).join("/") + (titles.length > 1 ? "/" : "") + titles.at(-1) + ".md");
+  return isSyncExcluded(config, config.source + "/" + titles.join("/") + (trail.at(-1).type === 'folder' ? '/' : '.md'));
 }
 function assertRemoteSyncIncluded(config, id, trail, profile, names) {
   if (remoteSyncExcluded(config, id, trail, profile, names)) throw new SyncError("This Confluence page is excluded from sync.");

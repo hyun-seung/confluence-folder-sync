@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.37.0
+
+- **Get latest documents** brings changes and verified moves together. Download-only connections can retry remaining items or opt into automatic downloads while Obsidian is open. Local edits wait for review.
+- A missing or inaccessible page can be set aside during an incremental download. A full reset still requires a verified replacement. Folder aliases follow moves, both sides of path swaps remain visible and excluding a Markdown file keeps a same-named folder in scope.
+- Unchanged current-format notes need fewer body reads. Matching text can update the comparison baseline without rewriting the file. Resets avoid repeated reads of unchanged temporary files and still verify the finished copy.
+- A stopped reset can be retired if the original folder was moved before replacement. **History and backups** lists previous folders and lets you select verified temporary notes from stopped downloads for the trash.
+
+**한국어**
+
+- **최신 문서 받기**에서 변경된 문서와 확인된 이동을 함께 반영합니다. 내려받기 전용 연결은 남은 항목만 재시도하거나 자동 내려받기를 켤 수 있습니다. 로컬 수정본은 검토 대상으로 남깁니다.
+- 일부 문서에 접근할 수 없어도 다른 문서는 받을 수 있습니다. 전체 초기화는 새 사본을 모두 검증한 뒤에만 교체합니다. 이동한 폴더의 별칭을 반영하고 경로가 맞바뀐 문서 양쪽을 표시합니다. 파일 하나를 제외해도 같은 이름의 폴더는 유지합니다.
+- 최신 형식의 변경 없는 문서는 본문 조회를 줄였습니다. 본문이 같으면 파일을 다시 쓰지 않고 비교 기준만 갱신합니다. 초기화 중 임시 파일 반복 읽기를 줄이고 최종 검증은 유지했습니다.
+- 초기화 도중 교체 전에 원본 폴더를 옮긴 경우에도 작업을 종료할 수 있습니다. **작업 기록·백업**에서 이전 폴더를 확인하고, 중단된 작업에서 받은 임시 문서 중 검증된 파일만 골라 휴지통으로 보낼 수 있습니다.
+
 ## 0.36.5
 
 - **Import / upload → Reset and download again** now recovers renamed or moved folders when their Confluence name metadata is outdated and the root, space and folder IDs match. Review the affected paths before confirming. You can keep the current working folder even on a PC with no previous links.

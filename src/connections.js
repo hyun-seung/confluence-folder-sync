@@ -218,6 +218,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
     plugin.data.settings = settings;
     plugin.data.connections = book;
     plugin.data.activeConnectionId = nextId;
+    delete plugin.data.downloadSchedule;
     const savedContext = connectionContext(plugin);
     try {
       check();

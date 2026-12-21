@@ -741,3 +741,199 @@ test('a disk-only destination created during final verification stops the instal
   assert.equal(f.trash.length,0);
   assert.ok(f.bodies.has(f.data.folderRebuild.destination+'/A.md'));
 });
+
+test('a filename exclusion never prunes a same-named folder or its children',async()=>{
+  const f=await setup();
+  f.data.settings.excludedPaths='Team.md';
+  f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);f.rebind();f.syncDisk();
+  remote(f,'110','folder','Team');
+  remote(f,'111','page','Child','110');
+  remote(f,'112','page','Team');
+  assert.equal((await f.reset()).count,2);
+  assert.ok(f.bodies.has('Docs/Team/Child.md'));
+  assert.ok(!f.bodies.has('Docs/Team.md'));
+});
+test('both IDs stay visible when two documents swap paths',async()=>{
+  const f=await setup();await own(f,'Docs/B.md','102');
+  f.client.records.get('101').title='B';f.client.records.get('102').title='A';f.syncDisk();
+  const r=await f.latest(()=>false);
+  assert.deepEqual(r.pending.map(row=>row.id).sort(),['101','102']);
+  assert.equal(r.locations,0);assert.equal(f.events.length,0);
+});
+for (const kind of ['moved','alias','removed']) test('same-folder and incremental recovery agree for '+kind,async()=>{
+  const f=await setup();
+  remote(f,'110','folder','Notes — Unit');const property=metadata(f,'110','Notes');
+  remote(f,'111','page','Report','110');await f.reset();f.rebind();
+  const profile=f.data.profiles[f.lib.publicationTarget(f.config)];
+  if(kind==='moved') {remote(f,'112','folder','Group');f.client.records.get('110').parentId='112';}
+  if(kind==='alias'){property.value.localName='Minutes';property.version.number++;}
+  if(kind==='removed')f.client.properties.delete('110');
+  f.config.verifySyncRecoveryPersistence=async next=>assert.deepEqual((await f.plugin.loadData()).profiles[f.lib.publicationTarget(f.config)],next);
+  const result=await f.plugin.exclusive(()=>lib.syncDownloadOnly(f.plugin,{client:f.client,profile,save:f.save},{check,confirm:()=>false}),{fresh:true});
+  const expected='Docs/'+({moved:'Group/Notes',alias:'Minutes',removed:'Notes — Unit'})[kind]+'/Report.md';
+  assert.equal(result.remaining,0);
+  assert.ok(f.bodies.has(expected));
+  await f.reset();assert.ok(f.bodies.has(expected));
+});
+for(const kind of ['version','same edits','CRLF'])test('baseline only preserves exact local bytes for '+kind,async()=>{
+  const f=await setup(),page=f.client.records.get('101');
+  if(kind==='same edits')f.bodies.set('Docs/A.md','Updated\n');
+  else page.body.storage.value='<p>Base</p>';
+  if(kind==='CRLF'){page.version.number=1;f.bodies.set('Docs/A.md','Base\r\n');}
+  const before=f.bodies.get('Docs/A.md');
+  f.vault.process=()=>assert.fail('unexpected rewrite');
+  const result=await f.latest(()=>assert.fail('unnecessary confirmation'));
+  assert.equal(result.remaining,0);
+  assert.equal(f.bodies.get('Docs/A.md'),before);
+  assert.equal(f.data.backups.length,0);
+  assert.equal((await f.latest()).imported,0);
+});
+test('a missing page blocks replacement but not unrelated incremental downloads or scoped retry',async()=>{
+  const f=await setup();
+  remote(f,'102','page','Restricted');
+  const current=f.client.currentPages;
+  f.client.currentPages=async ids=>current(ids.filter(id=>id!=='102'));
+  await assert.rejects(f.reset(),/unavailable|inaccessible/);
+  assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+  const result=await f.latest(()=>false);
+  assert.equal(result.remaining,1);
+  assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+  f.client.currentPages=current;
+  remote(f,'103','page','Unrelated');
+  const retry=new Set(result.pending.map(row=>row.key));
+  const next=await f.plugin.exclusive(()=>lib.syncDownloadOnly(f.plugin,{client:f.client,profile:f.profile,save:f.save},{check,retry}),{fresh:true});
+  assert.ok(f.bodies.has('Docs/Restricted.md'));assert.ok(!f.bodies.has('Docs/Unrelated.md'));
+  assert.equal(next.remaining,1);
+});
+test('an inaccessible branch does not block a healthy document',async()=>{
+  const f=await setup(),get=f.client.get;
+  remote(f,'112','folder','Restricted');remote(f,'102','page','Inside','112');
+  f.client.get=async(url,params)=>{if(url.endsWith('/112'))throw new f.lib.ApiError('GET',403);return get(url,params);};
+  const r=await f.latest(()=>false);
+  assert.equal(r.imported,1);assert.equal(r.remaining,2);
+  assert.match(f.bodies.get('Docs/A.md'),/Updated/);assert.ok(!f.dirs.has('Docs/Restricted'));
+});
+test('a moved working root no longer traps a stopped reset or grants trash access to a changed stage file',async()=>{
+  const f=await setup(),create=f.vault.create;
+  remote(f,'102','page','Second');
+  let writes=0;
+  f.vault.create=async(path,...rest)=>{
+    if(path.startsWith('CFS-stage-')&&path.endsWith('.md')&&++writes===2)throw Error('interrupted');
+    return create(path,...rest);
+  };
+  await assert.rejects(f.reset(),/interrupted/);
+  await f.vault.rename(f.vault.getFolderByPath('Docs'),'External');
+  await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true});
+  assert.ok(!f.data.folderRebuild);
+  const items=lib.stoppedDownloadFiles(f.plugin);
+  assert.equal(items.length,1);
+  f.bodies.set(items[0].path,'My edit');
+  await assert.rejects(lib.trashStoppedDownloads(f.plugin,items,check));
+  assert.equal(f.trash.length,0);
+  await f.reset();
+  assert.equal(f.bodies.get('External/A.md'),'Base\n');
+  assert.equal(f.bodies.get(items[0].path),'My edit');
+  assert.ok(f.bodies.has('Docs/A.md'));
+});
+test('only the selected unchanged temporary copy can be trashed',async()=>{
+  const f=await setup(),rename=f.vault.rename;
+  remote(f,'102','page','Second');
+  f.vault.rename=async()=>{throw Error('interrupted');};
+  await assert.rejects(f.reset(),/interrupted/);
+  f.vault.rename=rename;
+  await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true});
+  const items=lib.stoppedDownloadFiles(f.plugin);
+  assert.equal(items.length,2);
+  await lib.trashStoppedDownloads(f.plugin,[items[0]],check);
+  assert.deepEqual(f.trash,[items[0].path]);assert.ok(f.bodies.has(items[1].path));
+  assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+});
+test('unattended downloads are opt-in and bound to the current connection and working folder',async()=>{
+  const f=await setup(),p=f.plugin;
+  f.app.secretStorage={getSecret:()=> 'synthetic'};
+  f.client.readOnly=true;
+  const context=f.lib.connectionContext(p);
+  p.confirm=async()=>false;
+  await lib.setDownloadInterval(p,5,context);
+  assert.equal(lib.downloadInterval(p),0);
+  p.confirm=async()=>true;
+  await lib.setDownloadInterval(p,30,context);
+  assert.equal(lib.downloadInterval(p),30);
+  const saved=await p.loadData();assert.equal(lib.downloadInterval({data:lib.loadPluginData(saved)}),30);
+  const timers={setInterval(_cb,ms){assert.equal(ms,1800000);return 1;},setTimeout(){return 2;},clearTimeout(){},clearInterval(){}};
+  const auto=new lib.AutomaticSync(p,timers);
+  auto.configure();assert.equal(auto.interval,1);
+  f.bodies.set('Docs/A.md','Draft');
+  remote(f,'102','page','Download');
+  p.withConnection=(fn,opts)=>{
+    assert.equal(opts.readOnly,true);
+    return p.exclusive(()=>fn({client:f.client,profile:f.profile,save:f.save}),opts);
+  };
+  p.confirm=()=>assert.fail('background prompt');
+  await auto.run();
+  assert.equal(f.bodies.get('Docs/A.md'),'Draft');
+  assert.ok(f.bodies.has('Docs/Download.md'),p.automaticStatus);
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  f.data.settings.source='Other';assert.equal(lib.downloadInterval(p),0);
+  auto.dispose();
+});
+test('staged files have bounded rereads and final verification still detects silent edits',async()=>{
+  for(const mutate of [false,true]){
+    const f=await setup(),read=f.vault.read,create=f.vault.create;
+    let stageReads=0,first;
+    f.vault.read=async file=>{if(file.path.startsWith('CFS-stage-'))stageReads++;return read(file);};
+    for(let i=2;i<=20;i++)remote(f,String(100+i),'page','Document '+i);
+    f.vault.create=async(path,...args)=>{
+      const result=await create(path,...args);
+      if(path.startsWith('CFS-stage-')){
+        if(!first)first=path;
+        else if(mutate)f.bodies.set(first,'Unapproved edit');
+      }
+      return result;
+    };
+    if(mutate){
+      await assert.rejects(f.reset());assert.equal(f.bodies.get('Docs/A.md'),'Base\n');
+    }else{
+      await f.reset();assert.ok(stageReads<=20*7,stageReads);
+    }
+  }
+});
+for (const status of [403,404]) test('a batch '+status+' isolates the inaccessible ID without inferring deletion',async()=>{
+  const f=await setup(),current=f.client.currentPages;
+  remote(f,'102','page','Restricted');
+  f.client.currentPages=async(ids,options)=>{
+    if(ids.includes('102'))throw new lib.ApiError('GET',status);
+    return current(ids,options);
+  };
+  const r=await f.latest();
+  assert.equal(r.remaining,1);
+  assert.equal(r.imported,1);
+  assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+  assert.equal(f.trash.length,0);
+});
+test('current working copies check metadata and attachments without reading unchanged bodies',async()=>{
+  const f=await setup();
+  await own(f,'Docs/A.md','101');
+  f.profile.pages['file:Docs/A.md'].importFormatRevision=3;
+  f.syncDisk();
+  const {currentPages,page,attachments}=f.client;
+  let bodies=0,inventories=0;
+  f.client.currentPages=async(ids,options)=>{
+    const result=structuredClone(await currentPages(ids,options));
+    if(options?.readBody)bodies+=ids.length;
+    else for(const item of result.values())delete item.body;
+    return result;
+  };
+  f.client.page=async(id,version,readBody)=>{
+    if(readBody)bodies++;
+    return page(id,version,readBody);
+  };
+  f.client.attachments=async id=>{inventories++;return attachments(id);};
+  assert.equal((await f.latest()).remaining,0);
+  assert.equal(bodies,0);assert.ok(inventories>0);
+  const changed=f.client.records.get('101');
+  changed.version.number++;changed.body.storage.value='<p>Changed</p>';
+  assert.equal((await f.latest()).imported,1);
+  assert.ok(bodies>0);
+  assert.match(f.bodies.get('Docs/A.md'),/Changed/);
+});

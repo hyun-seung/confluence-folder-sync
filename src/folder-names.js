@@ -77,8 +77,8 @@ async function recoverableFolderName(client, remote, entry) {
   catch (error) {
     const property = await client.folderNameProperty(numericId(remote.id)); await client.check?.();
     const proof = folderPropertyProof(property); folderNameOwnedValue(client, remote, proof, entry);
-    return { localName: workingComponent(remote.title), proof,
-      recoveredName: await folderNameReceipt(client, remote, proof, remote.title) };
+    const {localName} = rebuildFolderName(client, remote, property);
+    return { localName, proof, recoveredName: await folderNameReceipt(client, remote, proof, localName) };
   }
 }
 function folderNameComparison(path, remote, name) {

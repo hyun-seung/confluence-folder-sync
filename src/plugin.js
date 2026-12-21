@@ -84,7 +84,7 @@ class SyncSettings extends PluginSettingTab {
     refreshEntry();
     if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
     new Setting(containerEl).setName(t('Download only'))
-      .setDesc(t('Use Confluence as the source for this connection. Uploads and automatic sync are disabled.'))
+      .setDesc(t('Use Confluence as the source. Uploads are disabled. Scheduled downloads are optional.'))
       .addToggle(toggle => toggle.setValue(settings.downloadOnly === true).onChange(async enabled => {
         await configure('downloadOnly', enabled); this.display();
       }));
@@ -121,7 +121,20 @@ class SyncSettings extends PluginSettingTab {
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
-    if (settings.downloadOnly) return;
+    if (settings.downloadOnly) {
+      if (ready) new Setting(containerEl).setName(t('Automatic downloads'))
+        .setDesc(t('Check on startup and at this interval. Keep local edits for review.'))
+        .addDropdown(dropdown=>{
+          dropdown.addOption('0',t('Off'));
+          for (const minutes of [5,15,30,60]) dropdown.addOption(String(minutes),t('{minutes} minutes',{minutes}));
+          dropdown.setValue(String(downloadInterval(plugin))).onChange(async value=>{
+            try { await setDownloadInterval(plugin,Number(value),context); }
+            catch(error){ new Notice(localizedError(error,plugin.language)); }
+            this.display();
+          });
+        });
+      return;
+    }
     new Setting(containerEl).setName(t("Automatic checks"))
       .setDesc(t("Check after source changes and at the selected interval while Obsidian is open. No automatic imports or deletions."))
       .addToggle(toggle => toggle.setValue(settings.autoCheck).onChange(async enabled => {
@@ -330,6 +343,7 @@ class ConfluenceFolderSync extends Plugin {
       this.data.settings.connectionMode = "publisher";
     }
     this.data.settings[key] = value;
+    if (key==='downloadOnly' || (this.data.downloadSchedule && !downloadInterval(this))) delete this.data.downloadSchedule;
     if (key === 'downloadOnly' && value) {
       this.data.settings.autoCheck = this.data.settings.autoPublish = this.data.settings.allowPublish = false;
     }

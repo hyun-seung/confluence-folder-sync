@@ -377,10 +377,13 @@ async function runRebuild(plugin, client, options) {
   if (job.phase === 'downloading') {
     const projected = rebuildClient(plugin,client,job,job.destination,job.profile);
     projected.config.freshRootComplete = () => {job.rootReady=true;};
-    const guard = async () => {
+    // Only private staging reads share file stamps. Never reuse these at
+    // completion, after a restart or during the exchange of working folders.
+    const checked = new Map();
+    const guard = async (full = false) => {
       await check(); local();
       await rebuildPathCheck(plugin.app.vault,job.destination);
-      await freshOutputProof(plugin,job,digest,job.profile);
+      await freshOutputProof(plugin,job,digest,job.profile,full ? null : checked);
     };
     await guard();
     await writeFreshCopy(plugin,projected,job.profile,job,{check,guard,local,
@@ -388,7 +391,7 @@ async function runRebuild(plugin, client, options) {
       confirmed:()=>plugin.confirmedFreshData?.folderRebuild?.profile,
       complete:async verify=>{
         const staged = await rebuildManifest(plugin.app,job.destination,check);
-        await verify(); requireRebuild(staged?.length);
+        await guard(true); await verify(); requireRebuild(staged?.length);
         job.staged = staged; job.phase = 'ready';
         await plugin.persist();
       }});
@@ -462,9 +465,28 @@ async function restoreRebuild(plugin, check) {
   } else {
     // Before the first rename, abort without touching either tree, even
     // when a local edit invalidated the approved manifest.
-    requireRebuild(plugin.app.vault.getFolderByPath(job.source));
+    // If the working tree was moved externally before the first exchange,
+    // stopping is safe. Neither path is touched, and a restart takes a new
+    // manifest. Do not assume an installed copy is an absent original.
+    if (!plugin.app.vault.getFolderByPath(job.source)) {
+      requireRebuild(!await plugin.app.vault.adapter.stat(job.source) &&
+        (job.phase === 'downloading' || freshEqual(await manifest(job.destination),job.staged)));
+      await verifyRebuild(plugin,config,job,check);
+      requireRebuild(!await plugin.app.vault.adapter.stat(job.previous));
+    }
   }
   await check();
+  // Keep receipts for generated stage files only. A working folder or a
+  // previous copy is never a cleanup candidate, even when backup is off.
+  if (plugin.app.vault.getFolderByPath(job.destination)) {
+    const files=Object.entries(job.profile.pages).flatMap(([key,entry])=>{
+      const path=key.slice(5), hash=entry.workingImport?.sourceHash??entry.sourceHash;
+      return key.startsWith('file:'+job.destination+'/') && hash &&
+        job.remote.pages.some(([id,destination])=>id===entry.id && path===destination) ? [{path,hash}] : [];
+    });
+    const receipt={connectionId:job.connectionId,target:job.target,ticket:job.ticket,files};
+    plugin.data.stoppedDownloads=[...(plugin.data.stoppedDownloads??[]),receipt].slice(-50);
+  }
   delete plugin.data.folderRebuild;
   await plugin.persist();
   return job.destination;

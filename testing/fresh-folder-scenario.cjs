@@ -135,6 +135,14 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const waitIdle=async()=>{for(let i=0;i<1000&&only.busy;i++)await new Promise(r=>setTimeout(r,10));check(!only.busy,'download UI did not settle');};
  action('Sync latest changes').click();await waitIdle();
  check(only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'incremental review: '+only.status);
+ const batch=client.currentPages;
+ client.currentPages=async()=>new Map();
+ try {
+   action('Sync latest changes').click();await waitIdle();
+   check(action('Retry remaining downloads')&&only.downloadRemaining?.length===1,'missing scoped retry: '+only.status);
+ } finally {client.currentPages=batch;}
+ action('Retry remaining downloads').click();await waitIdle();
+ check(!action('Retry remaining downloads')&&only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'retry should not write an unchanged page: '+only.status);
  const originalConfirm=ui.confirm;let approved=false;
  ui.confirm=async(_title,summary)=>{approved=summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));return approved;};
  // The page endpoint can omit type even though the hierarchy identifies a page.
@@ -202,10 +210,13 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  // Normal connections can reset without changing modes or reusing a stale upload review.
  only=new lib.SyncChangesModal(ui);only.open();
  const reset=action('Reset and download again'),standardSettings=clone(ui.data.settings);
- check(reset&&!reset.closest('details')&&action('Check changes')&&action('Check downloads')&&!action('Sync latest changes'),'standard reset not on the main screen');
+ check(reset&&!reset.closest('details')&&action('Check changes')&&action('Check downloads')&&action('Review latest download'),'standard download or reset missing on the main screen');
+ check([...only.contentEl.querySelectorAll('button')].filter(b=>b.textContent===ui.t('Review latest download')).length===1,'duplicate download actions');
  const rect=reset.getBoundingClientRect(),view=only.contentEl.getBoundingClientRect();
  check(rect.width>0&&rect.height>0&&rect.left>=view.left-1&&rect.right<=view.right+1&&rect.bottom<=view.bottom+1,'standard reset is clipped');
- await only.load();
+ action('Review latest download').click();await waitIdle();
+ check(only.review&&only.status===ui.t('No changes to apply.')&&ui.syncSummary?.text===only.status,'unexpected initial download review: '+only.status);
+ await only.load(false);
  const standardReview=only.review;
  check(standardReview&&action('Reset and download again'),'standard reset missing after review: '+only.status);
  let standardApproval=false;

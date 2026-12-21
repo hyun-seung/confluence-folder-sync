@@ -2,7 +2,10 @@ function attachSyncRecoveryRows(review, localInputs = new Map()) {
   for (const change of review.recovery?.rows ?? []) {
     if (change.mode === 'unchanged') continue;
     const paths = [change.from, change.to, ...(change.localCandidates ?? []).map(candidate => typeof candidate === 'string' ? candidate : candidate.path)].filter(Boolean), ids = [change.oldId, change.id].filter(Boolean);
-    review.rows = review.rows.filter(row => !paths.includes(row.path) && !(row.kind === change.kind && ids.includes(row.id)));
+    // Two moves can share a destination/source. Never collapse a different ID
+    // or a recovery row already emitted for another connection.
+    review.rows = review.rows.filter(row => row.recovery ||
+      (row.id ? (row.kind ?? 'page') !== change.kind || !ids.includes(row.id) : !paths.includes(row.path)));
     review.rows.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
       path: change.to ?? change.from, title: change.title ?? (change.from ?? '').split('/').at(-1),
       localInputState: localInputs.get(change.from) ?? 'Unknown',
@@ -33,12 +36,14 @@ function routineRemoteLocationRows(review) {
 }
 
 function renderRoutineRemoteLocations(modal, host) {
-  const rows = routineRemoteLocationRows(modal.review);
-  const incoming = modal.review.rows.filter(row => row.group === 'Incoming').length;
-  if (!rows.length && !incoming) return;
-  new Setting(host).setName(modal.t('Bring folder up to date'))
-    .setDesc(modal.t('Review {locations} location updates and {imports} downloads together. Local edits and uncertain connections need separate attention.', {locations:rows.length, imports:incoming}))
-    .addButton(button => button.setButtonText(modal.t('Review latest download')).setDisabled(modal.busy)
+  const rows = modal.review?.rows ?? [];
+  const count=group=>rows.filter(row=>row.group===group).length;
+  const locations=modal.review?routineRemoteLocationRows(modal.review).length:0;
+  const summary=modal.review ? modal.t('Downloads {imports} · Uploads {uploads} · Moves {moves} · Review {attention}',{
+    imports:count('Incoming'),uploads:modal.incomingOnly?'–':count('Outgoing'),moves:locations,
+    attention:count('Conflict')+count('Recovery')-locations}) : modal.t('Review downloads and verified moves together. Local edits are kept.');
+  new Setting(host).setDesc(summary)
+    .addButton(button => button.setButtonText(modal.t('Review latest download')).setCta().setDisabled(modal.busy)
       .onClick(() => applyLatestImportFromModal(modal)));
 }
 
@@ -76,7 +81,7 @@ function renderSyncRecoveryTools(modal, host, options = {}) {
   const {plugin, t} = modal;
   const tools = host.createDiv({cls:'cfs-recovery-tools'});
   tools.createEl('h3', {text:t('Recovery and new copies')});
-  tools.createEl('p', {cls:'cfs-field-hint', text:t('For ordinary remote edits or moves, use Bring folder up to date. Choose recovery only for a broken connection or a separate new copy.')});
+  tools.createEl('p', {cls:'cfs-field-hint', text:t('For ordinary remote edits or moves, use Get latest documents. Choose recovery only for a broken connection or a separate new copy.')});
   const open = callback => () => {
     try { modal.checkConnection(); modal.close(); callback(); }
     catch(error) { modal.status=localizedError(error,plugin.language); if(modal.opened)modal.render(); }

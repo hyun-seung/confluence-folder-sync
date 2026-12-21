@@ -870,7 +870,7 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
   return { file, inventory };
 }
 
-async function remotePages(client, catalog, profile) {
+async function remotePages(client, catalog, profile, partial = false) {
   const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
   guard();
   const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map(), excludedIds = new Set();
@@ -885,7 +885,19 @@ async function remotePages(client, catalog, profile) {
     catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
   }
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
-  const pages = await client.currentPages(Array.from(trails.keys()));
+  const ids = Array.from(trails.keys());
+  const unavailable = new Map();
+  // Only incremental imports can isolate missing reads. Full replacements,
+  // snapshots and publication still require a complete, verifiable tree.
+  if (partial && client instanceof ReviewReads) {
+    await client.preloadPages(ids,true);
+    for (const id of ids) {
+      const result = client.metadata.get(id);
+      if (result?.missing || result?.error instanceof ApiError && [403,404].includes(result.error.status))
+        unavailable.set(id, result.error);
+    }
+  }
+  const pages = await client.currentPages(ids.filter(id=>!unavailable.has(id)));
   guard();
   for (const [id, page] of pages) {
     const listed = trails.get(id)?.at(-1);
@@ -893,7 +905,7 @@ async function remotePages(client, catalog, profile) {
       throw new Error("A page moved during this run. Run the command again.");
     }
   }
-  return { trails, pages, exclusionKey, excludedIds, logicalNames, nameErrors };
+  return { trails, pages, exclusionKey, excludedIds, logicalNames, nameErrors, unavailable };
 }
 
 function snapshotNames(items) {

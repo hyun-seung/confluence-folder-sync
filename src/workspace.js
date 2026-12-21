@@ -70,7 +70,21 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   scope();
   reportReview(client, { phase: "catalog", done: 0, total: null });
   const catalog = await client.catalog();
-  const remote = await remotePages(client, catalog, profile);
+  // A quick incremental scan may skip conversion only for a fully linked
+  // current-format note. Writers and replacement previews always read bodies.
+  const quick = new Map();
+  if (options.quick && options.partial && !pageIds) {
+    for (const entry of Object.values(profile.pages)) {
+      if (!options.verifyIds?.has(entry.id) && entry.workingCopy && entry.importFormatRevision===IMPORT_FORMAT_REVISION &&
+          entry.bodyHash && entry.sourceHash && entry.remoteAttachments && !entry.syncContentReview &&
+          !mappingInterrupted(entry) && !entry.renamedFrom) quick.set(entry.id,entry);
+    }
+    client.bodyIds = new Set([...catalog.keys()].filter(id=>{
+      const version=catalog.get(id)?.version?.number;
+      return !quick.has(id) || (version!=null && version!==quick.get(id).version);
+    }));
+  }
+  const remote = await remotePages(client, catalog, profile, options.partial);
   await client.check?.(); scope();
   if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
   if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !pageIds || pageIds.has(id)), async id => {
@@ -122,6 +136,9 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         throw new Error("The link has an unfinished publish. Resolve it before reviewing edits.");
       }
       const trail = remote.trails.get(id);
+      if (trail.slice(0,-1).some(item=>item.type==='page' && remote.excludedIds.has(String(item.id)))) {
+        throw new SyncError('A required parent document is excluded. Review sync exclusions.');
+      }
       row.folders = [];
       let directory = source;
       for (const ancestor of trail.slice(0, -1)) {
@@ -174,6 +191,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
       scope(); assertSyncIncluded(client.config, row.path);
+      if (file && entry && quick.get(id)===entry && entry.version===row.version &&
+          page.status==='current' && String(page.spaceId)===client.spaceId &&
+          await digest(row.original)===entry.sourceHash &&
+          (typeof page.body?.storage?.value!=='string' || await digest(page.body.storage.value)===entry.bodyHash)) {
+        const files=await client.attachments(id);
+        if (freshEqual(entry.remoteAttachments,attachmentInventory(files)) &&
+            (!entry.importImages || freshEqual(entry.importImages,conversionImageRecords(files)))) {
+          row.status='Unchanged'; row.bodyHash=entry.bodyHash; row.inventory=entry.remoteAttachments;
+          row.fingerprint=await digest(JSON.stringify(row)); rows.push(row);
+          reportReview(client,{phase:'incoming',done:inspected,total:remote.pages.size,current:page.title});
+          continue;
+        }
+      }
       reportReview(client, { phase: 'pageContent', total: null, current: page.title });
       row.body = await checkedBody(client, page, undefined, trail);
       scope(); assertSyncIncluded(client.config, row.path);
@@ -201,10 +231,21 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       else if (!file) row.status = "Restore missing local note";
       else {
         const localChanged = await digest(row.original) !== entry.sourceHash;
-        const remoteChanged = row.version !== entry.version || row.bodyHash !== entry.bodyHash ||
-          JSON.stringify(row.inventory) !== JSON.stringify(entry.remoteAttachments) ||
-          Boolean(entry.importImages && JSON.stringify(row.imageRecords) !== JSON.stringify(entry.importImages));
+        const assetsChanged = !freshEqual(row.inventory,entry.remoteAttachments) ||
+          Boolean(entry.importImages && !freshEqual(row.imageRecords,entry.importImages));
+        const remoteChanged = row.version !== entry.version || row.bodyHash !== entry.bodyHash || assetsChanged;
         row.status = remoteChanged ? localChanged ? "Conflict" : "Remote changes" : localChanged ? "Local changes" : "Unchanged";
+        if ((localChanged || remoteChanged) && entry.workingCopy && !entry.syncContentReview &&
+            !assetsChanged && !row.inventory.length && entry.bodyHash && entry.sourceHash &&
+            syncRecoveryComparable(row.original) === syncRecoveryComparable(row.remote) &&
+            (entry.migratedInputHash ?? entry.inputHash) === await publicationInputHash(entry.sourceHash,[],new Map())) {
+          // Matching Markdown may differ in import marker or line endings.
+          // Never infer attachment equality or rewrite the user's bytes.
+          row.comparisonOnly = true;
+          row.status = 'Remote changes';
+        } else if (localChanged && !assetsChanged && row.bodyHash === entry.bodyHash) {
+          row.status = 'Local changes';
+        }
         const comparable = row.original.replace(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/, "");
         if (!localChanged && !remoteChanged && entry.workingCopy && (entry.importFormatRevision ?? 0) < IMPORT_FORMAT_REVISION && row.remote !== comparable) {
           row.status = "Formatting update";
@@ -227,11 +268,34 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   scope();
   reportReview(client, { phase: 'folders', total: null });
   const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
+  if (options.partial) {
+    const blocked = new Map();
+    for (const [id,error] of remote.unavailable) {
+      const reason = localizedError(error,client.config.language);
+      blocked.set(id,reason);
+      if (!pageIds || pageIds.has(id)) rows.push({id,title:catalog.get(id)?.title??id,status:'Conflict',blocker:'unavailable',reason});
+    }
+    for (const page of rows) if(page.status==='Conflict') blocked.set(page.id,page.reason);
+    for (const folder of folderRows) {
+      const failed=folder.ancestors?.find(item=>blocked.has(item.id));
+      if (failed && folder.status!=='Unchanged') {
+        folder.status='Conflict'; folder.reason=blocked.get(failed.id);
+      }
+      if(folder.status==='Conflict') blocked.set(folder.id,folder.reason);
+    }
+    for (const row of rows) {
+      const ancestor = row.folders?.find(folder=>blocked.has(folder.mapping.id));
+      if (ancestor && INCOMING_STATUSES.includes(row.status)) {
+        row.status='Conflict'; row.blocker='unavailable'; row.reason=blocked.get(ancestor.mapping.id);
+      }
+    }
+  }
   if (mappingProof() !== beforeMappings || JSON.stringify(folderPaths()) !== folderProof || client.config.workingOwners !== ownerProvider) {
     throw new SyncError('Local folders or saved connections changed during review. Check changes again.');
   }
   ownerSnapshot?.check();
-  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root };
+  return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root,
+    ...(options.partial ? {partial:true} : {}) };
 }
 
 function workingContentConflict(row, prior, review) {
@@ -262,7 +326,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   };
   await guard();
   const current = FRESH_WRITES.get(client)?.reviewed?.(review) ?? await reviewWorkingFolder(app, client, profile, FRESH_WRITES.has(client), {
-    pageIds: selected.filter(key => !String(key).startsWith('folder:')), prefetchAttachments: true,
+    pageIds: selected.filter(key => !String(key).startsWith('folder:')), prefetchAttachments: true, partial:review.partial,
   });
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
@@ -331,7 +395,23 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     const key = "file:" + row.path;
     const prior = profile.pages[key];
     if (await digest(JSON.stringify(prior ?? null)) !== row.entryHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
-    if (row.status === "Remote changes" || row.status === "Formatting update") {
+    if (row.comparisonOnly) {
+      const file=app.vault.getFileByPath(row.path);
+      const tree=await preparedNotes(app,client.config,guard,new Set([row.path]),profile);
+      const note=tree.notes.find(item=>item.path===row.path);
+      if (!file || !note || note.problem || note.original!==row.original ||
+          note.inputHash!==await publicationInputHash(note.sourceHash,[],new Map())) throw new SyncError(LATEST_IMPORT_STALE);
+      await guard();
+      workingOwnersCheck(client,profile,row.id,row.path);
+      if (await app.vault.read(file)!==row.original || file.path!==row.path || !editorMatches(app,row.path,row.original) ||
+          profile.pages[key]!==prior || await digest(JSON.stringify(prior))!==row.entryHash) throw new SyncError(LATEST_IMPORT_STALE);
+      const next={...prior,version:row.version,bodyHash:row.bodyHash,sourceHash:note.sourceHash,
+        migratedInputHash:note.inputHash,importImages:row.imageRecords,importFormatRevision:IMPORT_FORMAT_REVISION,requiresReview:true};
+      delete next.inputHash; delete next.outputHash;
+      client.config.checkLocalPathWrite?.();
+      profile.pages[key]=next;
+      try { await save(); } catch(error) { profile.pages[key]=prior; throw error; }
+    } else if (row.status === "Remote changes" || row.status === "Formatting update") {
       const conflict = workingContentConflict(row, prior, review);
       reportReview(client, { phase: "backups", current: row.path, total: null });
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy,

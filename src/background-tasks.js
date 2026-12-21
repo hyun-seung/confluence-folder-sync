@@ -50,14 +50,18 @@ function syncTaskRender(controller) {
   return !controller.backgrounded && Boolean(controller.workspaceView);
 }
 
+function setSyncSummary(plugin,text) {
+  plugin.syncSummary={context:connectionContext(plugin),text,time:new Date().toLocaleTimeString()};
+  updateSyncTaskStatus(plugin);
+}
 function initializeSyncTaskStatus(plugin) {
   if (typeof plugin.addStatusBarItem !== 'function') return;
   const element = plugin.addStatusBarItem(); plugin.syncTaskStatusEl = element;
   element.addClass('cfs-background-status'); element.setAttribute('role', 'button'); element.tabIndex = 0; element.hidden = true;
   const activate = () => {
     const sessions = [...plugin.syncTaskSessions.values()];
-    const current = sessions.find(task => task.pendingTaskConfirmation) ?? sessions.find(task => task.busy) ?? plugin.syncTaskSessions.get(plugin.lastSyncTaskKind);
-    if (!current) return;
+    const current = sessions.find(task => task.pendingTaskConfirmation) ?? sessions.find(task => task.busy) ?? sessions.find(task=>task.taskCompleted);
+    if (!current) { if (plugin.syncSummary?.context===connectionContext(plugin)) void openSyncChanges(plugin); return; }
     if (current.taskKind === 'setup') void openSyncSetup(plugin, undefined, { resume: true });
     else void openSyncChanges(plugin);
   };
@@ -76,10 +80,21 @@ function updateSyncTaskStatus(plugin) {
   }
   const element = plugin.syncTaskStatusEl; if (!element) return;
   const current = sessions.find(task => task.pendingTaskConfirmation) ?? sessions.find(task => task.busy) ?? sessions.find(task => task.taskCompleted);
-  element.hidden = !current;
-  if (!current) return;
+  const summary=plugin.syncSummary;
+  const valid=summary && summary.context===connectionContext(plugin);
+  element.hidden = !current && !valid;
+  if (!current) {
+    if (valid) {
+      element.textContent='Confluence · '+summary.text;
+      element.setAttribute('aria-label',element.textContent+' · '+summary.time);
+    }
+    return;
+  }
   const state = current.pendingTaskConfirmation ? 'Confluence: confirmation needed' : current.busy ? current.cancelled ? 'Confluence: stopping' : 'Confluence: working in background' : 'Confluence: review task result';
-  element.textContent = plugin.t(state); element.setAttribute('aria-label', plugin.t(state));
+  const scan=current.scanProgress, counts=scan?.fresh?.documents??scan;
+  element.textContent = plugin.t(state)+(current.busy && !current.cancelled && !current.pendingTaskConfirmation && counts?.total>0 ?
+    ' · '+counts.done+'/'+counts.total : '');
+  element.setAttribute('aria-label', element.textContent);
   plugin.lastSyncTaskKind = current.taskKind;
 }
 
