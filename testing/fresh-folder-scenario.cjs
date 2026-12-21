@@ -135,15 +135,45 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const waitIdle=async()=>{for(let i=0;i<1000&&only.busy;i++)await new Promise(r=>setTimeout(r,10));check(!only.busy,'download UI did not settle');};
  action('Sync latest changes').click();await waitIdle();
  check(only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'incremental review: '+only.status);
+ check(only.contentEl.querySelector('.cfs-download-result')&&disk.connections.default.lastDownload?.time,'download summary or timestamp missing');
+ const s=ui.data.settings;
+ ui.data.downloadSchedule={minutes:15,scope:JSON.stringify([ui.data.activeConnectionId,s.folderUrl,s.source,s.inbox,s.email,s.secretId,s.excludedPaths,s.mermaidMode])};
+ await ui.persist();only.render();
+ for(const paused of [true,false]){
+   action(paused?'Pause automatic downloads':'Resume automatic downloads').click();
+   for(let i=0;i<200&&disk.downloadSchedule?.paused!==paused;i++)await new Promise(r=>setTimeout(r,10));
+   check(disk.downloadSchedule?.paused===paused&&disk.downloadSchedule.minutes===15,'automatic pause state lost');
+ }
+ delete ui.data.downloadSchedule;await ui.persist();only.render();
  const batch=client.currentPages;
  client.currentPages=async()=>new Map();
  try {
    action('Sync latest changes').click();await waitIdle();
    check(action('Retry remaining downloads')&&only.downloadRemaining?.length===1,'missing scoped retry: '+only.status);
+   const retryList=[...only.contentEl.querySelectorAll('summary')].find(item=>item.textContent===ui.t('Can retry · {count}',{count:1}));
+   check(retryList,'missing retry group');retryList.click();
+   for(let i=0;i<100&&!action('Open current connection');i++)await new Promise(r=>setTimeout(r,10));
+   check(action('Open current connection'),'missing direct connection link');
  } finally {client.currentPages=batch;}
  action('Retry remaining downloads').click();await waitIdle();
  check(!action('Retry remaining downloads')&&only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'retry should not write an unchanged page: '+only.status);
  const originalConfirm=ui.confirm;let approved=false;
+ const editFile=app.vault.getFileByPath(ui.data.settings.source+'/Current document.md');
+ const oldText=await app.vault.read(editFile);
+ await app.vault.process(editFile,text=>text+'\nTemporary draft\n');
+ ui.confirm=async()=>false;
+ action('Sync latest changes').click();await waitIdle();
+ check(!action('Retry remaining downloads'),'edited note incorrectly offered retry');
+ const needsReview=[...only.contentEl.querySelectorAll('summary')].find(node=>node.textContent===ui.t('Needs your review · {count}',{count:1}));
+ check(needsReview,'missing manual review group: '+only.status);
+ needsReview.click();
+ for(let i=0;i<100&&!action('Open local document');i++)await new Promise(r=>setTimeout(r,10));
+ check(action('Open local document'),'missing local document action');
+ const differences=[...only.contentEl.querySelectorAll('summary')].find(node=>node.textContent===ui.t('Version differences'));
+ check(differences,'missing differences action');differences.click();
+ for(let i=0;i<250&&!only.contentEl.querySelector('.cfs-text-diff');i++)await new Promise(r=>setTimeout(r,10));
+ check(only.contentEl.querySelector('.cfs-text-diff')&&(await app.vault.read(editFile)).includes('Temporary draft'),'comparison failed or modified local draft: '+differences.parentElement.textContent);
+ await app.vault.process(editFile,()=>oldText);
  ui.confirm=async(_title,summary)=>{approved=summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));return approved;};
  // The page endpoint can omit type even though the hierarchy identifies a page.
  // A real change at the first write must still stop and keep the reset resumable.
@@ -216,6 +246,10 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(rect.width>0&&rect.height>0&&rect.left>=view.left-1&&rect.right<=view.right+1&&rect.bottom<=view.bottom+1,'standard reset is clipped');
  action('Review latest download').click();await waitIdle();
  check(only.review&&only.status===ui.t('No changes to apply.')&&ui.syncSummary?.text===only.status,'unexpected initial download review: '+only.status);
+ records.get('802').version.number++;
+ ui.confirm=async()=>true;
+ action('Review latest download').click();await waitIdle();
+ check(only.latestResult?.remaining===0&&only.contentEl.querySelector('.cfs-download-result')&&client.readOnly,'standard approval result missing: '+only.status);
  await only.load(false);
  const standardReview=only.review;
  check(standardReview&&action('Reset and download again'),'standard reset missing after review: '+only.status);

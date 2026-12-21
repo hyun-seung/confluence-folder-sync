@@ -556,7 +556,7 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
   return { count: Object.keys(next.pages).length, backup: job.backup.path };
 }
 const FOLDER_INCOMING_STATUSES = ['New remote folder', 'Resume folder import'];
-async function reviewWorkingFolders(app, client, profile, catalog) {
+async function reviewWorkingFolders(app, client, profile, catalog, unavailable) {
   const config = client.config, target = publicationTarget(config), trails = contentTrails(catalog, config.folderId), rows = [], slots = new Map(), cache = new Map();
   const excludedFolders = excludedFolderPrefixes(config);
   const children = new Set([...trails.values()].flatMap(trail => trail.slice(0, -1).map(item => String(item.id))));
@@ -574,6 +574,10 @@ async function reviewWorkingFolders(app, client, profile, catalog) {
       row.nameProofs = await logicalTrailNames(client, trail, cache, excludedFolders);
       if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
       for (const ancestor of trail) {
+        if (ancestor.type==='page' && unavailable?.has(String(ancestor.id))) {
+          row.blockedBy=String(ancestor.id);
+          throw unavailable.get(row.blockedBy);
+        }
         const current = ancestor.type === 'page' ? await client.page(String(ancestor.id)) : await client.get(API + '/folders/' + ancestor.id);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }

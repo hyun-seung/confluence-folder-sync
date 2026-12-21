@@ -36,7 +36,7 @@ If an earlier reset stopped at a folder name warning, start a new reset. When th
 
 - **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. If the working folder is missing, reset creates it and any missing parents at the configured path. A new occupant after preview stops installation. An empty remote result stops the reset before creating or replacing the working folder. After an interruption, choose **Resume reset**, **Restore previous folder**, or **Reset and download again**. Starting over ends the previous reset and restores the original folder before a new preview. Temporary files stay at the displayed path.
 - **Import / upload → Get latest documents** brings in changed documents and verified moves. Standard connections show a review. **Download only** asks before replacing local edits and offers **Retry remaining downloads** for pending items.
-- **Download only** disables uploads. **Automatic downloads** are off by default. Choose 5, 15, 30 or 60 minutes to download changes while Obsidian is open. Local edits and uncertain links wait for review.
+- **Download only** disables uploads. **Automatic downloads** are off by default. Pause and resume without losing the interval. Choose 5, 15, 30 or 60 minutes to download changes while Obsidian is open. Local edits and uncertain links wait for review.
 
 If an operation is running, cancel it and wait for it to stop. You can then reset without resolving individual conflicts. Reset skips old moves, uploads and cleanup requests. On successful replacement it archives interrupted work under `Mappings` in the backup folder and disables automatic uploads. Previous changes already made in Confluence remain in place.
 

@@ -10,6 +10,10 @@ Choose **Import / upload → Get latest documents** to update notes and verified
 
 - Enable **Download only** in settings to disable uploads. Replacing local edits manually requires confirmation and a verified restore copy.
 - **Automatic downloads** are off by default. After connecting, select 5, 15, 30 or 60 minutes and confirm. The plugin checks at startup and at that interval while Obsidian is open. Edited notes, missing local notes and uncertain links wait for review.
+- **Pause automatic downloads** keeps the interval and stays paused after restart. Use **Resume automatic downloads** on the same connection when ready. Wait for an active download to finish before changing its schedule.
+- If automatic saving fails, independent notes can still download when the new file is absent or the existing text is unchanged. The failed note and its descendants wait. An uncertain write or changed connection stops the operation.
+- Expand **Can retry** or **Needs your review**. Open the local note or Confluence page with the available buttons. Where both texts are available, expanding the comparison reads the latest versions without modifying the note.
+- **Last successful download** records a full pass with no outstanding items. A partial retry keeps this timestamp. A page retry can skip unrelated current-format notes and their attachment lists. Use **Get latest documents** to check all attachments.
 - Expand the remaining items to check the cause. After resolving access or connection issues, choose **Retry remaining downloads**. Completed downloads and unrelated new changes are skipped. A 404 response alone never authorizes deletion.
 - Open **History and backups → Previous folders and temporary files** to check previous folders and backup size. You can select unchanged temporary notes recorded by stopped downloads and move them to the trash. Previous folders and files without a matching record are kept.
 

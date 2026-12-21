@@ -84,10 +84,27 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       return !quick.has(id) || (version!=null && version!==quick.get(id).version);
     }));
   }
+  // A page retry still reserves all names, verifies ownership and checks
+  // ancestor pages. Unrelated linked notes aren't part of this content scan.
+  const retryIds = options.retryIds && !pageIds ? new Set(options.retryIds) : null;
+  if (retryIds) {
+    for (const id of retryIds) {
+      const parent=catalog.get(id)?.parentId;
+      if (parent!=null && catalog.has(String(parent))) retryIds.add(String(parent));
+    }
+    client.bodyIds = new Set([...catalog.keys()].filter(id=>retryIds.has(id) && (!client.bodyIds || client.bodyIds.has(id))));
+  }
   const remote = await remotePages(client, catalog, profile, options.partial);
+  const skipped = new Set();
+  if (retryIds) for (const [id,page] of remote.pages) {
+    const entry=quick.get(id);
+    if (!retryIds.has(id) && entry && page.status==='current' && String(page.spaceId)===client.spaceId &&
+        entry.version===page.version?.number && entry.title===page.title && entry.parent===String(page.parentId))
+      skipped.add(id);
+  }
   await client.check?.(); scope();
   if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
-  if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !pageIds || pageIds.has(id)), async id => {
+  if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !skipped.has(id) && (!pageIds || pageIds.has(id))), async id => {
     try { await client.attachments(id); }
     catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
   });
@@ -186,6 +203,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Keep every remote name/path reservation above, including unselected pages.
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
+      if (file && skipped.has(id)) continue;
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       reportReview(client, { phase: 'localRead', total: null, current: row.path });
       row.original = file ? await app.vault.read(file) : null;
@@ -258,6 +276,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = row.interrupted ? "Interrupted working download" : "Conflict";
+      if (options.partial && !row.interrupted && !row.blocker && error instanceof ApiError &&
+          ([403,404,429].includes(error.status) || error.status>=500)) row.blocker='unavailable';
       row.reason = localizedError(error, client.config.language ?? "en");
     }
     row.fingerprint = await digest(JSON.stringify(row));
@@ -267,7 +287,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   reportReview(client, { phase: "incoming", done: inspected, total: remote.pages.size, detail: "" });
   scope();
   reportReview(client, { phase: 'folders', total: null });
-  const folderRows = await reviewWorkingFolders(app, client, profile, catalog);
+  const folderRows = await reviewWorkingFolders(app, client, profile, catalog, remote.unavailable);
   if (options.partial) {
     const blocked = new Map();
     for (const [id,error] of remote.unavailable) {
@@ -279,6 +299,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     for (const folder of folderRows) {
       const failed=folder.ancestors?.find(item=>blocked.has(item.id));
       if (failed && folder.status!=='Unchanged') {
+        if (folder.status==='New remote folder') folder.blockedBy=failed.id;
+        folder.deferredStatus=folder.status;
         folder.status='Conflict'; folder.reason=blocked.get(failed.id);
       }
       if(folder.status==='Conflict') blocked.set(folder.id,folder.reason);
@@ -286,6 +308,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     for (const row of rows) {
       const ancestor = row.folders?.find(folder=>blocked.has(folder.mapping.id));
       if (ancestor && INCOMING_STATUSES.includes(row.status)) {
+        if (row.status!=='Restore missing local note') row.blockedBy=ancestor.mapping.id;
+        row.deferredStatus=row.status;
         row.status='Conflict'; row.blocker='unavailable'; row.reason=blocked.get(ancestor.mapping.id);
       }
     }
@@ -360,8 +384,10 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   const applyFolders = async readyOnly => {
     for (const row of folderRows) {
       if (row.handled || row.status === 'Unchanged') continue;
+      if (row.ancestors.some(item=>control.failures?.has(item.id))) continue;
       if (row.dependencies.some(key => key.startsWith('page:') && !folderDependencyReady(profile, row, key.slice(5), client.config.source))) { if (readyOnly) continue; throw new SyncError('Select and import the parent document before its folders.'); }
       await applyWorkingFolderRow(app, client, profile, save, row, guard); row.handled = true;
+      if (control.counts) control.counts.folders++;
     }
   };
   if (!ids.length && !requestedFolders.length) throw new Error("Select at least one eligible note.");
@@ -377,6 +403,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   await progress(0, rows.length);
   for (const row of rows) {
     await guard(); assertSyncIncluded(client.config, row.path);
+    if (row.folders.some(item=>control.failures?.has(item.mapping.id))) continue;
     if (!FRESH_WRITES.has(client)) {
     await checkLogicalNames(client, row.nameProofs);
     for (const folder of row.folders) {
@@ -415,7 +442,8 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       const conflict = workingContentConflict(row, prior, review);
       reportReview(client, { phase: "backups", current: row.path, total: null });
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy,
-        control.verifyLocalInputs ? after => control.verifyLocalInputs(row, after) : undefined);
+        control.verifyLocalInputs ? after => control.verifyLocalInputs(row, after) : undefined,control.failures);
+      if (control.failures?.has(row.id)) continue;
     } else {
       const priorFingerprint = JSON.stringify(prior ?? null);
       const ticket = prior?.workingImport?.ticket ?? crypto.randomUUID();
@@ -498,7 +526,16 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       reportReview(client, { phase: "imports", current: row.path, done: completed, total: rows.length });
       if (!file) {
         await boundary(); finalWrite(row.path);
-        file = await app.vault.create(row.path, text);
+        try { file = await app.vault.create(row.path, text); }
+        catch (error) {
+          if (!control.failures || error.name==='AbortError' || error instanceof SyncError) throw error;
+          await journalGuard();
+          if (await app.vault.adapter.stat(row.path) || app.vault.getAbstractFileByPath(row.path) ||
+              app.workspace.getLeavesOfType('markdown').some(({view})=>view.file?.path===row.path)) throw error;
+          await journalGuard();
+          control.failures.add(row.id);
+          continue;
+        }
       }
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await journalGuard();
@@ -521,12 +558,13 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
     await FRESH_WRITES.get(client)?.committed(row);
+    if (control.counts) control.counts[row.comparisonOnly?'matched':row.original===null?'created':'updated']++;
     completed++;
     await progress(completed, rows.length);
     await guard();
   }
   await applyFolders(false);
-  return completed + requestedFolders.length;
+  return completed + requestedFolders.filter(key=>folderRows.some(row=>row.key===key && row.handled)).length;
 }
 
 async function recoverWorkingImport(app, client, profile, save, id, check = () => {}) {

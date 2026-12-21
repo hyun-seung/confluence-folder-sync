@@ -12,10 +12,37 @@ function downloadScheduleScope(plugin) {
   const s=plugin.data.settings;
   return JSON.stringify([plugin.data.activeConnectionId,s.folderUrl,s.source,s.inbox,s.email,s.secretId,s.excludedPaths,s.mermaidMode]);
 }
-function downloadInterval(plugin) {
+function configuredDownloadInterval(plugin) {
   const {settings,downloadSchedule}=plugin.data;
   return settings.downloadOnly===true && [5,15,30,60].includes(downloadSchedule?.minutes) &&
     downloadSchedule.scope===downloadScheduleScope(plugin) ? downloadSchedule.minutes : 0;
+}
+function downloadInterval(plugin) {
+  return plugin.data.downloadSchedule?.paused ? 0 : configuredDownloadInterval(plugin);
+}
+async function pauseDownloads(plugin,paused,context) {
+  const schedule=plugin.data.downloadSchedule;
+  await plugin.exclusive(async()=>{
+    assertConnection(plugin,context); assertFreshConnectionWrite(plugin);
+    if (!configuredDownloadInterval(plugin) || plugin.data.downloadSchedule!==schedule) throw new SyncError(CONNECTION_STALE);
+    plugin.data.downloadSchedule={...schedule,paused};
+    await plugin.persist();
+  },{fresh:true});
+  plugin.automatic?.configure();
+}
+
+function renderDownloadPause(host,plugin,context,refresh,busy=false) {
+  const minutes=configuredDownloadInterval(plugin);
+  if (!minutes) return;
+  const paused=!downloadInterval(plugin);
+  new Setting(host).setName(plugin.t(paused?'Automatic downloads paused':'Automatic downloads every {minutes} minutes',{minutes}))
+    .addButton(button=>button.setButtonText(plugin.t(paused?'Resume automatic downloads':'Pause automatic downloads'))
+      .setDisabled(busy || Boolean(plugin.running)).onClick(async()=>{
+        button.setDisabled(true);
+        try { await pauseDownloads(plugin,!paused,context); }
+        catch(error){new Notice(localizedError(error,plugin.language));}
+        finally {refresh();}
+      }));
 }
 async function setDownloadInterval(plugin,minutes,context) {
   assertConnection(plugin,context);
@@ -99,12 +126,14 @@ class AutomaticSync {
         const result=await plugin.withConnection(async ctx=>{
           check();
           if (!ctx.client.readOnly || !ctx.client.config.downloadOnly) throw new SyncError(CONNECTION_STALE);
-          return syncDownloadOnly(plugin,ctx,{check,automatic:true,confirm:async()=>false});
+          return syncDownloadOnly(plugin,ctx,{check,automatic:true,confirm:async()=>false,record:true});
         },{fresh:true,readOnly:true,check});
         check();
         const message=plugin.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
         plugin.automaticStatus=new Date().toLocaleTimeString()+' · '+message;
         setSyncSummary(plugin,message);
+        const view=plugin.syncTaskSessions?.get('changes');
+        if (view?.opened && !view.busy && !view.backgrounded) view.render();
         if (result.remaining && message!==this.lastMessage) new Notice(message,10000);
         this.lastMessage=message;
         return;

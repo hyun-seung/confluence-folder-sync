@@ -937,3 +937,200 @@ test('current working copies check metadata and attachments without reading unch
   assert.ok(bodies>0);
   assert.match(f.bodies.get('Docs/A.md'),/Changed/);
 });
+
+async function downloadCase(options={}) {
+  const f=await setup();
+  remote(f,'110','folder','Old');
+  remote(f,'111','page','Report','110');
+  await f.reset();f.rebind();f.client.readOnly=true;
+  const target=f.lib.publicationTarget(f.config);
+  f.config.verifySyncRecoveryPersistence=async next=>assert.deepEqual((await f.plugin.loadData()).profiles[target],next);
+  f.download=(extra={})=>f.plugin.exclusive(()=>lib.syncDownloadOnly(f.plugin,
+    {client:f.client,profile:f.data.profiles[target],save:f.save},{check,...options,...extra}),{fresh:true});
+  return f;
+}
+for(const automatic of [false,true])test('one download handles renamed parents and new descendants, automatic='+automatic,async()=>{
+  const f=await downloadCase({automatic});
+  f.client.records.get('110').title='New';
+  remote(f,'112','folder','Sub','110');remote(f,'113','page','More','112');
+  const result=await f.download();
+  assert.equal(result.remaining,0);
+  assert.equal(result.locations,2);
+  assert.ok(f.bodies.has('Docs/New/Sub/More.md'));
+  assert.equal((await f.download()).imported,0);
+});
+test('a move with a local edit waits for review instead of inviting a futile retry',async()=>{
+  const f=await downloadCase();
+  f.client.records.get('110').title='New';
+  f.bodies.set('Docs/Old/Report.md','My draft');
+  const result=await f.download();
+  assert.equal(result.remaining,2);
+  assert.equal(result.pending.filter(row=>row.retryable).length,0);
+  assert.equal(result.pending.find(row=>row.id==='111').retryable,false);
+  assert.equal(f.bodies.get('Docs/Old/Report.md'),'My draft');
+});
+test('retrying one unavailable note skips unrelated inventories, a normal refresh still checks both',async()=>{
+  const f=await downloadCase(),ids=[],attachments=f.client.attachments;
+  f.client.attachments=async id=>{ids.push(id);return attachments(id);};
+  await f.download({retry:new Set(['page:111'])});
+  assert.deepEqual(ids,['111']);
+  ids.length=0;await f.download();
+  assert.deepEqual(ids.sort(),['101','111']);
+});
+test('failed automatic creation retains the journal and isolates dependent items across runs',async()=>{
+  const f=await downloadCase({automatic:true}),create=f.vault.create;
+  remote(f,'112','page','First');remote(f,'113','page','Independent');
+  remote(f,'116','page','Child','112');
+  f.vault.create=async(path,...args)=>{if(path==='Docs/First.md')throw Error('file locked');return create(path,...args);};
+  const result=await f.download();
+  assert.equal(result.remaining,3);
+  assert.equal(result.pending.find(row=>row.key==='page:112').retryable,true);
+  assert.ok(f.bodies.has('Docs/Independent.md'));
+  f.vault.create=create;
+  remote(f,'114','page','Next');
+  assert.equal((await f.download()).remaining,3);
+  assert.ok(f.bodies.has('Docs/Next.md'));assert.ok(!f.bodies.has('Docs/First.md'));
+  await f.download({automatic:false,retry:new Set(result.pending.map(row=>row.key))});
+  assert.ok(f.bodies.has('Docs/First.md'));
+  assert.ok(f.bodies.has('Docs/First/Child.md'));
+});
+test('pausing keeps the interval across restarts, resuming requires the same connection',async()=>{
+  const f=await setup(),p=f.plugin,context=f.lib.connectionContext(p);
+  p.confirm=async()=>true;
+  await lib.setDownloadInterval(p,15,context);
+  await lib.pauseDownloads(p,true,context);
+  assert.equal(lib.downloadInterval(p),0);
+  const loaded=lib.loadPluginData(await p.loadData());
+  assert.equal(lib.downloadInterval({data:loaded}),0);
+  assert.equal(lib.configuredDownloadInterval({data:loaded}),15);
+  await lib.pauseDownloads(p,false,context);
+  assert.equal(lib.downloadInterval(p),15);
+  await lib.pauseDownloads(p,true,context);
+  p.data.settings.source='Changed';f.syncDisk();
+  await assert.rejects(lib.pauseDownloads(p,false,context));
+  assert.equal(lib.downloadInterval(p),0);
+});
+test('last full success survives a partial result and a scoped retry, without retaining text',async()=>{
+  const f=await downloadCase({record:true});
+  await f.download();
+  const last=structuredClone(f.data.connections.default.lastDownload);
+  assert.ok(Number.isFinite(last.time));
+  f.bodies.set('Docs/Old/Report.md','My draft');
+  await f.download();
+  assert.deepEqual(f.data.connections.default.lastDownload,last);
+  assert.equal(f.plugin.downloadReport.items[0].compare,true);
+  assert.ok(!JSON.stringify(f.plugin.downloadReport).includes('My draft'));
+  await f.download({retry:new Set(['page:101'])});
+  assert.deepEqual(f.data.connections.default.lastDownload,last);
+});
+for (const lost of [false,true]) test('automatic replacement distinguishes clean failure from lost response '+lost,async()=>{
+  const f=await downloadCase({automatic:true}),process=f.vault.process;
+  const page=f.client.records.get('111');
+  page.body.storage.value='<p>New text</p>';page.version.number++;
+  remote(f,'115','page','Independent','110');
+  f.vault.process=async(...args)=>{if(lost)await process(...args);throw Error('write error');};
+  if (lost) {
+    await assert.rejects(f.download(),/write error/);
+    assert.match(f.bodies.get('Docs/Old/Report.md'),/New text/);
+  } else {
+    const result=await f.download();
+    assert.equal(result.failed,1);assert.equal(result.counts.created,1);
+    assert.match(f.bodies.get('Docs/Old/Report.md'),/Remote text/);
+    assert.ok(f.bodies.has('Docs/Old/Independent.md'));
+  }
+});
+test('temporary access loss keeps a related move in the retry group',async()=>{
+  const f=await downloadCase(),orig=f.client.currentPages;
+  f.client.records.get('110').title='New';
+  f.client.currentPages=async(ids,opts)=>orig(ids.filter(id=>id!=='111'),opts);
+  const result=await f.download();
+  const retry=new Set(result.pending.filter(row=>row.retryable).map(row=>row.key));
+  assert.equal(retry.size,2);
+  f.client.currentPages=orig;
+  assert.equal((await f.download({retry})).remaining,0);
+  assert.ok(f.bodies.has('Docs/New/Report.md'));
+});
+test('a deferred page changed during a move must be reviewed again',async()=>{
+  const f=await downloadCase();
+  f.client.records.get('110').title='New';
+  remote(f,'113','page','More','110');
+  const rename=f.vault.rename;
+  f.vault.rename=async(...args)=>{
+    await rename(...args);
+    f.client.records.get('113').body.storage.value='<p>Changed after approval</p>';
+  };
+  await assert.rejects(f.download());
+  assert.ok(!f.bodies.has('Docs/New/More.md'));
+});
+test('a failed attachment check offers a scoped retry without affecting a healthy note',async()=>{
+  const f=await downloadCase(),attachments=f.client.attachments;
+  remote(f,'120','page','Healthy');
+  f.client.attachments=async id=>{if(id==='111')throw new lib.ApiError('GET',403);return attachments(id);};
+  const blocked=await f.download();
+  assert.equal(blocked.pending.length,1);
+  assert.equal(blocked.pending[0].retryable,true);
+  assert.ok(f.bodies.has('Docs/Healthy.md'));
+  f.client.attachments=attachments;
+  assert.equal((await f.download({retry:new Set(['page:111'])})).remaining,0);
+});
+test('a scoped retry keeps unrelated local edits in review without replacing them',async()=>{
+  const f=await downloadCase();
+  f.bodies.set('Docs/A.md','Local edit');
+  const result=await f.download({retry:new Set(['page:111']),reviewIds:['101'],confirm:()=>assert.fail('no prompt during retry')});
+  assert.equal(result.pending.length,1);assert.equal(result.pending[0].retryable,false);
+  assert.equal(f.bodies.get('Docs/A.md'),'Local edit');
+});
+test('an automatic create with lost response stops and cannot duplicate the file',async()=>{
+  const f=await downloadCase({automatic:true}),create=f.vault.create;
+  remote(f,'112','page','First');remote(f,'113','page','Second');
+  f.vault.create=async(path,...args)=>{
+    const result=await create(path,...args);
+    if(path==='Docs/First.md')throw Error('lost create response');
+    return result;
+  };
+  await assert.rejects(f.download(),/lost create response/);
+  const text=f.bodies.get('Docs/First.md');
+  assert.ok(text);assert.ok(!f.bodies.has('Docs/Second.md'));
+  assert.equal((await f.download()).remaining,1);
+  assert.equal(f.bodies.get('Docs/First.md'),text);
+  assert.ok(f.bodies.has('Docs/Second.md'));
+  assert.equal((await f.download({automatic:false})).remaining,0);
+  assert.equal(f.bodies.get('Docs/First.md'),text);
+});
+test('retry after parent access returns includes the original dependent subtree only',async()=>{
+  const f=await downloadCase(),orig=f.client.currentPages;
+  remote(f,'115','page','Parent');remote(f,'116','page','Child','115');
+  remote(f,'117','folder','Sub','115');remote(f,'118','page','Grandchild','117');
+  f.client.currentPages=async(ids,opts)=>orig(ids.filter(id=>id!=='115'),opts);
+  const initial=await f.download({automatic:true});
+  const retry=new Set(initial.pending.filter(row=>row.retryable).map(row=>row.key));
+  assert.equal(retry.size,5);
+  f.client.currentPages=orig;
+  remote(f,'119','page','Later','117');
+  const result=await f.download({retry});
+  assert.deepEqual(result.pending.map(row=>row.key),['page:119']);
+  assert.ok(f.bodies.has('Docs/Parent/Child.md'));
+  assert.ok(f.bodies.has('Docs/Parent/Sub/Grandchild.md'));
+  assert.ok(!f.bodies.has('Docs/Parent/Sub/Later.md'));
+});
+test('missing local parent holds automatic descendants for review without futile retries',async()=>{
+  const f=await downloadCase();
+  f.bodies.delete('Docs/Old/Report.md');
+  remote(f,'116','page','Child','111');remote(f,'117','page','Independent');
+  const result=await f.download({automatic:true});
+  assert.equal(result.remaining,3);
+  assert.equal(result.pending.filter(row=>row.retryable).length,0);
+  assert.ok(!f.bodies.has('Docs/Old/Report.md'));
+  assert.ok(f.bodies.has('Docs/Independent.md'));
+});
+test('a retry after access recovery also downloads the new child of a held move',async()=>{
+  const f=await downloadCase(),orig=f.client.currentPages;
+  f.client.records.get('110').title='After';
+  remote(f,'116','page','Child','110');
+  f.client.currentPages=async(ids,opts)=>orig(ids.filter(id=>id!=='111'),opts);
+  const result=await f.download();
+  const retry=new Set(result.pending.filter(row=>row.retryable).map(row=>row.key));
+  f.client.currentPages=orig;
+  assert.equal((await f.download({retry})).remaining,0);
+  assert.ok(f.bodies.has('Docs/After/Child.md'));
+});
