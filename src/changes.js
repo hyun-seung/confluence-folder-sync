@@ -134,7 +134,8 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     await assertSyncIndexReady(app, client.config, () => client.check?.());
     const reads = new ReviewReads(client);
     const incoming = await reviewWorkingFolder(app, reads, profile, false, { prefetchAttachments: options.incomingOnly === true,
-      partial: options.incomingOnly === true, quick: options.quick === true && options.incomingOnly === true, verifyIds:options.verifyIds });
+      partial: options.incomingOnly === true, quick: options.quick === true && options.incomingOnly === true,
+      verifyIds:options.verifyIds, retryIds:options.incomingOnly && client.config.downloadOnly ? options.retryIds : null });
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
@@ -144,7 +145,12 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       row.path && app.vault.getFileByPath(row.path) && (INCOMING_STATUSES.includes(row.status) || row.blocker === 'remote-structure'))
       .map(row => row.path)) : undefined;
     for (const change of downloadRecovery?.rows ?? []) if (change.kind === 'page' && change.selectable && change.mode === 'same-id') downloadPaths.add(change.from);
-    const tree = root ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
+    // Recovery already checked the filesystem against the index after the
+    // remote reads. Avoid a third traversal to prepare an empty local set.
+    const idle=client.config.downloadOnly && downloadPaths?.size===0 && downloadRecovery &&
+      !downloadRecovery.deferReason && !downloadRecovery.rows.length &&
+      incoming.rows.every(row=>row.status==='Unchanged') && incoming.folderRows.every(row=>row.status==='Unchanged');
+    const tree = root && !idle ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
     const publication = options.incomingOnly && client.config.downloadOnly === true ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
@@ -547,6 +553,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load(incomingOnly) {
     if (this.busy || !this.opened) return;
+    this.latestResult=null;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
     this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;

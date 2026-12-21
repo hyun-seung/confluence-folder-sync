@@ -127,12 +127,13 @@ class SyncSettings extends PluginSettingTab {
         .addDropdown(dropdown=>{
           dropdown.addOption('0',t('Off'));
           for (const minutes of [5,15,30,60]) dropdown.addOption(String(minutes),t('{minutes} minutes',{minutes}));
-          dropdown.setValue(String(downloadInterval(plugin))).onChange(async value=>{
+          dropdown.setValue(String(configuredDownloadInterval(plugin))).onChange(async value=>{
             try { await setDownloadInterval(plugin,Number(value),context); }
             catch(error){ new Notice(localizedError(error,plugin.language)); }
             this.display();
           });
         });
+      if (ready) renderDownloadPause(containerEl,plugin,context,()=>this.display());
       return;
     }
     new Setting(containerEl).setName(t("Automatic checks"))

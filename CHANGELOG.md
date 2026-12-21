@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.37.1
+
+- **Get latest documents** can import new documents and subfolders under a moved folder in the same run. It checks the reviewed paths and content again after the move.
+- Automatic downloads continue with independent documents after a confirmed local write failure. Uncertain writes still stop the operation. Pause and resume the schedule without losing the interval.
+- Download-only results separate retries from items needing review. Open a local note or its Confluence page and compare available versions. A page retry skips unrelated current-format notes while retaining hierarchy and ownership checks.
+- When access to a parent page returns, one retry includes its previously listed children. A missing local parent holds its children for review.
+- Check the last successful download, elapsed time, new and updated documents, folders, moves, failed saves and items needing review.
+
+**한국어**
+
+- **최신 문서 받기**에서 이동한 폴더의 새 하위 폴더와 문서를 한 번에 받습니다. 이동 후에도 검토한 경로와 내용이 같은지 다시 확인합니다.
+- 자동 내려받기 중 로컬 저장 실패가 확인되면 독립된 문서는 계속 받습니다. 저장 결과가 불분명할 때는 중단합니다. 자동 내려받기 간격을 유지한 채 일시정지하고 재개할 수 있습니다.
+- 내려받기 전용 화면에서 재시도 가능한 항목과 직접 확인할 항목을 구분합니다. 로컬 문서와 Confluence 페이지를 열고 비교할 수 있습니다. 문서 재시도는 경로와 연결을 확인하면서 관련 없는 최신 형식 문서의 반복 조회를 줄입니다.
+- 상위 페이지 접근 권한이 복구되면 기존 목록의 하위 항목도 한 번에 다시 받습니다. 로컬 상위 문서가 없으면 하위 항목도 직접 확인할 대상으로 표시합니다.
+- 마지막 정상 내려받기 시각과 소요 시간, 신규·수정 문서, 폴더, 이동, 저장 실패, 직접 확인할 항목 수를 표시합니다.
+
 ## 0.37.0
 
 - **Get latest documents** brings changes and verified moves together. Download-only connections can retry remaining items or opt into automatic downloads while Obsidian is open. Local edits wait for review.

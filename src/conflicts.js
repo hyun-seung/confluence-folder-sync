@@ -37,7 +37,7 @@ async function prepareConflict(app, client, profile, page) {
     target: publicationTarget(client.config) };
 }
 
-async function resolveConflict(app, client, profile, save, review, text, recordBackup, options = {}, verifyLocalInputs) {
+async function resolveConflict(app, client, profile, save, review, text, recordBackup, options = {}, verifyLocalInputs, failures) {
   const policy = contentBackupPolicy(options);
   assertNoLocalPathJob(profile);
   if (pendingFolderImports(profile) || profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
@@ -90,14 +90,26 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   await client.check?.();
   scope();
   const localInputsGuard = await verifyLocalInputs?.(false);
-  await app.vault.process(file, current => {
+  const replace = current => {
     localInputsGuard?.();
     scope();
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
     }
     return text;
-  });
+  };
+  try { await app.vault.process(file, replace); }
+  catch (error) {
+    // A lost write response or a changed editor is not a known failed write.
+    if (!failures || error.name==='AbortError' || error instanceof SyncError) throw error;
+    await client.check?.(); scope(); localInputsGuard?.();
+    if (app.vault.getFileByPath(path)!==file || file.path!==path ||
+        await app.vault.read(file)!==review.original || !editorMatches(app,path,review.original) ||
+        await digest(await app.vault.adapter.readBinary(path))!==await digest(review.original)) throw error;
+    await client.check?.(); scope(); localInputsGuard?.();
+    failures.add(review.id);
+    return;
+  }
   const priorEntry = structuredClone(entry);
   entry.version = review.version;
   entry.bodyHash = review.bodyHash;

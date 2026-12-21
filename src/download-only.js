@@ -1,9 +1,34 @@
-async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,automatic=false,onPlan}) {
+function markDownloadSuccess(plugin) {
+  const connection=plugin.data.connections?.[plugin.data.activeConnectionId];
+  if (connection) connection.lastDownload={target:syncReviewModeKey(plugin),excluded:syncExclusionKey(plugin.data.settings),time:Date.now()};
+}
+
+function downloadReport(plugin,result,client) {
+  const items=result.pending.map(row=>{
+    const move=row.recovery, path=move?.from??row.path;
+    const reason=row.failed?'Could not save this note. Other independent downloads continued.':
+      move?.localEdits?'Local edits hold this move. Open the original note to review it.':
+      move?.reason??(row.incoming?.status==='Local changes'?'Local changes':row.reason||row.group);
+    return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,
+      compare:typeof row.incoming?.original==='string' && typeof row.incoming?.remote==='string',
+      url:row.kind!=='folder' && /^\d+$/.test(row.id)?client.pageUrl(row.id):null};
+  });
+  return {scope:downloadScheduleScope(plugin),context:connectionContext(plugin),time:Date.now(),
+    items,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
+}
+
+async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false}) {
   const {app} = plugin, {config} = client;
   if (!config.downloadOnly || freshPending(plugin.data)) throw new SyncError(CONNECTION_STALE);
-  if (automatic && (!client.readOnly || !app.vault.getFolderByPath(config.source) || rebuildHasPending(profile)))
-    throw new SyncError('Check connection and remaining tasks');
-  const plan = await prepareLatestImport(app,client,profile,check,stage,{retry,automatic});
+  const started=Date.now(), failures=new Set(), counts={created:0,updated:0,matched:0,folders:0};
+  if (automatic) {
+    if (!client.readOnly || !app.vault.getFolderByPath(config.source)) throw new SyncError('Check connection and remaining tasks');
+    freshUnknown(profile);
+    assertLocalPathWritersReady(profile);
+    if (Object.values(profile.pages).some(entry=>entry.workingImport))
+      await freshJournalObservation(plugin,profile,publicationTarget(config));
+  }
+  const plan = await prepareLatestImport(app,client,profile,check,stage,{retry,automatic,reviewIds});
   onPlan?.(plan);
   const backup = async receipt => {
     const file = app.vault.getFileByPath(receipt.backup);
@@ -13,7 +38,8 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     await plugin.recordBackup(receipt);
   };
   let {review,locations,imported} = plan.keys.length || plan.incomingKeys.length ?
-    await applyLatestImport(app,client,profile,save,plan,backup,{check,stage,immediate:true,backupOptions:{contentBackup:automatic}}) :
+    await applyLatestImport(app,client,profile,save,plan,backup,{check,stage,immediate:true,counts,
+      failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic}}) :
     {review:plan.review,locations:0,imported:0};
   const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
     (row.incoming?.status === 'Local changes' || row.blocker === 'both-changed')).map(row=>row.incoming);
@@ -32,12 +58,117 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
       if (await digest(JSON.stringify(prior)) !== row.entryHash) throw new SyncError(LATEST_IMPORT_STALE);
       await resolveConflict(app,client,profile,save,workingContentConflict(row,prior,review),row.remote,
         backup,{contentBackup:true},async () => {await check();guard();return guard;});
-      imported++;
+      imported++; counts.updated++;
     }
     review = await prepareSyncChanges(app,client,profile,check,stage,{incomingOnly:true});
   }
-  const pending = review.rows.filter(row=>row.group !== 'Unchanged');
-  return {locations,imported,remaining:pending.length,pending};
+  const pending = review.rows.filter(row=>row.group !== 'Unchanged').map(row=>{
+    const failed=row.kind!=='folder' && failures.has(row.id);
+    const retryable=(!retry || retry.has(row.key)) && (failed || row.group==='Incoming' && row.incoming?.status!=='Restore missing local note' ||
+      row.incoming?.blocker==='unavailable' && !row.incoming?.deferredStatus ||
+      row.recovery?.mode==='unavailable' && !row.recovery.localEdits);
+    return {...row,failed,retryable};
+  });
+  // An unavailable child also prevents its parent moving. Retry the reviewed
+  // dependency group together, unless any member requires user intervention.
+  const moves=new Map(pending.filter(row=>row.recovery).map(row=>[row.recovery.key,row]));
+  const links=new Map([...moves.keys()].map(key=>[key,new Set()]));
+  for (const [key,row] of moves) for (const dep of row.recovery.dependencies) if (moves.has(dep)) {
+    links.get(key).add(dep); links.get(dep).add(key);
+  }
+  const seen=new Set();
+  for (const [key,row] of moves) {
+    if (!row.retryable || seen.has(key)) continue;
+    const group=new Set([key]);
+    for (const member of group) {
+      seen.add(member);
+      for (const dep of links.get(member)) group.add(dep);
+    }
+    const peers=[...group].map(member=>moves.get(member));
+    const safe=peers.every(peer=>peer.retryable || (peer.recovery.mode==='same-id' && peer.recovery.selectable &&
+      !peer.recovery.localEdits && !peer.recovery.contentReviewRequired && (!retry || retry.has(peer.key))));
+    for (const peer of peers) peer.retryable=safe;
+  }
+  // Include only previously listed dependants of a retryable parent. A
+  // missing local parent needs a manual restore before its subtree can run.
+  const missing=new Set(pending.filter(row=>row.incoming?.restoreMissing).map(row=>row.id));
+  const retryParents=new Set(pending.filter(row=>row.retryable).map(row=>row.id));
+  for (const row of pending) {
+    const input=row.incoming;
+    if (!input) continue;
+    const trail=input.ancestors??input.folders??[];
+    if (trail.some(item=>missing.has(item.mapping?.id??item.id))) {
+      row.retryable=false;
+      row.reason='Review the missing local parent before downloading its children.';
+    } else if (input.blockedBy && retryParents.has(input.blockedBy) && (!retry || retry.has(row.key))) {
+      row.retryable=true;
+    }
+  }
+  const result={locations,imported,remaining:pending.length,pending,counts,failed:failures.size,
+    scoped:Boolean(plan.retryIds),elapsed:Date.now()-started};
+  if (record) {
+    await check();
+    if (!retry && !pending.length) {
+      markDownloadSuccess(plugin);
+      await save();
+      await check();
+    }
+    plugin.downloadReport=downloadReport(plugin,result,client);
+  }
+  return result;
+}
+
+function renderDownloadSummary(modal,host) {
+  const {plugin,t}=modal,report=plugin.data.settings.downloadOnly ? plugin.downloadReport :
+    modal.latestResult?.review===modal.review ? modal.latestResult : null;
+  const last=plugin.data.connections?.[plugin.data.activeConnectionId]?.lastDownload;
+  if (last?.target===syncReviewModeKey(plugin) && last.excluded===syncExclusionKey(plugin.data.settings) && Number.isFinite(last.time))
+    host.createEl('p',{cls:'cfs-field-hint',text:t('Last successful download · {time}',{time:new Date(last.time).toLocaleString()})});
+  if (modal.busy || !report || report.context!==connectionContext(plugin) || report.scope!==downloadScheduleScope(plugin)) return;
+  const review=report.remaining??report.items.filter(item=>!item.retryable).length;
+  host.createEl('p',{cls:'cfs-download-result',text:t('New {created} · Updated {updated} · Folders {folders} · Moves {locations} · Failed {failed} · Review {review}',{
+    ...report.counts,locations:report.locations,failed:report.failed,review})});
+  host.createEl('p',{cls:'cfs-field-hint',text:t('Checked {time} · {seconds} s · Baseline only {matched}',{
+    time:new Date(report.time).toLocaleTimeString(),seconds:(report.elapsed/1000).toFixed(1),matched:report.counts.matched})});
+  if (report.scoped) host.createEl('p',{cls:'cfs-field-hint',text:t('Retry checked selected documents. Use Get latest documents for a full check.')});
+  return report;
+}
+
+function renderDownloadItem(modal,host,item) {
+  const {plugin,t}=modal, context=connectionContext(plugin);
+  const path=item.path||item.title;
+  const setting=new Setting(host).setName(item.to && item.to!==path ? path+' → '+item.to : path)
+    .setDesc(t(item.reason));
+  if (item.path && plugin.app.vault.getFileByPath(item.path)) setting.addButton(button=>button
+    .setButtonText(t('Open local document')).onClick(()=>{
+      if (context===connectionContext(plugin) && plugin.app.vault.getFileByPath(item.path))
+        void plugin.app.workspace.openLinkText(item.path,'',true);
+    }));
+  if (item.url) setting.addButton(button=>button.setButtonText(t('Open current connection')).onClick(()=>{
+    if (context===connectionContext(plugin)) window.open(item.url,'_blank','noopener');
+  }));
+  if (!item.compare) return;
+  // The report retains no document bodies. Read both versions on demand.
+  const diff=host.createEl('details');
+  diff.createEl('summary',{text:t('Version differences')});
+  const body=diff.createDiv();
+  let loading=false;
+  diff.addEventListener('toggle',async()=>{
+    if (!diff.open || loading) return;
+    const check=()=>{assertConnection(plugin,context);modal.guard();};
+    loading=true;
+    body.textContent=t('Reading page content');
+    try {
+      const review=await plugin.withConnection(({client,profile})=>reviewWorkingFolder(plugin.app,client,profile,false,
+        {pageIds:[item.id],partial:true}),{check,readOnly:true,ephemeralProfile:true});
+      check();
+      const row=review.rows.find(row=>row.id===item.id && row.path===item.path);
+      if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
+      body.empty();
+      renderTextDiff(body,row.original,row.remote,t);
+    } catch(error) {body.textContent=localizedError(error,plugin.language);}
+    finally {loading=false;}
+  });
 }
 
 function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=false}={}) {
@@ -64,6 +195,7 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
     const row = new Setting(host).setName(t('Keep a backup of the previous folder'))
       .addToggle(backup).addButton(button('Reset and download again','reset'));
     row.settingEl.addClass('cfs-reset-controls');
+    renderDownloadSummary(modal,host);
     return;
   }
   if (job) {
@@ -90,11 +222,28 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   if (recovery) return;
   if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
   mountReviewProgress(modal,host);
-  if (modal.downloadRemaining?.length) {
+  const report=!job && !resetOnly && renderDownloadSummary(modal,host);
+  if (!job && !resetOnly) renderDownloadPause(host,plugin,context,()=>{if(modal.opened)modal.render();},busy);
+  if (report) {
+    modal.downloadRemaining=report.items;
+    modal.retryKeys=new Set(report.items.filter(item=>item.retryable).map(item=>item.key));
+  }
+  if (!busy && !job && !resetOnly && modal.downloadRemaining?.length) {
     if (modal.retryKeys?.size) new Setting(host).addButton(button('Retry remaining downloads','retry'));
-    const details = host.createEl('details');
-    details.createEl('summary',{text:t('Review remaining items')});
-    for (const item of modal.downloadRemaining) details.createEl('p',{text:item});
+    for (const canRetry of [true,false]) {
+      const items=modal.downloadRemaining.filter(item=>(typeof item==='string'||item.retryable)===canRetry);
+      if (!items.length) continue;
+      const details = host.createEl('details');
+      details.createEl('summary',{text:t(canRetry?'Can retry · {count}':'Needs your review · {count}',{count:items.length})});
+      details.addEventListener('toggle',()=>{
+        if (!details.open || details.dataset.loaded) return;
+        details.dataset.loaded='true';
+        for (const item of items) {
+          if (typeof item==='string') details.createEl('p',{text:item});
+          else renderDownloadItem(modal,details,item);
+        }
+      });
+    }
   }
 }
 
@@ -105,6 +254,9 @@ async function runDownloadAction(modal, action, recoveryTicket) {
   const keepBackup = modal.keepFolderBackup === true;
   let resetApproved = false;
   const retry=action==='retry'?modal.retryKeys:null;
+  modal.latestResult=null;
+  const reviewIds=retry ? (modal.downloadRemaining??[]).filter(item=>!item.retryable && item.id).map(item=>item.id) : [];
+  plugin.downloadReport=null;
   modal.busy=true; modal.cancelled=false; modal.status=''; modal.downloadRemaining=[]; modal.retryKeys=null;
   modal.connectionContext=connectionContext(plugin);
   modal.offlineRestore=action==='restore';
@@ -133,16 +285,12 @@ async function runDownloadAction(modal, action, recoveryTicket) {
     activateRemoteConnection(plugin,modal); check();
     if (action === 'latest' || action==='retry') {
       if (action==='retry' && !retry?.size) throw new SyncError(CONNECTION_STALE);
-      const result = await plugin.withConnection(context=>syncDownloadOnly(plugin,context,{check,stage,retry,
-        onPlan:plan=>{modal.retryKeys=new Set([...plan.incomingKeys,...plan.keys.map(key=>'recovery:'+key)]);},
+      const result = await plugin.withConnection(context=>syncDownloadOnly(plugin,context,{check,stage,retry,reviewIds,record:true,
+        onPlan:plan=>{modal.retryKeys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),...plan.keys.map(key=>'recovery:'+key)]);},
         confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Save a restore copy of each listed note and use the Confluence version. Cancel to keep local edits.'),
           ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
       modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
       setSyncSummary(plugin,modal.status);
-      modal.retryKeys=new Set(result.pending.filter(row=>row.incoming?.status!=='Local changes' && row.blocker!=='both-changed' &&
-        (!retry || retry.has(row.key))).map(row=>row.key));
-      modal.downloadRemaining=result.pending.map(row=>(row.path || row.title) + ' · ' +
-        t(row.incoming?.status==='Local changes'?'Local changes':row.reason || row.group));
       return;
     }
     const result = await plugin.withConnection(async ({client})=>{

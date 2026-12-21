@@ -426,6 +426,7 @@ async function runRebuild(plugin, client, options) {
     freshOverlap(event.oldPath,job.source) || freshOverlap(event.newPath,job.source))};
   plugin.data.profiles[job.target] = next;
   if (job.retirePending || rebuildNameChanges(job).length) plugin.data.settings.autoPublish=false;
+  markDownloadSuccess(plugin);
   delete plugin.data.folderRebuild;
   try { await plugin.persist(); }
   catch (error) {
