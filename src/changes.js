@@ -93,6 +93,8 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       if (output?.status === "Conflict" && !(input.status === "Resume download" && output.blocker === "working-import") &&
           !["remote-version", "remote-attachments", "sync-content-review"].includes(output.blocker)) {
         row.reason = output.reason ?? "The document has no eligible sync action. Check changes again.";
+      } else if (input.comparisonOnly) {
+        row.group = 'Incoming'; row.reason = 'Update comparison only. Local text is already identical.';
       } else if (["Remote changes", "Formatting update"].includes(input.status) && row.localInputState !== "Unchanged") {
         row.blocker = row.localInputState === "Unknown" ? "missing-baseline" : "local-assets";
         row.reason = row.localInputState === "Unknown" ? "No comparison baseline. Check the working-copy link before importing." :
@@ -131,7 +133,8 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     if (profile.pageOrder) return { rows: [], pageOrder: { scope: remoteItemsScope(client.config), plans: [], pending: structuredClone(profile.pageOrder) } };
     await assertSyncIndexReady(app, client.config, () => client.check?.());
     const reads = new ReviewReads(client);
-    const incoming = await reviewWorkingFolder(app, reads, profile, false, { prefetchAttachments: options.incomingOnly === true });
+    const incoming = await reviewWorkingFolder(app, reads, profile, false, { prefetchAttachments: options.incomingOnly === true,
+      partial: options.incomingOnly === true, quick: options.quick === true && options.incomingOnly === true, verifyIds:options.verifyIds });
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
@@ -297,8 +300,9 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     const pendingReload = Boolean(profile?.reconnect);
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
-    new Setting(contentEl).addButton(button => { button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)); if (!this.incomingOnly) button.setCta(); })
-      .addButton(button => { button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)); if (this.incomingOnly) button.setCta(); })
+    if (showDownloads && !pendingReload && !profile?.pageOrder) renderRoutineRemoteLocations(this,contentEl);
+    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)))
+      .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
         try {
           this.checkConnection();
@@ -405,7 +409,6 @@ class SyncChangesModal extends WorkingFolderModal {
       }), attr: { role: 'status' } });
     }
     if (this.incomingOnly) this.rowsEl.createEl('p', {cls:'cfs-field-hint', text:t('Download review: local edits are protected. Upload preparation and page ordering are skipped for unrelated notes.')});
-    if (["All", "Recovery"].includes(this.group)) renderRoutineRemoteLocations(this, this.rowsEl);
     renderPageOrderReview(this, this.rowsEl);
     for (const [group, tab] of this.tabButtons ?? []) {
       tab.setAttribute("aria-selected", String(group === this.group));
@@ -562,6 +565,9 @@ class SyncChangesModal extends WorkingFolderModal {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       this.guard(); this.review = review; this.status = "";
+      const count=group=>review.rows.filter(row=>row.group===group).length;
+      setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
+        {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
       if (this.requestedImportIds) {
         this.group = 'Incoming'; this.initialGroupChosen = true;
         for (const row of review.rows) if (row.group === 'Incoming' && this.requestedImportIds.has(row.id)) this.selected.add(row.key);

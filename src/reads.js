@@ -50,7 +50,7 @@ class ReviewReads {
     return structuredClone(await this.cache.get(key));
   }
 
-  async preloadPages(ids) {
+  async preloadPages(ids, isolate = false) {
     const missing = [...new Set(ids)].filter(id => !this.metadata.has(id));
     if (typeof this.client.currentPages !== "function") return;
     const batches = [];
@@ -66,10 +66,23 @@ class ReviewReads {
       try {
         const pages = await this.client.currentPages(batch, { allowMissing: true, ...(readBody ? { readBody: true } : {}) });
         for (const id of batch) this.metadata.set(id, pages.has(id) ? { page: structuredClone(pages.get(id)) } :
-          { error: new Error("A page changed location or became inaccessible. Run the command again.") });
+          { missing: true, error: new Error("A page changed location or became inaccessible. Run the command again.") });
       } catch (error) {
         if (error.name === "AbortError") throw error;
-        for (const id of batch) this.metadata.set(id, { error });
+        if (isolate && batch.length>1 && error instanceof ApiError && [403,404].includes(error.status)) {
+          // Retry each ID at most once through the same scoped read endpoint.
+          // Never guess which page caused the denial or treat absence as deletion.
+          await mapConcurrent(batch,async id=>{
+            await this.check();
+            try {
+              const pages=await this.client.currentPages([id],{allowMissing:true,readBody});
+              this.metadata.set(id,pages.has(id)?{page:structuredClone(pages.get(id))}:{missing:true,error});
+            } catch(single) {
+              if(single.name==='AbortError')throw single;
+              this.metadata.set(id,{error:single});
+            }
+          });
+        } else for (const id of batch) this.metadata.set(id, { error });
       }
       completed += batch.length;
       reportReview(this, { phase: "metadata", done: completed, total: missing.length });

@@ -308,7 +308,7 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
   if (reset) REBUILD_NAME_READS.add(projected.config);
-  const review=await reviewWorkingFolder(plugin.app,projected,profile,true);
+  const review=await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:reset});
   const blockers=[...review.folderRows,...review.rows].filter(r=>r.status==='Conflict');
   if (blockers.length) {
     if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
@@ -363,7 +363,7 @@ async function freshVerifyIntent(plugin, intent, hash = digest, readArchive = tr
     if (readArchive) await freshArchiveProof(plugin,intent,hash);
   }
 }
-async function freshOutputProof(plugin,intent,hash = digest,profile = plugin.data.profiles[intent.newTarget]) {
+async function freshOutputProof(plugin,intent,hash = digest,profile = plugin.data.profiles[intent.newTarget],checked = null) {
   for(const path of intent.ancestors??[]) {
     const stat=await plugin.app.vault.adapter.stat(path); if(!stat) continue;
     if(stat.type!=='folder'||!plugin.app.vault.getFolderByPath(path)) throw new SyncError(LOCAL_PATH_STALE);
@@ -379,8 +379,17 @@ async function freshOutputProof(plugin,intent,hash = digest,profile = plugin.dat
     if(stat.type!=='folder' || !allowedDirs.has(path) || !plugin.app.vault.getFolderByPath(path) || (path===intent.destination ? !intent.rootReady && !profile?.workingRootImport : !profile?.folders?.['dir:'+path])) throw new SyncError('An unexplained file or folder appeared in the download destination.');
     const list=await plugin.app.vault.adapter.list(path);
     for(const filePath of list.files) {
-      const file=plugin.app.vault.getFileByPath(filePath),text=file&&await plugin.app.vault.read(file);
+      const file=plugin.app.vault.getFileByPath(filePath);
+      const last=checked?.get(filePath);
+      const stamp=JSON.stringify(file?.stat);
+      if (last && file && last.file===file && file.stat?.mtime && last.stamp===stamp &&
+          last.hash===allowedFiles.get(filePath) &&
+          !plugin.app.workspace.getLeavesOfType('markdown').some(({view})=>view.file?.path===filePath)) {
+        seenFiles.add(filePath); continue;
+      }
+      const text=file&&await plugin.app.vault.read(file);
       if(!allowedFiles.has(filePath) || !file || await hash(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
+      if (checked) checked.set(filePath,{file,stamp,hash:allowedFiles.get(filePath)});
       seenFiles.add(filePath);
     }
     for(const folder of list.folders) await visit(folder);
@@ -484,7 +493,7 @@ async function writeFreshCopy(plugin,client,profile,intent,{check,guard,local,co
     local(); writeState=JSON.stringify(plugin.data);writeIndex=readIndex();
   } });
   try {
-    const review=await reviewWorkingFolder(plugin.app,client,profile,true);
+    const review=await reviewWorkingFolder(plugin.app,client,profile,true,{prefetchAttachments:true});
     if(!freshEqual(freshRemoteProof(review),intent.remote)) throw new SyncError(FRESH_CHANGED);
     const bad=[...review.rows,...review.folderRows].find(r=>!['New remote page','Resume download','Unchanged','New remote folder','Resume folder import'].includes(r.status));
     if(bad) throw new SyncError(bad.reason??FRESH_CHANGED);
@@ -507,9 +516,9 @@ async function writeFreshCopy(plugin,client,profile,intent,{check,guard,local,co
     const saveImport=async()=>{await plugin.persist();};
     await guard();
     if(selected.length) await applyWorkingFolder(plugin.app,client,profile,saveImport,review,selected,()=>{},check);
-    await guard();
+    await guard(true);
     reportReview(client,{phase:'finalChecks',total:null,fresh:{validation:'running'}});
-    const finalReview=await reviewWorkingFolder(plugin.app,client,profile,true);
+    const finalReview=await reviewWorkingFolder(plugin.app,client,profile,true,{prefetchAttachments:true});
     if(!freshEqual(freshRemoteProof(finalReview),intent.remote) || [...finalReview.rows,...finalReview.folderRows].some(r=>r.status!=='Unchanged')) throw new SyncError(FRESH_CHANGED);
     if(Object.values(profile.pages).some(e=>e.workingImport) || pendingFolderImports(profile) || profile.workingRootImport || intent.remote.pages.some(([id,path,,parent,version,bodyHash,inventory])=>{const e=profile.pages['file:'+path];return !e||e.id!==id||e.parent!==parent||e.version!==version||e.bodyHash!==bodyHash||!freshEqual(e.remoteAttachments,inventory);}) || intent.remote.folders.some(([,path])=>!profile.folders['dir:'+path] || !plugin.app.vault.getFolderByPath(path))) throw new SyncError(LOCAL_PATH_STALE);
     if(!freshEqual(Object.keys(profile.pages).sort(),intent.remote.pages.map(([,path])=>'file:'+path).sort()) ||

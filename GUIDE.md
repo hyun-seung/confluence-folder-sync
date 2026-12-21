@@ -2,9 +2,20 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Bring the folder up to date (0.34.0)
+## Get latest documents
 
-In **Check changes → Bring folder up to date → Review latest download**, review eligible downloads and same-ID location changes with unchanged local inputs together. Confirmation lists old/new paths, page IDs and versions, content replacements, internal-link changes and the backup policy. This reviews all eligible changes in the connection, not just the current search or selection. Use the existing selected-item import for a smaller scope.
+Choose **Import / upload → Get latest documents** to update notes and verified locations in the same folder. Use a reset when you want to replace the folder with a fresh copy.
+
+### Download-only connections
+
+- Enable **Download only** in settings to disable uploads. Replacing local edits manually requires confirmation and a verified restore copy.
+- **Automatic downloads** are off by default. After connecting, select 5, 15, 30 or 60 minutes and confirm. The plugin checks at startup and at that interval while Obsidian is open. Edited notes, missing local notes and uncertain links wait for review.
+- Expand the remaining items to check the cause. After resolving access or connection issues, choose **Retry remaining downloads**. Completed downloads and unrelated new changes are skipped. A 404 response alone never authorizes deletion.
+- Open **History and backups → Previous folders and temporary files** to check previous folders and backup size. You can select unchanged temporary notes recorded by stopped downloads and move them to the trash. Previous folders and files without a matching record are kept.
+
+### Standard connections
+
+In **Import / upload → Get latest documents**, review eligible downloads and same-ID location changes with unchanged local inputs together. Confirmation lists old/new paths, page IDs and versions, content replacements, internal-link changes and the backup policy. This reviews all eligible changes in the connection, not just the current search or selection. Use the existing selected-item import for a smaller scope.
 
 After approval, the existing recovery writer updates locations and links. A fresh comparison then imports only approved content. Changed remote bodies, attachments, local edits or connections stop the operation; completed moves remain. Use **Review remaining changes** for a new review. Two-sided edits, replacement IDs, inaccessible connections and occupied paths require separate attention. No remote pages or old folders are deleted. Restarting the app does not replay a content approval.
 
@@ -71,7 +82,7 @@ Attachment inventories are read with at most four concurrent requests and reused
 
 ## Follow remote locations without local edits
 
-The integrated **Review latest download** includes same-ID moves whose local text, attachments and conversion inputs still match their baseline, together with their required folders. Use **Connections and locations** to review and apply locations alone while keeping the local body. Changed remote bodies can then be imported separately or through the integrated flow described above.
+The integrated **Get latest documents** includes same-ID moves whose local text, attachments and conversion inputs still match their baseline, together with their required folders. Use **Connections and locations** to review and apply locations alone while keeping the local body. Changed remote bodies can then be imported separately or through the integrated flow described above.
 
 Occupied paths, local edits, missing baselines, replacement IDs and uncertain ownership remain in individual review. No unrelated file or old folder is deleted.
 

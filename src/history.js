@@ -65,6 +65,97 @@ async function restoreNoteBackup(app, config, receipt, record, options = {}) {
   return recovery;
 }
 
+function stoppedDownloadFiles(plugin) {
+  const data=plugin.data, vault=plugin.app.vault;
+  if (freshPending(data) || cleanupPending(data)) return [];
+  const target=publicationTarget(validatedConfig(data.settings));
+  const files=[];
+  for (const record of data.stoppedDownloads??[]) {
+    if (record.connectionId!==data.activeConnectionId || record.target!==target ||
+        !/^[a-f0-9-]{36}$/.test(record.ticket)) continue;
+    const root='CFS-stage-'+record.ticket;
+    if (physicalPathOwners(data.profiles,root,'folder').length ||
+        Object.values(data.connections).some(c=>[c.settings.source,c.settings.inbox].some(path=>path && freshOverlap(root,path)))) continue;
+    for (const {path,hash} of record.files) {
+      if (!path.startsWith(root+'/') || !/\.md$/i.test(path) || vaultPath(path)!==path) continue;
+      try { cleanupRelativePath(path); } catch { continue; }
+      const file=vault.getFileByPath(path);
+      if (file) files.push({path,hash,root,file});
+    }
+  }
+  return files;
+}
+
+async function checkedTemporaryFile(plugin,item,check) {
+  const {vault}=plugin.app,{file,path,hash}=item;
+  await rebuildPathCheck(vault,path);
+  const stamp=JSON.stringify(file.stat),text=await vault.read(file);
+  const valid=await digest(text)===hash && await digest(await vault.adapter.readBinary(path))===hash;
+  check();
+  return valid && file.path===path && vault.getFileByPath(path)===file && stamp===JSON.stringify(file.stat) &&
+    editorMatches(plugin.app,path,text) && /^---\nconfluence-sync-import: [a-f0-9-]{36}\n---\n/.test(text);
+}
+async function trashStoppedDownloads(plugin,items,check) {
+  return plugin.exclusive(async()=>{
+    const approved=stoppedDownloadFiles(plugin);
+    for (const item of items) {
+      check();
+      await freshValidateBase(plugin);
+      if (!approved.some(row=>row.file===item.file&&row.path===item.path&&row.hash===item.hash) ||
+          !await checkedTemporaryFile(plugin,item,check)) throw new SyncError(LOCAL_PATH_STALE);
+      check();
+      await plugin.app.vault.trash(item.file,false);
+    }
+    return items.length;
+  },{fresh:true});
+}
+
+function renderDownloadStorage(modal,host) {
+  const {plugin,t}=modal, {vault}=plugin.app;
+  const section=host.createEl('details');
+  section.createEl('summary',{text:t('Previous folders and temporary files')});
+  section.addEventListener('toggle',async()=>{
+    if (!section.open || section.dataset.loaded) return;
+    section.dataset.loaded='true';
+    const check=()=>{modal.checkConnection(); if (!modal.opened || !section.open) throw new SyncError(CONNECTION_STALE);};
+    try {
+      const config=validatedConfig(plugin.data.settings);
+      const size=item=>item.children ? item.children.reduce((n,c)=>n+size(c),0) : item.stat?.size??0;
+      const inbox=vault.getFolderByPath(config.inbox);
+      const previous=(inbox?.children??[]).filter(item=>item.children && /^Previous-[a-f0-9-]{36}$/.test(item.name));
+      const backups=vault.getFolderByPath(config.inbox+'/Backups');
+      const bytes=previous.reduce((n,item)=>n+size(item),backups?size(backups):0);
+      section.createEl('p',{text:t('Indexed backups and previous folders · {size} MB',{size:(bytes/1048576).toFixed(2)})});
+      for(const folder of previous){
+        const group=section.createEl('details');
+        group.createEl('summary',{text:folder.path});
+        const list=item=>item.children?item.children.forEach(list):group.createEl('p',{text:item.path});
+        list(folder);
+      }
+      const selected=new Set();
+      section.createEl('p',{text:t('Only unchanged temporary downloads can be selected. Edited files and previous folders are kept.')});
+      for (const item of stoppedDownloadFiles(plugin)) {
+        const eligible=await checkedTemporaryFile(plugin,item,check);
+        new Setting(section).setName(item.path).setDesc(t('{size} KB',{size:Math.ceil((item.file.stat?.size??0)/1024)}))
+          .addToggle(toggle=>toggle.setValue(false).setDisabled(!eligible).onChange(on=>on?selected.add(item):selected.delete(item)));
+      }
+      if (!section.querySelector('.setting-item')) return;
+      new Setting(section).addButton(button=>button.setButtonText(t('Trash selected temporary files')).onClick(async()=>{
+        if (modal.busy||!selected.size) return;
+        const items=[...selected],label=t('Trash selected temporary files');
+        modal.busy=true;
+        try {
+          check();
+          if (!await plugin.confirm(label,items.map(item=>item.path).join('\n'),label)) return;
+          const count=await trashStoppedDownloads(plugin,items,check);
+          modal.status=t('Temporary files moved to trash · {count}',{count});
+        } catch(error){modal.status=localizedError(error,plugin.language);}
+        finally {modal.busy=false;if(modal.opened)modal.render();}
+      }));
+    } catch(error){section.createEl('p',{text:localizedError(error,plugin.language)});}
+  });
+}
+
 class HistoryModal extends ConnectionScopedModal {
   constructor(plugin) {
     super(plugin);
@@ -81,6 +172,7 @@ class HistoryModal extends ConnectionScopedModal {
     const { contentEl, plugin, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Activity and backups") });
+    renderDownloadStorage(this,contentEl);
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     mountReviewProgress(this, contentEl);
     contentEl.createEl("h3", { text: t("Recent operations") });

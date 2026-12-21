@@ -6,6 +6,34 @@ function automaticSettingsSaving(plugin) {
   return plugin.configurationSaving || plugin.connectionSaving || plugin.setupSaving;
 }
 
+// Separate consent from shared settings and upload permissions. Changing the
+// active connection or any of these inputs invalidates unattended downloads.
+function downloadScheduleScope(plugin) {
+  const s=plugin.data.settings;
+  return JSON.stringify([plugin.data.activeConnectionId,s.folderUrl,s.source,s.inbox,s.email,s.secretId,s.excludedPaths,s.mermaidMode]);
+}
+function downloadInterval(plugin) {
+  const {settings,downloadSchedule}=plugin.data;
+  return settings.downloadOnly===true && [5,15,30,60].includes(downloadSchedule?.minutes) &&
+    downloadSchedule.scope===downloadScheduleScope(plugin) ? downloadSchedule.minutes : 0;
+}
+async function setDownloadInterval(plugin,minutes,context) {
+  assertConnection(plugin,context);
+  if (!plugin.data.settings.downloadOnly || ![0,5,15,30,60].includes(minutes)) throw new SyncError(CONNECTION_STALE);
+  const scope=downloadScheduleScope(plugin);
+  if (minutes && !await plugin.confirm(plugin.t('Automatic downloads'),
+    plugin.t('Every {minutes} minutes while Obsidian is open, download verified changes and moves to {path}. Edited notes and uncertain links wait for review. Nothing is uploaded.',{minutes,path:plugin.data.settings.source}),
+    plugin.t('Enable automatic downloads'))) return;
+  await plugin.exclusive(async()=>{
+    assertConnection(plugin,context); assertFreshConnectionWrite(plugin);
+    if (scope!==downloadScheduleScope(plugin)) throw new SyncError(CONNECTION_STALE);
+    if (minutes) plugin.data.downloadSchedule={minutes,scope};
+    else delete plugin.data.downloadSchedule;
+    await plugin.persist();
+  },{fresh:true});
+  plugin.automatic?.configure();
+}
+
 function automaticCandidates(review, profile, tree, config) {
   config ??= review.source ? { source: review.source, excludedPaths: review.exclusionKey ?? "" } : undefined;
   const notes = new Map(tree.notes.map(note => [note.path, note]));
@@ -29,19 +57,21 @@ class AutomaticSync {
     if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || (freshPending(this.plugin.data) || cleanupPending(this.plugin.data))) { this.clearTimers(); return; }
     if (this.disposed) return;
     this.clearTimers();
-    if (!this.plugin.data.settings.autoCheck) return;
-    const minutes = [5, 15, 60].includes(this.plugin.data.settings.autoMinutes) ? this.plugin.data.settings.autoMinutes : 5;
+    const download=downloadInterval(this.plugin);
+    if (!download && !this.plugin.data.settings.autoCheck) return;
+    const minutes = download || ([5, 15, 60].includes(this.plugin.data.settings.autoMinutes) ? this.plugin.data.settings.autoMinutes : 5);
     this.interval = this.timers.setInterval(() => this.schedule(), minutes * 60_000);
     this.schedule();
   }
 
   changed(file, oldPath) {
+    if (this.plugin.data.settings.downloadOnly) return;
     const source = this.plugin.data.settings.source + "/";
     if ((!isSyncExcluded(this.plugin.data.settings, file.path) && file.path.startsWith(source)) || oldPath?.startsWith(source) && !isSyncExcluded(this.plugin.data.settings, oldPath)) this.schedule();
   }
 
   schedule(delay = 5000) {
-    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || (freshPending(this.plugin.data) || cleanupPending(this.plugin.data)) || this.disposed || !this.plugin.data.settings.autoCheck || this.timer) return;
+    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || (freshPending(this.plugin.data) || cleanupPending(this.plugin.data)) || this.disposed || !(downloadInterval(this.plugin)||this.plugin.data.settings.autoCheck) || this.timer) return;
     this.timer = this.timers.setTimeout(() => {
       this.timer = null;
       void this.run();
@@ -51,7 +81,8 @@ class AutomaticSync {
   async run() {
     const plugin = this.plugin;
     const context = connectionContext(plugin);
-    if (activePathProfile(plugin)?.pageOrder || activePathProfile(plugin)?.syncRecovery || activePathProfile(plugin)?.remoteTrash || activePathProfile(plugin)?.remoteLinkReleasePending || plugin.persistenceHold || automaticSettingsSaving(plugin) || (freshPending(plugin.data) || cleanupPending(plugin.data)) || this.disposed || !plugin.data.settings.autoCheck || !connectionReadiness(plugin).ready) return;
+    const download=downloadInterval(plugin);
+    if (activePathProfile(plugin)?.pageOrder || activePathProfile(plugin)?.syncRecovery || activePathProfile(plugin)?.remoteTrash || activePathProfile(plugin)?.remoteLinkReleasePending || plugin.persistenceHold || automaticSettingsSaving(plugin) || (freshPending(plugin.data) || cleanupPending(plugin.data)) || this.disposed || !(download||plugin.data.settings.autoCheck) || !connectionReadiness(plugin).ready) return;
     if (this.busy || plugin.running || Date.now() - (this.lastAttempt ?? 0) < 60_000) {
       this.schedule(60_000);
       return;
@@ -59,6 +90,25 @@ class AutomaticSync {
     this.busy = true;
     this.lastAttempt = Date.now();
     try {
+      if (download) {
+        const check=()=>{
+          assertConnection(plugin,context);
+          if (this.disposed || downloadInterval(plugin)!==download || plugin.persistenceHold ||
+              automaticSettingsSaving(plugin) || freshPending(plugin.data)) throw new SyncError(CONNECTION_STALE);
+        };
+        const result=await plugin.withConnection(async ctx=>{
+          check();
+          if (!ctx.client.readOnly || !ctx.client.config.downloadOnly) throw new SyncError(CONNECTION_STALE);
+          return syncDownloadOnly(plugin,ctx,{check,automatic:true,confirm:async()=>false});
+        },{fresh:true,readOnly:true,check});
+        check();
+        const message=plugin.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
+        plugin.automaticStatus=new Date().toLocaleTimeString()+' · '+message;
+        setSyncSummary(plugin,message);
+        if (result.remaining && message!==this.lastMessage) new Notice(message,10000);
+        this.lastMessage=message;
+        return;
+      }
       const result = await plugin.operation("Automatic check", async ({ client, profile, save }) => {
         const tree = await preparedNotes(plugin.app, client.config, () => client.check?.(), undefined, profile);
         const catalog = await client.catalog();
@@ -103,6 +153,7 @@ class AutomaticSync {
       const message = plugin.t("Automatic review: {new} new, {changed} changed, {conflicts} conflicts, {remote} remote changes, {published} published.",
         { new: counts.New, changed: counts.Changed, conflicts: counts.Conflict, remote: result.remoteChanges, published: result.published });
       plugin.automaticStatus = new Date().toLocaleTimeString() + " · " + message;
+      setSyncSummary(plugin,message);
       if ((counts.New || counts.Changed || counts.Conflict || result.remoteChanges || result.published) && message !== this.lastMessage) {
         new Notice(message, 10000);
       }
@@ -111,6 +162,7 @@ class AutomaticSync {
       if (context !== connectionContext(plugin) || plugin.unloaded) return;
       const message = localizedError(error, plugin.language);
       plugin.automaticStatus = message;
+      setSyncSummary(plugin,plugin.t('Check connection and remaining tasks'));
       if (message !== this.lastMessage) new Notice(message, 12000);
       this.lastMessage = message;
     } finally {
