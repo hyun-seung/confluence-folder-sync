@@ -1,6 +1,6 @@
 function renderFreshFolderEntry(container,plugin,busy=false,before=()=>{}) {
   if (plugin.data.folderRebuild) {
-    new Setting(container).setName(plugin.t(REBUILD_PENDING)).addButton(button => button.setButtonText(plugin.t('Review saved change'))
+    new Setting(container).setName(plugin.t(plugin.data.folderRebuild.original === null ? 'Resume or stop the new download.' : REBUILD_PENDING)).addButton(button => button.setButtonText(plugin.t('Review saved change'))
       .setDisabled(busy).onClick(() => { before(); void openSyncChanges(plugin); }));
     return;
   }

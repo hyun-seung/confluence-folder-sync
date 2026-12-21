@@ -419,7 +419,10 @@ class ConfluenceFolderSync extends Plugin {
         if(this.running)throw new Error("A Confluence command is already running in this vault.");
         await freshValidateBase(this);
       }
-      await this.applyRenames();
+      // A reset snapshots the actual tree. Pending cleanup and fresh downloads
+      // lock the old mappings, so leave their queued events for commit/restore.
+      const renamesLocked = () => options.rebuild && (cleanupPending(this.data) || freshPending(this.data));
+      if (!renamesLocked()) await this.applyRenames();
       assertConnection(this, context);
       if (this.running) throw new Error("A Confluence command is already running in this vault.");
       this.running = true;
@@ -429,19 +432,22 @@ class ConfluenceFolderSync extends Plugin {
         assertConnection(this, context);
         return await task();
       } finally {
-        try { if(!this.persistenceHold)await this.applyRenames(); } finally { this.running = false; }
+        try { if(!this.persistenceHold && !renamesLocked())await this.applyRenames(); } finally { this.running = false; }
       }
     } finally {if(options.fresh)this.freshSavingScopes--;}
   }
 
   withConnection(task, options = {}) {
     if (!connectionReadiness(this).ready) return Promise.reject(new SyncError("Connect Confluence before reviewing documents."));
+    const reset = options.rebuild === true && options.fresh === true && options.readOnly === true && options.ephemeralProfile === true;
     return this.exclusive(async () => {
       if (!connectionReadiness(this).ready) throw new SyncError("Connect Confluence before reviewing documents.");
-      if (this.data.folderRebuild && !options.rebuild) throw new SyncError(REBUILD_PENDING);
+      if (this.data.folderRebuild && !reset) throw new SyncError(REBUILD_PENDING);
       if (freshPending(this.data) && !options.fresh) throw new SyncError(FRESH_PENDING);
-      if (cleanupPending(this.data) && !options.localCleanup) throw new SyncError(CLEANUP_PENDING);
       const config = validatedConfig({ ...this.data.settings, language: this.language });
+      const key = publicationTarget(config);
+      if (!options.localCleanup && cleanupPending(this.data) &&
+          (!reset || cleanupPending({profiles:freshOwnerProfiles(this.data.profiles,key)}))) throw new SyncError(CLEANUP_PENDING);
       checkConnectionScopes(this.data, config);
       const context = connectionContext(this);
       config.connectionContext = context;
@@ -484,7 +490,6 @@ class ConfluenceFolderSync extends Plugin {
         if (pathSettingsProof({ ...validatedConfig({ ...this.data.settings, language: this.language }), connectionId: config.connectionId }) !== pathSettingsProof(config) || this.app.secretStorage.getSecret(config.secretId) !== token) throw new SyncError(CONNECTION_STALE);
       };
       const folder = await client.connect();
-      const key = publicationTarget(config);
       const profile = this.data.profiles[key] ?? { folders: {}, pages: {}, imports: {} };
       const remotePeers = Object.entries(this.data.profiles).filter(([peer, candidate]) => peer !== key &&
         mappingProfileKey(peer)?.[0] === config.origin && (candidate.pageOrder || candidate.syncRecovery || candidate.remoteTrash || candidate.remoteLinkReleasePending));
@@ -522,10 +527,12 @@ class ConfluenceFolderSync extends Plugin {
         if (JSON.stringify(stored?.profiles?.[key]) !== JSON.stringify(expected)) throw new SyncError('The page order record could not be verified. Check the saved result before continuing.');
         checkLocalPathWrite();
       };
-      if (profile.pageOrder && !options.pageOrder) throw new SyncError(PAGE_ORDER_PENDING);
-      if (profile.syncRecovery && !options.syncRecovery) throw new SyncError('Continue the saved connection and location changes before syncing or editing this connection.');
-      if (profile.remoteLinkReleasePending && !options.remoteItems) throw new SyncError('Check the pending local link release before syncing or changing this connection.');
-      if (profile.remoteTrash && !options.remoteItems) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');
+      if (!reset) {
+        if (profile.pageOrder && !options.pageOrder) throw new SyncError(PAGE_ORDER_PENDING);
+        if (profile.syncRecovery && !options.syncRecovery) throw new SyncError('Continue the saved connection and location changes before syncing or editing this connection.');
+        if (profile.remoteLinkReleasePending && !options.remoteItems) throw new SyncError('Check the pending local link release before syncing or changing this connection.');
+        if (profile.remoteTrash && !options.remoteItems) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');
+      }
       config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
       if(options.localCleanup)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
@@ -560,7 +567,7 @@ class ConfluenceFolderSync extends Plugin {
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");
       return task({ client, folder, config, profile, save: () => this.persist() });
-    }, {fresh:Boolean(options.fresh)});
+    }, {fresh:Boolean(options.fresh),rebuild:reset});
   }
 
   async previewFreshFolder(destination, options = {}) {

@@ -24,19 +24,69 @@ async function rebuildPathCheck(vault, path) {
 
 async function rebuildManifest(app, root, check) {
   await rebuildPathCheck(app.vault, root);
-  return localPathManifest(app, root, check, path => rebuildPathCheck(app.vault, path));
+  const manifest = await localPathManifest(app, root, check, path => rebuildPathCheck(app.vault, path));
+  if (manifest === null && app.workspace.getLeavesOfType('markdown').some(({view}) =>
+    view.file?.path && freshOverlap(root,view.file.path))) throw new SyncError('An open note still points to the missing folder. Save it elsewhere and close it before resetting.');
+  return manifest;
+}
+
+async function prepareRebuildParents(plugin,config,job,check) {
+  const {vault}=plugin.app, parent=parentPath(job.source);
+  if (!parent || vault.getFolderByPath(parent)) return false;
+  await makeVaultFolders(vault,parent,parent,check,()=>config.checkLocalPathWrite?.(),async path=>{
+    await verifyRebuild(plugin,config,job,check);
+    await rebuildPathCheck(vault,path);
+    requireRebuild(!workingDestination(vault,path,true) && !await vault.adapter.stat(path));
+  });
+  return true;
+}
+
+// Only a same-path reset can replace the entire active mapping. Old journals
+// are opaque backup data here, never instructions for the new download.
+function rebuildAdmission(plugin,client) {
+  const {config}=client, target=publicationTarget(config);
+  const profile=plugin.data.profiles[target] ?? {};
+  requireRebuild(!profile.movedTo && !profile.freshArchive);
+  checkFreshConnection(plugin,config,target);
+  const move=profile.localPathOperation?.plan;
+  return {target,profile:{},journals:{retained:false,observations:[]},
+    endpoints:[config.source,move?.fromSource,move?.toSource].filter(path=>typeof path==='string' && path)};
+}
+
+function rebuildHasPending(profile) {
+  if (!profile) return false;
+  try {
+    freshUnknown(profile);
+    assertLocalPathWritersReady(profile);
+    return Object.values(profile.pages ?? {}).some(entry=>entry.workingImport);
+  } catch {
+    // Unrecognized state must be archived too. It grants no write permissions.
+    return true;
+  }
 }
 
 // A missing ID, an excluded path, or a different hash never authorizes trash.
 function rebuildProtected(job, profile, config) {
+  if (job.original === null) return [];
   const folders = new Set(job.remote.folders.map(row => row[2]?.id).filter(Boolean));
   const ids = new Set(job.remote.pages.map(row => row[0]));
+  if (job.retirePending) {
+    const seen = new Set();
+    for (const entry of Object.values(profile.pages ?? {})) {
+      if (seen.has(entry?.id)) ids.delete(entry?.id);
+      seen.add(entry?.id);
+    }
+  }
   return job.original.filter(item => {
     if (!item.path) return false;
     const path = job.source + item.path;
     if (isSyncExcluded(config,path + (item.kind === 'folder' ? '/' : ''))) return true;
     if (item.kind === 'folder') return !folders.has(profile.folders?.['dir:' + path]?.id);
     const entry = profile.pages?.['file:' + path];
+    if (job.retirePending && entry) {
+      // A stale record (including a local rename) cannot authorize trash.
+      try { freshUnknown({pages:{['file:'+path]:entry}}); } catch { return true; }
+    }
     return !entry || !ids.has(entry.id) || entry.sourceHash !== item.hash || mappingInterrupted(entry) ||
       entry.remoteRemoved || entry.syncContentReview || !visibleSourcePath(path, job.source);
   });
@@ -68,6 +118,7 @@ function rebuildModeMatches(plugin,config,job) {
   // Older resets without a recovery ticket were exclusively download-only.
   const downloadOnly = Object.hasOwn(job,'downloadOnly') ? job.downloadOnly : true;
   if (downloadOnly !== (config.downloadOnly === true) || downloadOnly !== (plugin.data.settings.downloadOnly === true)) return false;
+  if (job.retirePending) return !job.recoveryTicket || recovery?.ticket === job.recoveryTicket;
   if (!job.recoveryTicket) return !recovery;
   return recovery?.ticket === job.recoveryTicket && recovery.target === job.target &&
     recovery.settingsProof === job.settingsProof && Object.hasOwn(job,'downloadOnly');
@@ -98,6 +149,7 @@ function rebuildIndex(plugin,job) {
 function rebuildApproval(job) {
   const {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote} = job;
   return {ticket,target,connectionId,source,settingsProof,previous,destination,keepBackup,original,remote,
+    ...(job.retirePending ? {retirePending:true} : {}),
     ...(job.recoveryTicket ? {recoveryTicket:job.recoveryTicket} : {}),
     ...(Object.hasOwn(job,'downloadOnly') ? {downloadOnly:job.downloadOnly} : {})};
 }
@@ -121,18 +173,21 @@ async function beginRebuild(plugin, client, options) {
   const {config} = client, {check,confirm,keepBackup,recoveryTicket} = options;
   requireRebuild(!freshPending(plugin.data));
   const ticket = crypto.randomUUID(), destination = 'CFS-stage-' + ticket;
-  const preview = await prepareFreshFolder(plugin,client,destination,recoveryTicket);
+  const reset = !recoveryTicket || options.startOver === true;
+  const preview = await prepareFreshFolder(plugin,client,destination,recoveryTicket,reset);
   if (!preview.remote.pages.length) throw new SyncError(REBUILD_EMPTY);
   const profile = plugin.data.profiles[preview.oldTarget] ?? null;
-  if (!recoveryTicket) assertLocalPathWritersReady(profile);
+  const retirePending = reset && rebuildHasPending(profile);
   requireRebuild(!preview.retained && preview.destinationState === 'absent');
   const job = {schema:1,ticket,connectionId:config.connectionId,target:preview.oldTarget,newTarget:preview.newTarget,
     source:config.source,settingsProof:pathSettingsProof(config),destination,previous:config.inbox + '/Previous-' + ticket,
+    ...(retirePending ? {retirePending:true} : {}),
     ...(recoveryTicket ? {recoveryTicket} : {}),downloadOnly:config.downloadOnly === true,
     keepBackup:keepBackup === true,remote:preview.remote,rootReady:false,profile:{pages:{},folders:{},imports:{}},phase:'downloading'};
   rebuildScope(plugin,config,job);
   job.original = await rebuildManifest(plugin.app,job.source,check);
-  requireRebuild(job.original && !await rebuildManifest(plugin.app,job.previous,check));
+  requireRebuild(!await rebuildManifest(plugin.app,job.previous,check));
+  if (job.original === null) job.keepBackup=false;
   const protectedItems = rebuildProtected(job,profile ?? {},config);
   if (!await confirm(job,protectedItems)) return null;
   await check();
@@ -141,7 +196,7 @@ async function beginRebuild(plugin, client, options) {
   requireRebuild(preview.stateHash === await digest(JSON.stringify(plugin.data)) &&
     freshEqual(job.original,await rebuildManifest(plugin.app,job.source,check)) &&
     !await rebuildManifest(plugin.app,job.destination,check) && !await rebuildManifest(plugin.app,job.previous,check));
-  if (recoveryTicket) await verifiedRebuildBase(plugin,client,profile,recoveryTicket);
+  if (recoveryTicket && !reset) await verifiedRebuildBase(plugin,client,profile,recoveryTicket);
   await rebuildPathCheck(plugin.app.vault,config.inbox + '/Mappings');
   job.backup = await mappingPathBackup(plugin.app,config,{schema:'confluence-folder-reset/v1',ticket,
     profile,plan:rebuildApproval(job)},check);
@@ -159,8 +214,10 @@ async function rebuildPosition(plugin, config, job, check) {
   const [source,stage,previous] = await Promise.all([job.source,job.destination,job.previous]
     .map(path => rebuildManifest(plugin.app,path,check)));
   await verifyRebuild(plugin,config,job,check);
-  requireRebuild(job.phase === 'ready' && job.staged?.length && job.original?.length && index === rebuildIndex(plugin,job));
-  if (!previous && freshEqual(source,job.original) && freshEqual(stage,job.staged)) return 'original';
+  requireRebuild(job.phase === 'ready' && job.staged?.length && (job.original === null || job.original?.length) && index === rebuildIndex(plugin,job));
+  // An explicitly absent original is part of the approved plan. There is no
+  // first move, and a new occupant must never be treated as the old tree.
+  if (job.original && !previous && freshEqual(source,job.original) && freshEqual(stage,job.staged)) return 'original';
   if (freshEqual(previous,job.original)) {
     if (!source && freshEqual(stage,job.staged)) return 'between';
     if (!stage && freshEqual(source,job.staged)) return 'installed';
@@ -168,9 +225,16 @@ async function rebuildPosition(plugin, config, job, check) {
   throw new SyncError(REBUILD_INVALID);
 }
 
-async function rebuildMove(plugin, job, from, to, manifest) {
+async function rebuildMove(plugin, job, from, to, manifest, check) {
   const {vault} = plugin.app;
-  requireRebuild(vault.getFolderByPath(from) && !vault.getAbstractFileByPath(to));
+  // The index can lag a destination created during the last backup read.
+  // Recheck the disk after verification, including on offline rollback.
+  const index = rebuildIndex(plugin,job);
+  await rebuildPathCheck(vault,to);
+  requireRebuild(!await vault.adapter.stat(to));
+  await check();
+  requireRebuild(plugin.data.folderRebuild === job && !plugin.unloaded && !plugin.persistenceHold &&
+    index === rebuildIndex(plugin,job) && vault.getFolderByPath(from) && !vault.getAbstractFileByPath(to));
   plugin.expectedPathRenames.push(...manifest.map(item=>({from:from+item.path,to:to+item.path,ticket:job.ticket})));
   try { await vault.rename(vault.getFolderByPath(from),to); }
   finally { plugin.expectedPathRenames = plugin.expectedPathRenames.filter(event=>event.ticket!==job.ticket); }
@@ -199,6 +263,7 @@ async function verifyRebuildRemote(plugin, client, job, installed) {
 
 async function retireRebuildFolder(plugin, config, job, old, check) {
   const {vault} = plugin.app;
+  if (job.original === null) return {created:true};
   if (job.keepBackup) return {kept:job.previous};
   try {
     const protectedItems = rebuildProtected(job,old,config);
@@ -298,22 +363,29 @@ async function runRebuild(plugin, client, options) {
   let state = await position();
   if (state === 'original') {
     local();
-    await rebuildMove(plugin,job,job.source,job.previous,job.original);
+    await rebuildMove(plugin,job,job.source,job.previous,job.original,local);
     state = await position();
   }
   if (state === 'between') {
+    if (job.original === null && await prepareRebuildParents(plugin,config,job,check)) {
+      requireRebuild(await position() === 'between');
+    }
     local();
-    await rebuildMove(plugin,job,job.destination,job.source,job.staged);
+    await rebuildMove(plugin,job,job.destination,job.source,job.staged,local);
     state = await position();
   }
   requireRebuild(state === 'installed');
   const next = await verifyRebuildRemote(plugin,client,job,true);
   requireRebuild(await position() === 'installed');
   local();
-  next.imports = structuredClone(old.imports ?? {});
+  // Separate snapshot links are independent of working-folder jobs. Carry
+  // only valid records forward; the complete original is in the reset backup.
+  next.imports = structuredClone(Object.fromEntries(Object.entries(old.imports ?? {})
+    .filter(([id,entry])=>freshImportRecord(id,entry))));
   const batch = {target:job.target,events:(plugin.renameEvents ?? []).filter(event =>
     freshOverlap(event.oldPath,job.source) || freshOverlap(event.newPath,job.source))};
   plugin.data.profiles[job.target] = next;
+  if (job.retirePending) plugin.data.settings.autoPublish=false;
   delete plugin.data.folderRebuild;
   try { await plugin.persist(); }
   catch (error) {
@@ -332,11 +404,15 @@ async function restoreRebuild(plugin, check) {
   await verifyRebuild(plugin,config,job,check);
   requireRebuild(['ready','downloading'].includes(job.phase));
   const manifest = path => rebuildManifest(plugin.app,path,check);
-  if (await plugin.app.vault.adapter.stat(job.previous)) {
+  if (job.original === null) {
+    // No rollback move: leave staged, installed and independently created
+    // files where they are. Stopping must not remove a newly occupied path.
+    requireRebuild(!await plugin.app.vault.adapter.stat(job.previous));
+  } else if (await plugin.app.vault.adapter.stat(job.previous)) {
     requireRebuild(job.phase === 'ready');
     if (await plugin.app.vault.adapter.stat(job.source)) {
       requireRebuild(await rebuildPosition(plugin,config,job,check) === 'installed');
-      await rebuildMove(plugin,job,job.source,job.destination,job.staged);
+      await rebuildMove(plugin,job,job.source,job.destination,job.staged,check);
     }
     // A partial download may have changed. Restoration never needs to
     // modify it when the working path is vacant and the original is intact.
@@ -344,7 +420,7 @@ async function restoreRebuild(plugin, check) {
     requireRebuild(freshEqual(await manifest(job.previous),job.original) && !await manifest(job.source));
     await verifyRebuild(plugin,config,job,check);
     requireRebuild(index === rebuildIndex(plugin,job));
-    await rebuildMove(plugin,job,job.previous,job.source,job.original);
+    await rebuildMove(plugin,job,job.previous,job.source,job.original,check);
     requireRebuild(freshEqual(await manifest(job.source),job.original));
   } else {
     // Before the first rename, abort without touching either tree, even

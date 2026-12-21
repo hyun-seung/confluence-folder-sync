@@ -43,7 +43,7 @@ class SyncDashboard extends ConnectionScopedModal {
     if (ready) {
       new Setting(contentEl).setName(t(this.plugin.data.settings.downloadOnly ? "Download only" : "Working folder sync"))
         .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
-        .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy || pendingNames || freshActive(this.plugin)).onClick(action(() => {
+        .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
           if (!requireConnectionEntry(this.plugin, this)) return;
           this.close(); void openSyncChanges(this.plugin);
         })));

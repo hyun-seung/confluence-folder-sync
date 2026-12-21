@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.36.4
+
+- Choose **Import / upload → Reset and download again** to start over without resolving individual conflicts. The reset reads Confluence, skips interrupted actions and archives their records after a verified replacement. When it retires pending work, it also disables automatic uploads.
+- If the local folder is missing, the reset creates it at the configured path, including missing parent folders. It checks the disk before each move and stops if another file or folder appears at the destination.
+- Restart an interrupted reset from a new preview, or resume the existing one. Full folder backup stays off by default. Local edits, personal files and uncertain copies are kept separately.
+- Editing an unrelated note outside the working folder no longer interrupts a background location change. The working folder and recovery record remain protected.
+
+**한국어**
+
+- **가져오기 / 올리기 → 전체 초기화 후 다시 받기**에서 이전 충돌을 일일이 처리하지 않고 최신 문서를 받을 수 있습니다. Confluence에는 쓰지 않습니다. 중단된 작업은 교체가 끝난 뒤 기록을 보관하고 자동 올리기를 끕니다.
+- 기존 폴더가 없으면 설정된 위치에 상위 폴더까지 만듭니다. 이동 직전에 디스크를 확인해 같은 이름의 파일이나 폴더가 생겼으면 중단합니다.
+- 초기화가 중단되면 계속하거나 처음부터 다시 받을 수 있습니다. 전체 백업은 기본으로 꺼져 있으며 로컬 수정본과 개인 파일, 확인이 필요한 사본은 별도로 보존합니다.
+- 동기화 폴더 밖의 다른 문서를 편집해도 백그라운드 위치 변경이 중단되지 않습니다. 작업 폴더와 복구 기록은 계속 확인합니다.
+
 ## 0.36.3
 
 - On a standard connection, open **Import / upload** and choose **Reset and download again** below the review buttons. The reset uses read-only access to Confluence and keeps your upload and automatic sync settings.

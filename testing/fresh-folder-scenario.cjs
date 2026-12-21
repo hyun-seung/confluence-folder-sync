@@ -19,7 +19,7 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
   config.localPathOwners=(path,kind)=>lib.physicalPathOwners(ui.data.profiles,path,kind);config.localPathConnections=()=>[];
   const profile=ui.data.profiles[lib.publicationTarget(config)]??{pages:{},folders:{},imports:{}};
   client.readOnly=opts.readOnly===true;
-  if(profile.syncRecovery&&!opts.syncRecovery)throw Error('Recovery pending');
+  if(profile.syncRecovery&&!opts.syncRecovery&&!(opts.rebuild&&opts.fresh&&opts.readOnly&&opts.ephemeralProfile))throw Error('Recovery pending');
   config.verifySyncRecoveryPersistence=async expected=>JSON.stringify(disk.profiles[lib.publicationTarget(config)])===JSON.stringify(expected);
   return task({client,profile,config,save:()=>ui.persist()});
  });ui.operation=(_action,task,opts)=>ui.withConnection(task,opts);
@@ -147,10 +147,17 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  };
  try{
    action('Reset and download again').click();await waitIdle();
-   check(!changeOnce&&action('Resume reset')&&only.status.includes(ui.t('Restore previous folder')),'missing reset recovery guidance: '+only.status);
+   check(!changeOnce&&action('Resume reset')&&action('Reset and download again')&&only.status.includes(ui.t('Reset and download again')),'missing reset recovery guidance: '+only.status);
    check(only.lastFreshProgress?.fresh?.documents.done===0&&only.lastFreshProgress.fresh.folders.done===1,'incorrect interrupted reset counts');
    only.close();only=new lib.SyncChangesModal(ui);only.open();
-   action('Resume reset').click();await waitIdle();
+   if(language==='ko'){
+     const stopped=disk.folderRebuild.ticket,accept=ui.confirm;
+     ui.confirm=async()=>false;
+     action('Reset and download again').click();await waitIdle();
+     check(disk.folderRebuild.ticket===stopped,'declining restart changed the saved reset');
+     ui.confirm=async(title,summary,button)=>button===ui.t('Start a new preview')||accept(title,summary,button);
+     action('Reset and download again').click();await waitIdle();
+   }else {action('Resume reset').click();await waitIdle();}
  }finally{client.page=pageDetail;}
  const done=ui.t('Folder replaced · {count} documents verified',{count:1});
  check(approved&&only.status.startsWith(done)&&!ui.data.folderRebuild,'reset: '+only.status);
@@ -210,6 +217,35 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  action('Reset and download again').click();await waitIdle();
  check(only.status.startsWith(done)&&!only.review&&!only.selected.size&&!only.keepFolderBackup&&action('Check changes'),'standard reset failed: '+only.status);
  check(client.readOnly&&JSON.stringify(disk.settings)===JSON.stringify(standardSettings),'standard reset changed connection settings or used a writable client');
+ // Old work must not hide the reset action, or require finishing a remote write.
+ for(const key of ['folderNameOperation','remoteLinkReleasePending','localFolderCleanup','remoteTrash']){
+   ui.data.profiles[target][key]={};only.render();
+   check(action('Reset and download again')&&!action('Sync latest changes'),'reset missing for '+key);
+   delete ui.data.profiles[target][key];
+ }
+ ui.data.profiles[target].renameConflicts=[];
+ ui.data.profiles[target].remoteTrash={rows:[{id:'802',state:'unknown'}]};
+ await ui.persist();only.render();
+ let archived=false;
+ ui.confirm=async(_title,summary)=>{
+   archived=summary.includes(ui.t('Archive previous tasks after replacement. No uploads or deletions will be retried. Automatic uploads will be off.'));
+   return archived;
+ };
+ action('Reset and download again').click();await waitIdle();
+ check(archived&&client.readOnly&&only.status.startsWith(done)&&!disk.profiles[target].remoteTrash&&
+   !disk.profiles[target].renameConflicts&&!disk.settings.autoPublish,'stale work blocked reset: '+only.status);
+ const missingPath=ui.data.settings.source, savedTree=missingPath+'-outside';
+ await app.vault.rename(app.vault.getFolderByPath(missingPath),savedTree);
+ let createApproved=false;
+ ui.confirm=async(_title,summary)=>{
+   createApproved=summary.includes(ui.t('Create {path} with {count} verified Confluence documents. No previous folder exists.',{path:missingPath,count:1})) &&
+     !summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));
+   return createApproved;
+ };
+ action('Reset and download again').click();await waitIdle();
+ check(createApproved&&only.status===ui.t('Folder created · {count} documents verified',{count:1})&&
+   app.vault.getFileByPath(savedTree+'/Current document.md')&&app.vault.getFileByPath(missingPath+'/Current document.md'),
+   'missing folder not recreated: '+only.status);
  only.close();ui.confirm=originalConfirm;
  // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
  const renamedFrom=ui.data.settings.source+'/Current document.md',renamedTo=ui.data.settings.source+'/Renamed document.md';

@@ -193,6 +193,10 @@ function freshRetirementView(profile) {
   }
   return view;
 }
+function freshImportRecord(id,value) {
+  return /^\d+$/.test(id) && plainRecord(value) &&
+    Object.keys(value).every(key=>['path','version','title','parent','remoteAttachments'].includes(key));
+}
 function freshUnknown(profile) {
   profile=freshRetirementView(profile);
   const fail=()=>{throw new SyncError('Resolve unknown or external pending operations before a new download.');};
@@ -208,7 +212,7 @@ function freshUnknown(profile) {
     if(name==='lastLocalPathOperation'&&!['root','structure'].includes(value.kind)||name==='lastLinkRepair'&&value.state!=='complete'||name==='lastFolderNameOperation'&&!['ended','completed'].includes(value.result))fail();
   }
   if(profile.structureRuns!==undefined&&(!Array.isArray(profile.structureRuns)||profile.structureRuns.some(run=>!keys(run,['id','target','paths','cleanup','backups','state'])||run.state!=='complete'||!ticket(run.id))))fail();
-  for(const [id,value] of Object.entries(profile.imports??{}))if(!/^\d+$/.test(id)||!keys(value,['path','version','title','parent','remoteAttachments']))fail();
+  for(const [id,value] of Object.entries(profile.imports??{}))if(!freshImportRecord(id,value))fail();
   for(const [group,entries] of [['pages',profile.pages],['folders',profile.folders],['retiredFolders',profile.retiredFolders],['trashed',profile.trashed]]) {
     const ids=new Set();
     for(const [key,e] of Object.entries(entries??{})) {
@@ -250,18 +254,21 @@ async function freshJournalObservation(plugin, profile, target) {
   }
   return {retained,observations};
 }
+function checkFreshConnection(plugin,config,target) {
+  if(!freshEqual(plugin.data.connections?.[plugin.data.activeConnectionId]?.settings,connectionSettings(plugin.data.settings)))throw new SyncError(LOCAL_PATH_STALE);
+  for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==plugin.data.activeConnectionId) {
+    let peer; try {peer=publicationTarget(validatedConfig(c.settings));} catch {continue;}
+    if(peer===target || freshOverlap(c.settings.source,config.source)) throw new SyncError('Another connection owns the previous source folder.');
+  }
+}
 async function freshAdmission(plugin, client, recoveryTicket) {
   const config=client.config,target=publicationTarget(config),current=plugin.data.profiles[target]??{pages:{},folders:{},imports:{}};
   const profile=recoveryTicket ? await verifiedRebuildBase(plugin,client,current,recoveryTicket) : current;
   freshUnknown(profile);
   if (profile.lastPageOrder && profile.lastPageOrder.scope.target!==target) throw new SyncError(LOCAL_PATH_STALE);
   if(profile.localFolderCleanup)throw new SyncError(CLEANUP_PENDING);
-  if(!freshEqual(plugin.data.connections?.[plugin.data.activeConnectionId]?.settings,connectionSettings(plugin.data.settings)))throw new SyncError(LOCAL_PATH_STALE);
+  checkFreshConnection(plugin,config,target);
   for(const [group,prefix] of [['pages','file:'],['folders','dir:'],['retiredFolders','dir:']])for(const key of Object.keys(profile[group]??{}))if(!visibleSourcePath(key.slice(prefix.length),config.source))throw new SyncError(LOCAL_PATH_STALE);
-  for(const [id,c] of Object.entries(plugin.data.connections??{})) if(id!==plugin.data.activeConnectionId) {
-    let peer; try {peer=publicationTarget(validatedConfig(c.settings));} catch {continue;}
-    if(peer===target || freshOverlap(c.settings.source,config.source)) throw new SyncError('Another connection owns the previous source folder.');
-  }
   const job=profile.localPathOperation;
   if(job) {
     if(Object.keys(job).some(k=>!['schema','ticket','kind','target','settingsProof','phase','backup','plan','unexpectedRenames'].includes(k)) || job.schema!==1 || !['root','structure'].includes(job.kind) || !['prepared','files','committing'].includes(job.phase) || !/^[a-f0-9-]{36}$/.test(job.ticket) || job.unexpectedRenames?.length || job.target!==target || job.kind!==job.plan?.kind || job.settingsProof!==pathSettingsProof(config)) throw new SyncError(LOCAL_PATH_STALE);
@@ -293,11 +300,11 @@ async function freshDestination(plugin, config, admission, destination) {
   }
   return freshEmpty(plugin.app,destination);
 }
-async function prepareFreshFolder(plugin, client, destination, recoveryTicket) {
+async function prepareFreshFolder(plugin, client, destination, recoveryTicket, reset = false) {
   client = client instanceof ReviewReads ? client.client : client;
   if(freshPending(plugin.data)) throw new SyncError(FRESH_PENDING);
   await freshValidateBase(plugin);
-  const admission=await freshAdmission(plugin,client,recoveryTicket);
+  const admission=reset ? rebuildAdmission(plugin,client) : await freshAdmission(plugin,client,recoveryTicket);
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
   const review=await reviewWorkingFolder(plugin.app,projected,profile,true);

@@ -221,3 +221,30 @@ test('partial recovery confirmation lists only link rewrites caused by the selec
  const result=await apply(f,selected,['file:Docs/One.md']);assert.equal(result.moved,1);assert.equal(result.links,1);
  assert.equal(f.bodies.get('Docs/Index two.md'),'[[Two]]\n');assert.equal(f.profile.pages['file:Docs/Two.md'].id,'202');noRemoteWrites(f);
 });
+
+for(const related of [false,true]) test('background recovery '+(related?'stops for a working note edit':'allows editing outside the working folder')+' during move persistence',async()=>{
+ const f=setup();
+ await own(f,'Docs/Old.md','201');changed(f,'201',{title:'New'});
+ const path=related?'Docs/Old.md':'Personal.md';
+ if(!related)f.bodies.set(path,'Base\n');
+ let text='Base\n',edited=false;
+ const file=f.vault.getFileByPath(path);
+ f.app.workspace.getLeavesOfType=type=>type==='markdown'?[{view:{file,editor:{getValue:()=>text}}}]:[];
+ const plan=await review(f);
+ const result=apply(f,plan,['file:Docs/Old.md'],async()=>{
+   await f.save();
+   if(f.profile.syncRecovery?.actions.some(a=>a.kind==='move'&&a.state==='started')){
+     edited=true;text='Unsaved typing';
+   }
+ });
+ if(related){
+   await assert.rejects(result,/editor|changed/i);
+   assert.equal(f.events.length,0);
+   assert.ok(f.bodies.has('Docs/Old.md'));
+ }else{
+   await result;
+   assert.equal(f.events.length,1);
+   assert.ok(f.bodies.has('Docs/New.md'));
+ }
+ assert.ok(edited);assert.equal(text,'Unsaved typing');noRemoteWrites(f);
+});
