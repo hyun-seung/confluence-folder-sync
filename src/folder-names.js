@@ -1,16 +1,29 @@
 const FOLDER_NAME_KEY = 'confluence-folder-sync.logical-folder-name';
 const FOLDER_NAME_STALE = 'Folder names or their links changed. Review the folder structure again.';
+// Only temporary reset clients may resolve stale metadata without a local owner.
+const REBUILD_NAME_READS = new WeakSet();
 function folderLocalName(path) { return workingComponent(normalized(path.split('/').at(-1))); }
 function folderActualTitle(profile, path) { return (profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path])?.title ?? normalized(path.split('/').at(-1)); }
 function folderNameValue(client, remote, localName) {
   return { schema: 'confluence-folder-sync/folder-name/v1', rootId: client.config.folderId,
     folderId: numericId(remote.id), spaceId: client.spaceId, parentId: numericId(remote.parentId), remoteTitle: remote.title, localName: workingComponent(localName) };
 }
-function validFolderNameValue(client, remote, value) {
+function folderNameIdentityValue(client, remote, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join() !== 'folderId,localName,parentId,remoteTitle,rootId,schema,spaceId' ||
       value.schema !== 'confluence-folder-sync/folder-name/v1' || value.rootId !== client.config.folderId || value.folderId !== String(remote.id) ||
-      value.spaceId !== client.spaceId || value.parentId !== String(remote.parentId) || value.remoteTitle !== remote.title) throw new SyncError(FOLDER_NAME_STALE);
-  workingComponent(value.localName); return folderNameValue(client, remote, value.localName);
+      value.spaceId !== client.spaceId || typeof value.remoteTitle !== 'string' || typeof value.parentId !== 'string') throw new SyncError(FOLDER_NAME_STALE);
+  numericId(value.parentId); workingComponent(value.localName);
+  return value;
+}
+function validFolderNameValue(client, remote, value) {
+  folderNameIdentityValue(client, remote, value);
+  if (value.parentId !== String(remote.parentId) || value.remoteTitle !== remote.title) {
+    const error = new SyncError(FOLDER_NAME_STALE);
+    // A stale alias may only exclude a moved branch. It never authorizes an import.
+    if (value.remoteTitle === remote.title) error.exclusionName = value.localName;
+    throw error;
+  }
+  return folderNameValue(client, remote, value.localName);
 }
 function folderPropertyProof(property) {
   if (!property || property.key !== FOLDER_NAME_KEY || !Number.isInteger(property.version?.number) || property.version.number < 1) throw new SyncError(FOLDER_NAME_STALE);
@@ -20,19 +33,29 @@ function folderRecoveryIdentity(client, remote) {
   return [client.config.origin, client.config.folderId, client.spaceId, numericId(remote.id), String(remote.parentId), remote.title];
 }
 function folderNameOwnedValue(client, remote, proof, entry) {
-  const value = proof.value;
-  if (!entry?.nameProof || JSON.stringify(proof) !== JSON.stringify(entry.nameProof) || !value ||
-      Object.keys(value).sort().join() !== 'folderId,localName,parentId,remoteTitle,rootId,schema,spaceId' ||
-      value.schema !== 'confluence-folder-sync/folder-name/v1' || value.rootId !== client.config.folderId ||
-      value.folderId !== String(remote.id) || value.spaceId !== client.spaceId ||
-      typeof value.remoteTitle !== 'string' || typeof value.parentId !== 'string') throw new SyncError(FOLDER_NAME_STALE);
-  numericId(value.parentId); workingComponent(value.localName);
-  return value;
+  if (!entry?.nameProof || JSON.stringify(proof) !== JSON.stringify(entry.nameProof)) throw new SyncError(FOLDER_NAME_STALE);
+  return folderNameIdentityValue(client, remote, proof.value);
+}
+async function folderNameReceipt(client, remote, proof, localName) {
+  return { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName };
+}
+function rebuildFolderName(client, remote, property) {
+  let proof, value;
+  try {
+    proof = folderPropertyProof(property);
+    value = folderNameIdentityValue(client, remote, proof.value);
+    if (!value.remoteTitle.trim()) throw new SyncError(FOLDER_NAME_STALE);
+  } catch {
+    throw new SyncError('Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.');
+  }
+  // A move alone does not invalidate an intentional local alias.
+  return { localName: value.remoteTitle === remote.title ? value.localName : workingComponent(remote.title), proof };
 }
 async function readFolderName(client, remote) {
   const property = await client.folderNameProperty(numericId(remote.id));
   await client.check?.();
   if (!property) return { localName: remote.title, proof: null };
+  if (REBUILD_NAME_READS.has(client.config)) return rebuildFolderName(client, remote, property);
   const proof = folderPropertyProof(property);
   try { return { localName: validFolderNameValue(client, remote, property.value).localName, proof }; }
   catch (error) {
@@ -55,7 +78,7 @@ async function recoverableFolderName(client, remote, entry) {
     const property = await client.folderNameProperty(numericId(remote.id)); await client.check?.();
     const proof = folderPropertyProof(property); folderNameOwnedValue(client, remote, proof, entry);
     return { localName: workingComponent(remote.title), proof,
-      recoveredName: { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName: remote.title } };
+      recoveredName: await folderNameReceipt(client, remote, proof, remote.title) };
   }
 }
 function folderNameComparison(path, remote, name) {
@@ -65,13 +88,31 @@ function folderNameComparison(path, remote, name) {
   return { localPath: path, localName, actualTitle, expectedAlias: alias ? actualTitle : null,
     reason: localName === actualTitle ? 'Same folder name' : alias ? 'Intentional duplicate alias' : prefix ? 'Old cumulative prefix' : 'Different Confluence folder name' };
 }
-async function logicalTrailNames(client, trail, cache = new Map()) {
+function excludedFolderPrefixes(config) {
+  return new Set(syncExclusionRules(config).filter(rule => rule.endsWith('/')).map(syncPathFold));
+}
+async function logicalTrailNames(client, trail, cache = new Map(), excludedFolders = null) {
   const names = [];
-  for (const item of trail) {
-    if (item.type !== 'folder') continue;
-    const id = numericId(item.id);
-    if (!cache.has(id)) cache.set(id, readFolderName(client, item));
-    names.push({ id, title: item.title, parentId: String(item.parentId), ...(await cache.get(id)) });
+  let prefix = '';
+  for (const [index, item] of trail.entries()) {
+    let title = item.title;
+    if (item.type === 'folder') {
+      const id = numericId(item.id);
+      if (!cache.has(id)) cache.set(id, readFolderName(client, item));
+      let name;
+      try { name = await cache.get(id); }
+      catch (error) {
+        if (error.exclusionName && excludedFolders?.has(syncPathFold(prefix + error.exclusionName + '/'))) return null;
+        throw error;
+      }
+      names.push({ id, title, parentId: String(item.parentId), ...name });
+      title = name.localName;
+    }
+    // Resolve aliases one component at a time, before reading any excluded children.
+    if (excludedFolders?.size && (item.type === 'folder' || index < trail.length - 1)) {
+      prefix += title + '/';
+      if (excludedFolders.has(syncPathFold(prefix))) return null;
+    }
   }
   return names;
 }

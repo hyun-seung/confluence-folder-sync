@@ -873,12 +873,17 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
 async function remotePages(client, catalog, profile) {
   const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
   guard();
-  const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map();
+  const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map(), excludedIds = new Set();
+  const excludedFolders = excludedFolderPrefixes(client.config);
   for (const [id, trail] of allTrails) {
-    try { logicalNames.set(id, await logicalTrailNames(client, trail, nameCache)); }
+    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); continue; }
+    try {
+      const names = await logicalTrailNames(client, trail, nameCache, excludedFolders);
+      if (!names || (exclusionKey && remoteSyncExcluded(client.config, id, namedLogicalTrail(trail, names), profile))) excludedIds.add(id);
+      else logicalNames.set(id, names);
+    }
     catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
   }
-  const excludedIds = new Set([...allTrails].filter(([id, trail]) => remoteSyncExcluded(client.config, id, trail, profile, logicalNames.get(id))).map(([id]) => id));
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const pages = await client.currentPages(Array.from(trails.keys()));
   guard();

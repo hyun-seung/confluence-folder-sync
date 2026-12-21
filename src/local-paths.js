@@ -558,6 +558,7 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
 const FOLDER_INCOMING_STATUSES = ['New remote folder', 'Resume folder import'];
 async function reviewWorkingFolders(app, client, profile, catalog) {
   const config = client.config, target = publicationTarget(config), trails = contentTrails(catalog, config.folderId), rows = [], slots = new Map(), cache = new Map();
+  const excludedFolders = excludedFolderPrefixes(config);
   const children = new Set([...trails.values()].flatMap(trail => trail.slice(0, -1).map(item => String(item.id))));
   const root = workingDestination(app.vault, config.source, true);
   if (!root || profile.workingRootImport) {
@@ -567,16 +568,17 @@ async function reviewWorkingFolders(app, client, profile, catalog) {
   for (const [id, trail] of trails) {
     const item = trail.at(-1);
     if (item.type !== 'folder' && !children.has(id)) continue;
+    if (isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
     const row = { key: 'folder:' + id, kind: 'folder', id, title: item.title, parent: String(item.parentId), remoteKind: item.type, status: 'Conflict', dependencies: [], ancestors: [] };
     try {
+      row.nameProofs = await logicalTrailNames(client, trail, cache, excludedFolders);
+      if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
       for (const ancestor of trail) {
         const current = ancestor.type === 'page' ? await client.page(String(ancestor.id)) : await client.get(API + '/folders/' + ancestor.id);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }
-      row.nameProofs = await logicalTrailNames(client, trail, cache);
-      if (remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
       row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
-      if (isSyncExcluded(config, row.path + '/') || isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
+      if (isSyncExcluded(config, row.path + '/')) continue;
       assertLocalPathOwnership(config, row.path, 'folder');
       assertSyncIncluded(config, row.path + '/'); workingDestination(app.vault, row.path, true);
       pathSlot(slots, row.path, id);

@@ -27,6 +27,10 @@ Fresh imports no longer scan all saved files at every network poll. Start, actua
 | A fresh copy in the same folder | **Import / upload → Reset and download again** | Installs a verified copy at the configured path in either mode, creating the folder if missing. If there is interrupted work, reset archives it and disables automatic uploads. Full folder backup starts off. Local edits and personal files are kept separately. |
 | A fresh copy in another folder | **Download to a new folder** | Downloads into an empty new location and uses it as the working folder. Previous files remain. |
 
+**Reset and download again** can recover renamed or moved folders when the connection root, space and folder IDs still match, even on a PC with no previous links. A move that keeps the Confluence title also keeps the local alias. Review the folder count and sample paths before confirming. Recovery leaves Confluence content and metadata untouched and turns off automatic uploads.
+
+If a name collision, failed lookup or mismatched folder ID blocks the preview, use the displayed names and IDs to check the parent folder and access in Confluence. You can keep your local folder and retry without linking each document individually.
+
 Remote moves are reviewed in the same check-changes window before importing or uploading those documents. Recovery and reload keep previous folders for a separately approved cleanup. A local note deleted before upload cannot be recovered from Confluence unless its content was previously published.
 
 Publish a selected Obsidian vault folder to Confluence Cloud. Preview remote edits and save new Confluence pages as local Markdown copies. Processing runs in desktop Obsidian and connects directly to Atlassian. The plugin requires no external command, Python runtime, paid Obsidian add-on, or relay server.

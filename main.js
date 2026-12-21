@@ -4651,6 +4651,10 @@ Object.assign(KOREAN, {
   'Start a new preview':'새로 검토하기',
   'Archive previous tasks after replacement. No uploads or deletions will be retried. Automatic uploads will be off.':'폴더를 교체한 뒤 이전 작업 기록을 별도로 보관합니다. Confluence에 올리거나 삭제하지 않으며 자동 올리기는 꺼집니다.',
   'Nothing is uploaded during this reset. Your connection settings stay the same.':'초기화 중에는 Confluence에 올리지 않습니다. 기존 연결 설정은 유지됩니다.',
+  'Nothing is uploaded. Automatic uploads will be off after folder recovery.':'Confluence에 올리는 내용은 없습니다. 폴더 복구 후 자동 올리기는 꺼집니다.',
+  'Use the current Confluence structure for {count} renamed or moved folders.\n{paths}':'이름이나 위치가 바뀐 폴더 {count}개를 현재 Confluence 구조에 맞춰 받습니다.\n{paths}',
+  'Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.':'폴더 이름 정보를 확인할 수 없습니다. 연결의 최상위 폴더와 Confluence 폴더 ID를 확인해 주세요.',
+  'Cannot download {count} items. Check these entries in Confluence.\n{details}':'가져올 수 없는 항목이 {count}개 있습니다. Confluence에서 다음 항목을 확인해 주세요.\n{details}',
   'Keep a backup of the previous folder':'기존 폴더 백업',
   'Off by default. Local edits, personal files and unverified items are kept separately.':'기본값은 꺼짐입니다. 로컬 수정본, 개인 파일, 확인되지 않은 항목은 별도로 보존합니다.',
   'Previous folder backup on':'기존 폴더 백업 켜짐',
@@ -7346,12 +7350,17 @@ async function copyRemotePage(vault, client, page, trail, body, destination, mod
 async function remotePages(client, catalog, profile) {
   const exclusionKey = syncExclusionKey(client.config), guard = syncExclusionGuard(client.config, exclusionKey);
   guard();
-  const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map();
+  const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map(), excludedIds = new Set();
+  const excludedFolders = excludedFolderPrefixes(client.config);
   for (const [id, trail] of allTrails) {
-    try { logicalNames.set(id, await logicalTrailNames(client, trail, nameCache)); }
+    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); continue; }
+    try {
+      const names = await logicalTrailNames(client, trail, nameCache, excludedFolders);
+      if (!names || (exclusionKey && remoteSyncExcluded(client.config, id, namedLogicalTrail(trail, names), profile))) excludedIds.add(id);
+      else logicalNames.set(id, names);
+    }
     catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
   }
-  const excludedIds = new Set([...allTrails].filter(([id, trail]) => remoteSyncExcluded(client.config, id, trail, profile, logicalNames.get(id))).map(([id]) => id));
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const pages = await client.currentPages(Array.from(trails.keys()));
   guard();
@@ -7563,17 +7572,30 @@ async function incoming(app, client, catalog, profile, save, importNew) {
 
 const FOLDER_NAME_KEY = 'confluence-folder-sync.logical-folder-name';
 const FOLDER_NAME_STALE = 'Folder names or their links changed. Review the folder structure again.';
+// Only temporary reset clients may resolve stale metadata without a local owner.
+const REBUILD_NAME_READS = new WeakSet();
 function folderLocalName(path) { return workingComponent(normalized(path.split('/').at(-1))); }
 function folderActualTitle(profile, path) { return (profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path])?.title ?? normalized(path.split('/').at(-1)); }
 function folderNameValue(client, remote, localName) {
   return { schema: 'confluence-folder-sync/folder-name/v1', rootId: client.config.folderId,
     folderId: numericId(remote.id), spaceId: client.spaceId, parentId: numericId(remote.parentId), remoteTitle: remote.title, localName: workingComponent(localName) };
 }
-function validFolderNameValue(client, remote, value) {
+function folderNameIdentityValue(client, remote, value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join() !== 'folderId,localName,parentId,remoteTitle,rootId,schema,spaceId' ||
       value.schema !== 'confluence-folder-sync/folder-name/v1' || value.rootId !== client.config.folderId || value.folderId !== String(remote.id) ||
-      value.spaceId !== client.spaceId || value.parentId !== String(remote.parentId) || value.remoteTitle !== remote.title) throw new SyncError(FOLDER_NAME_STALE);
-  workingComponent(value.localName); return folderNameValue(client, remote, value.localName);
+      value.spaceId !== client.spaceId || typeof value.remoteTitle !== 'string' || typeof value.parentId !== 'string') throw new SyncError(FOLDER_NAME_STALE);
+  numericId(value.parentId); workingComponent(value.localName);
+  return value;
+}
+function validFolderNameValue(client, remote, value) {
+  folderNameIdentityValue(client, remote, value);
+  if (value.parentId !== String(remote.parentId) || value.remoteTitle !== remote.title) {
+    const error = new SyncError(FOLDER_NAME_STALE);
+    // A stale alias may only exclude a moved branch. It never authorizes an import.
+    if (value.remoteTitle === remote.title) error.exclusionName = value.localName;
+    throw error;
+  }
+  return folderNameValue(client, remote, value.localName);
 }
 function folderPropertyProof(property) {
   if (!property || property.key !== FOLDER_NAME_KEY || !Number.isInteger(property.version?.number) || property.version.number < 1) throw new SyncError(FOLDER_NAME_STALE);
@@ -7583,19 +7605,29 @@ function folderRecoveryIdentity(client, remote) {
   return [client.config.origin, client.config.folderId, client.spaceId, numericId(remote.id), String(remote.parentId), remote.title];
 }
 function folderNameOwnedValue(client, remote, proof, entry) {
-  const value = proof.value;
-  if (!entry?.nameProof || JSON.stringify(proof) !== JSON.stringify(entry.nameProof) || !value ||
-      Object.keys(value).sort().join() !== 'folderId,localName,parentId,remoteTitle,rootId,schema,spaceId' ||
-      value.schema !== 'confluence-folder-sync/folder-name/v1' || value.rootId !== client.config.folderId ||
-      value.folderId !== String(remote.id) || value.spaceId !== client.spaceId ||
-      typeof value.remoteTitle !== 'string' || typeof value.parentId !== 'string') throw new SyncError(FOLDER_NAME_STALE);
-  numericId(value.parentId); workingComponent(value.localName);
-  return value;
+  if (!entry?.nameProof || JSON.stringify(proof) !== JSON.stringify(entry.nameProof)) throw new SyncError(FOLDER_NAME_STALE);
+  return folderNameIdentityValue(client, remote, proof.value);
+}
+async function folderNameReceipt(client, remote, proof, localName) {
+  return { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName };
+}
+function rebuildFolderName(client, remote, property) {
+  let proof, value;
+  try {
+    proof = folderPropertyProof(property);
+    value = folderNameIdentityValue(client, remote, proof.value);
+    if (!value.remoteTitle.trim()) throw new SyncError(FOLDER_NAME_STALE);
+  } catch {
+    throw new SyncError('Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.');
+  }
+  // A move alone does not invalidate an intentional local alias.
+  return { localName: value.remoteTitle === remote.title ? value.localName : workingComponent(remote.title), proof };
 }
 async function readFolderName(client, remote) {
   const property = await client.folderNameProperty(numericId(remote.id));
   await client.check?.();
   if (!property) return { localName: remote.title, proof: null };
+  if (REBUILD_NAME_READS.has(client.config)) return rebuildFolderName(client, remote, property);
   const proof = folderPropertyProof(property);
   try { return { localName: validFolderNameValue(client, remote, property.value).localName, proof }; }
   catch (error) {
@@ -7618,7 +7650,7 @@ async function recoverableFolderName(client, remote, entry) {
     const property = await client.folderNameProperty(numericId(remote.id)); await client.check?.();
     const proof = folderPropertyProof(property); folderNameOwnedValue(client, remote, proof, entry);
     return { localName: workingComponent(remote.title), proof,
-      recoveredName: { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName: remote.title } };
+      recoveredName: await folderNameReceipt(client, remote, proof, remote.title) };
   }
 }
 function folderNameComparison(path, remote, name) {
@@ -7628,13 +7660,31 @@ function folderNameComparison(path, remote, name) {
   return { localPath: path, localName, actualTitle, expectedAlias: alias ? actualTitle : null,
     reason: localName === actualTitle ? 'Same folder name' : alias ? 'Intentional duplicate alias' : prefix ? 'Old cumulative prefix' : 'Different Confluence folder name' };
 }
-async function logicalTrailNames(client, trail, cache = new Map()) {
+function excludedFolderPrefixes(config) {
+  return new Set(syncExclusionRules(config).filter(rule => rule.endsWith('/')).map(syncPathFold));
+}
+async function logicalTrailNames(client, trail, cache = new Map(), excludedFolders = null) {
   const names = [];
-  for (const item of trail) {
-    if (item.type !== 'folder') continue;
-    const id = numericId(item.id);
-    if (!cache.has(id)) cache.set(id, readFolderName(client, item));
-    names.push({ id, title: item.title, parentId: String(item.parentId), ...(await cache.get(id)) });
+  let prefix = '';
+  for (const [index, item] of trail.entries()) {
+    let title = item.title;
+    if (item.type === 'folder') {
+      const id = numericId(item.id);
+      if (!cache.has(id)) cache.set(id, readFolderName(client, item));
+      let name;
+      try { name = await cache.get(id); }
+      catch (error) {
+        if (error.exclusionName && excludedFolders?.has(syncPathFold(prefix + error.exclusionName + '/'))) return null;
+        throw error;
+      }
+      names.push({ id, title, parentId: String(item.parentId), ...name });
+      title = name.localName;
+    }
+    // Resolve aliases one component at a time, before reading any excluded children.
+    if (excludedFolders?.size && (item.type === 'folder' || index < trail.length - 1)) {
+      prefix += title + '/';
+      if (excludedFolders.has(syncPathFold(prefix))) return null;
+    }
   }
   return names;
 }
@@ -13550,6 +13600,7 @@ async function applyRootTransfer(plugin, client, profile, save, review, check = 
 const FOLDER_INCOMING_STATUSES = ['New remote folder', 'Resume folder import'];
 async function reviewWorkingFolders(app, client, profile, catalog) {
   const config = client.config, target = publicationTarget(config), trails = contentTrails(catalog, config.folderId), rows = [], slots = new Map(), cache = new Map();
+  const excludedFolders = excludedFolderPrefixes(config);
   const children = new Set([...trails.values()].flatMap(trail => trail.slice(0, -1).map(item => String(item.id))));
   const root = workingDestination(app.vault, config.source, true);
   if (!root || profile.workingRootImport) {
@@ -13559,16 +13610,17 @@ async function reviewWorkingFolders(app, client, profile, catalog) {
   for (const [id, trail] of trails) {
     const item = trail.at(-1);
     if (item.type !== 'folder' && !children.has(id)) continue;
+    if (isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
     const row = { key: 'folder:' + id, kind: 'folder', id, title: item.title, parent: String(item.parentId), remoteKind: item.type, status: 'Conflict', dependencies: [], ancestors: [] };
     try {
+      row.nameProofs = await logicalTrailNames(client, trail, cache, excludedFolders);
+      if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
       for (const ancestor of trail) {
         const current = ancestor.type === 'page' ? await client.page(String(ancestor.id)) : await client.get(API + '/folders/' + ancestor.id);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }
-      row.nameProofs = await logicalTrailNames(client, trail, cache);
-      if (remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
       row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
-      if (isSyncExcluded(config, row.path + '/') || isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
+      if (isSyncExcluded(config, row.path + '/')) continue;
       assertLocalPathOwnership(config, row.path, 'folder');
       assertSyncIncluded(config, row.path + '/'); workingDestination(app.vault, row.path, true);
       pathSlot(slots, row.path, id);
@@ -14138,9 +14190,13 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
   const admission=reset ? rebuildAdmission(plugin,client) : await freshAdmission(plugin,client,recoveryTicket);
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
+  if (reset) REBUILD_NAME_READS.add(projected.config);
   const review=await reviewWorkingFolder(plugin.app,projected,profile,true);
-  const blockers=[...review.rows,...review.folderRows].filter(r=>r.status==='Conflict').map(r=>r.reason);
-  if(blockers.length) throw new SyncError(blockers.join('\n'));
+  const blockers=[...review.folderRows,...review.rows].filter(r=>r.status==='Conflict');
+  if (blockers.length) {
+    if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
+    throw new SyncError(blockers.map(r=>r.reason).join('\n'));
+  }
   await client.check?.();
   if(state!==JSON.stringify(plugin.data) || destinationState!==await freshDestination(plugin,client.config,admission,destination)) throw new SyncError(LOCAL_PATH_STALE);
   return {schema:1,destination,destinationState,stateHash:await digest(state),oldTarget:admission.target,newTarget:publicationTarget(projected.config),remote:freshRemoteProof(review),retained:admission.journals.retained,journalObservation:admission.journals.observations,review};
@@ -16315,10 +16371,16 @@ async function runDownloadAction(modal, action, recoveryTicket) {
       }
       client.reviewProgress=stage;
       const confirm = async (plan,protectedItems) => {
+        const changed = rebuildNameChanges(plan);
+        const paths = changed.slice(0, 5).map(([,path]) => plan.source + path.slice(plan.destination.length));
+        if (changed.length > paths.length) paths.push('…');
         resetApproved = await confirmSyncTask(modal,t('Reset and download again'),[
           ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
           t(plan.retirePending ? 'Archive previous tasks after replacement. No uploads or deletions will be retried. Automatic uploads will be off.' :
+            changed.length ? 'Nothing is uploaded. Automatic uploads will be off after folder recovery.' :
             'Nothing is uploaded during this reset. Your connection settings stay the same.'),
+          ...(changed.length ? [t('Use the current Confluence structure for {count} renamed or moved folders.\n{paths}',
+            {count:changed.length,paths:paths.join('\n')})] : []),
           t(plan.original === null ? 'Create {path} with {count} verified Confluence documents. No previous folder exists.' :
             'Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           ...(plan.original === null ? [] : [t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous})]),
@@ -16591,15 +16653,52 @@ async function rebuildMove(plugin, job, from, to, manifest, check) {
   finally { plugin.expectedPathRenames = plugin.expectedPathRenames.filter(event=>event.ticket!==job.ticket); }
 }
 
+function rebuildPreviewError(blockers, language, destination) {
+  // A single inaccessible parent can also block every document underneath it.
+  const reasons = new Map();
+  for (const row of blockers) {
+    const reason = translate(language, row.reason || FRESH_CHANGED).replaceAll(destination + '/', '');
+    if (!reasons.has(reason)) reasons.set(reason, []);
+    const items = reasons.get(reason);
+    if (items.length < 3) items.push(row.title + ' [' + row.id + ']');
+  }
+  const lines = [...reasons].slice(0, 5).map(([reason, items]) => items.join(', ') + ' — ' + reason);
+  return new SyncError('Cannot download {count} items. Check these entries in Confluence.\n{details}',
+    { count: blockers.length, details: lines.join('\n') });
+}
+
+function rebuildNameChanges(job) {
+  return job.remote.folders.filter(([, , mapping]) => {
+    const value = mapping?.nameProof?.value;
+    return mapping?.remoteKind === 'folder' && value &&
+      (value.remoteTitle !== mapping.title || value.parentId !== mapping.parent);
+  });
+}
+
+async function installRebuildNames(client, job, profile) {
+  for (const [, path, mapping] of rebuildNameChanges(job)) {
+    const entry = profile.folders['dir:' + job.source + path.slice(job.destination.length)];
+    requireRebuild(entry?.id === mapping.id && entry.title === mapping.title && entry.parent === mapping.parent &&
+      entry.localName === mapping.localName && freshEqual(entry.nameProof, mapping.nameProof));
+    const remote = {id: entry.id, title: entry.title, parentId: entry.parent};
+    folderNameOwnedValue(client, remote, mapping.nameProof, entry);
+    entry.recoveredName = { ...await folderNameReceipt(client, remote, entry.nameProof, entry.localName), ticket: job.ticket };
+  }
+}
+
 function rebuildClient(plugin, client, job, source, profile) {
   const profiles = freshOwnerProfiles(plugin.data.profiles,job.target);
   profiles[publicationTarget({...client.config,source})] = profile;
-  return freshClient(client,source,profiles,job.target);
+  const projected = freshClient(client,source,profiles,job.target);
+  if (source === job.destination && rebuildNameChanges(job).length) REBUILD_NAME_READS.add(projected.config);
+  return projected;
 }
 
 async function verifyRebuildRemote(plugin, client, job, installed) {
   const source = installed ? job.source : job.destination;
   const profile = installed ? transferProfile(job.profile,job.destination,source) : job.profile;
+  // The installed copy must pass ordinary owner and proof checks, including after a restart.
+  if (installed) await installRebuildNames(client, job, profile);
   const projected = rebuildClient(plugin,client,job,source,profile);
   const review = await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:true});
   const proof = freshRemoteProof(review);
@@ -16736,7 +16835,7 @@ async function runRebuild(plugin, client, options) {
   const batch = {target:job.target,events:(plugin.renameEvents ?? []).filter(event =>
     freshOverlap(event.oldPath,job.source) || freshOverlap(event.newPath,job.source))};
   plugin.data.profiles[job.target] = next;
-  if (job.retirePending) plugin.data.settings.autoPublish=false;
+  if (job.retirePending || rebuildNameChanges(job).length) plugin.data.settings.autoPublish=false;
   delete plugin.data.folderRebuild;
   try { await plugin.persist(); }
   catch (error) {

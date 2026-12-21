@@ -240,15 +240,52 @@ async function rebuildMove(plugin, job, from, to, manifest, check) {
   finally { plugin.expectedPathRenames = plugin.expectedPathRenames.filter(event=>event.ticket!==job.ticket); }
 }
 
+function rebuildPreviewError(blockers, language, destination) {
+  // A single inaccessible parent can also block every document underneath it.
+  const reasons = new Map();
+  for (const row of blockers) {
+    const reason = translate(language, row.reason || FRESH_CHANGED).replaceAll(destination + '/', '');
+    if (!reasons.has(reason)) reasons.set(reason, []);
+    const items = reasons.get(reason);
+    if (items.length < 3) items.push(row.title + ' [' + row.id + ']');
+  }
+  const lines = [...reasons].slice(0, 5).map(([reason, items]) => items.join(', ') + ' — ' + reason);
+  return new SyncError('Cannot download {count} items. Check these entries in Confluence.\n{details}',
+    { count: blockers.length, details: lines.join('\n') });
+}
+
+function rebuildNameChanges(job) {
+  return job.remote.folders.filter(([, , mapping]) => {
+    const value = mapping?.nameProof?.value;
+    return mapping?.remoteKind === 'folder' && value &&
+      (value.remoteTitle !== mapping.title || value.parentId !== mapping.parent);
+  });
+}
+
+async function installRebuildNames(client, job, profile) {
+  for (const [, path, mapping] of rebuildNameChanges(job)) {
+    const entry = profile.folders['dir:' + job.source + path.slice(job.destination.length)];
+    requireRebuild(entry?.id === mapping.id && entry.title === mapping.title && entry.parent === mapping.parent &&
+      entry.localName === mapping.localName && freshEqual(entry.nameProof, mapping.nameProof));
+    const remote = {id: entry.id, title: entry.title, parentId: entry.parent};
+    folderNameOwnedValue(client, remote, mapping.nameProof, entry);
+    entry.recoveredName = { ...await folderNameReceipt(client, remote, entry.nameProof, entry.localName), ticket: job.ticket };
+  }
+}
+
 function rebuildClient(plugin, client, job, source, profile) {
   const profiles = freshOwnerProfiles(plugin.data.profiles,job.target);
   profiles[publicationTarget({...client.config,source})] = profile;
-  return freshClient(client,source,profiles,job.target);
+  const projected = freshClient(client,source,profiles,job.target);
+  if (source === job.destination && rebuildNameChanges(job).length) REBUILD_NAME_READS.add(projected.config);
+  return projected;
 }
 
 async function verifyRebuildRemote(plugin, client, job, installed) {
   const source = installed ? job.source : job.destination;
   const profile = installed ? transferProfile(job.profile,job.destination,source) : job.profile;
+  // The installed copy must pass ordinary owner and proof checks, including after a restart.
+  if (installed) await installRebuildNames(client, job, profile);
   const projected = rebuildClient(plugin,client,job,source,profile);
   const review = await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:true});
   const proof = freshRemoteProof(review);
@@ -385,7 +422,7 @@ async function runRebuild(plugin, client, options) {
   const batch = {target:job.target,events:(plugin.renameEvents ?? []).filter(event =>
     freshOverlap(event.oldPath,job.source) || freshOverlap(event.newPath,job.source))};
   plugin.data.profiles[job.target] = next;
-  if (job.retirePending) plugin.data.settings.autoPublish=false;
+  if (job.retirePending || rebuildNameChanges(job).length) plugin.data.settings.autoPublish=false;
   delete plugin.data.folderRebuild;
   try { await plugin.persist(); }
   catch (error) {

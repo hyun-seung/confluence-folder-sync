@@ -32,6 +32,8 @@ In regular sync, select and confirm the documents to change. Automatic uploads s
 
 Open **Import / upload → Reset and download again** on a standard or download-only connection. Check the working folder path and document count before confirming. The reset reads Confluence and keeps the same target and working folder.
 
+If an earlier reset stopped at a folder name warning, start a new reset. When the root, space and folder IDs match, the preview shows the current paths of moved or renamed folders with outdated metadata. Recovery turns off automatic uploads. For unresolved conflicts, use the displayed names and IDs to check the affected items in Confluence.
+
 - **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. If the working folder is missing, reset creates it and any missing parents at the configured path. A new occupant after preview stops installation. An empty remote result stops the reset before creating or replacing the working folder. After an interruption, choose **Resume reset**, **Restore previous folder**, or **Reset and download again**. Starting over ends the previous reset and restores the original folder before a new preview. Temporary files stay at the displayed path.
 - **Sync latest changes** appears when you enable **Download only** in settings. This mode disables uploads and automatic sync. It imports changes and verified moves, asks before replacing local edits and creates a verified restore copy for each approved replacement.
 

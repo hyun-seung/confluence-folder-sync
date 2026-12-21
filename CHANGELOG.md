@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.36.5
+
+- **Import / upload → Reset and download again** now recovers renamed or moved folders when their Confluence name metadata is outdated and the root, space and folder IDs match. Review the affected paths before confirming. You can keep the current working folder even on a PC with no previous links.
+- The reset verifies recovered links locally, leaves Confluence untouched and turns off automatic uploads after recovery. If you were stuck at the folder name warning, start a new reset after updating.
+- Excluded branches are skipped before reading their children, including folders with local aliases. If a conflict or lookup failure blocks the preview, it shows affected names and IDs.
+
+**한국어**
+
+- **가져오기 / 올리기 → 전체 초기화 후 다시 받기**에서 폴더의 이전 이름이나 위치가 남아 있어도 연결 루트·스페이스·폴더 ID가 일치하면 현재 구조로 받습니다. 이 PC에 이전 연결 정보가 없어도 기존 폴더를 그대로 사용할 수 있습니다.
+- 폴더 이름 경고가 반복됐다면 업데이트 후 새로 초기화하고 복구 경로를 확인하세요. 복구한 연결은 이 PC에서 다시 검증하며 Confluence에는 쓰지 않습니다. 폴더 연결을 복구한 뒤에는 자동 올리기가 꺼집니다.
+- 로컬 별칭으로 제외한 폴더에서도 하위 항목을 조회하지 않습니다. 이름 충돌이나 조회 오류로 미리보기가 중단되면 해당 항목의 이름과 ID를 표시합니다.
+
 ## 0.36.4
 
 - Choose **Import / upload → Reset and download again** to start over without resolving individual conflicts. The reset reads Confluence, skips interrupted actions and archives their records after a verified replacement. When it retires pending work, it also disables automatic uploads.
