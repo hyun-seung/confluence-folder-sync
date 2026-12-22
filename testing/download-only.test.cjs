@@ -501,6 +501,168 @@ function renamedTree(f) {
   f.client.records.get('110').title='새 이름';
   return property;
 }
+
+// Use the same active/retired lookup as the running plugin. A reset grants
+// proof for the original parent, never for the next upload destination.
+async function renamedDownload(kind='recovered', second=false) {
+  const f=await standardConnection(), original='Docs/01. Old', destination='Docs/New';
+  remote(f,'110','folder','01. Old');
+  remote(f,'201','page','Report','110');
+  if(second) remote(f,'202','page','Sibling','110');
+  const property=kind==='plain'?null:metadata(f,'110','01. Old');
+  if(kind==='recovered') property.value.remoteTitle='Earlier name';
+  if(kind==='foreign') property.value.rootId='999';
+  await f.reset();
+  f.rebind();
+  const target=f.lib.publicationTarget(f.config), profile=f.data.profiles[target];
+  const rename=async(oldPath,newPath)=>{
+    await f.vault.rename(f.vault.getFolderByPath(oldPath),newPath);
+    f.plugin.renameEvents.push({oldPath,newPath});
+    await f.plugin.applyRenames();
+  };
+  const review=async()=>{
+    f.client.readOnly=true;
+    return f.lib.prepareSyncChanges(f.app,f.client,profile,check,undefined,{incomingOnly:lib.usesCurrentFolderTitles(profile)});
+  };
+  const upload=async(plan,keys)=>{
+    f.client.readOnly=lib.usesCurrentFolderTitles(profile);
+    return f.lib.applySyncChanges(f.app,f.client,profile,f.save,plan,'Outgoing',keys,check);
+  };
+  await rename(original,destination);
+  return {...f,original,destination,profile,property,rename,review,upload};
+}
+for (const kind of ['plain','valid','recovered','legacy']) test('ordinary sync preserves downloaded pages across folder rename, '+kind,async()=>{
+  const f=await renamedDownload(kind==='legacy'?'recovered':kind,true);
+  if(kind==='legacy') delete f.profile.retiredFolders['dir:'+f.original].movedTo;
+  const plan=await f.review(),groups=lib.folderMoveGroups(plan.rows);
+  assert.equal(plan.rows.filter(row=>row.group==='Conflict').length,0);
+  assert.equal(groups.length,1);
+  const rows=groups[0].rows;
+  assert.deepEqual(rows.map(row=>row.id),['201','202']);
+  assert.ok(rows.every(row=>!row.outgoing.content));
+  assert.equal(lib.visibleSyncRows(plan,'Outgoing','01. Old').length,2);
+  assert.match(lib.folderMoveSummary(rows,lib.translate.bind(null,'ko')),/01\. Old → Docs\/New · 문서 2개/);
+  const before=structuredClone(f.client.records.get('201'));
+  assert.equal(await f.upload(plan,rows.map(row=>row.key)),2);
+  const folder=f.profile.folders['dir:'+f.destination];
+  assert.notEqual(folder.id,'110');
+  assert.equal(f.client.records.get('201').parentId,folder.id);
+  assert.equal(f.client.records.get('202').parentId,folder.id);
+  assert.deepEqual(f.client.records.get('201').body,before.body);
+  assert.equal(f.client.records.get('110').status,'current');
+  assert.equal(f.client.stats.creates,1);
+  assert.equal(f.client.stats.uploads,0);
+  assert.ok((await f.review()).rows.every(row=>row.group==='Unchanged'));
+  assert.equal((await lib.structureReview(f.app,f.client,f.profile)).cleanup[0].status,'Trash');
+  await assert.rejects(f.upload(plan,rows.map(row=>row.key)));
+  assert.equal(f.client.stats.updates,2);
+});
+test('partial folder upload leaves only remaining pages, protects newly arrived children and edits',async()=>{
+  const f=await renamedDownload('recovered',true);
+  const path=f.destination+'/Report.md';
+  f.bodies.set(path,f.bodies.get(path)+'\nLocal draft');
+  const review=await f.review();
+  assert.match(lib.folderMoveSummary(review.rows,lib.translate.bind(null,'ko')),/1개는 본문도/);
+  await f.upload(review,['page:201']);
+  remote(f,'205','page','Other update','110');
+  const remaining=await f.review();
+  assert.deepEqual(remaining.rows.filter(row=>row.group==='Outgoing').map(row=>row.id),['202']);
+  assert.equal(remaining.rows.find(row=>row.id==='205').group,'Conflict');
+  assert.equal((await lib.structureReview(f.app,f.client,f.profile)).cleanup[0].status,'Conflict');
+  assert.match(f.bodies.get(path),/Local draft/);
+  assert.match(f.client.records.get('201').body.storage.value,/Local draft/);
+  await f.upload(remaining,['page:202']);
+  assert.equal(f.client.stats.creates,1);
+  assert.equal(f.client.records.get('205').parentId,'110');
+});
+test('return after a partial upload only moves published pages back and keeps drafts',async()=>{
+  const f=await renamedDownload('recovered',true);
+  await f.upload(await f.review(),['page:201']);
+  const draft=f.bodies.get(f.destination+'/Sibling.md')+'\nLocal edit';
+  f.bodies.set(f.destination+'/Sibling.md',draft);
+  await f.rename(f.destination,f.original);
+  const plan=await f.review();
+  assert.deepEqual(plan.rows.filter(row=>row.group==='Conflict'),[]);
+  assert.deepEqual(lib.folderMoveGroups(plan.rows).flatMap(move=>move.rows.map(row=>row.id)),['201']);
+  assert.equal(f.profile.pages['file:'+f.original+'/Sibling.md'].renamedFrom,undefined);
+  await f.upload(plan,['page:201']);
+  assert.equal(f.client.records.get('201').parentId,'110');
+  assert.equal(f.client.records.get('202').version.number,1);
+  assert.equal(f.bodies.get(f.original+'/Sibling.md'),draft);
+  assert.deepEqual(f.client.stats,{creates:1,updates:2,uploads:0});
+  assert.deepEqual((await f.review()).rows.filter(row=>row.group!=='Unchanged').map(row=>row.id),['202']);
+});
+test('a lost folder move response is reconciled without a second update or folder',async()=>{
+  const f=await renamedDownload(),update=f.client.update;
+  f.client.update=async(...args)=>{await update(...args);throw Error('lost response');};
+  await assert.rejects(f.upload(await f.review(),['page:201']),/lost response/);
+  f.client.update=update;
+  const persisted=await f.plugin.loadData();
+  const target=f.lib.publicationTarget(f.config);
+  assert.ok(persisted.profiles[target].pages['file:'+f.destination+'/Report.md'].pending);
+  Object.assign(f.profile,persisted.profiles[target]);
+  await f.upload(await f.review(),['page:201']);
+  assert.deepEqual(f.client.stats,{creates:1,updates:1,uploads:0});
+  assert.ok((await f.review()).rows.every(row=>row.group==='Unchanged'));
+});
+test('another PC follows a published folder move by page ID while keeping its edits',async()=>{
+  const first=await renamedDownload(),second=await renamedDownload();
+  await second.rename(second.destination,second.original);
+  const from=second.original+'/Report.md',to=second.destination+'/Report.md';
+  const draft=second.bodies.get(from)+'\nIndependent edit';
+  second.bodies.set(from,draft);
+  const target=second.lib.publicationTarget(second.config);
+  second.config.verifySyncRecoveryPersistence=async expected=>assert.deepEqual((await second.plugin.loadData()).profiles[target],expected);
+  await first.upload(await first.review(),['page:201']);
+  for(const [id,row] of first.client.records) second.client.records.set(id,structuredClone(row));
+  for(const [id,row] of first.client.properties) second.client.properties.set(id,structuredClone(row));
+  const review=await second.review();
+  const move=review.recovery.rows.find(row=>row.id==='201');
+  assert.ok(move.selectable && move.localEdits);
+  assert.equal(move.from,from);
+  assert.equal(move.to,to);
+  await lib.applySyncRecovery(second.app,second.client,second.profile,second.save,review.recovery,[move.key]);
+  assert.equal(second.bodies.get(to),draft);
+  assert.equal(second.profile.pages['file:'+to].id,'201');
+  assert.deepEqual(second.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('an alias change after upload blocks cleanup of the previous folder',async()=>{
+  const f=await renamedDownload();
+  await f.upload(await f.review(),['page:201']);
+  f.property.version.number++;
+  const cleanup=await lib.structureReview(f.app,f.client,f.profile);
+  assert.equal(cleanup.cleanup[0].status,'Conflict');
+  assert.equal(f.client.records.get('110').status,'current');
+});
+for(const kind of ['recovered','foreign','legacy']) test('rename twice and undo before upload restores original proof, '+kind,async()=>{
+  const f=await renamedDownload(kind==='legacy'?'recovered':kind);
+  if(kind==='legacy')delete f.profile.retiredFolders['dir:'+f.original].movedTo;
+  if(kind==='foreign'){
+    const review=await f.review();
+    assert.match(review.rows.find(row=>row.id==='201').reason,/Remote changes are disabled/);
+    await assert.rejects(f.upload(review,['page:201']));
+  }
+  await f.rename(f.destination,'Docs/Another');
+  await f.rename('Docs/Another',f.original);
+  assert.ok(f.profile.folders['dir:'+f.original].recoveredName);
+  assert.ok((await f.review()).rows.every(row=>row.group==='Unchanged'));
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+for(const change of ['property','title','parent','page','peer','denied','missing','path']) test('folder move blocks changed '+change+' before publication',async()=>{
+  const f=await renamedDownload(),plan=await f.review();
+  assert.equal(plan.rows.find(row=>row.id==='201').group,'Outgoing');
+  if(change==='property') f.property.version.number++;
+  if(change==='title') f.client.records.get('110').title='Renamed elsewhere';
+  if(change==='parent') f.client.records.get('110').parentId='888';
+  if(change==='page') f.client.records.get('201').version.number++;
+  if(change==='peer') f.data.profiles[JSON.stringify([f.config.origin,'999','Elsewhere'])]={folders:{'dir:Elsewhere':{id:'110'}},pages:{}};
+  if(change==='denied') f.client.folderNameProperty=async()=>{throw new lib.ApiError('GET',403);};
+  if(change==='missing') f.client.records.delete('110');
+  if(change==='path') await f.rename(f.destination,'Docs/Another');
+  await assert.rejects(f.upload(plan,['page:201']));
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  assert.equal(f.client.records.get('201').parentId,'110');
+});
 for (const missing of [true,false]) test('reset rebuilds moved and renamed folders without old PC links, missing='+missing,async()=>{
   const f=missing?await absentFolder(true,'작업/문서'):await setup(),root=f.config.source;
   renamedTree(f);

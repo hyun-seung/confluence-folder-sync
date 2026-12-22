@@ -120,7 +120,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         row.from = entry?.renamedFrom ?? entry?.structureMove?.from ?? row.path;
         if (row.move && page) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
         if (row.move && row.status === 'Unchanged') row.status = 'Changed';
-        row.content = row.status !== 'Unchanged' && (!row.move || row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
+        row.content = row.status !== 'Unchanged' && (!row.move ||
+          !preservePublishedBody(entry,note) && row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
       }
     } catch (error) {
       if (error.name === "AbortError") throw error;

@@ -42,6 +42,27 @@ function renderSyncConflictHelp(modal, host, row) {
       .onClick(() => { modal.group = 'Recovery'; modal.userGroupChosen = true; modal.renderRows(); }));
 }
 
+function folderMoveGroups(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const from = row.outgoing?.renamedFrom;
+    if (row.group !== 'Outgoing' || !from || parentPath(from) === parentPath(row.path)) continue;
+    const pair = [parentPath(from), parentPath(row.path)], key = JSON.stringify(pair);
+    if (!groups.has(key)) groups.set(key,{from:pair[0],to:pair[1],rows:[]});
+    groups.get(key).rows.push(row);
+  }
+  return [...groups.values()];
+}
+
+function folderMoveSummary(rows, t) {
+  const moves = folderMoveGroups(rows);
+  if (!moves.length) return '';
+  const edits = moves.flatMap(move => move.rows).filter(row => row.outgoing.content);
+  return '\n\n' + [t('Keep page IDs and move the selected documents. Previous folders stay in Confluence.'),
+    ...(edits.length ? [t('Also update the content of {count} moved documents.',{count:edits.length})] : []),
+    ...moves.map(({from,to,rows}) => t('{from} → {to} · {count} documents',{from,to,count:rows.length}))].join('\n');
+}
+
 // Keep the original reviews intact: each direction is applied by its existing guarded writer.
 function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   if ((incoming.exclusionKey ?? "") !== (publication.exclusionKey ?? "") || incoming.target !== publication.target || (incoming.context ?? null) !== (publication.connectionContext ?? null)) {
@@ -102,6 +123,8 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       } else if (output && ["New", "Changed"].includes(output.status)) {
         row.reason = "Both directions need attention. Review the conflict before syncing.";
       } else { row.group = "Incoming"; row.reason = input.status; }
+    } else if (input?.publishPending && output?.renamedFrom && output.status === 'Conflict') {
+      row.reason = output.reason ?? output.status;
     } else if (input && !["Unchanged", "Local changes"].includes(input.status)) {
       row.blocker = input.blocker;
       row.reason = input.blocker === "both-changed" ? "Both note bodies changed. Resolve the text conflict before syncing." : input.reason ?? input.status;
@@ -162,6 +185,13 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }));
     reportReview(client, { phase: "merging", total: null });
     const merged = mergeSyncReviews(incoming, publication, localInputs);
+    if (options.incomingOnly) {
+      const titleOnly = usesCurrentFolderTitles(profile);
+      for (const row of merged.rows) if (row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
+        row.reason = titleOnly ? TITLE_ONLY_WARNING : client.config.downloadOnly ?
+          'A local move is pending. This download-only connection cannot upload it.' :
+          'A local move is pending. Use Check changes to review the upload.';
+    }
     if (canRecover) {
       merged.recovery = downloadRecovery ?? await prepareSyncRecovery(app, reads, profile, options);
       attachSyncRecoveryRows(merged, localInputs);
@@ -181,7 +211,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
 function visibleSyncRows(review, group, query) {
   const search = normalized(query ?? "").trim().toLowerCase();
   return review.rows.filter(row => (group === "All" || row.group === group) &&
-    normalized(row.title + "\n" + row.path).toLowerCase().includes(search));
+    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? '')).toLowerCase().includes(search));
 }
 
 const SYNC_REVIEW_PAGE_SIZE = 50;
@@ -343,7 +373,8 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
-    if (this.recoveryResult) {
+    if (!titleOnly && !this.plugin.data.settings.downloadOnly &&
+        (this.recoveryResult || this.review.incoming?.folderRows?.some(row => row.previousFolder))) {
       new Setting(advanced).setName(t('Previous items need a separate cleanup review.'))
         .addButton(button => button.setButtonText(t('Review old empty folders')).setDisabled(this.busy).onClick(() => {
           try { this.checkConnection(); const panel = new StructureModal(this.plugin); panel.open(); void panel.load(true); }
@@ -425,6 +456,17 @@ class SyncChangesModal extends WorkingFolderModal {
     const labels = { Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
     const rows = page.rows;
+    const displayed = new Set(rows);
+    for (const move of folderMoveGroups(page.matching)) {
+      if (!move.rows.some(row => displayed.has(row))) continue;
+      new Setting(this.rowsEl).setName(t('{from} → {to} · {count} documents',
+        {from:move.from,to:move.to,count:move.rows.length}))
+        .addButton(button => button.setButtonText(t('Select these moves')).setDisabled(this.busy).onClick(() => {
+          if (this.busy) return;
+          for (const row of move.rows) this.selected.add(row.key);
+          this.renderRows();
+        }));
+    }
     if (page.matching.length > SYNC_REVIEW_PAGE_SIZE) {
       const pager = this.rowsEl.createDiv({ cls: 'cfs-sync-pagination', attr: { role: 'group', 'aria-label': t('Document pages') } });
       new Setting(pager).setName(t('Showing {from}–{to} of {total}', { from: page.start + 1, to: page.start + rows.length, total: page.matching.length }))
@@ -445,7 +487,8 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
     for (const row of rows) {
       const item = this.rowsEl.createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
-      const setting = new Setting(item).setName(row.title).setDesc(row.path);
+      const from = row.outgoing?.renamedFrom;
+      const setting = new Setting(item).setName(row.title).setDesc(from && from !== row.path ? from + ' → ' + row.path : row.path);
       if (row.group === "Outgoing" && ["New", "Changed"].includes(row.outgoing?.status)) {
         setting.addButton(button => button.setButtonText(t("Preview conversion")).setDisabled(this.busy)
           .onClick(() => openPublicationPreview(this, this.review.publication, row.path)));
@@ -458,8 +501,9 @@ class SyncChangesModal extends WorkingFolderModal {
           this.updateActions();
         });
       });
-      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
-        (row.reason ? " · " + t(row.reason) : "") });
+      const detail = from && from !== row.path && row.group === 'Outgoing' ?
+        t('Move document') + (row.outgoing.content ? ' · ' + t('Update content') : '') : row.reason ? t(row.reason) : '';
+      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) + (detail ? " · " + detail : "") });
       if (row.group === 'Conflict') renderSyncConflictHelp(this, item, row);
       if (row.group === 'Recovery') { renderSyncRecoveryRow(this, item, row); continue; }
       if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
@@ -583,6 +627,8 @@ class SyncChangesModal extends WorkingFolderModal {
         this.requestedImportIds = null;
       }
       if (!this.initialGroupChosen && !this.userGroupChosen) { this.group = initialSyncGroup(review); this.initialGroupChosen = true; }
+      else if (this.group !== 'All' && !this.query && !count(this.group) && folderMoveGroups(review.rows).length)
+        this.group = 'Outgoing';
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -604,7 +650,7 @@ class SyncChangesModal extends WorkingFolderModal {
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (!incoming && this.orderAfterUpload !== false && review.pageOrder?.plans.some(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? "\n" + this.t("Reviewed numbered page orders for these uploads will also be applied.") : "") + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
-      if (!await confirmSyncTask(this, title, confirmation, this.t("Apply changes"))) return;
+      if (!await confirmSyncTask(this, title, confirmation + (incoming ? '' : folderMoveSummary(rows,this.t)), this.t("Apply changes"))) return;
       this.guard();
       started = true; startReviewProgress(this); this.render();
       const progress = (done, total) => {
@@ -625,6 +671,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
         "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
+      if (!incoming && folderMoveGroups(rows).length) this.status += ' ' + this.t('Previous folder kept in Confluence. Review cleanup separately after moving documents.');
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();

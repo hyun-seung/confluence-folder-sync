@@ -595,7 +595,19 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
         if (index < trail.length - 1) row.dependencies.push('folder:' + ancestor.id);
         if (ancestor.type === 'page') row.dependencies.push('page:' + ancestor.id);
       }
-      const prior = profile.folders['dir:' + row.path], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
+      const key = 'dir:' + row.path, previous = profile.retiredFolders?.[key];
+      if (previous?.id === id && item.type === 'folder') {
+        checkPreviousFolder(client,profile,key,item,row.nameProofs.find(name => name.id === id));
+        if (app.vault.getAbstractFileByPath(row.path)) throw new SyncError('A file or folder already uses that name.');
+        row.previousFolder = true;
+        row.status = 'Unchanged';
+        row.reason = 'Previous folder kept in Confluence. Review cleanup separately after moving documents.';
+        row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
+        continue;
+      }
+      if (row.ancestors.some(parent => profile.retiredFolders?.['dir:' + parent.path]?.id === parent.id))
+        throw new SyncError(PREVIOUS_FOLDER_HELD);
+      const prior = profile.folders[key], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
       if (owners.length > 1 || owners.some(([key]) => key !== 'dir:' + row.path) || prior && prior.id !== id) throw new SyncError('Use folder and document connection recovery before importing this hierarchy.');
       const all = config.folderOwners?.(id);
       if (all && all.some(owner => owner.target !== target || owner.path !== 'dir:' + row.path || owner.retired)) throw new SyncError('This item has ambiguous ownership.');

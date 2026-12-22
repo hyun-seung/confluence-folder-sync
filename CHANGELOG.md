@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.37.3
+
+- **Check changes** recognizes local folder renames after download, including folders with verified name recovery. Select moves by path and review any content changes before uploading. Linked pages keep their IDs. Previous folders remain available for separate cleanup.
+- Reversing an unpublished folder rename restores the original links when the return path is unambiguous. Conflicting remote changes and unverified aliases still prevent writes.
+- When returning a partially uploaded folder to its original name, only pages already moved need a move back. Local edits remain available for review.
+
+**한국어**
+
+- 내려받은 하위 폴더의 이름을 바꾸면 **변경사항 확인**에서 이전 경로와 새 경로를 비교하고 이동할 문서를 묶어서 선택할 수 있습니다. 검증된 폴더 이름 복구 기록도 인식합니다. 본문 수정 여부를 따로 표시하고 기존 페이지 ID를 유지합니다.
+- 올리기 전에 폴더 이름을 원래대로 되돌리면 경로가 명확한 경우 기존 연결을 복원합니다. 다른 사람이 변경한 폴더나 확인되지 않은 별칭은 보호하고 이전 빈 폴더 정리는 별도로 검토합니다.
+- 일부 문서만 올린 뒤 폴더 이름을 되돌리면 이미 이동한 문서만 원래 위치로 옮길 수 있습니다. 로컬 수정은 별도로 검토할 수 있습니다.
+
 ## 0.37.2
 
 - **Reset and download again** now previews the current Confluence folder names when saved aliases cannot be verified. Check the root ID, example paths and affected document count before approving. This recovery blocks uploads and remote deletions until a new reset verifies the corrected metadata.

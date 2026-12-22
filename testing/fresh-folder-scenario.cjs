@@ -15,10 +15,11 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
   if(ui.data.freshFolderImport&&!opts.fresh)throw Error('Fresh pending');opts.check?.();
   const config={...lib.validatedConfig(ui.data.settings),language,connectionId:'default',connectionContext:lib.connectionContext(ui)};client.config=config;
   config.checkLocalPathWrite=()=>opts.check?.();config.workingOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.pages??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
-  config.folderOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>Object.entries(p.folders??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path})));
+  config.folderOwners=id=>Object.entries(ui.data.profiles).flatMap(([target,p])=>['folders','retiredFolders'].flatMap(group=>
+    Object.entries(p[group]??{}).filter(([,e])=>e.id===id).map(([path])=>({target,path,retired:group==='retiredFolders'}))));
   config.folderNameOwner=id=>{
     const owners=config.folderOwners(id),owner=owners[0];
-    return owner&&{...owner,unique:owners.length===1,entry:ui.data.profiles[owner.target].folders[owner.path]};
+    return owner&&{...owner,unique:owners.length===1,entry:ui.data.profiles[owner.target][owner.retired?'retiredFolders':'folders'][owner.path]};
   };
   config.localPathOwners=(path,kind)=>lib.physicalPathOwners(ui.data.profiles,path,kind);config.localPathConnections=()=>[];
   const profile=ui.data.profiles[lib.publicationTarget(config)]??{pages:{},folders:{},imports:{}};
@@ -311,6 +312,38 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
    disk.profiles[target].folders['dir:'+missingPath+'/Empty folder']?.recoveredName?.ticket &&
    app.vault.getFileByPath(savedTree+'/Current document.md')&&app.vault.getFileByPath(missingPath+'/Current document.md'),
    'missing folder not recreated: '+only.status);
+ // Exercise a real Vault rename and the ordinary review after a name recovery.
+ const beforeMove=missingPath+'/Empty folder', afterMove=missingPath+'/New folder';
+ records.set('807',{...clone(records.get('802')),id:'807',title:'Moved note',parentId:'801',
+   body:{storage:{value:'<p>Original</p>'}}});
+ await ui.withConnection(async({client,profile,save})=>{
+   const incoming=await lib.reviewWorkingFolder(app,client,profile);
+   await lib.applyWorkingFolder(app,client,profile,save,incoming,['807'],()=>{});
+ });
+ const renameFolder=async(oldPath,newPath)=>{
+   await app.vault.rename(app.vault.getFolderByPath(oldPath),newPath);
+   ui.renameEvents.push({oldPath,newPath});await ui.applyRenames();
+ };
+ await renameFolder(beforeMove,afterMove);
+ await only.load(false);
+ const moveRow=only.review?.rows.find(row=>row.id==='807');
+ check(moveRow?.group==='Outgoing','folder move not offered: '+[only.status,only.group,moveRow?.reason,moveRow?.outgoing?.reason,moveRow?.incoming?.reason]);
+ only.tabButtons.get('Outgoing').click();
+ const selectMove=action('Select these moves');
+ check(selectMove,'missing group action: '+only.group);
+ selectMove.click();
+ check(only.selectedRows('Outgoing').length===1,'move selection missing');
+ let checkedMove=false;
+ ui.confirm=async(_title,summary)=>{
+   checkedMove=summary.includes(beforeMove+' → '+afterMove)&&summary.includes(ui.t('Keep page IDs and move the selected documents. Previous folders stay in Confluence.'));
+   return false;
+ };
+ await only.applyDirection('Outgoing');
+ check(checkedMove&&!writes,'move confirmation missing or cancellation wrote remotely: '+only.status);
+ await renameFolder(afterMove,beforeMove);
+ await only.load(false);
+ check(only.review?.rows.find(row=>row.id==='807')?.group==='Unchanged','undo did not restore the mapping: '+only.status);
+ records.delete('807');
  nameProperty.value.rootId='999';
  let approvedCurrentNames=false;
  ui.confirm=async(_title,summary,button)=>{

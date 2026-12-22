@@ -449,6 +449,7 @@ class Publisher {
     const restoring = retired && !entries[key];
     const entry = entries[key] ??= retired ? structuredClone(retired) : { ticket: crypto.randomUUID() };
     if (restoring) {
+      delete entry.movedTo;
       delete this.profile.retiredFolders[key];
       await this.save();
     }

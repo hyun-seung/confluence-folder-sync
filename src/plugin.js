@@ -557,16 +557,12 @@ class ConfluenceFolderSync extends Plugin {
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       // Projected clients replace workingOwners and therefore cannot inherit this snapshot.
       config.workingOwners.reviewSnapshot = () => reviewMappingOwners(() => this.data.profiles, config);
-      config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
+      config.folderOwners = id => mappedFolderOwners(this.data.profiles,config,id);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
       config.localPathConnections = path => Object.entries(this.data.connections ?? {}).filter(([id, entry]) => id !== config.connectionId && [entry.settings.source, entry.settings.inbox].some(value => {
         try { const root = syncPathFold(vaultPath(value)), candidate = syncPathFold(path); return pathIn(candidate, root) || pathIn(root, candidate); } catch { return false; }
       })).map(([id, entry]) => ({ id, name: entry.name }));
-      config.folderNameOwner = id => {
-        const owners = config.folderOwners(id);
-        const own = owners[0];
-        return own ? { ...own, unique: owners.length === 1, entry: this.data.profiles[own.target]?.folders?.[own.path] } : null;
-      };
+      config.folderNameOwner = id => folderNameOwnerFor(this.data.profiles, config, id);
       config.expectedPathRename = (from, to, ticket) => {
         const job = profile.localPathOperation;
         if (!job || job.ticket !== ticket) throw new SyncError(LOCAL_PATH_STALE);
