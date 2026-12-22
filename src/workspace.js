@@ -18,8 +18,8 @@ function workingDestination(vault, path, folder = false) {
     const parent = prefix;
     prefix = prefix ? prefix + "/" + parts[index] : parts[index];
     const parentFolder = parent ? vault.getFolderByPath(parent) : vault.getRoot?.() ?? vault.getFolderByPath("");
-    const folded = normalized(prefix).toLowerCase();
-    if (parentFolder?.children?.some(item => normalized(item.path).toLowerCase() === folded && item.path !== prefix)) {
+    const folded = syncPathFold(prefix);
+    if (parentFolder?.children?.some(item => syncPathFold(item.path) === folded && item.path !== prefix)) {
       throw new Error("A file or folder already uses that name.");
     }
     const occupied = vault.getAbstractFileByPath(prefix);
@@ -119,22 +119,18 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   const source = client.config.source;
   reportReview(client, { phase: 'folders', total: null });
   const mappingProof = () => JSON.stringify([profile.pages, profile.folders]);
-  const beforeMappings = mappingProof(), ownersById = new Map();
-  for (const [key, entry] of Object.entries(profile.pages)) {
-    if (!ownersById.has(entry.id)) ownersById.set(entry.id, []);
-    ownersById.get(entry.id).push([key, entry]);
-  }
+  const beforeMappings = mappingProof(), ownersById = syncMappingsById(profile.pages);
   const ownerProvider = client.config.workingOwners, ownerSnapshot = ownerProvider?.reviewSnapshot?.();
   const folderPaths = () => visibleVaultFolders(app.vault, source).filter(path => path.startsWith(source + '/'));
   const visibleFolders = folderPaths(), folderProof = JSON.stringify(visibleFolders), foldersByName = new Map();
   for (const path of visibleFolders) {
-    const folded = normalized(path).toLowerCase();
+    const folded = syncPathFold(path);
     if (!foldersByName.has(folded)) foldersByName.set(folded, []);
     foldersByName.get(folded).push(path);
   }
   const root = workingDestination(app.vault, source, true);
   const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
-  const localPaths = new Map(localFiles.map(file => [normalized(file.path).toLowerCase(), file.path]));
+  const localPaths = new Map(localFiles.map(file => [syncPathFold(file.path), file.path]));
   const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
   const plannedPaths = new Map();
   const rows = [];
@@ -147,7 +143,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     try {
       if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
       row.nameProofs = remote.logicalNames.get(id) ?? [];
-      const owners = ownersById.get(id) ?? [];
+      const owners = ownersById.get(String(id)) ?? [];
       if (owners.length > 1) throw new Error("The destination note already has a mapping.");
       const allOwners = ownerSnapshot ? ownerSnapshot.get(id) : client.config.workingOwners?.(id) ?? [];
       if (allOwners.length > 1 || allOwners.some(owner => owner.target !== publicationTarget(client.config))) {
@@ -171,7 +167,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type, ...(ancestor.type === "folder" ? { localName: row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title, nameProof: row.nameProofs.find(name => name.id === String(ancestor.id))?.proof ?? null } : {}) };
         const prior = profile.folders["dir:" + directory];
         if (profile.retiredFolders?.['dir:' + directory]?.id === mapping.id) throw new SyncError(PREVIOUS_FOLDER_HELD);
-        const foldedDirectory = normalized(directory).toLowerCase();
+        const foldedDirectory = syncPathFold(directory);
         const reserved = plannedPaths.get(foldedDirectory);
         if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
         plannedPaths.set(foldedDirectory, mapping.id);
@@ -195,7 +191,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       if (!visibleSourcePath(row.path, source) || !/\.md$/i.test(row.path)) throw new Error("The linked local Markdown file is unavailable.");
       assertSyncIncluded(client.config, row.path);
       guardMappedPath(profile, row.path);
-      const folded = normalized(row.path).toLowerCase();
+      const folded = syncPathFold(row.path);
       if (plannedPaths.has(folded) && plannedPaths.get(folded) !== id ||
           localPaths.has(folded) && localPaths.get(folded) !== row.path ||
           titles.has(normalized(page.title).toLowerCase()) && titles.get(normalized(page.title).toLowerCase()) !== row.path) {

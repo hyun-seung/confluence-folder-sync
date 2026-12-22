@@ -10,6 +10,49 @@ async function review(f,options){return lib.prepareSyncRecovery(f.app,f.client,f
 async function apply(f,r,keys=r.rows.filter(row=>row.selectable).map(row=>row.key),save=f.save){return lib.applySyncRecovery(f.app,f.client,f.profile,save,r,keys);}
 function noRemoteWrites(f){assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});}
 
+test('occupied equivalent destinations and blocked ancestors stop a move during review',async()=>{
+ for(const [occupied,title,folder] of [['REPORT.md','Report'],['한글.md'.normalize('NFD'),'한글'],['news','Post','News'],['News','Post','News']]){
+  const f=setup(['Docs'],{['Docs/'+occupied]:'Unrelated'});await own(f,'Docs/Old.md','201');
+  if(folder){remote(f,'301','folder',folder);metadata(f,'301',folder);}
+  changed(f,'201',{title,parent:folder?'301':undefined});
+  const r=await review(f);assert.equal(r.rows[0].selectable,false,occupied);
+  assert.match(r.rows[0].reason,/already uses that name/i);
+  await assert.rejects(apply(f,r,[r.rows[0].key]));
+  assert.equal(f.bodies.get('Docs/'+occupied),'Unrelated');assert.equal(f.bodies.get('Docs/Old.md'),'Base\n');
+  assert.equal(f.profile.syncRecovery,undefined);assert.equal(f.events.length,0);noRemoteWrites(f);
+ }
+});
+
+test('bulk moves bound parallel proof checks and convert only during the two reviews',async()=>{
+ const f=setup(),calls=new Map();let conversions=0,active=0,peak=0;
+ f.client.reviewTextCache={convert:async()=>{conversions++;return 'Base\n';}};
+ for(let i=0;i<6;i++){const id=String(201+i);await own(f,'Docs/Old '+i+'.md',id);changed(f,id,{title:'New '+i});}
+ const attachments=f.client.attachments;
+ f.client.attachments=async(id,...args)=>{
+  calls.set(id,(calls.get(id)??0)+1);peak=Math.max(peak,++active);
+  try{await new Promise(resolve=>setImmediate(resolve));return await attachments(id,...args);}finally{active--;}
+ };
+ const result=await apply(f,await review(f));
+ assert.equal(result.verified,true);assert.equal(result.moved,6);assert.equal(calls.size,6);
+ assert.ok([...calls.values()].every(n=>n>=6+2));assert.ok(peak>1&&peak<=4);assert.equal(conversions,12);noRemoteWrites(f);
+});
+
+for(const change of ['body','mapping'])test('a late '+change+' change invalidates the entire bulk move before the first rename',async()=>{
+ const f=setup();
+ for(let i=0;i<5;i++){const id=String(201+i);await own(f,'Docs/Old '+i+'.md',id);changed(f,id,{title:'New '+i});}
+ const r=await review(f);let changedAfterSave=false;
+ const save=async()=>{
+  await f.save();
+  if(!changedAfterSave&&f.profile.syncRecovery?.actions.some(action=>action.state==='started')){
+   changedAfterSave=true;
+   if(change==='body')f.client.records.get('205').body.storage.value='<p>Later</p>';
+   else f.profile.pages['file:Docs/Old 4.md'].title='Changed';
+  }
+ };
+ await assert.rejects(apply(f,r,r.rows.map(row=>row.key),save),/changed/i);
+ assert.ok(changedAfterSave);assert.equal(f.events.length,0);noRemoteWrites(f);
+});
+
 test('unchanged connections do not request individual bodies or attachments',async()=>{
  const f=setup();await own(f,'Docs/One.md','201');let pages=0,attachments=0;const page=f.client.page,attach=f.client.attachments;f.client.page=async(...args)=>{pages++;return page(...args);};f.client.attachments=async(...args)=>{attachments++;return attach(...args);};
  const r=await review(f);assert.equal(r.rows.length,0);assert.equal(pages,0);assert.equal(attachments,0);noRemoteWrites(f);

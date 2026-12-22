@@ -54,7 +54,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
       const guard = () => {
         config.checkLocalPathWrite?.();
         syncRecoveryScopeCheck(config,plan);
-        syncRecoveryOwner(config,profile,key,prior);
+        syncRecoveryOwner(config,syncMappingsById(profile.pages),key,prior);
         if (profile.pages[key] !== prior || prior.id !== row.id || prior.title !== row.title || prior.parent !== row.parent)
           throw new SyncError(LATEST_IMPORT_STALE);
       };

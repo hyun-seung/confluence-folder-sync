@@ -1,3 +1,15 @@
+// Index one snapshot of saved connections. Keep duplicate owners visible to
+// both the incoming review and move recovery. Rebuild after each write.
+function syncMappingsById(mappings) {
+  const index = new Map();
+  for (const pair of Object.entries(mappings ?? {})) {
+    const id = String(pair[1].id);
+    if (!index.has(id)) index.set(id, []);
+    index.get(id).push(pair);
+  }
+  return index;
+}
+
 function parentPath(path) {
   const lastSlash = path.lastIndexOf("/");
   return lastSlash === -1 ? "" : path.slice(0, lastSlash);

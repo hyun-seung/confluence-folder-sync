@@ -1,15 +1,16 @@
 const SYNC_RECOVERY_STALE = 'Files, Confluence or connection settings changed. Review the connection and location changes again.';
 const SYNC_RECOVERY_PENDING = 'Finish the interrupted connection and location changes before syncing.';
 function syncRecoveryRaw(client) { return client instanceof ReviewReads?client.client:client; }
-function syncRecoveryBase(profile) { const value=structuredClone(profile);delete value.syncRecovery;return value; }
+function syncRecoveryFields({syncRecovery,...fields}) { return fields; }
+function syncRecoveryBase(profile) { return structuredClone(syncRecoveryFields(profile)); }
 function syncRecoveryScope(config) { return {target:publicationTarget(config),context:config.connectionContext??null,exclusionKey:syncExclusionKey(config),settingsProof:pathSettingsProof(config)}; }
 function syncRecoveryScopeCheck(config,scope,resume=false) {
   if(publicationTarget(config)!==scope.target||pathSettingsProof(config)!==scope.settingsProof||syncExclusionKey(config)!==scope.exclusionKey||!resume&&(config.connectionContext??null)!==scope.context)throw new SyncError(SYNC_RECOVERY_STALE);
 }
-function syncRecoveryOwner(config,profile,key,entry,kind='page') {
-  const path=key.slice(kind==='page'?5:4),group=kind==='page'?'pages':'folders';
+function syncRecoveryOwner(config,index,key,entry,kind='page') {
+  const path=key.slice(kind==='page'?5:4);
   if(!visibleSourcePath(path,config.source)||!entry?.id||mappingInterrupted(entry)||entry.remoteRemoved||entry.syncContentReview||entry.nameIntent)throw new SyncError('Finish the existing change or content review before recovering this connection.');
-  if(Object.values(profile[group]??{}).filter(item=>String(item.id)===String(entry.id)).length!==1)throw new SyncError('This item has ambiguous ownership.');
+  if(index.get(String(entry.id))?.length!==1)throw new SyncError('This item has ambiguous ownership.');
   assertSyncIncluded(config,path+(kind==='folder'?'/':''));assertLocalPathOwnership(config,path,kind);
   const owners=(kind==='page'?config.workingOwners:config.folderOwners)?.(String(entry.id))??[];
   if(owners.some(owner=>owner.target!==publicationTarget(config)||(owner.path??owner.key)!==key||owner.retired))throw new SyncError('Another saved connection owns this Confluence item.');
@@ -30,7 +31,14 @@ async function syncRecoveryOldProof(reads,id){
     return {kind:'non-current',id:String(id),status:old.status,title:old.title??null,parent:old.parentId??null,version:old.version?.number??null};
   }catch(error){if(error instanceof ApiError&&error.status===404)return {kind:'unavailable',status:404};throw error;}
 }
-async function syncRecoveryTarget(reads,profile,catalog,id,names=new Map()) {
+function syncRecoveryDestinations(source,manifest) {
+  const occupied=new Map(manifest.map(item=>[syncPathFold(source+item.path),item]));
+  return (path,kind)=>{
+    const item=occupied.get(syncPathFold(path));
+    if(item&&(source+item.path!==path||item.kind!==kind))throw new SyncError('A file or folder already uses that name.');
+  };
+}
+async function syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById,proofOnly=false}) {
   const config=reads.config,trail=authorityTrail(catalog,id,config.folderId),ancestors=[];
   if([...(config.workingOwners?.(String(id))??[]),...(config.folderOwners?.(String(id))??[])].some(owner=>owner.target!==publicationTarget(config)||owner.retired))throw new SyncError('Another saved connection owns this Confluence item.');
   let directory=config.source;
@@ -39,7 +47,7 @@ async function syncRecoveryTarget(reads,profile,catalog,id,names=new Map()) {
     let logical;
     if(item.type==='folder') {
       if(!names.has(String(item.id))) {
-        const owned=Object.entries(profile.folders??{}).filter(([,entry])=>String(entry.id)===String(item.id));
+        const owned=foldersById.get(String(item.id))??[];
         if(owned.length>1)throw new SyncError('This item has ambiguous ownership.');
         const remote=await reads.get(API+'/folders/'+item.id);confirmParent('folder',remote,{id:String(item.id)},String(item.parentId),normalized(item.title),reads.spaceId);
         const name=owned.length?await recoverableFolderName(reads,remote,owned[0][1]):await readFolderName(reads,remote);
@@ -57,7 +65,7 @@ async function syncRecoveryTarget(reads,profile,catalog,id,names=new Map()) {
   const page=listed.type==='page'?await reads.page(id,undefined,true):await reads.get(API+'/folders/'+id);confirmParent(listed.type,page,{id},String(listed.parentId),normalized(listed.title),reads.spaceId);
   let leafName=page.title,leafLogical=null;
   if(listed.type==='folder'){
-    const owned=Object.entries(profile.folders??{}).filter(([,entry])=>String(entry.id)===id);
+    const owned=foldersById.get(String(id))??[];
     if(owned.length>1)throw new SyncError('This item has ambiguous ownership.');
     leafLogical=owned.length?await recoverableFolderName(reads,page,owned[0][1]):await readFolderName(reads,page);leafName=leafLogical.localName;
   }else if(!Number.isSafeInteger(page.version?.number)||page.version.number<1||typeof page.body?.storage?.value!=='string')throw new SyncError(SYNC_RECOVERY_STALE);
@@ -67,7 +75,7 @@ async function syncRecoveryTarget(reads,profile,catalog,id,names=new Map()) {
   assertRemoteSyncIncluded(config,id,trail,profile,logicalNames);
   const bodyHash=listed.type==='page'?await digest(page.body.storage.value):null,version=page.version?.number??null;
   return {id,path,kind:listed.type,title:page.title,parent:String(page.parentId),version,bodyHash,inventory,imageRecords,leafLogical,
-    remoteText:listed.type==='page'?await reviewWorkingText(reads,page.body.storage.value,reads.pageUrl(id),imageRecords):null,ancestors,
+    remoteText:!proofOnly&&listed.type==='page'?await reviewWorkingText(reads,page.body.storage.value,reads.pageUrl(id),imageRecords):null,ancestors,
     proof:{id,kind:listed.type,title:page.title,parent:String(page.parentId),version,bodyHash,inventory,imageRecords,leafLogical:leafLogical?{localName:leafLogical.localName,proof:leafLogical.proof}:null,
       ancestors:ancestors.map(item=>{const mapping={...item.mapping};delete mapping.recoveredName;return [item.key,mapping];}),trail:trail.map(item=>[String(item.id),item.type,item.title,String(item.parentId)])}};
 }
@@ -120,22 +128,23 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
     const text=await app.vault.read(file);if(!editorMatches(app,path,text))throw new SyncError('Save the open editor before publication.');
     locals.push({path,text,hash:await digest(text)});
   }
-  const names=new Map(),targetCache=new Map(),folderRows=new Map();
-  const target=id=>{if(!targetCache.has(id))targetCache.set(id,syncRecoveryTarget(reads,profile,catalog,id,names));return targetCache.get(id);};
-  const mappedIds=new Set(Object.values(profile.pages??{}).map(entry=>String(entry.id)));
+  const names=new Map(),targetCache=new Map(),folderRows=new Map(),foldersById=syncMappingsById(profile.folders);
+  const checkDestination=syncRecoveryDestinations(config.source,manifest);
+  const target=id=>{if(!targetCache.has(id))targetCache.set(id,syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById}));return targetCache.get(id);};
+  const mappedIds=syncMappingsById(profile.pages);
   for(const [key,entry] of Object.entries(profile.pages??{})) {
     if(syncRecoveryDeferred(entry))continue;
     const from=key.slice(5),item=catalog.get(String(entry.id)),file=app.vault.getFileByPath(from);
     let affected=!item||!file||item.title!==entry.title||String(item.parentId)!==entry.parent;
     if(!affected)try{affected=authorityTrail(catalog,String(entry.id),config.folderId).some(node=>{
       if(aliasChanges.has(String(node.id)))return true;
-      const own=Object.entries(profile.folders??{}).find(([,folder])=>String(folder.id)===String(node.id));return own&&(own[1].title!==node.title||String(node.parentId)!==own[1].parent);
+      const own=foldersById.get(String(node.id))?.[0];return own&&(own[1].title!==node.title||String(node.parentId)!==own[1].parent);
     });}catch{affected=true;}
     if(!affected)continue;
     const row={key,kind:'page',mode:'unavailable',from,to:from,oldId:String(entry.id),id:String(entry.id),oldUrl:reads.pageUrl(entry.id),url:reads.pageUrl(entry.id),
       selectable:false,dependencies:[],candidates:[],localCandidates:[],evidence:[],localEdits:false,contentReviewRequired:false};
     try {
-      syncRecoveryOwner(config,profile,key,entry);
+      syncRecoveryOwner(config,mappedIds,key,entry);
       const local=locals.find(item=>item.path===from);row.localText=local?.text??null;row.localEdits=Boolean(local&&local.hash!==entry.sourceHash);
       let current;
       if(item) {
@@ -150,7 +159,7 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
             row.localCandidates.push({path:candidate.path,hashMatch:true,inputMatch,selectable:inputMatch});
           }
           const structureChanged=current.path!==from||current.title!==entry.title||current.parent!==entry.parent||current.ancestors.some(ancestor=>{
-            const owned=Object.entries(profile.folders??{}).find(([,folder])=>String(folder.id)===ancestor.mapping.id);return owned&&(owned[0]!==ancestor.key||owned[1].title!==ancestor.mapping.title||owned[1].parent!==ancestor.mapping.parent);
+            const owned=foldersById.get(ancestor.mapping.id)?.[0];return owned&&(owned[0]!==ancestor.key||owned[1].title!==ancestor.mapping.title||owned[1].parent!==ancestor.mapping.parent);
           });
           if(!structureChanged&&!row.localCandidates.some(candidate=>candidate.selectable))continue;
           const picked=localChoices[key],candidate=row.localCandidates.find(candidate=>candidate.path===(typeof picked==='string'?picked:picked?.path));
@@ -183,6 +192,8 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
       }
       row.to=current.path;row.remoteText=current.remoteText;row.remoteProof=current.proof;row.ancestors=current.ancestors;
       if(syncPathFold(row.to)===syncPathFold(from)&&row.to!==from)throw new SyncError('A case or Unicode-equivalent path change needs an explicit intermediate rename before recovery.');
+      for(const ancestor of current.ancestors)checkDestination(ancestor.path,'folder');
+      checkDestination(row.to,'file');
       const destination=app.vault.getAbstractFileByPath(row.to);
       if(row.to!==from&&destination)throw new SyncError('Both old and new paths exist. Keep both and review their connection.');
       if(!file)throw new SyncError('The linked local Markdown file is unavailable. Choose its verified moved copy before recovering its connection.');
@@ -204,7 +215,7 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
       }
       row.nextEntry=nextEntry;row.selectable=true;rows.push(row);
       for(const ancestor of current.ancestors) {
-        const owned=Object.entries(profile.folders??{}).filter(([,entry])=>String(entry.id)===ancestor.mapping.id);
+        const owned=foldersById.get(ancestor.mapping.id)??[];
         if(owned.length>1)throw new SyncError('This item has ambiguous ownership.');
         if(owned.length) {
           const [folderKey,folder]=owned[0],folderFrom=folderKey.slice(4);
@@ -227,8 +238,9 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
     }catch(error){if(error.name==='AbortError')throw error;folderRows.set(key,{key,kind:'folder',mode:'unavailable',from:key.slice(4),to:key.slice(4),oldId:entry.id,id:entry.id,selectable:false,dependencies:[],candidates:[],evidence:[],reason:localizedError(error,config.language)});}
   }
   for(const row of folderRows.values()) {
-    try{syncRecoveryOwner(config,profile,row.key,profile.folders[row.key],'folder');
+    try{syncRecoveryOwner(config,foldersById,row.key,profile.folders[row.key],'folder');
       if(syncPathFold(row.to)===syncPathFold(row.from)&&row.to!==row.from)throw new SyncError('A case or Unicode-equivalent path change needs an explicit intermediate rename before recovery.');
+      for(const path of [...ancestors(row.to,config.source),row.to])checkDestination(path,'folder');
       row.dependencies=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&rows.some(candidate=>candidate.key===key));
       row.dependencies.push(...Object.keys(profile.folders).filter(key=>key!==row.key&&pathIn(key.slice(4),row.from)&&folderRows.has(key)));
       if(profile.folders[row.key].remoteKind==='page')row.dependencies.push(...Object.keys(profile.pages).filter(key=>profile.pages[key].id===row.id));
@@ -251,7 +263,7 @@ function syncRecoverySelect(review,keys) {
   return rows;
 }
 async function syncRecoveryPlan(app,client,profile,review,keys,guard) {
-  const rows=syncRecoverySelect(review,keys),next=structuredClone(syncRecoveryBase(profile)),moves=[];
+  const rows=syncRecoverySelect(review,keys),next=syncRecoveryBase(profile),moves=[];
   for(const row of rows)delete next[row.kind==='folder'?'folders':'pages'][row.key];
   for(const row of rows) {
     const group=row.kind==='folder'?'folders':'pages',key=(row.kind==='folder'?'dir:':'file:')+row.to;
@@ -293,6 +305,9 @@ async function syncRecoveryValidateBackup(app,client,job) {
 async function syncRecoveryPhysical(app,client,job,guard) {
   if(typeof assertSyncIndexReady==='function')await assertSyncIndexReady(app,client.config,guard);
   const manifest=await localPathManifest(app,client.config.source,guard);if(!manifest)throw new SyncError(SYNC_RECOVERY_STALE);
+  const checkDestination=syncRecoveryDestinations(client.config.source,manifest);
+  for(const path of job.plan.scaffolds)checkDestination(path,'folder');
+  for(const move of job.plan.moves)checkDestination(move.to,'file');
   const actual=new Map(manifest.filter(item=>item.kind==='file').map(item=>[client.config.source+item.path,item.hash])),expected=new Map(),located=new Map();
   for(const item of job.plan.manifest.filter(item=>item.kind==='file')) {
     const path=client.config.source+item.path,move=job.plan.moves.find(move=>move.from===path),rewrite=job.plan.rewrites.find(item=>item.path===path);
@@ -314,7 +329,13 @@ async function syncRecoveryRemote(client,profile,job) {
   const raw=syncRecoveryRaw(client),reads=new ReviewReads(raw,{includeBodies:true}),catalog=await reads.catalog(),names=new Map();
   const pages=job.plan.rows.filter(row=>row.remoteProof);
   await reads.preloadPages(pages.filter(row=>row.remoteProof.kind==='page').map(row=>row.id));
-  for(const row of pages){const actual=await syncRecoveryTarget(reads,profile,catalog,row.id,names);if(JSON.stringify(actual.proof)!==JSON.stringify(row.remoteProof))throw new SyncError(SYNC_RECOVERY_STALE);}
+  // Never reuse an earlier proof. The write guard needs a fresh body hash
+  // and attachment inventory, but no Markdown preview.
+  const foldersById=syncMappingsById(profile.folders);
+  await mapConcurrent(pages,async row=>{
+    const actual=await syncRecoveryTarget(reads,profile,catalog,row.id,{names,foldersById,proofOnly:true});
+    if(JSON.stringify(actual.proof)!==JSON.stringify(row.remoteProof))throw new SyncError(SYNC_RECOVERY_STALE);
+  });
   for(const row of job.plan.rows.filter(row=>row.mode==='replace-id'))if(JSON.stringify(await syncRecoveryOldProof(reads,row.oldId))!==JSON.stringify(row.oldRemoteProof))throw new SyncError(SYNC_RECOVERY_STALE);
 }
 function syncRecoveryResult(job,verified=false) {
@@ -349,9 +370,14 @@ async function resumeSyncRecovery(app,client,profile,save,control={}) {
   if(typeof raw.config.verifySyncRecoveryPersistence!=='function')throw new SyncError(SYNC_RECOVERY_PENDING);
   const planState=JSON.stringify(job.plan),identityState=JSON.stringify([job.ticket,job.target,job.settingsProof,job.backup]);
   let finalState=JSON.stringify(job.finalProfile??null);
+  // Verify the saved digest once per resume, then compare the entire live
+  // mapping snapshot synchronously before reusing its ownership indexes.
+  const baseState=JSON.stringify(syncRecoveryFields(profile));
+  const indexes={page:syncMappingsById(profile.pages),folder:syncMappingsById(profile.folders)};
+  if(await digest(baseState)!==job.plan.beforeHash)throw new SyncError(SYNC_RECOVERY_STALE);
   const guard=async()=>{await raw.check?.();await control.check?.();syncRecoveryScopeCheck(raw.config,job.plan,true);
-    if(profile.syncRecovery!==job||JSON.stringify(job.plan)!==planState||JSON.stringify(job.finalProfile??null)!==finalState||JSON.stringify([job.ticket,job.target,job.settingsProof,job.backup])!==identityState||await digest(JSON.stringify(syncRecoveryBase(profile)))!==job.plan.beforeHash)throw new SyncError(SYNC_RECOVERY_STALE);
-    for(const row of job.plan.rows){syncRecoveryOwner(raw.config,profile,row.key,profile[row.kind==='folder'?'folders':'pages'][row.key],row.kind);assertLocalPathOwnership(raw.config,row.to,row.kind);}
+    if(profile.syncRecovery!==job||JSON.stringify(job.plan)!==planState||JSON.stringify(job.finalProfile??null)!==finalState||JSON.stringify([job.ticket,job.target,job.settingsProof,job.backup])!==identityState||JSON.stringify(syncRecoveryFields(profile))!==baseState)throw new SyncError(SYNC_RECOVERY_STALE);
+    for(const row of job.plan.rows){syncRecoveryOwner(raw.config,indexes[row.kind],row.key,profile[row.kind==='folder'?'folders':'pages'][row.key],row.kind);assertLocalPathOwnership(raw.config,row.to,row.kind);}
     for(const rewrite of job.plan.rewrites)assertLocalPathOwnership(raw.config,rewrite.to);};
   const action=(kind,path,state)=>{const item=job.actions?.find(item=>item.kind===kind&&item.path===path);if(item)item.state=state;};
   await guard();
@@ -392,7 +418,7 @@ async function resumeSyncRecovery(app,client,profile,save,control={}) {
   const next=structuredClone(job.plan.next);
   const afterTree=job.plan.cleanInputs?.length?await preparedNotes(app,raw.config,guard,new Set(job.plan.rewrites.filter(item=>job.plan.cleanInputs.includes(item.path)).map(item=>item.to)),next):null;
   for(const rewrite of job.plan.rewrites){
-    const old=syncRecoveryBase(profile).pages['file:'+rewrite.path],entry=next.pages['file:'+rewrite.to];
+    const old=profile.pages['file:'+rewrite.path],entry=next.pages['file:'+rewrite.to];
     const note=afterTree?.notes.find(note=>note.path===rewrite.to);
     if(entry&&old&&job.plan.cleanInputs?.includes(rewrite.path)&&note&&!note.problem){entry.sourceHash=rewrite.afterHash;entry.migratedInputHash=note.inputHash;entry.requiresReview=true;}
   }

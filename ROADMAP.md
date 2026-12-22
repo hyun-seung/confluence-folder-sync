@@ -10,9 +10,23 @@ The development branch uses existing connection records to prioritize changed co
 
 In a synthetic two-way connection, one remote edit among 100 notes was downloaded and verified. Compared with 0.37.4, the cumulative number of bodies requested fell from 304 to 7 and attachment inventory calls fell from 304 to 205. Batched page calls rose from 17 to 20. These counts come from the simulated client. Actual network requests and elapsed time require separate measurements.
 
-The second phase adds File Explorer badges, pause and resume, and fresh review of interrupted selections. A separate synthetic test of importing one selected page out of 100 measured 105 attachment inventory calls from review through apply, down from 204 in the first development build. A full check still reads all eligible inventories because attachments can change independently of the page version.
+The second development build adds File Explorer badges, pause and resume, and fresh review of interrupted selections. A separate synthetic test of importing one selected page out of 100 measured 105 attachment inventory calls from review through apply, down from 204 in the first development build. A full check still reads all eligible inventories because attachments can change independently of the page version.
 
-Further checks include cross-platform renames and moves on Windows and macOS, live server latency and rate limits.
+### Existing commands and redesign scope
+
+| Purpose | Command IDs | Direction |
+| --- | --- | --- |
+| Entry and review | `dashboard`, `workspace`, `workspace-window` | Share one change list across tabs and windows |
+| Setup and diagnostics | `setup`, `saved-connections` | Retain per-connection settings and templates |
+| Structure and full publication | `structure`, `publish` | Share preflight checks with selected changes and retain separate full-scope approval |
+| Incoming reports and new pages | `preview`, `import` | Compare destinations and behavior with working-folder downloads before consolidation |
+| Remote management, recovery and backups | `remote-items`, `connections`, `history` | Review routine moves in the change list and confirm deletion and restoration separately |
+
+Incoming review and move recovery index saved paths by ID, retaining duplicate owners for validation. Each review rebuilds the index. Restoring a shared change list across restarts, unifying download and upload execution, and testing migration of existing data remain open.
+
+After building, run `node testing/benchmark-moves.cjs` with an optional path to an earlier `main.js`. The fixture applies 16 remote renames locally with 5 ms per attachment inventory and no conversion cache. From review to final verification, the inventory count stays at 592 with up to four concurrent checks. Write guards recheck body hashes and attachments while skipping preview generation, reducing conversions from 592 to 32.
+
+Across three alternating runs per build, median elapsed time was 4.77 s for the second development build and 1.78 s for this change. Live server latency and rate limits require separate measurements. Obsidian 1.14.5 on macOS passed a disposable-vault scenario with two simulated PC profiles, moves, internal links and interrupted recovery. Actual moves between Windows and macOS remain unverified.
 
 ## Earlier versions
 
@@ -30,7 +44,7 @@ Version 0.21.0 adds connection-first entry routing, current secret/configuration
 
 ## Recommended order
 
-The agreed priority list is complete. Longer-term decisions remain separate below.
+The following development and test records predate the change review redesign.
 
 Public UI fixtures and native synthetic platform checks completed on 2026-11-26: local macOS Obsidian 1.14.5 plus official Windows/Linux desktop builds. All [nine CI jobs](https://github.com/hyun-seung/confluence-folder-sync/actions/runs/45769956255) passed. The [test guide](testing/README.md) records scope and limits. Version 0.7.0 adds large-folder read efficiency and rate-limit handling. A 1,000-note/110-folder automatic check reduces calls from 3,162 to 1,162; see the [benchmark scope and reproduction guide](testing/PERFORMANCE.md). Version 0.8.0 adds connection setup and diagnostics UI. Version 0.9.2 adds Markdown fidelity and optional offline Mermaid PNG/source publishing. Version 0.10.0 adds named local configurations and private setup templates. Version 0.13.0 unifies change review, search, directional filters, selection and progress; secondary dashboard actions move into Advanced tools. Version 0.14.0 adds bounded Mermaid layout settings and publication preferences for linked notes. Version 0.15.0 adds directional tabs and word-level conflict navigation. Version 0.16.0 adds explicit Markdown block selection and focused post-save upload review. Version 0.17.0 adds per-note **conversion preview**. Version 0.18.0 adds **file/folder exclusions** and clearer eligible-selection counts. Version 0.19.0 adds reviewed PC-authoritative whole-folder publication, optional owned missing-note trash, durable remote backups/recovery and truthful per-operation access evidence. Cross-PC publisher ownership coordination remains future work. Mapping/recovery management shipped in 0.6.0; CI and tag-based attested packaging shipped in 0.6.2.
 
