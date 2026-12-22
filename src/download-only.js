@@ -171,7 +171,7 @@ function renderDownloadItem(modal,host,item) {
   });
 }
 
-function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=false}={}) {
+function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=false,resetHost=modal.contentEl}={}) {
   const {plugin,t,contentEl:host,busy} = modal, job = plugin.data.folderRebuild;
   const fresh = plugin.data.freshFolderImport;
   const context = connectionContext(plugin);
@@ -192,7 +192,7 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   };
   if (inline) {
     // The standard review owns its progress, status and change selections.
-    const row = new Setting(host).setName(t('Keep a backup of the previous folder'))
+    const row = new Setting(resetHost).setName(t('Keep a backup of the previous folder'))
       .addToggle(backup).addButton(button('Reset and download again','reset'));
     row.settingEl.addClass('cfs-reset-controls');
     renderDownloadSummary(modal,host);

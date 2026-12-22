@@ -384,3 +384,74 @@
 
 .cfs-changes-view .setting-item-info, .cfs-setup-view .setting-item-info { min-width: 0; }
 .cfs-changes-view button, .cfs-setup-view button { max-width: 100%; height: auto; min-height: var(--input-height, 30px); white-space: normal; overflow-wrap: anywhere; }
+
+/* Change review follows the width of its Obsidian pane, including popouts. */
+.cfs-changes { container: cfs-review / inline-size; }
+.cfs-changes .cfs-change-split { display: flex; flex: 1 1 auto; min-height: 190px; min-width: 0; gap: 12px; }
+.cfs-change-split .cfs-sync-rows { flex: 1 1 42%; min-width: 0; padding-right: 5px; }
+.cfs-inspector:not([hidden]) { flex: 1 1 58%; overflow: auto; min-width: 0; border-inline-start: 1px solid var(--background-modifier-border); padding: 10px; }
+.cfs-inspect-path { font-family: var(--font-monospace); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.cfs-inspect-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cfs-branch > summary { padding: 6px 4px; overflow-wrap: anywhere; font-weight: var(--font-medium); background: var(--background-secondary); border-radius: 5px; }
+.cfs-branch-count { padding-inline: 8px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.cfs-branch-body { margin: 3px 0 5px 5px; border-inline-start: 1px solid var(--background-modifier-border); padding-inline-start: 9px; }
+.cfs-branch-body .cfs-branch-body .cfs-branch-body { padding-inline-start: 3px; margin-inline-start: 1px; }
+.cfs-changes button.cfs-branch-select, .cfs-changes button.cfs-inspect-button { background: transparent; color: var(--text-accent); box-shadow: none; border: 1px solid var(--background-modifier-border); padding: 2px 7px; font-size: var(--font-ui-smaller); min-height: 24px; height: auto; }
+.cfs-changes button.cfs-inspect-button { gap: 6px; color: var(--text-normal); }
+.cfs-changes button.cfs-inspect-button[aria-pressed=true], .cfs-changes button.cfs-inspect-button:hover, .cfs-changes button.cfs-branch-select:hover { background: var(--background-modifier-hover); border-color: var(--interactive-accent); }
+.cfs-change-mark { font-family: var(--font-monospace); font-weight: 700; color: var(--text-muted); }
+.cfs-sync-row[data-direction=Incoming] .cfs-change-mark { color: var(--color-green); }
+.cfs-sync-row[data-direction=Outgoing] .cfs-change-mark { color: var(--color-blue); }
+.cfs-sync-row[data-direction=Conflict] .cfs-change-mark { color: var(--text-warning); }
+.cfs-sync-row[data-direction=Recovery] .cfs-change-mark { color: var(--color-purple); }
+.cfs-sync-row:has(.cfs-inspect-button[aria-pressed=true]) { background: var(--background-secondary); }
+.cfs-change-split .setting-item-info { min-width: 0; }
+.cfs-changes .cfs-sync-row { padding: 6px 4px; }
+.cfs-changes .cfs-sync-row .setting-item, .cfs-changes > .cfs-sync-actions .setting-item, .cfs-changes > .cfs-review-top > .setting-item {
+  margin: 0; padding: 3px 0; border: 0; background: transparent; box-shadow: none;
+}
+.cfs-row-heading { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cfs-row-heading > .setting-item { flex: 1 1 15em; min-width: 0; }
+.cfs-row-heading > .setting-item .setting-item-control { min-width: 0; flex-wrap: wrap; }
+.cfs-row-heading > .setting-item .setting-item-name { overflow-wrap: anywhere; }
+.cfs-sync-row .cfs-inspect-path { margin: 4px 0; }
+.cfs-changes .cfs-sync-row .setting-item-description { font-size: var(--font-ui-smaller); }
+.cfs-changes .cfs-sync-direction { margin: 0; }
+@container cfs-review (max-width: 720px) {
+  .cfs-changes .cfs-change-split { flex-direction: column; min-height: 250px; }
+  .cfs-inspector:not([hidden]) { border-inline-start: none; border-top: 1px solid var(--background-modifier-border); min-height: 130px; padding: 4px; }
+  .cfs-branch-body { padding-inline-start: 4px; margin-inline-start: 2px; }
+}
+.cfs-changes > .cfs-review-top {
+  min-height: 72px; max-height: 45%; overflow: auto; overscroll-behavior: contain;
+  flex: 0 0 auto; padding: 2px 4px 6px 0;
+}
+.cfs-review-top > h2 { margin: 0 0 4px; font-size: var(--font-ui-large, 18px); }
+.cfs-review-top .cfs-advanced-entry { margin: 3px 0; }
+.cfs-review-top .cfs-field-hint, .cfs-review-top .cfs-sync-status { margin: 3px 0; }
+.cfs-changes > .cfs-sync-tabs { flex: none; flex-wrap: nowrap; padding: 3px 0; margin: 4px 0; overflow-x: auto; }
+.cfs-changes .cfs-sync-tab { white-space: nowrap; flex-shrink: 0; }
+.cfs-review-top .cfs-scan-tools, .cfs-review-top .cfs-change-filter { display: flex; justify-content: flex-start; gap: 6px; }
+.cfs-scan-tools .setting-item-control, .cfs-change-filter .setting-item-control { flex: 1 1 auto; justify-content: flex-start; }
+.cfs-review-top .cfs-scan-tools .setting-item-info:empty, .cfs-review-top .cfs-change-filter .setting-item-info:empty { display: none; }
+.cfs-changes .cfs-scan-tools .setting-item-description, .cfs-changes .cfs-scan-tools > span { flex-basis: 100%; }
+.cfs-changes .cfs-scan-tools > span:empty { display: none; }
+.cfs-change-filter input[type=text] { min-width: 80px; flex: 1; }
+.cfs-review-top .cfs-scan-tools button, .cfs-review-top .cfs-change-filter button { flex: 0 1 auto; }
+.cfs-changes button.cfs-inspect-button { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.cfs-row-heading > .setting-item { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; }
+.cfs-row-heading > .setting-item > span:first-child, .cfs-row-heading > .setting-item > .setting-item-info { flex: 1 1 9em; overflow-wrap: anywhere; }
+.cfs-row-heading > .setting-item .setting-item-name { font-weight: var(--font-medium); }
+.cfs-sync-row .cfs-change-mark { padding-inline: 3px; }
+.cfs-change-split .cfs-branch-select { margin-inline-start: 6px; }
+.cfs-changes > .cfs-sync-actions { padding-top: 5px; }
+.cfs-changes > .cfs-sync-actions .setting-item { display: flex; gap: 5px; flex-wrap: wrap; }
+.cfs-changes:has(> .cfs-review-top) { overflow-y: auto; }
+@container cfs-review (max-width: 720px) {
+  .cfs-changes .cfs-change-split { min-height: 110px; }
+  .cfs-changes .cfs-sync-tab, .cfs-review-top .cfs-scan-tools button, .cfs-review-top .cfs-change-filter button { font-size: var(--font-ui-small, 13px); }
+  .cfs-change-split .cfs-sync-rows { min-height: 54px; }
+  .cfs-change-split .cfs-inspector:not([hidden]) { min-height: 75px; }
+  .cfs-change-split:has(.cfs-inspector:not([hidden])) { min-height: 158px; }
+  .cfs-changes .cfs-scan-tools > span:not(:empty) { min-width: 95%; }
+}

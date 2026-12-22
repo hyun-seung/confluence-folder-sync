@@ -45,7 +45,7 @@ async function latestLocalInputGuards(app, client, profile, plan, selected, chec
 async function prepareLatestImport(app, client, profile, check = () => {}, progress, {retry,automatic=false,reviewIds=[]}={}) {
   const retryIds=retry?.size && [...retry].every(key=>/^page:\d+$/.test(key)) ?
     new Set([...reviewIds,...[...retry].map(key=>key.slice(5))]) : null;
-  const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, quick:client.config.downloadOnly===true, retryIds });
+  const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, retryIds });
   if (profile.syncRecovery || review.pageOrder?.pending) throw new SyncError(SYNC_RECOVERY_PENDING);
   const wanted = row=>!retry || retry.has(row.key);
   let locations = routineRemoteLocationRows(review).filter(wanted);
@@ -107,8 +107,12 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
   if (plan.consumed || profile.syncRecovery) throw new SyncError(LATEST_IMPORT_STALE);
   plan.consumed = true;
   await check(); syncRecoveryScopeCheck(client.config, plan);
+  // A content-only approval needs fresh content proofs for its selected IDs.
+  // All names, page metadata, new versions and ancestry are still checked.
+  const recheckIds = !plan.keys.length && !plan.folders.length && !plan.deferred?.length ?
+    new Set(plan.documents.map(row => row.id)) : null;
   const before = control.immediate === true && !plan.keys.length ? plan.review :
-    await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true });
+    await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, recheckIds });
   const safe = new Set(routineRemoteLocationRows(before).map(row => row.recovery.key));
   if (plan.keys.some(key => !safe.has(key))) throw new SyncError(LATEST_IMPORT_STALE);
   if (plan.incomingKeys.length) checkedSyncSelection(plan.review, before, 'Incoming', plan.incomingKeys);
@@ -119,7 +123,10 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
     locations = result.updated; control.locations?.(result);
   }
   await check(); syncRecoveryScopeCheck(client.config, plan);
-  const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true }) : before;
+  // A move can now look unchanged at its new path. Its body and image proof
+  // must still match the reviewed move, even if its version stayed the same.
+  const verifyIds = new Set([...plan.documents,...(plan.deferred??[])].map(row=>row.id));
+  const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, verifyIds }) : before;
   const selected = [];
   for (const document of plan.documents) {
     const row = current.rows.find(row => row.kind !== 'folder' && String(row.id) === document.id);
@@ -150,8 +157,8 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
   control.imported?.(imported);
   await check();
   const final = await prepareSyncChanges(app, client, profile, check, control.stage, {
-    incomingOnly: true, quick:client.config.downloadOnly===true, retryIds:plan.retryIds,
-    verifyIds:new Set([...plan.documents,...(plan.deferred??[])].map(row=>row.id)) });
+    incomingOnly: true, retryIds:plan.retryIds,
+    verifyIds });
   return { locations, imported, review: final,
     remaining: final.rows.filter(row => row.group !== 'Unchanged').length };
 }

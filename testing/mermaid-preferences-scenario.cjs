@@ -47,6 +47,7 @@ module.exports = async function mermaidPreferenceScenario(lib, plugin, options =
   const panel = new lib.SyncChangesModal(uiPlugin); panel.open(); await panel.load();
   let row = panel.review?.rows.find(row => row.path === path);
   check(row?.outgoing?.mermaid?.configurable && row.group === 'Unchanged', 'Mapped Mermaid settings were not exposed');
+  panel.tabButtons.get('Unchanged').click();
   const detail = panel.contentEl.querySelector('.cfs-note-mermaid');
   check(detail && !detail.open, 'Mermaid options were not initially collapsed'); detail.open = true;
   if (plugin.language === 'ko') check(!detail.textContent.includes('Source code only'), 'Korean Mermaid mode was not translated');

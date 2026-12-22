@@ -2,6 +2,25 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
+## Review changes by folder (development build)
+
+Keep your existing connection and working folder. Open **Check changes** on a two-way connection.
+
+| Goal | Action |
+| --- | --- |
+| Download team edits | Choose **Get latest documents**, review verified moves and text changes, then approve. |
+| Upload a folder | Choose **Review uploads**, expand the folder and choose **Select folder**. Check the final paths before uploading. |
+| Inspect one path | Right-click a note or folder in Obsidian and choose **Review in Confluence Sync**. This checks the connection and filters the results to that path. |
+| Resolve edits on both sides | Open the conflict comparison. If **Merge separate edits** is available, review the combined draft. Saving and publishing each require confirmation. |
+
+**Changed items** includes edits and items needing attention. Select a status button to inspect the path and available text differences. A means added, M modified, R moved or reconnected, D missing locally, ! needs attention and ? unavailable. D and ? never authorize remote deletion.
+
+**Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear selection** first to work on just one folder. Apply each direction separately.
+
+The combined draft requires a verified historical body, an exact local baseline and edits to separate Markdown blocks. Review attachments or uncertain baselines manually. Creating a draft leaves both copies untouched.
+
+Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **Folder connections and advanced tools → Check all content** for a full comparison. **Open history** is available there too.
+
 ## Get latest documents
 
 Choose **Import / upload → Get latest documents** to update notes and verified locations in the same folder. Use a reset when you want to replace the folder with a fresh copy.
@@ -84,7 +103,7 @@ You can edit documents during review; applying still revalidates current files a
 
 ## Download-focused review (0.33.0)
 
-Choose **Check downloads** in the changes tab when this PC mainly downloads. Remote structure/content and local edits are still checked, while upload conversion for unrelated local notes and page-order review are skipped. Existing import candidates and location-recovery notes retain publication-input validation. An empty local destination needs no upload conversion. Use **Check changes** for a full review before uploading.
+Choose **Folder connections and advanced tools → Check downloads** in the changes tab when this PC mainly downloads. Remote structure/content and local edits are still checked, while upload conversion for unrelated local notes and page-order review are skipped. Existing import candidates and location-recovery notes retain publication-input validation. An empty local destination needs no upload conversion. Use **Check changes** for a full review before uploading.
 
 When applying downloads, the final content and attachment review is limited to selected documents. Names, locations and folder dependencies still include unselected pages so destination collision checks remain in place.
 

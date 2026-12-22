@@ -70,14 +70,15 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   scope();
   reportReview(client, { phase: "catalog", done: 0, total: null });
   const catalog = await client.catalog();
-  // A quick incremental scan may skip conversion only for a fully linked
-  // current-format note. Writers and replacement previews always read bodies.
+  // A review can reuse a verified baseline. Writers and replacement previews
+  // still read the selected bodies independently.
   const quick = new Map();
-  if (options.quick && options.partial && !pageIds) {
+  if (options.quick && !pageIds && !freshReads) {
     for (const entry of Object.values(profile.pages)) {
       if (!options.verifyIds?.has(entry.id) && entry.workingCopy && entry.importFormatRevision===IMPORT_FORMAT_REVISION &&
           entry.bodyHash && entry.sourceHash && entry.remoteAttachments && !entry.syncContentReview &&
-          !mappingInterrupted(entry) && !entry.renamedFrom) quick.set(entry.id,entry);
+          !mappingInterrupted(entry) && !entry.renamedFrom && !entry.structureMove && !entry.remoteRemoved &&
+          Number.isSafeInteger(entry.version) && entry.version > 0) quick.set(entry.id,entry);
     }
     client.bodyIds = new Set([...catalog.keys()].filter(id=>{
       const version=catalog.get(id)?.version?.number;
@@ -86,7 +87,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   // A page retry still reserves all names, verifies ownership and checks
   // ancestor pages. Unrelated linked notes aren't part of this content scan.
-  const retryIds = options.retryIds && !pageIds ? new Set(options.retryIds) : null;
+  const targets = options.recheckIds ?? options.retryIds;
+  const retryIds = targets && !pageIds ? new Set(targets) : null;
   if (retryIds) {
     for (const id of retryIds) {
       const parent=catalog.get(id)?.parentId;

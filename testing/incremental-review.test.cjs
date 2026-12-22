@@ -1,0 +1,141 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {fixture,own}=require('./local-paths-fixture.cjs');
+const lib=new Function('require','module',readFileSync('main.js','utf8')+
+  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergeDraft,mergeIndependentBlocks,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
+    ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
+async function library(size=100) {
+  const f=fixture(), counts={bodies:0,attachments:0,batches:0};
+  for(let i=0;i<size;i++) {
+    const path='Docs/Note'+i+'.md';
+    await own(f,path,String(1001+i));
+    f.profile.pages['file:'+path].importFormatRevision=lib.IMPORT_FORMAT_REVISION;
+  }
+  const {currentPages,page,attachments}=f.client;
+  f.client.currentPages=async(ids,options)=>{
+    counts.batches++;
+    const items=structuredClone(await currentPages(ids,options));
+    if(options?.readBody) counts.bodies+=ids.length;
+    else for(const item of items.values()) delete item.body;
+    return items;
+  };
+  f.client.page=async(id,v,readBody)=>{
+    if(readBody) counts.bodies++;
+    return page(id,v,readBody);
+  };
+  f.client.attachments=async id=>{ counts.attachments++; return attachments(id); };
+  f.client.readOnly=true;
+  const check=options=>lib.prepareSyncChanges(f.app,f.client,f.profile,()=>{},undefined,options);
+  return {...f,check,counts};
+}
+test('regular status skips unchanged bodies, still checking every independent attachment inventory', async()=>{
+  const f=await library();
+  const r=await f.check({});
+  assert.equal(r.rows.filter(row=>row.group==='Unchanged').length,100);
+  assert.deepEqual(f.counts,{bodies:0,attachments:100,batches:4});
+  await f.check({quick:false});
+  assert.equal(f.counts.bodies,100);
+});
+test('one incoming edit among 100 notes reads only the affected content through post-write verification',async()=>{
+  const f=await library(), item=f.client.records.get('1001');
+  item.version.number++;item.body.storage.value='<p>Changed</p>';
+  const plan=await lib.prepareLatestImport(f.app,f.client,f.profile);
+  assert.equal(f.counts.bodies,1);
+  const done=await lib.applyLatestImport(f.app,f.client,f.profile,f.save,plan,async()=>{});
+  assert.equal(done.imported,1);assert.equal(done.remaining,0);
+  assert.equal(f.bodies.get('Docs/Note0.md'),'Changed\n');
+  assert(f.counts.bodies<=8);assert(f.counts.attachments<=206);
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('local edits, old formats and attachment changes bypass the fast baseline',async()=>{
+  const f=await library(3);
+  f.bodies.set('Docs/Note0.md','Local edit');
+  f.profile.pages['file:Docs/Note1.md'].importFormatRevision=1;
+  f.profile.pages['file:Docs/Note2.md'].remoteAttachments=[{title:'removed.png',version:1}];
+  const review=await f.check({});
+  assert.equal(f.counts.bodies,3);
+  assert.equal(review.rows.find(x=>x.id==='1001').group,'Outgoing');
+  assert.notEqual(review.rows.find(x=>x.id==='1003').group,'Unchanged');
+});
+test('the live version from a batch wins when the hierarchy has no versions',async()=>{
+  const f=await library(3),catalog=f.client.catalog;
+  f.client.catalog=async()=>{const tree=structuredClone(await catalog()); for(const record of tree.values()) delete record.version;return tree;};
+  const item=f.client.records.get('1001');
+  item.version.number++;item.body.storage.value='<p>Changed</p>';
+  assert.equal((await f.check({})).rows.find(x=>x.id==='1001').group,'Incoming');
+  assert.equal(f.counts.bodies,1);
+});
+test('a stale selected page is rejected even with matching catalog metadata',async()=>{
+  const f=await library(5),item=f.client.records.get('1001');
+  item.version.number++;item.body.storage.value='<p>Changed</p>';
+  const plan=await lib.prepareLatestImport(f.app,f.client,f.profile);
+  item.body.storage.value='<p>Other content</p>';
+  await assert.rejects(lib.applyLatestImport(f.app,f.client,f.profile,f.save,plan,async()=>{}));
+  assert.equal(f.bodies.get('Docs/Note0.md'),'Base\n');
+});
+test('scoped search includes the subtree and moves but never a similarly named sibling',()=>{
+  const review={rows:[
+    {group:'Incoming',path:'Docs/One/A.md'},
+    {group:'Unchanged',path:'Docs/One/B.md'},
+    {group:'Outgoing',path:'Docs/OneTwo/C.md'},
+    {group:'Recovery',path:'Docs/Two/D.md',recovery:{from:'Docs/One/D.md'}},
+  ]};
+  const visible=lib.visibleSyncRows(review,'Changes','path:Docs/One');
+  assert.deepEqual(visible,[review.rows[0],review.rows[3]]);
+  assert.deepEqual(lib.changeFolders(visible,'Docs').get('Docs/One'),[review.rows[0]]);
+});
+const base='Alpha\n\nMiddle\n\nOmega\n',local=base.replace('Alpha','Local'),remote=base.replace('Omega','Remote');
+test('missing local copies, unreadable pages and edits have distinct labels',()=>{
+  assert.equal(lib.changeKind({group:'Incoming',incoming:{original:null,restoreMissing:true}})[0],'D');
+  assert.equal(lib.changeKind({group:'Conflict',incoming:{blocker:'unavailable'}})[0],'?');
+  assert.equal(lib.changeKind({group:'Conflict',incoming:{blocker:'both-changed'}})[0],'!');
+  assert.equal(lib.changeKind({group:'Incoming',incoming:{original:null}})[0],'A');
+});
+test('file menu scopes a review without disturbing pending work, ignored paths or a changed connection',async()=>{
+  let menuHandler,loads=0,opens=0;
+  const settings={source:'Docs',excludedPaths:'Private/'};
+  const plugin={data:{settings},registerEvent(){},t:x=>x,
+    app:{workspace:{on(event,handler){assert.equal(event,'file-menu');menuHandler=handler;}}}};
+  const panel={selected:new Set(),load:async incoming=>{assert.equal(incoming,false);loads++;}};
+  lib.setOpener(async()=>{opens++;return panel;});
+  lib.registerPathReview(plugin);
+  const action=file=>{
+    let click;
+    menuHandler({addItem(fn){fn({setTitle(){return this;},setIcon(){return this;},onClick(cb){click=cb;}});}},file);
+    return click;
+  };
+  for(const path of ['Other/A.md','Docs/.hidden/A.md','Docs/Private/A.md'])
+    assert.equal(action({path,extension:'md'}),undefined);
+  assert.equal(action({path:'Docs/a.png',extension:'png'}),undefined);
+  const request=action({path:'Docs/한글',children:[]});
+  await request();assert.equal(panel.query,'path:Docs/한글');assert.equal(loads,1);
+  panel.selected.add('page:20');
+  await action({path:'Docs/Else.md',extension:'md'})();
+  assert.equal(loads,1);assert.equal(panel.query,'path:Docs/한글');assert.equal(panel.selected.size,1);
+  plugin.connectionEpoch=2;await request();assert.equal(opens,2);
+  settings.downloadOnly=true;assert.equal(action({path:'Docs/Only.md',extension:'md'}),undefined);
+});
+test('local activity is a refresh hint, including a rename out of scope',()=>{
+  const plugin={data:{settings:{source:'Docs',excludedPaths:'Private/'}},t:x=>x,syncTaskStatusEl:{setAttribute(){}}};
+  plugin.syncSummary={context:lib.connectionContext(plugin),text:'clean'};
+  for(const path of ['Docs/Private/A.md','Other/A.md','Docs/.system/A.md'])lib.noteLocalActivity(plugin,{path});
+  assert.equal(plugin.syncSummary.text,'clean');
+  lib.noteLocalActivity(plugin,{path:'Other/A.md'},'Docs/A.md');
+  assert.equal(plugin.syncSummary.dirty,true);
+  assert.match(plugin.syncTaskStatusEl.textContent,/Refresh/);
+});
+test('three-way drafts require a matching historical body, exact local baseline and unchanged attachment state',async()=>{
+  const marker='---\nconfluence-sync-import: 00000000-0000-0000-0000-000000000000\n---\n\n';
+  const entry={workingCopy:true,sourceHash:await lib.digest(marker+base),bodyHash:await lib.digest('old'),remoteAttachments:[]};
+  const draft=(edits={},files=[])=>lib.verifiedMergeDraft({...entry,...edits},'old',base,marker+local,remote,files);
+  assert.equal(await draft(),marker+'Local\n\nMiddle\n\nRemote\n');
+  for(const change of [{bodyHash:'wrong'},{sourceHash:'wrong'},{workingCopy:false},{syncContentReview:{}},{remoteAttachments:[{}]}])
+    assert.equal(await draft(change),null);
+  assert.equal(await draft({},[{}]),null);
+});
+test('overlaps, repeated fragments, moves and missing baselines keep manual review',()=>{
+  for(const [before,left,right] of [[base,local,base.replace('Alpha','Other')],[base,local,'New\n\n'+base],
+      [base,local,'Middle\n\nOmega\n'],['',local,remote],['A\n\nA\n\nB\n','C\n\nA\n\nB\n','A\n\nA\n\nD\n']])
+    assert.equal(lib.mergeIndependentBlocks(before,left,right),null);
+});

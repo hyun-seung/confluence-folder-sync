@@ -2,7 +2,17 @@
 
 English · [한국어](ROADMAP.ko.md) · [Usage guide](GUIDE.md)
 
-Current release: **0.27.0** supports one working folder for download, editing and publication, plus separate backup copies. It includes bilingual setup, saved connections, guarded conflict recovery, Markdown conversion and optional offline Mermaid rendering. See [CHANGELOG.md](CHANGELOG.md) for delivered work. The items below are proposals, not scheduled commitments.
+This redesign starts from **0.37.4**. See [CHANGELOG.md](CHANGELOG.md) for previous releases.
+
+## Change review redesign
+
+The development branch uses existing connection records to prioritize changed content. The [user guide](GUIDE.md) covers folder selection, inspecting differences and merging edits from a verified baseline.
+
+In a synthetic two-way connection, one remote edit among 100 notes was downloaded and verified. Compared with 0.37.4, the cumulative number of bodies requested fell from 304 to 7 and attachment inventory calls fell from 304 to 205. Batched page calls rose from 17 to 20. These counts come from the simulated client. Actual network requests and elapsed time require separate measurements.
+
+Further checks include cross-platform renames and moves on Windows and macOS, live server latency and rate limits, and the cost of attachment inventory checks. Attachments can change independently of the page version, so those checks remain enabled.
+
+## Earlier versions
 
 Version 0.27.0 adds a direct reviewed fresh-folder download, verified old mapping archives, same-ticket resume and explicit keep-files finish. It includes the live progress fixes from the unreleased 0.26.1 checkpoint. Existing originals and peer connections remain protected; unknown storage/write outcomes remain held.
 

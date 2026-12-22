@@ -36,6 +36,7 @@ function detachSyncTask(view) {
   controller.lastViewTarget = view.contentEl.ownerDocument === controller.app.workspace.containerEl.ownerDocument ? 'split' : 'window';
   controller.workspaceView = null; controller.backgrounded = true;
   // Release every widget tied to the closed window. The model/progress stays.
+  controller.releaseTree?.();
   for (const key of ['statusEl','rowsEl','tabsEl','incomingButton','outgoingButton','recoveryButton','orderButton','selectVisibleButton','selectionEl','eligibilityEl','reportContainer','issueContainer','scanElements']) controller[key] = null;
   controller.tabButtons = null; controller.selection = null;
   controller.exclusionsPanel?.close(); controller.exclusionsPanel = null;

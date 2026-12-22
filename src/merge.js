@@ -120,3 +120,51 @@ function composeMarkdownMerge(model, choices = new Map()) {
   if (changes !== model.changes) throw new TypeError("The selective merge draft is invalid. Reopen the comparison.");
   return selected.join("");
 }
+
+// Derive a draft only from exact, verified Markdown. Do not reserialize blocks:
+// each span includes its own separators, list, table or fenced code boundaries.
+function mergeIndependentBlocks(base, local, remote) {
+  if (![base,local,remote].every(text=>typeof text==='string' && text.length<=MARKDOWN_MERGE_LIMITS.characters) ||
+      !base.trim() || !local.trim() || !remote.trim() || local===base || remote===base || local===remote) return null;
+  const changes = text => {
+    const model = markdownMergeModel(base,text);
+    if (!model.supported || !model.changes) return null;
+    const edits = [];
+    let offset = 0;
+    for (const block of model.segments) {
+      const start = offset;
+      offset += block.local.length;
+      if (block.type === 'change') {
+        // An insertion/deletion may be a move. Repeated fragments can create
+        // several equally valid alignments. Leave both cases for manual review.
+        if (!block.local.trim() || !block.remote.trim() ||
+            base.indexOf(block.local)!==base.lastIndexOf(block.local) ||
+            base.includes(block.remote)) return null;
+        edits.push({start,end:offset,text:block.remote});
+      }
+    }
+    return edits;
+  };
+  const left = changes(local), right = changes(remote);
+  if (!left || !right) return null;
+  const edits = [...left,...right].sort((a,b)=>a.start-b.start);
+  let result = '', offset = 0;
+  for (const edit of edits) {
+    if (edit.start < offset) return null;
+    result += base.slice(offset,edit.start) + edit.text;
+    offset = edit.end;
+  }
+  return result + base.slice(offset);
+}
+
+async function verifiedMergeDraft(entry, prior, base, original, remote, inventory) {
+  if (!entry.workingCopy || entry.syncContentReview || entry.renamedFrom || entry.structureMove ||
+      !Array.isArray(entry.remoteAttachments) || entry.remoteAttachments.length || inventory.length ||
+      entry.bodyHash !== await digest(prior)) return null;
+  const marker = original.match(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/)?.[0] ?? '';
+  if (await digest(marker + base) !== entry.sourceHash) return null;
+  const local = original.slice(marker.length);
+  if ([local,base,remote].some(text=>/^---\r?\n/.test(text))) return null;
+  const result = mergeIndependentBlocks(base,local,remote);
+  return result===null ? null : marker + result;
+}

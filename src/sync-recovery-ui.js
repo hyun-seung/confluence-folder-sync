@@ -35,15 +35,9 @@ function routineRemoteLocationRows(review) {
   return candidates.filter(row => keys.has(row.recovery.key));
 }
 
-function renderRoutineRemoteLocations(modal, host) {
-  const rows = modal.review?.rows ?? [];
-  const count=group=>rows.filter(row=>row.group===group).length;
-  const locations=modal.review?routineRemoteLocationRows(modal.review).length:0;
-  const summary=modal.review ? modal.t('Downloads {imports} · Uploads {uploads} · Moves {moves} · Review {attention}',{
-    imports:count('Incoming'),uploads:modal.incomingOnly?'–':count('Outgoing'),moves:locations,
-    attention:count('Conflict')+count('Recovery')-locations}) : modal.t('Review downloads and verified moves together. Local edits are kept.');
-  new Setting(host).setDesc(summary)
-    .addButton(button => button.setButtonText(modal.t('Review latest download')).setCta().setDisabled(modal.busy)
+function renderRoutineRemoteLocations(modal, toolbar) {
+  if (!modal.review) toolbar.setDesc(modal.t('Review downloads and verified moves together. Local edits are kept.'));
+  toolbar.addButton(button => button.setButtonText(modal.t('Review latest download')).setDisabled(modal.busy)
       .onClick(() => applyLatestImportFromModal(modal)));
 }
 

@@ -15,7 +15,7 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
   ui.operation=async()=>{operations++;throw Error('Unreviewed remote operation');};
   ui.confirm=async()=>{confirmations++;return false;};
   const button=(modal,key)=>[...modal.contentEl.querySelectorAll('button')].find(node=>node.textContent===ui.t(key));
-  for(const [groups,expected] of [[['Outgoing','Unchanged'],'Outgoing'],[['Incoming','Unchanged'],'Incoming'],[['Incoming','Outgoing'],'All'],[['Conflict','Unchanged'],'Conflict'],[['Unchanged'],'Unchanged'],[[],'All']]) {
+  for(const [groups,expected] of [[['Outgoing','Unchanged'],'Outgoing'],[['Incoming','Unchanged'],'Incoming'],[['Incoming','Outgoing'],'Changes'],[['Conflict','Unchanged'],'Conflict'],[['Unchanged'],'Changes'],[[],'Changes']]) {
     setReview(groups);const modal=new lib.SyncChangesModal(ui);modal.open();await modal.load();
     check(modal.review && modal.group===expected,'Incorrect first actionable tab: '+expected+' / '+modal.status);
     check(modal.selected.size===0,'First review selected documents automatically');
@@ -25,7 +25,7 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     check(modal.contentEl.querySelector('.cfs-sync-context')?.textContent.includes('Product guides'),'Active connection name missing');
     check(modal.incomingButton.buttonEl.classList.contains('mod-cta')===(expected==='Incoming'),'Import emphasis does not match the review direction');
     check(modal.outgoingButton.buttonEl.classList.contains('mod-cta')===(expected==='Outgoing'),'Upload emphasis does not match the review direction');
-    if(expected==='All' && groups.includes('Incoming') && groups.includes('Outgoing')){
+    if(expected==='Changes' && groups.includes('Incoming') && groups.includes('Outgoing')){
       modal.selectVisibleButton.buttonEl.click();
       check(modal.selected.size===2 && !modal.incomingButton.buttonEl.classList.contains('mod-cta') && !modal.outgoingButton.buttonEl.classList.contains('mod-cta'),'Mixed selection gives an arbitrary direction primary emphasis');
     }
@@ -42,6 +42,22 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     }
     modal.close();
   }
+  setReview([...Array(51).fill('Incoming'),'Unchanged','Conflict']);
+  for(const [i,entry] of review.rows.entries()) {
+    entry.path=settings.source+'/Reports/Group/'+i+'.md';
+    entry.incoming={status:'Remote changes',version:2,original:'Original',remote:'Updated'};
+  }
+  const tree=new lib.SyncChangesModal(ui);tree.open();await tree.load();
+  const selectBranch=tree.rowsEl.querySelector('.cfs-branch-select');
+  check(selectBranch,'missing folder action');selectBranch.click();
+  check(tree.selected.size===51 && tree.selectedRows('Incoming').length===51,'folder staging omitted off-page descendants');
+  selectBranch.click();check(tree.selected.size===0,'folder deselection failed');
+  tree.rowsEl.querySelector('.cfs-inspect-button').click();
+  check(!tree.inspector.hidden&&tree.inspector.querySelector('.cfs-text-diff')&&tree.selected.size===0,'inspection selected or lost diff');
+  tree.query='/Group/2.md';tree.renderRows();
+  tree.rowsEl.querySelector('.cfs-branch-select').click();
+  check(tree.selected.size===1&&tree.selected.has('page:203'),'folder escaped active filter');
+  tree.close();
   profile.reconnect={pending:true};setReview(['Outgoing']);
   const pending=new lib.SyncChangesModal(ui);pending.open();
   const continuation=button(pending,'Continue folder reload');

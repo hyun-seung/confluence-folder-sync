@@ -35,6 +35,10 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
   const args = [`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--disable-gpu", "--disable-background-networking", "--disable-quic", "--disable-sync", "--no-first-run",
     "--proxy-server=127.0.0.1:1", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"];
+  // macOS may suspend the disposable renderer while its window is occluded.
+  // Keep the real frame timers and renderer time limits active in that case.
+  if (process.platform === "darwin") args.push("--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding", "--disable-background-timer-throttling");
   // The sandbox exception is limited to an unprivileged disposable Linux CI runner without real data.
   if (process.platform === "linux" && process.env.CI === "true") args.push("--no-sandbox");
   const child = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: false });

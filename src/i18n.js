@@ -1742,3 +1742,21 @@ Object.assign(KOREAN, {
   'Kept at {path}':'보존 위치 {path}',
   'Check previous copies at {path}.':'이전 사본 정리가 끝났는지 {path}에서 확인하세요.'
 });
+
+Object.assign(KOREAN, {
+  'Move or reconnect': '이동 또는 재연결',
+  'Modified': '수정',
+  'Clear folder ({count})': '폴더 선택 해제 ({count})',
+  'Select folder ({count})': '폴더 선택 ({count})',
+  'Inspect change': '변경 내용 보기',
+  'Changed items': '변경 항목',
+  'Review uploads': '올릴 문서 확인',
+  'Refresh and clear the current selection?': '현재 선택을 해제하고 변경사항을 다시 확인할까요?',
+  'Unable to verify': '조회 불가',
+  'Local copy missing': '로컬 파일 없음',
+  'Review in Confluence Sync': 'Confluence 동기화에서 변경 확인',
+  'Local changes detected · Refresh': '로컬 변경 감지 · 새로고침',
+  'Merge separate edits': '겹치지 않는 수정 병합',
+  'Combined draft ready. Review it before saving.': '양쪽 수정으로 초안을 만들었습니다. 저장 전에 검토하세요.',
+  'Check all content': '전체 본문 정밀 확인',
+});

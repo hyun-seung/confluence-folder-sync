@@ -190,6 +190,7 @@ class ConfluenceFolderSync extends Plugin {
     const openDashboard = () => new SyncDashboard(this).open();
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     registerSyncChangesWorkspace(this);
+    registerPathReview(this);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
@@ -207,9 +208,9 @@ class ConfluenceFolderSync extends Plugin {
     this.registerCommands();
     this.automatic = new AutomaticSync(this);
     for (const event of ["create", "modify", "delete"]) {
-      this.registerEvent(this.app.vault.on(event, file => this.automatic.changed(file)));
+      this.registerEvent(this.app.vault.on(event, file => { this.automatic.changed(file); noteLocalActivity(this,file); }));
     }
-    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.automatic.changed(file, oldPath)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { this.automatic.changed(file, oldPath); noteLocalActivity(this,file,oldPath); }));
     this.register(() => this.automatic.dispose());
     this.app.workspace.onLayoutReady(() => this.automatic.configure());
   }
