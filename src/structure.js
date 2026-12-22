@@ -32,9 +32,25 @@ async function structureSnapshot(client, profile, key, catalog, kind = 'page') {
     const parent = entry.parent ?? (parentPathname === config.source ? config.folderId : parentEntry?.id);
     confirmParent('folder', remote, entry, parent, entry.title ?? normalized(path.split('/').at(-1)), client.spaceId);
     if ([...catalog.values()].some(item => String(item.parentId) === entry.id)) throw new SyncError('Only verified empty folders can be moved to trash. Review again after page cleanup.');
+    if (entry.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
+    if (entry.movedTo || entry.nameProof || entry.recoveredName)
+      checkPreviousFolder(client,profile,key,remote,await readFolderName(client,remote));
     return { id: entry.id, kind, title: remote.title, parent: String(remote.parentId), mappingHash: await digest(JSON.stringify(entry)) };
   }
   const recovered = entry.pending && remote.version.number === entry.version + 1 && remote.version.message === entry.pending.message;
+  if (entry.renamedFrom && !recovered && profile.retiredFolders) {
+    const paths = ancestors(entry.renamedFrom, config.source);
+    for (const [index,path] of paths.entries()) {
+      const folderKey = 'dir:' + path, previous = profile.retiredFolders[folderKey];
+      if (!previous) continue;
+      if (previous.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
+      const ancestor = trail[index];
+      if (ancestor?.type !== 'folder' || String(ancestor.id) !== previous.id) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
+      const current = await client.get(API + '/folders/' + previous.id);
+      confirmParent('folder',current,previous,String(ancestor.parentId),ancestor.title,client.spaceId);
+      checkPreviousFolder(client,profile,folderKey,current,await readFolderName(client,current));
+    }
+  }
   confirmParent('page', remote, entry, recovered ? entry.pending.parent ?? entry.parent : entry.parent, recovered ? entry.pending.title ?? entry.title : entry.title, client.spaceId);
   validateVersion(remote, entry);
   const body = remote.body?.storage?.value;
@@ -71,11 +87,11 @@ async function structureReview(app, client, profile, progress) {
       try {
         if (row.status === 'Conflict') continue;
         row.dependencies = structureDependencies(profile, row);
-        if (entry?.id) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
+        // A moved page already has a verified snapshot from publicationReview.
+        if (entry?.id && !row.remote) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
         if (entry?.renamedFrom && row.status === 'Unchanged') row.status = 'Changed';
         row.move = Boolean(entry?.renamedFrom);
         row.from = entry?.renamedFrom ?? row.path;
-        row.content = row.status !== 'Unchanged' && (!row.move || row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
       } catch (error) { if (error.name === 'AbortError') throw error; row.status = 'Conflict'; row.reason = localizedError(error, config.language); }
       row.fingerprint = await digest(JSON.stringify(row));
     }

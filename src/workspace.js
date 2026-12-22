@@ -162,6 +162,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         directory += "/" + workingComponent(row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title);
         const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type, ...(ancestor.type === "folder" ? { localName: row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title, nameProof: row.nameProofs.find(name => name.id === String(ancestor.id))?.proof ?? null } : {}) };
         const prior = profile.folders["dir:" + directory];
+        if (profile.retiredFolders?.['dir:' + directory]?.id === mapping.id) throw new SyncError(PREVIOUS_FOLDER_HELD);
         const foldedDirectory = normalized(directory).toLowerCase();
         const reserved = plannedPaths.get(foldedDirectory);
         if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");

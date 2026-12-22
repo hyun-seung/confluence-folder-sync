@@ -33,7 +33,29 @@ function rekeySource(profile, oldPath, newPath) {
       key, entry, next: "file:" + newPath + key.slice(5 + oldPath.length),
     }));
   const movingFolders = new Set(Object.keys(profile.folders).filter(key => pathIn(key.slice(4), oldPath)));
-  for (const item of aliasMoves) if (profile.folders[item.next] && !movingFolders.has(item.next)) blocked();
+  for (const key of movingFolders) {
+    const next = 'dir:' + newPath + key.slice(4 + oldPath.length);
+    if (profile.retiredFolders?.[key] || profile.folders[next] && !movingFolders.has(next)) blocked();
+  }
+  // Older versions kept the source on each page, but not the destination on folders.
+  const previous = Object.entries(profile.retiredFolders ?? {});
+  const returning = previous.filter(([key]) => pathIn(key.slice(4),newPath));
+  const exactReturn = returning.length &&
+    returning.every(([key,entry]) => entry.id && !profile.folders[key] && !mappingInterrupted(entry) && !entry.nameIntent &&
+      (entry.movedTo ? entry.movedTo === oldPath + key.slice(4 + newPath.length) :
+        moves.some(move => pathIn(move.next.slice(5),key.slice(4)) && move.entry.renamedFrom === move.next.slice(5))));
+  const undo = exactReturn && movingFolders.size === aliasMoves.length &&
+    aliasMoves.every(item => item.entry.structureMove?.from === item.next.slice(4)) &&
+    moves.every(move => !mappingInterrupted(move.entry) && move.entry.renamedFrom === move.next.slice(5));
+  // After a partial upload both folders exist. Only undo pages still linked
+  // to their original parent. Published pages need a reviewed move back.
+  const stillOriginal = move => Boolean(move.entry.parent) && move.entry.renamedFrom === move.next.slice(5) &&
+    profile.retiredFolders?.['dir:' + parentPath(move.next.slice(5))]?.id === move.entry.parent;
+  const partialReturn = exactReturn && !aliasMoves.length && movingFolders.has('dir:' + oldPath) &&
+    profile.retiredFolders['dir:' + newPath]?.movedTo === oldPath &&
+    [...movingFolders].every(key => !mappingInterrupted(profile.folders[key]) && !profile.folders[key].nameIntent) &&
+    moves.some(stillOriginal) && moves.every(move => move.entry.id && move.entry.parent && !mappingInterrupted(move.entry) && !move.entry.structureMove &&
+      (stillOriginal(move) || !move.entry.renamedFrom && profile.folders['dir:' + parentPath(move.key.slice(5))]?.id === move.entry.parent));
   const moving = new Set(moves.map(item => item.key));
   for (const item of moves) {
     if (profile.pages[item.next] && !moving.has(item.next)) {
@@ -45,9 +67,13 @@ function rekeySource(profile, oldPath, newPath) {
   }
   for (const item of moves) delete profile.pages[item.key];
   for (const item of moves) {
+    const cancelMove = undo || partialReturn && stillOriginal(item);
     item.entry.renamedFrom ??= item.key.slice(5);
     profile.pages[item.next] = item.entry;
-    if (aliasMoves.some(alias => alias.entry.id === item.entry.id)) item.entry.structureMove ??= { from: item.key.slice(5) };
+    if (cancelMove) {
+      delete item.entry.renamedFrom;
+      if (item.entry.structureMove?.from === item.next.slice(5)) delete item.entry.structureMove;
+    } else if (aliasMoves.some(alias => alias.entry.id === item.entry.id)) item.entry.structureMove ??= { from: item.key.slice(5) };
   }
   if (exactConflict) profile.renameConflicts = profile.renameConflicts.filter(item => item !== conflict);
   for (const item of profile.renameConflicts ?? []) {
@@ -56,14 +82,25 @@ function rekeySource(profile, oldPath, newPath) {
   }
   for (const item of aliasMoves) delete profile.folders[item.key];
   for (const item of aliasMoves) {
-    item.entry.structureMove ??= { from: item.key.slice(4) };
+    if (undo) delete item.entry.structureMove;
+    else item.entry.structureMove ??= { from: item.key.slice(4) };
     profile.folders[item.next] = item.entry;
   }
   // Folder titles cannot be changed through the v2 Folder API. Rebuild only the
   // selected destination branches, reparent pages, and preserve old folders.
+  for (const [key,entry] of previous) {
+    if ((undo || partialReturn) && pathIn(key.slice(4),newPath)) {
+      delete entry.movedTo;
+      profile.folders[key] = entry;
+      delete profile.retiredFolders[key];
+    } else if (entry.movedTo && pathIn(entry.movedTo,oldPath)) {
+      entry.movedTo = newPath + entry.movedTo.slice(oldPath.length);
+    }
+  }
   for (const key of Object.keys(profile.folders)) {
     if (key.startsWith("dir:") && pathIn(key.slice(4), oldPath) && profile.folders[key].remoteKind !== "page") {
       profile.retiredFolders ??= {};
+      profile.folders[key].movedTo = newPath + key.slice(4 + oldPath.length);
       profile.retiredFolders[key] = profile.folders[key];
       delete profile.folders[key];
     }

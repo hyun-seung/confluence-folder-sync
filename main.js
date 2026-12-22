@@ -3260,6 +3260,15 @@ const KOREAN = {
   "Use Reload from Confluence to restore missing notes under the original folder names. Existing local files are kept.": "고급 도구 → 현재 폴더 연결 복구·다시 받기에서 원래 폴더명으로 복원하세요. 기존 로컬 파일은 유지됩니다.",
   "Confluence folder names: {count}": "Confluence에서 구분할 폴더명: {count}개",
   "Folder names or their links changed. Review the folder structure again.": "폴더 이름이나 연결이 바뀌었습니다. 폴더 구조를 다시 확인해 주세요.",
+  'The previous folder or its saved name changed in Confluence. Check the folder ID and path before moving documents.':'Confluence에서 이전 폴더 또는 저장된 이름 정보가 바뀌었습니다. 문서를 옮기기 전에 폴더 ID와 경로를 확인해 주세요.',
+  'This document is still in a previous Confluence folder. Check the move before importing it.':'이전 Confluence 폴더에 남아 있는 항목입니다. 가져오기 전에 이동 결과를 확인해 주세요.',
+  'Previous folder kept in Confluence. Review cleanup separately after moving documents.':'이전 폴더는 Confluence에 유지됩니다. 문서 이동 후 이전 빈 폴더 정리에서 따로 확인하세요.',
+  'A local move is pending. This download-only connection cannot upload it.':'로컬에서 이동한 문서입니다. 내려받기 전용 연결에서는 올릴 수 없습니다.',
+  'A local move is pending. Use Check changes to review the upload.':'로컬에서 이동한 문서입니다. 변경사항 확인에서 올리기를 검토하세요.',
+  'Keep page IDs and move the selected documents. Previous folders stay in Confluence.':'선택한 문서의 페이지 ID를 유지하면서 이동합니다. 이전 폴더는 Confluence에 남습니다.',
+  '{from} → {to} · {count} documents':'{from} → {to} · 문서 {count}개',
+  'Select these moves':'이동할 문서 묶음 선택',
+  'Also update the content of {count} moved documents.':'이동할 문서 중 {count}개는 본문도 함께 수정합니다.',
   "Save folder names": "폴더 이름 저장",
   "A generated Confluence folder name is already used. Review its existing connection.": "자동 구분한 폴더명도 이미 사용 중입니다. 기존 연결을 확인해 주세요.",
   "Folder names are distinguished in Confluence only. Downloads restore the local names.": "Confluence에서만 폴더명을 구분하며, 가져올 때 원래 이름으로 복원합니다.",
@@ -6991,6 +7000,7 @@ class Publisher {
     const restoring = retired && !entries[key];
     const entry = entries[key] ??= retired ? structuredClone(retired) : { ticket: crypto.randomUUID() };
     if (restoring) {
+      delete entry.movedTo;
       delete this.profile.retiredFolders[key];
       await this.save();
     }
@@ -7651,6 +7661,44 @@ const FOLDER_NAME_KEY = 'confluence-folder-sync.logical-folder-name';
 const FOLDER_NAME_STALE = 'Folder names or their links changed. Review the folder structure again.';
 // Only temporary reset clients may resolve stale metadata without a local owner.
 const REBUILD_NAME_READS = new WeakSet();
+const PREVIOUS_FOLDER_CHANGED = 'The previous folder or its saved name changed in Confluence. Check the folder ID and path before moving documents.';
+const PREVIOUS_FOLDER_HELD = 'This document is still in a previous Confluence folder. Check the move before importing it.';
+function mappedFolderOwners(profiles, config, id) {
+  const owners = [];
+  for (const [target,profile] of Object.entries(profiles)) {
+    if (mappingProfileKey(target)?.[0] !== config.origin) continue;
+    for (const [path, entry] of Object.entries(profile.folders ?? {}))
+      if (entry.id === id) owners.push({target,path});
+    for (const [path, entry] of Object.entries(profile.retiredFolders ?? {}))
+      if (entry.id === id) owners.push({target,path,retired:true});
+  }
+  return owners;
+}
+function folderNameOwnerFor(profiles, config, id) {
+  const owners = config.folderOwners(id), owner = owners[0];
+  if (!owner) return null;
+  const group = owner.retired ? 'retiredFolders' : 'folders';
+  return { ...owner, unique:owners.length === 1, entry:profiles[owner.target]?.[group]?.[owner.path] };
+}
+
+// A retired link can prove the source of a move, never a new download target.
+function checkPreviousFolder(client, profile, key, remote, name) {
+  const entry = profile.retiredFolders?.[key], config = client.config;
+  const id = String(remote.id), owners = config.folderOwners?.(id);
+  if (!entry || entry.id !== id || entry.remoteKind === 'page' || remote.type !== 'folder' ||
+      mappingInterrupted(entry) || entry.nameIntent || profile.folders[key] ||
+      Object.values(profile.folders).some(other => other.id === id) ||
+      Object.values(profile.retiredFolders).filter(other => other.id === id).length !== 1 ||
+      owners && (owners.length !== 1 || owners[0].target !== publicationTarget(config) ||
+        owners[0].path !== key || !owners[0].retired)) throw new SyncError('This item has ambiguous ownership.');
+  const path = key.slice(4);
+  assertLocalPathOwnership(config,path,'folder');
+  assertSyncIncluded(config,path + '/');
+  guardMappedPath(profile,path);
+  if (entry.title !== remote.title || entry.parent !== String(remote.parentId) ||
+      name.localName !== folderLocalName(path) ||
+      JSON.stringify(entry.nameProof ?? null) !== JSON.stringify(name.proof)) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
+}
 const TITLE_ONLY_WARNING = 'This connection uses current Confluence names for unverified aliases. Remote changes are disabled. After fixing the folder metadata, reset again to verify it.';
 function usesCurrentFolderTitles(profile) {
   return [profile?.folders,profile?.retiredFolders].some(entries=>
@@ -7743,17 +7791,20 @@ async function readFolderName(client, remote) {
       throw error;
     }
     const titleOnly=owner.entry.nameProof?.ignored ? await currentFolderTitle(client,remote,property) : null;
+    if (owner.retired && (owner.entry.id !== String(remote.id) || owner.entry.parent !== String(remote.parentId) ||
+        owner.entry.title !== remote.title || mappingInterrupted(owner.entry) || owner.entry.nameIntent ||
+        recovered.localName !== folderLocalName(owner.path.slice(4)))) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
     const proof=titleOnly?.proof??folderPropertyProof(property);
     if (titleOnly) {
       if (recovered.localName!==titleOnly.localName || owner.entry.localName!==titleOnly.localName ||
           owner.entry.id!==String(remote.id) || owner.entry.parent!==String(remote.parentId) ||
-          owner.entry.title!==remote.title || owner.retired) throw error;
+          owner.entry.title!==remote.title) throw error;
     } else folderNameOwnedValue(client, remote, proof, owner.entry);
     if (recovered.propertyHash !== await digest(JSON.stringify(proof)) ||
         recovered.identityHash !== await digest(JSON.stringify(folderRecoveryIdentity(client, remote))) ||
         !/^[a-f0-9-]{36}$/.test(recovered.ticket)) throw error;
     const currentOwner = client.config.folderNameOwner?.(String(remote.id));
-    if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path ||
+    if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path || currentOwner.retired !== owner.retired ||
         JSON.stringify(currentOwner.entry?.recoveredName) !== JSON.stringify(recovered) || JSON.stringify(currentOwner.entry?.nameProof) !== JSON.stringify(proof)) throw error;
     return titleOnly??{ localName: workingComponent(recovered.localName), proof };
   }
@@ -7798,6 +7849,8 @@ async function logicalTrailNames(client, trail, cache = new Map(), excludedFolde
         if (error.exclusionName && excludedFolders?.has(syncPathFold(prefix + error.exclusionName + '/'))) return null;
         if (error.exclusionName && aliasRules && matchesAliasExclusion(aliasRules,
             [...components, [syncPathFold(error.exclusionName)]], true)) return null;
+        if (error.template === FOLDER_NAME_STALE && client.config.folderNameOwner?.(id)?.retired)
+          throw new SyncError(PREVIOUS_FOLDER_CHANGED);
         if (REBUILD_NAME_READS.has(client.config) && error.name!=='AbortError') {
           const blocked=new SyncError('Cannot verify folder {title} [{id}]. {reason}',{
             title:item.title,id,reason:localizedError(error,client.config.language??'en')});
@@ -8413,7 +8466,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         row.from = entry?.renamedFrom ?? entry?.structureMove?.from ?? row.path;
         if (row.move && page) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
         if (row.move && row.status === 'Unchanged') row.status = 'Changed';
-        row.content = row.status !== 'Unchanged' && (!row.move || row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
+        row.content = row.status !== 'Unchanged' && (!row.move ||
+          !preservePublishedBody(entry,note) && row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
       }
     } catch (error) {
       if (error.name === "AbortError") throw error;
@@ -9852,7 +9906,29 @@ function rekeySource(profile, oldPath, newPath) {
       key, entry, next: "file:" + newPath + key.slice(5 + oldPath.length),
     }));
   const movingFolders = new Set(Object.keys(profile.folders).filter(key => pathIn(key.slice(4), oldPath)));
-  for (const item of aliasMoves) if (profile.folders[item.next] && !movingFolders.has(item.next)) blocked();
+  for (const key of movingFolders) {
+    const next = 'dir:' + newPath + key.slice(4 + oldPath.length);
+    if (profile.retiredFolders?.[key] || profile.folders[next] && !movingFolders.has(next)) blocked();
+  }
+  // Older versions kept the source on each page, but not the destination on folders.
+  const previous = Object.entries(profile.retiredFolders ?? {});
+  const returning = previous.filter(([key]) => pathIn(key.slice(4),newPath));
+  const exactReturn = returning.length &&
+    returning.every(([key,entry]) => entry.id && !profile.folders[key] && !mappingInterrupted(entry) && !entry.nameIntent &&
+      (entry.movedTo ? entry.movedTo === oldPath + key.slice(4 + newPath.length) :
+        moves.some(move => pathIn(move.next.slice(5),key.slice(4)) && move.entry.renamedFrom === move.next.slice(5))));
+  const undo = exactReturn && movingFolders.size === aliasMoves.length &&
+    aliasMoves.every(item => item.entry.structureMove?.from === item.next.slice(4)) &&
+    moves.every(move => !mappingInterrupted(move.entry) && move.entry.renamedFrom === move.next.slice(5));
+  // After a partial upload both folders exist. Only undo pages still linked
+  // to their original parent. Published pages need a reviewed move back.
+  const stillOriginal = move => Boolean(move.entry.parent) && move.entry.renamedFrom === move.next.slice(5) &&
+    profile.retiredFolders?.['dir:' + parentPath(move.next.slice(5))]?.id === move.entry.parent;
+  const partialReturn = exactReturn && !aliasMoves.length && movingFolders.has('dir:' + oldPath) &&
+    profile.retiredFolders['dir:' + newPath]?.movedTo === oldPath &&
+    [...movingFolders].every(key => !mappingInterrupted(profile.folders[key]) && !profile.folders[key].nameIntent) &&
+    moves.some(stillOriginal) && moves.every(move => move.entry.id && move.entry.parent && !mappingInterrupted(move.entry) && !move.entry.structureMove &&
+      (stillOriginal(move) || !move.entry.renamedFrom && profile.folders['dir:' + parentPath(move.key.slice(5))]?.id === move.entry.parent));
   const moving = new Set(moves.map(item => item.key));
   for (const item of moves) {
     if (profile.pages[item.next] && !moving.has(item.next)) {
@@ -9864,9 +9940,13 @@ function rekeySource(profile, oldPath, newPath) {
   }
   for (const item of moves) delete profile.pages[item.key];
   for (const item of moves) {
+    const cancelMove = undo || partialReturn && stillOriginal(item);
     item.entry.renamedFrom ??= item.key.slice(5);
     profile.pages[item.next] = item.entry;
-    if (aliasMoves.some(alias => alias.entry.id === item.entry.id)) item.entry.structureMove ??= { from: item.key.slice(5) };
+    if (cancelMove) {
+      delete item.entry.renamedFrom;
+      if (item.entry.structureMove?.from === item.next.slice(5)) delete item.entry.structureMove;
+    } else if (aliasMoves.some(alias => alias.entry.id === item.entry.id)) item.entry.structureMove ??= { from: item.key.slice(5) };
   }
   if (exactConflict) profile.renameConflicts = profile.renameConflicts.filter(item => item !== conflict);
   for (const item of profile.renameConflicts ?? []) {
@@ -9875,14 +9955,25 @@ function rekeySource(profile, oldPath, newPath) {
   }
   for (const item of aliasMoves) delete profile.folders[item.key];
   for (const item of aliasMoves) {
-    item.entry.structureMove ??= { from: item.key.slice(4) };
+    if (undo) delete item.entry.structureMove;
+    else item.entry.structureMove ??= { from: item.key.slice(4) };
     profile.folders[item.next] = item.entry;
   }
   // Folder titles cannot be changed through the v2 Folder API. Rebuild only the
   // selected destination branches, reparent pages, and preserve old folders.
+  for (const [key,entry] of previous) {
+    if ((undo || partialReturn) && pathIn(key.slice(4),newPath)) {
+      delete entry.movedTo;
+      profile.folders[key] = entry;
+      delete profile.retiredFolders[key];
+    } else if (entry.movedTo && pathIn(entry.movedTo,oldPath)) {
+      entry.movedTo = newPath + entry.movedTo.slice(oldPath.length);
+    }
+  }
   for (const key of Object.keys(profile.folders)) {
     if (key.startsWith("dir:") && pathIn(key.slice(4), oldPath) && profile.folders[key].remoteKind !== "page") {
       profile.retiredFolders ??= {};
+      profile.folders[key].movedTo = newPath + key.slice(4 + oldPath.length);
       profile.retiredFolders[key] = profile.folders[key];
       delete profile.folders[key];
     }
@@ -10864,9 +10955,25 @@ async function structureSnapshot(client, profile, key, catalog, kind = 'page') {
     const parent = entry.parent ?? (parentPathname === config.source ? config.folderId : parentEntry?.id);
     confirmParent('folder', remote, entry, parent, entry.title ?? normalized(path.split('/').at(-1)), client.spaceId);
     if ([...catalog.values()].some(item => String(item.parentId) === entry.id)) throw new SyncError('Only verified empty folders can be moved to trash. Review again after page cleanup.');
+    if (entry.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
+    if (entry.movedTo || entry.nameProof || entry.recoveredName)
+      checkPreviousFolder(client,profile,key,remote,await readFolderName(client,remote));
     return { id: entry.id, kind, title: remote.title, parent: String(remote.parentId), mappingHash: await digest(JSON.stringify(entry)) };
   }
   const recovered = entry.pending && remote.version.number === entry.version + 1 && remote.version.message === entry.pending.message;
+  if (entry.renamedFrom && !recovered && profile.retiredFolders) {
+    const paths = ancestors(entry.renamedFrom, config.source);
+    for (const [index,path] of paths.entries()) {
+      const folderKey = 'dir:' + path, previous = profile.retiredFolders[folderKey];
+      if (!previous) continue;
+      if (previous.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
+      const ancestor = trail[index];
+      if (ancestor?.type !== 'folder' || String(ancestor.id) !== previous.id) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
+      const current = await client.get(API + '/folders/' + previous.id);
+      confirmParent('folder',current,previous,String(ancestor.parentId),ancestor.title,client.spaceId);
+      checkPreviousFolder(client,profile,folderKey,current,await readFolderName(client,current));
+    }
+  }
   confirmParent('page', remote, entry, recovered ? entry.pending.parent ?? entry.parent : entry.parent, recovered ? entry.pending.title ?? entry.title : entry.title, client.spaceId);
   validateVersion(remote, entry);
   const body = remote.body?.storage?.value;
@@ -10903,11 +11010,11 @@ async function structureReview(app, client, profile, progress) {
       try {
         if (row.status === 'Conflict') continue;
         row.dependencies = structureDependencies(profile, row);
-        if (entry?.id) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
+        // A moved page already has a verified snapshot from publicationReview.
+        if (entry?.id && !row.remote) row.remote = await structureSnapshot(client, profile, 'file:' + row.path, catalog);
         if (entry?.renamedFrom && row.status === 'Unchanged') row.status = 'Changed';
         row.move = Boolean(entry?.renamedFrom);
         row.from = entry?.renamedFrom ?? row.path;
-        row.content = row.status !== 'Unchanged' && (!row.move || row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
       } catch (error) { if (error.name === 'AbortError') throw error; row.status = 'Conflict'; row.reason = localizedError(error, config.language); }
       row.fingerprint = await digest(JSON.stringify(row));
     }
@@ -12929,6 +13036,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         directory += "/" + workingComponent(row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title);
         const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type, ...(ancestor.type === "folder" ? { localName: row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title, nameProof: row.nameProofs.find(name => name.id === String(ancestor.id))?.proof ?? null } : {}) };
         const prior = profile.folders["dir:" + directory];
+        if (profile.retiredFolders?.['dir:' + directory]?.id === mapping.id) throw new SyncError(PREVIOUS_FOLDER_HELD);
         const foldedDirectory = normalized(directory).toLowerCase();
         const reserved = plannedPaths.get(foldedDirectory);
         if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
@@ -14083,7 +14191,19 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
         if (index < trail.length - 1) row.dependencies.push('folder:' + ancestor.id);
         if (ancestor.type === 'page') row.dependencies.push('page:' + ancestor.id);
       }
-      const prior = profile.folders['dir:' + row.path], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
+      const key = 'dir:' + row.path, previous = profile.retiredFolders?.[key];
+      if (previous?.id === id && item.type === 'folder') {
+        checkPreviousFolder(client,profile,key,item,row.nameProofs.find(name => name.id === id));
+        if (app.vault.getAbstractFileByPath(row.path)) throw new SyncError('A file or folder already uses that name.');
+        row.previousFolder = true;
+        row.status = 'Unchanged';
+        row.reason = 'Previous folder kept in Confluence. Review cleanup separately after moving documents.';
+        row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
+        continue;
+      }
+      if (row.ancestors.some(parent => profile.retiredFolders?.['dir:' + parent.path]?.id === parent.id))
+        throw new SyncError(PREVIOUS_FOLDER_HELD);
+      const prior = profile.folders[key], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
       if (owners.length > 1 || owners.some(([key]) => key !== 'dir:' + row.path) || prior && prior.id !== id) throw new SyncError('Use folder and document connection recovery before importing this hierarchy.');
       const all = config.folderOwners?.(id);
       if (all && all.some(owner => owner.target !== target || owner.path !== 'dir:' + row.path || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
@@ -14454,9 +14574,9 @@ function freshClient(client, source, profiles, oldTarget) {
   const projected = Object.create(client), config = { ...client.config, source };
   projected.config = config;
   config.workingOwners = id => mappingOwners(profiles, config, id);
-  config.folderOwners = id => Object.entries(profiles).filter(([target]) => mappingProfileKey(target)?.[0] === config.origin).flatMap(([target,p]) => ['folders','retiredFolders'].flatMap(group => Object.entries(p[group] ?? {}).filter(([,e]) => e.id === id).map(([path]) => ({target,path,retired:group==='retiredFolders'}))));
+  config.folderOwners = id => mappedFolderOwners(profiles,config,id);
   config.localPathOwners = (path,kind) => physicalPathOwners(profiles,path,kind);
-  config.folderNameOwner = id => { const owners=config.folderOwners(id), o=owners[0]; return o && {...o,unique:owners.length===1,entry:profiles[o.target]?.folders[o.path]}; };
+  config.folderNameOwner = id => folderNameOwnerFor(profiles,config,id);
   // Selected old profile alone is projected out; all physical/connection peers remain.
   return projected;
 }
@@ -14556,6 +14676,10 @@ function freshUnknown(profile) {
     const ids=new Set();
     for(const [key,e] of Object.entries(entries??{})) {
       const allowed=['id','title','parent','version','bodyHash','outputHash','sourceHash','inputHash','migratedInputHash','remoteAttachments','importImages','importFormatRevision','formatRevision','workingCopy','requiresReview','ticket','remoteKind','localName','nameProof','workingImport','workingFolderImport','lastLocalRestore','mermaidMode','creatingParent','creatingTitle','repairedFrom','recoveredName'];
+      if(group==='retiredFolders'||group==='trashed'){
+        allowed.push('movedTo');
+        if(e.movedTo!==undefined&&(typeof e.movedTo!=='string'||!e.movedTo||vaultPath(e.movedTo)!==e.movedTo))fail();
+      }
       if(group==='trashed')allowed.push('trashPending');
       if(!(group==='pages'?key.startsWith('file:'):group==='trashed'?/^(?:file:|dir:)/.test(key):key.startsWith('dir:'))||!e.id||!keys(e,allowed)||ids.has(e.id))fail();ids.add(e.id);
       if(e.recoveredName&&!keys(e.recoveredName,['propertyHash','identityHash','localName','ticket']))fail();
@@ -18908,6 +19032,27 @@ function renderSyncConflictHelp(modal, host, row) {
       .onClick(() => { modal.group = 'Recovery'; modal.userGroupChosen = true; modal.renderRows(); }));
 }
 
+function folderMoveGroups(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const from = row.outgoing?.renamedFrom;
+    if (row.group !== 'Outgoing' || !from || parentPath(from) === parentPath(row.path)) continue;
+    const pair = [parentPath(from), parentPath(row.path)], key = JSON.stringify(pair);
+    if (!groups.has(key)) groups.set(key,{from:pair[0],to:pair[1],rows:[]});
+    groups.get(key).rows.push(row);
+  }
+  return [...groups.values()];
+}
+
+function folderMoveSummary(rows, t) {
+  const moves = folderMoveGroups(rows);
+  if (!moves.length) return '';
+  const edits = moves.flatMap(move => move.rows).filter(row => row.outgoing.content);
+  return '\n\n' + [t('Keep page IDs and move the selected documents. Previous folders stay in Confluence.'),
+    ...(edits.length ? [t('Also update the content of {count} moved documents.',{count:edits.length})] : []),
+    ...moves.map(({from,to,rows}) => t('{from} → {to} · {count} documents',{from,to,count:rows.length}))].join('\n');
+}
+
 // Keep the original reviews intact: each direction is applied by its existing guarded writer.
 function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   if ((incoming.exclusionKey ?? "") !== (publication.exclusionKey ?? "") || incoming.target !== publication.target || (incoming.context ?? null) !== (publication.connectionContext ?? null)) {
@@ -18968,6 +19113,8 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       } else if (output && ["New", "Changed"].includes(output.status)) {
         row.reason = "Both directions need attention. Review the conflict before syncing.";
       } else { row.group = "Incoming"; row.reason = input.status; }
+    } else if (input?.publishPending && output?.renamedFrom && output.status === 'Conflict') {
+      row.reason = output.reason ?? output.status;
     } else if (input && !["Unchanged", "Local changes"].includes(input.status)) {
       row.blocker = input.blocker;
       row.reason = input.blocker === "both-changed" ? "Both note bodies changed. Resolve the text conflict before syncing." : input.reason ?? input.status;
@@ -19028,6 +19175,13 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }));
     reportReview(client, { phase: "merging", total: null });
     const merged = mergeSyncReviews(incoming, publication, localInputs);
+    if (options.incomingOnly) {
+      const titleOnly = usesCurrentFolderTitles(profile);
+      for (const row of merged.rows) if (row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
+        row.reason = titleOnly ? TITLE_ONLY_WARNING : client.config.downloadOnly ?
+          'A local move is pending. This download-only connection cannot upload it.' :
+          'A local move is pending. Use Check changes to review the upload.';
+    }
     if (canRecover) {
       merged.recovery = downloadRecovery ?? await prepareSyncRecovery(app, reads, profile, options);
       attachSyncRecoveryRows(merged, localInputs);
@@ -19047,7 +19201,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
 function visibleSyncRows(review, group, query) {
   const search = normalized(query ?? "").trim().toLowerCase();
   return review.rows.filter(row => (group === "All" || row.group === group) &&
-    normalized(row.title + "\n" + row.path).toLowerCase().includes(search));
+    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? '')).toLowerCase().includes(search));
 }
 
 const SYNC_REVIEW_PAGE_SIZE = 50;
@@ -19209,7 +19363,8 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
-    if (this.recoveryResult) {
+    if (!titleOnly && !this.plugin.data.settings.downloadOnly &&
+        (this.recoveryResult || this.review.incoming?.folderRows?.some(row => row.previousFolder))) {
       new Setting(advanced).setName(t('Previous items need a separate cleanup review.'))
         .addButton(button => button.setButtonText(t('Review old empty folders')).setDisabled(this.busy).onClick(() => {
           try { this.checkConnection(); const panel = new StructureModal(this.plugin); panel.open(); void panel.load(true); }
@@ -19291,6 +19446,17 @@ class SyncChangesModal extends WorkingFolderModal {
     const labels = { Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
     const rows = page.rows;
+    const displayed = new Set(rows);
+    for (const move of folderMoveGroups(page.matching)) {
+      if (!move.rows.some(row => displayed.has(row))) continue;
+      new Setting(this.rowsEl).setName(t('{from} → {to} · {count} documents',
+        {from:move.from,to:move.to,count:move.rows.length}))
+        .addButton(button => button.setButtonText(t('Select these moves')).setDisabled(this.busy).onClick(() => {
+          if (this.busy) return;
+          for (const row of move.rows) this.selected.add(row.key);
+          this.renderRows();
+        }));
+    }
     if (page.matching.length > SYNC_REVIEW_PAGE_SIZE) {
       const pager = this.rowsEl.createDiv({ cls: 'cfs-sync-pagination', attr: { role: 'group', 'aria-label': t('Document pages') } });
       new Setting(pager).setName(t('Showing {from}–{to} of {total}', { from: page.start + 1, to: page.start + rows.length, total: page.matching.length }))
@@ -19311,7 +19477,8 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!rows.length) this.rowsEl.createEl("p", { text: t("No documents match this view.") });
     for (const row of rows) {
       const item = this.rowsEl.createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
-      const setting = new Setting(item).setName(row.title).setDesc(row.path);
+      const from = row.outgoing?.renamedFrom;
+      const setting = new Setting(item).setName(row.title).setDesc(from && from !== row.path ? from + ' → ' + row.path : row.path);
       if (row.group === "Outgoing" && ["New", "Changed"].includes(row.outgoing?.status)) {
         setting.addButton(button => button.setButtonText(t("Preview conversion")).setDisabled(this.busy)
           .onClick(() => openPublicationPreview(this, this.review.publication, row.path)));
@@ -19324,8 +19491,9 @@ class SyncChangesModal extends WorkingFolderModal {
           this.updateActions();
         });
       });
-      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) +
-        (row.reason ? " · " + t(row.reason) : "") });
+      const detail = from && from !== row.path && row.group === 'Outgoing' ?
+        t('Move document') + (row.outgoing.content ? ' · ' + t('Update content') : '') : row.reason ? t(row.reason) : '';
+      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) + (detail ? " · " + detail : "") });
       if (row.group === 'Conflict') renderSyncConflictHelp(this, item, row);
       if (row.group === 'Recovery') { renderSyncRecoveryRow(this, item, row); continue; }
       if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
@@ -19449,6 +19617,8 @@ class SyncChangesModal extends WorkingFolderModal {
         this.requestedImportIds = null;
       }
       if (!this.initialGroupChosen && !this.userGroupChosen) { this.group = initialSyncGroup(review); this.initialGroupChosen = true; }
+      else if (this.group !== 'All' && !this.query && !count(this.group) && folderMoveGroups(review.rows).length)
+        this.group = 'Outgoing';
     } catch (error) { this.status = localizedError(error, this.plugin.language); }
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -19470,7 +19640,7 @@ class SyncChangesModal extends WorkingFolderModal {
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (!incoming && this.orderAfterUpload !== false && review.pageOrder?.plans.some(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? "\n" + this.t("Reviewed numbered page orders for these uploads will also be applied.") : "") + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
-      if (!await confirmSyncTask(this, title, confirmation, this.t("Apply changes"))) return;
+      if (!await confirmSyncTask(this, title, confirmation + (incoming ? '' : folderMoveSummary(rows,this.t)), this.t("Apply changes"))) return;
       this.guard();
       started = true; startReviewProgress(this); this.render();
       const progress = (done, total) => {
@@ -19491,6 +19661,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
         "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
+      if (!incoming && folderMoveGroups(rows).length) this.status += ' ' + this.t('Previous folder kept in Confluence. Review cleanup separately after moving documents.');
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();
@@ -21140,16 +21311,12 @@ class ConfluenceFolderSync extends Plugin {
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       // Projected clients replace workingOwners and therefore cannot inherit this snapshot.
       config.workingOwners.reviewSnapshot = () => reviewMappingOwners(() => this.data.profiles, config);
-      config.folderOwners = id => Object.entries(this.data.profiles).flatMap(([target, candidate]) => mappingProfileKey(target)?.[0] === config.origin ? [...Object.entries(candidate.folders ?? {}).map(([path, entry]) => ({ path, entry })), ...Object.entries(candidate.retiredFolders ?? {}).map(([path, entry]) => ({ path, entry, retired: true }))].filter(owner => owner.entry.id === id).map(({ path, retired }) => ({ target, path, ...(retired ? { retired: true } : {}) })) : []);
+      config.folderOwners = id => mappedFolderOwners(this.data.profiles,config,id);
       config.localPathOwners = (path, kind) => physicalPathOwners(this.data.profiles, path, kind);
       config.localPathConnections = path => Object.entries(this.data.connections ?? {}).filter(([id, entry]) => id !== config.connectionId && [entry.settings.source, entry.settings.inbox].some(value => {
         try { const root = syncPathFold(vaultPath(value)), candidate = syncPathFold(path); return pathIn(candidate, root) || pathIn(root, candidate); } catch { return false; }
       })).map(([id, entry]) => ({ id, name: entry.name }));
-      config.folderNameOwner = id => {
-        const owners = config.folderOwners(id);
-        const own = owners[0];
-        return own ? { ...own, unique: owners.length === 1, entry: this.data.profiles[own.target]?.folders?.[own.path] } : null;
-      };
+      config.folderNameOwner = id => folderNameOwnerFor(this.data.profiles, config, id);
       config.expectedPathRename = (from, to, ticket) => {
         const job = profile.localPathOperation;
         if (!job || job.ticket !== ticket) throw new SyncError(LOCAL_PATH_STALE);

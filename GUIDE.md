@@ -208,6 +208,16 @@ Local release requires this installation's confirmed trash history and verified 
 
 ## Apply local folder structure
 
+### Rename a downloaded subfolder
+
+With uploads enabled, rename the subfolder in Obsidian while the plugin is running. Open **Check changes → To upload**. Search by the original name or the new path. **Select these moves** selects matching documents with the same source and destination folders across the filtered results. Review the selection and any content updates before uploading. Check again for remaining moves after a partial upload.
+
+The plugin creates destination folders as needed and moves linked pages with their IDs and history intact. It leaves the previous folders in Confluence. After the moves, check changes again and use **Folder connections and advanced tools → Review old empty folders** to review cleanup separately. Documents added by other users remain in place.
+
+Returning an unpublished branch to its exact, unambiguous original path restores the links. After a partial upload, if both parent links can be verified, only pages already moved need to move back. Review edits to the remaining documents separately. Download-only connections and connections restricted by unverified aliases still block uploads. For empty folders, review **Apply folder structure only** in the whole-folder review.
+
+### Review structure separately
+
 With the plugin enabled, move notes or subfolders **within the currently linked local source**. Open **Sync dashboard → Advanced tools → Apply local folder structure**. Settings and the command palette offer the same tool.
 
 1. **Review folder structure** shows needed folders, old → new note paths and content updates. Existing page IDs, URLs and history are preserved.

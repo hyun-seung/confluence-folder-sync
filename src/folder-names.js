@@ -2,6 +2,44 @@ const FOLDER_NAME_KEY = 'confluence-folder-sync.logical-folder-name';
 const FOLDER_NAME_STALE = 'Folder names or their links changed. Review the folder structure again.';
 // Only temporary reset clients may resolve stale metadata without a local owner.
 const REBUILD_NAME_READS = new WeakSet();
+const PREVIOUS_FOLDER_CHANGED = 'The previous folder or its saved name changed in Confluence. Check the folder ID and path before moving documents.';
+const PREVIOUS_FOLDER_HELD = 'This document is still in a previous Confluence folder. Check the move before importing it.';
+function mappedFolderOwners(profiles, config, id) {
+  const owners = [];
+  for (const [target,profile] of Object.entries(profiles)) {
+    if (mappingProfileKey(target)?.[0] !== config.origin) continue;
+    for (const [path, entry] of Object.entries(profile.folders ?? {}))
+      if (entry.id === id) owners.push({target,path});
+    for (const [path, entry] of Object.entries(profile.retiredFolders ?? {}))
+      if (entry.id === id) owners.push({target,path,retired:true});
+  }
+  return owners;
+}
+function folderNameOwnerFor(profiles, config, id) {
+  const owners = config.folderOwners(id), owner = owners[0];
+  if (!owner) return null;
+  const group = owner.retired ? 'retiredFolders' : 'folders';
+  return { ...owner, unique:owners.length === 1, entry:profiles[owner.target]?.[group]?.[owner.path] };
+}
+
+// A retired link can prove the source of a move, never a new download target.
+function checkPreviousFolder(client, profile, key, remote, name) {
+  const entry = profile.retiredFolders?.[key], config = client.config;
+  const id = String(remote.id), owners = config.folderOwners?.(id);
+  if (!entry || entry.id !== id || entry.remoteKind === 'page' || remote.type !== 'folder' ||
+      mappingInterrupted(entry) || entry.nameIntent || profile.folders[key] ||
+      Object.values(profile.folders).some(other => other.id === id) ||
+      Object.values(profile.retiredFolders).filter(other => other.id === id).length !== 1 ||
+      owners && (owners.length !== 1 || owners[0].target !== publicationTarget(config) ||
+        owners[0].path !== key || !owners[0].retired)) throw new SyncError('This item has ambiguous ownership.');
+  const path = key.slice(4);
+  assertLocalPathOwnership(config,path,'folder');
+  assertSyncIncluded(config,path + '/');
+  guardMappedPath(profile,path);
+  if (entry.title !== remote.title || entry.parent !== String(remote.parentId) ||
+      name.localName !== folderLocalName(path) ||
+      JSON.stringify(entry.nameProof ?? null) !== JSON.stringify(name.proof)) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
+}
 const TITLE_ONLY_WARNING = 'This connection uses current Confluence names for unverified aliases. Remote changes are disabled. After fixing the folder metadata, reset again to verify it.';
 function usesCurrentFolderTitles(profile) {
   return [profile?.folders,profile?.retiredFolders].some(entries=>
@@ -94,17 +132,20 @@ async function readFolderName(client, remote) {
       throw error;
     }
     const titleOnly=owner.entry.nameProof?.ignored ? await currentFolderTitle(client,remote,property) : null;
+    if (owner.retired && (owner.entry.id !== String(remote.id) || owner.entry.parent !== String(remote.parentId) ||
+        owner.entry.title !== remote.title || mappingInterrupted(owner.entry) || owner.entry.nameIntent ||
+        recovered.localName !== folderLocalName(owner.path.slice(4)))) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
     const proof=titleOnly?.proof??folderPropertyProof(property);
     if (titleOnly) {
       if (recovered.localName!==titleOnly.localName || owner.entry.localName!==titleOnly.localName ||
           owner.entry.id!==String(remote.id) || owner.entry.parent!==String(remote.parentId) ||
-          owner.entry.title!==remote.title || owner.retired) throw error;
+          owner.entry.title!==remote.title) throw error;
     } else folderNameOwnedValue(client, remote, proof, owner.entry);
     if (recovered.propertyHash !== await digest(JSON.stringify(proof)) ||
         recovered.identityHash !== await digest(JSON.stringify(folderRecoveryIdentity(client, remote))) ||
         !/^[a-f0-9-]{36}$/.test(recovered.ticket)) throw error;
     const currentOwner = client.config.folderNameOwner?.(String(remote.id));
-    if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path ||
+    if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path || currentOwner.retired !== owner.retired ||
         JSON.stringify(currentOwner.entry?.recoveredName) !== JSON.stringify(recovered) || JSON.stringify(currentOwner.entry?.nameProof) !== JSON.stringify(proof)) throw error;
     return titleOnly??{ localName: workingComponent(recovered.localName), proof };
   }
@@ -149,6 +190,8 @@ async function logicalTrailNames(client, trail, cache = new Map(), excludedFolde
         if (error.exclusionName && excludedFolders?.has(syncPathFold(prefix + error.exclusionName + '/'))) return null;
         if (error.exclusionName && aliasRules && matchesAliasExclusion(aliasRules,
             [...components, [syncPathFold(error.exclusionName)]], true)) return null;
+        if (error.template === FOLDER_NAME_STALE && client.config.folderNameOwner?.(id)?.retired)
+          throw new SyncError(PREVIOUS_FOLDER_CHANGED);
         if (REBUILD_NAME_READS.has(client.config) && error.name!=='AbortError') {
           const blocked=new SyncError('Cannot verify folder {title} [{id}]. {reason}',{
             title:item.title,id,reason:localizedError(error,client.config.language??'en')});

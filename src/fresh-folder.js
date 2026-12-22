@@ -115,9 +115,9 @@ function freshClient(client, source, profiles, oldTarget) {
   const projected = Object.create(client), config = { ...client.config, source };
   projected.config = config;
   config.workingOwners = id => mappingOwners(profiles, config, id);
-  config.folderOwners = id => Object.entries(profiles).filter(([target]) => mappingProfileKey(target)?.[0] === config.origin).flatMap(([target,p]) => ['folders','retiredFolders'].flatMap(group => Object.entries(p[group] ?? {}).filter(([,e]) => e.id === id).map(([path]) => ({target,path,retired:group==='retiredFolders'}))));
+  config.folderOwners = id => mappedFolderOwners(profiles,config,id);
   config.localPathOwners = (path,kind) => physicalPathOwners(profiles,path,kind);
-  config.folderNameOwner = id => { const owners=config.folderOwners(id), o=owners[0]; return o && {...o,unique:owners.length===1,entry:profiles[o.target]?.folders[o.path]}; };
+  config.folderNameOwner = id => folderNameOwnerFor(profiles,config,id);
   // Selected old profile alone is projected out; all physical/connection peers remain.
   return projected;
 }
@@ -217,6 +217,10 @@ function freshUnknown(profile) {
     const ids=new Set();
     for(const [key,e] of Object.entries(entries??{})) {
       const allowed=['id','title','parent','version','bodyHash','outputHash','sourceHash','inputHash','migratedInputHash','remoteAttachments','importImages','importFormatRevision','formatRevision','workingCopy','requiresReview','ticket','remoteKind','localName','nameProof','workingImport','workingFolderImport','lastLocalRestore','mermaidMode','creatingParent','creatingTitle','repairedFrom','recoveredName'];
+      if(group==='retiredFolders'||group==='trashed'){
+        allowed.push('movedTo');
+        if(e.movedTo!==undefined&&(typeof e.movedTo!=='string'||!e.movedTo||vaultPath(e.movedTo)!==e.movedTo))fail();
+      }
       if(group==='trashed')allowed.push('trashPending');
       if(!(group==='pages'?key.startsWith('file:'):group==='trashed'?/^(?:file:|dir:)/.test(key):key.startsWith('dir:'))||!e.id||!keys(e,allowed)||ids.has(e.id))fail();ids.add(e.id);
       if(e.recoveredName&&!keys(e.recoveredName,['propertyHash','identityHash','localName','ticket']))fail();
