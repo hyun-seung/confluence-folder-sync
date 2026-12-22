@@ -276,6 +276,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = row.interrupted ? "Interrupted working download" : "Conflict";
+      if (error.blockingFolder) row.blockingFolder = error.blockingFolder;
       if (options.partial && !row.interrupted && !row.blocker && error instanceof ApiError &&
           ([403,404,429].includes(error.status) || error.status>=500)) row.blocker='unavailable';
       row.reason = localizedError(error, client.config.language ?? "en");

@@ -579,6 +579,8 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
           throw unavailable.get(row.blockedBy);
         }
         const current = ancestor.type === 'page' ? await client.page(String(ancestor.id)) : await client.get(API + '/folders/' + ancestor.id);
+        if (ancestor.type==='folder' && current?.type!=='folder' &&
+            row.nameProofs.some(name=>name.id===String(ancestor.id) && name.proof?.ignored)) throw new SyncError(FOLDER_NAME_STALE);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }
       row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
@@ -608,7 +610,11 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
       const pageParents = row.ancestors.filter(ancestor => ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor));
       if (pageParents.length) row.reason = translate(config.language ?? 'en', 'Also select parent document: {path}', { path: pageParents.map(parent => parent.path + '.md').join(', ') });
       row.comparison = item.type === 'folder' ? folderNameComparison(row.path, item, row.nameProofs.find(name => name.id === id)) : null;
-    } catch (error) { if (error.name === 'AbortError') throw error; row.reason = localizedError(error, config.language); }
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      if (error.blockingFolder) row.blockingFolder = error.blockingFolder;
+      row.reason = localizedError(error, config.language);
+    }
     row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
   }
   // A collision invalidates every claimant, not only whichever happened to be last.

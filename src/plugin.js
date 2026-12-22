@@ -82,6 +82,7 @@ class SyncSettings extends PluginSettingTab {
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => openConnectionSetup(plugin, () => this.display()))));
     };
     refreshEntry();
+    if (usesCurrentFolderTitles(activePathProfile(plugin))) containerEl.createEl('p',{text:t(TITLE_ONLY_WARNING)});
     if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
     new Setting(containerEl).setName(t('Download only'))
       .setDesc(t('Use Confluence as the source. Uploads are disabled. Scheduled downloads are optional.'))
@@ -380,6 +381,7 @@ class ConfluenceFolderSync extends Plugin {
     try {
       check();
       if (enabled) {
+        if (usesCurrentFolderTitles(activePathProfile(this))) throw new SyncError(TITLE_ONLY_WARNING);
         if (!requireConnectionEntry(this)) return false;
         if (!this.data.settings.autoCheck) throw new SyncError("Enable automatic checks before automatic uploads.");
         const config = validatedConfig(this.data.settings);
@@ -478,8 +480,10 @@ class ConfluenceFolderSync extends Plugin {
       const token = this.app.secretStorage.getSecret(config.secretId);
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
+      const titleOnly = usesCurrentFolderTitles(this.data.profiles[key]);
       const client = new ConfluenceCloud(config, token, requestUrl, {
-        readOnly: options.readOnly === true || config.downloadOnly === true,
+        readOnly: options.readOnly === true || config.downloadOnly === true || titleOnly,
+        readOnlyReason: titleOnly ? TITLE_ONLY_WARNING : undefined,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.2
+
+- **Reset and download again** now previews the current Confluence folder names when saved aliases cannot be verified. Check the root ID, example paths and affected document count before approving. This recovery blocks uploads and remote deletions until a new reset verifies the corrected metadata.
+- A failed folder lookup is grouped with the items it blocks. Failed identity checks, inaccessible folders and conflicting local paths still stop replacement.
+
+**한국어**
+
+- **전체 초기화 후 다시 받기**에서 저장된 별칭을 확인할 수 없으면 현재 Confluence 폴더 이름으로 받을 수 있습니다. 확인 창에서 최상위 폴더 ID, 경로 예시와 영향받는 문서 수를 확인하세요. 이 방식으로 복구하면 별칭 정보를 바로잡고 다시 초기화할 때까지 올리기와 원격 삭제가 차단됩니다.
+- 상위 폴더의 이름 정보 조회가 실패하면 해당 폴더와 영향받는 항목 수를 묶어 표시합니다. 실제 폴더 정보가 일치하지 않거나 조회 권한이 부족하거나 경로가 충돌하면 기존 로컬 폴더를 교체하지 않습니다.
+
 ## 0.37.1
 
 - **Get latest documents** can import new documents and subfolders under a moved folder in the same run. It checks the reviewed paths and content again after the move.

@@ -589,17 +589,116 @@ for (const alias of [true,false]) test('reset respects an excluded folder after 
   assert.equal(review.folderRows.length,0);
   assert.deepEqual(review.rows.map(row=>row.id),['101']);
 });
-for(const invalid of ['rootId','spaceId','folderId','parentId','schema','localName','version','403','404','collision']) {
+for(const invalid of ['rootId','spaceId','folderId','parentId','schema','localName','version']) {
+  test('reset ignores an unverified alias only after approval, '+invalid,async()=>{
+    const f=await standardConnection(),property=renamedTree(f);
+    Object.assign(property.value,{remoteTitle:'새 이름',localName:'Foreign alias'});
+    if(invalid==='version') property.version.number=0;
+    else property.value[invalid]=['parentId','localName'].includes(invalid)?'../':'999';
+    const properties=structuredClone(f.client.properties);
+    const review=plan=>{
+      const proof=plan.remote.folders[0][2].nameProof;
+      assert.equal(proof.ignored,({rootId:'root',spaceId:'space',folderId:'folder'})[invalid]??'format');
+      assert.doesNotMatch(JSON.stringify(plan.remote),/Foreign alias/);
+      assert.match(lib.rebuildCurrentTitleSummary(plan,lib.translate.bind(null,'ko'),'100'),/Docs\/새 이름 \[110\]/);
+      return false;
+    };
+    await f.reset({confirm:review});
+    assert.equal(f.data.folderRebuild,undefined);
+    assert.equal(f.data.settings.autoPublish,true);
+    assert.equal(f.events.length,0);
+    assert.equal((await f.reset()).count,2);
+    assert.ok(f.bodies.has('Docs/새 이름/Report.md'));
+    assert.equal(f.data.settings.autoPublish,false);
+    f.rebind();
+    const next=f.data.profiles[f.lib.publicationTarget(f.config)];
+    assert.equal(lib.usesCurrentFolderTitles(next),true);
+    const followup=await f.lib.prepareSyncChanges(f.app,f.client,next,check,check,{incomingOnly:true});
+    assert.equal(followup.mode,'incoming');
+    assert.ok(followup.rows.length && followup.rows.every(row=>row.group==='Unchanged'));
+    assert.deepEqual(f.client.properties,properties);
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  });
+}
+test('reset counts one stale alias and 248 documents once, without exposing staging paths',async()=>{
+  const f=await setup(),property=renamedTree(f);
+  property.value.rootId='999';
+  for(let i=0;i<247;i++) remote(f,String(300+i),'page','Doc '+i,'110');
+  let summary;
+  await f.reset({confirm:plan=>{
+    summary=lib.rebuildCurrentTitleSummary(plan,lib.translate.bind(null,'ko'),'100');
+    return false;
+  }});
+  assert.match(summary,/최상위 폴더 ID 100.*폴더 1개.*문서는 248개/);
+  assert.doesNotMatch(summary,/CFS-stage-|Original|999/);
+  assert.equal(f.events.length,0);
+});
+test('a changed alias invalidates approval and later changes require a fresh review',async()=>{
+  const f=await setup(),property=renamedTree(f);
+  property.value.rootId='999';
+  await assert.rejects(f.reset({confirm:()=>{property.value.localName='Other';return true;}}),/Confluence changed/);
+  assert.equal(f.events.length,0);
+  await f.plugin.exclusive(()=>lib.restoreRebuild(f.plugin,check),{fresh:true,rebuild:true});
+  await f.reset();
+  f.rebind();
+  const next=f.data.profiles[f.lib.publicationTarget(f.config)];
+  property.version.number++;
+  const review=await f.lib.reviewWorkingFolder(f.app,f.client,next);
+  assert.equal(review.rows.find(row=>row.id==='201').status,'Conflict');
+  property.value.rootId='100';
+  await f.reset();
+  assert.equal(lib.usesCurrentFolderTitles(f.data.profiles[f.lib.publicationTarget(f.config)]),false);
+});
+for(const rule of ['original/','original/report.md']) test('an ignored alias still honors exact exclusion '+rule,async()=>{
+  const f=await setup(),property=renamedTree(f);
+  property.value.rootId='999';
+  remote(f,'202','page','Sibling','110');
+  f.data.settings.excludedPaths=rule;
+  f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+  f.rebind();f.syncDisk();
+  await f.reset();
+  assert.equal(f.bodies.has('Docs/새 이름/Report.md'),false);
+  assert.equal(f.bodies.has('Docs/새 이름/Sibling.md'),rule.endsWith('.md'));
+});
+test('nested excluded aliases stay excluded after installing the parent receipt',async()=>{
+  const f=await setup();
+  renamedTree(f).value.rootId='999';
+  remote(f,'120','folder','Child','110');
+  metadata(f,'120','Old child').value.rootId='999';
+  remote(f,'202','page','Private','120');
+  f.data.settings.excludedPaths='original/old child/';
+  f.data.connections.default.settings=f.lib.connectionSettings(f.data.settings);
+  f.rebind();f.syncDisk();
+  assert.equal((await f.reset()).count,2);
+  assert.ok(f.bodies.has('Docs/새 이름/Report.md'));
+  assert.ok(!f.dirs.has('Docs/새 이름/Child'));
+  f.rebind();
+  const review=await f.lib.reviewWorkingFolder(f.app,f.client,f.data.profiles[f.lib.publicationTarget(f.config)]);
+  assert.deepEqual(review.rows.map(row=>row.id).sort(),['101','201']);
+});
+for(const invalid of ['403','404','collision','parentId','spaceId','type','title','root']) {
   test('reset identifies the affected folder and keeps the original for '+invalid,async()=>{
     const f=await setup(),property=renamedTree(f);
+    property.value.rootId='999';
     if(invalid==='collision') remote(f,'120','folder','새 이름');
-    else if(invalid==='version') property.version.number=0;
     else if(['403','404'].includes(invalid)) f.client.folderNameProperty=async()=>{throw new f.lib.ApiError('GET',Number(invalid));};
-    else property.value[invalid]=['parentId','localName'].includes(invalid)?'../':'999';
+    else {
+      const get=f.client.get;
+      f.client.get=async path=>{
+        const actual=await get(path);
+        if(invalid==='root' && path.endsWith('/100')) return {...actual,spaceId:'999'};
+        return invalid!=='root' && path.endsWith('/110') ? {...actual,[invalid]:'999'} : actual;
+      };
+    }
     await assert.rejects(f.reset({confirm:()=>assert.fail('unexpected confirmation')}),err=>{
-      assert.match(err.message,/새 이름 \[110\]/);
+      if(invalid!=='root') assert.match(err.message,/새 이름 \[110\]/);
       assert.doesNotMatch(err.message,/CFS-stage-/);
-      assert.match(err.message,invalid==='collision'?/already uses|ambiguous/:['403','404'].includes(invalid)?new RegExp(invalid):/folder name metadata/);
+      if(invalid==='collision') assert.match(err.message,/already uses|ambiguous/);
+      if(['403','404'].includes(invalid)) {
+        assert.match(err.message,new RegExp(invalid));
+        assert.match(err.message,/1 folders affecting 2 items/);
+        assert.equal(err.message.split('[110]').length,2);
+      }
       return true;
     });
     assert.equal(f.bodies.get('Docs/A.md'),'Base\n');

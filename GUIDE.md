@@ -44,7 +44,9 @@ Fresh imports no longer scan all saved files at every network poll. Start, actua
 
 **Reset and download again** can recover renamed or moved folders when the connection root, space and folder IDs still match, even on a PC with no previous links. A move that keeps the Confluence title also keeps the local alias. Review the folder count and sample paths before confirming. Recovery leaves Confluence content and metadata untouched and turns off automatic uploads.
 
-If a name collision, failed lookup or mismatched folder ID blocks the preview, use the displayed names and IDs to check the parent folder and access in Confluence. You can keep your local folder and retry without linking each document individually.
+If saved aliases refer to another root, space or folder ID, or have an invalid format, reset can still verify the actual folders and paths. Check the root ID, example paths and affected document count before choosing **Use current names and download**. Downloads use the visible Confluence names without copying settings from another PC. Uploads and remote deletions on this connection remain disabled until a new reset verifies the corrected metadata.
+
+One failed folder lookup can affect many documents. Check the displayed folder ID, parent and access in Confluence. A conflicting path or mismatched live folder ID also stops replacement. Keep the existing folder and retry without linking each document individually.
 
 Remote moves are reviewed in the same check-changes window before importing or uploading those documents. Recovery and reload keep previous folders for a separately approved cleanup. A local note deleted before upload cannot be recovered from Confluence unless its content was previously published.
 
