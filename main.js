@@ -4694,6 +4694,16 @@ Object.assign(KOREAN, {
   'Nothing is uploaded. Automatic uploads will be off after folder recovery.':'Confluence에 올리는 내용은 없습니다. 폴더 복구 후 자동 올리기는 꺼집니다.',
   'Use the current Confluence structure for {count} renamed or moved folders.\n{paths}':'이름이나 위치가 바뀐 폴더 {count}개를 현재 Confluence 구조에 맞춰 받습니다.\n{paths}',
   'Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.':'폴더 이름 정보를 확인할 수 없습니다. 연결의 최상위 폴더와 Confluence 폴더 ID를 확인해 주세요.',
+  'Cannot verify folder {title} [{id}]. {reason}':'폴더 {title} [{id}]을(를) 확인할 수 없습니다. {reason}',
+  '{count} affected items':'영향받는 항목 {count}개',
+  'Could not verify {folders} folders affecting {count} items. Your local folder was kept.\n{details}':'폴더 {folders}개를 확인할 수 없어 항목 {count}개를 가져오지 못했습니다. 기존 로컬 폴더는 그대로 유지했습니다.\n{details}',
+  'Root folder ID {rootId} · Use current Confluence names instead of saved aliases for {folders} folders affecting {pages} documents.':'최상위 폴더 ID {rootId} · 폴더 {folders}개에 저장된 별칭 대신 현재 Confluence 이름을 사용합니다. 영향받는 문서는 {pages}개입니다.',
+  'Different root folder':'최상위 폴더 불일치',
+  'Different space':'스페이스 불일치',
+  'Different folder ID':'폴더 ID 불일치',
+  'Invalid alias metadata':'저장된 별칭 정보 오류',
+  'Use current names and download':'현재 이름으로 다시 받기',
+  'This connection uses current Confluence names for unverified aliases. Remote changes are disabled. After fixing the folder metadata, reset again to verify it.':'별칭을 확인할 수 없는 폴더에는 현재 Confluence 이름을 사용합니다. 이 연결의 올리기와 원격 삭제는 차단됩니다. 별칭 정보를 바로잡은 뒤 전체 초기화 후 다시 받기로 다시 확인해 주세요.',
   'Cannot download {count} items. Check these entries in Confluence.\n{details}':'가져올 수 없는 항목이 {count}개 있습니다. Confluence에서 다음 항목을 확인해 주세요.\n{details}',
   'Keep a backup of the previous folder':'기존 폴더 백업',
   'Off by default. Local edits, personal files and unverified items are kept separately.':'기본값은 꺼짐입니다. 로컬 수정본, 개인 파일, 확인되지 않은 항목은 별도로 보존합니다.',
@@ -5256,7 +5266,7 @@ function binaryGet(url, headers, expectedBytes) {
 }
 
 function assertRemoteWrite(client) {
-  if (client.readOnly === true) throw new SyncError("This check is read-only. Return to the document review to upload.");
+  if (client.readOnly === true) throw new SyncError(client.readOnlyReason ?? "This check is read-only. Return to the document review to upload.");
 }
 
 class ConfluenceCloud {
@@ -5264,6 +5274,7 @@ class ConfluenceCloud {
     this.config = config;
     // Execution capability only: legacy saved access flags remain recovery-proof data.
     Object.defineProperty(this, "readOnly", { value: timing.readOnly === true || config.downloadOnly === true });
+    this.readOnlyReason = timing.readOnlyReason;
     this.request = request;
     this.requests = timing.requests ?? new RequestQueue(timing);
     this.random = timing.random ?? Math.random;
@@ -7640,6 +7651,11 @@ const FOLDER_NAME_KEY = 'confluence-folder-sync.logical-folder-name';
 const FOLDER_NAME_STALE = 'Folder names or their links changed. Review the folder structure again.';
 // Only temporary reset clients may resolve stale metadata without a local owner.
 const REBUILD_NAME_READS = new WeakSet();
+const TITLE_ONLY_WARNING = 'This connection uses current Confluence names for unverified aliases. Remote changes are disabled. After fixing the folder metadata, reset again to verify it.';
+function usesCurrentFolderTitles(profile) {
+  return [profile?.folders,profile?.retiredFolders].some(entries=>
+    Object.values(entries??{}).some(entry=>entry?.nameProof?.ignored));
+}
 function folderLocalName(path) { return workingComponent(normalized(path.split('/').at(-1))); }
 function folderActualTitle(profile, path) { return (profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path])?.title ?? normalized(path.split('/').at(-1)); }
 function folderNameValue(client, remote, localName) {
@@ -7677,13 +7693,30 @@ function folderNameOwnedValue(client, remote, proof, entry) {
 async function folderNameReceipt(client, remote, proof, localName) {
   return { propertyHash: await digest(JSON.stringify(proof)), identityHash: await digest(JSON.stringify(folderRecoveryIdentity(client, remote))), localName };
 }
-function rebuildFolderName(client, remote, property) {
+// An invalid alias never identifies a folder. Pin the observed property to
+// detect changes, but never copy its untrusted value into a path or journal.
+async function currentFolderTitle(client, remote, property) {
+  if (property?.key!==FOLDER_NAME_KEY) throw new SyncError(FOLDER_NAME_STALE);
+  const id=numericId(property.id), value=property.value;
+  const ignored=value?.rootId!=null && value.rootId!==client.config.folderId ? 'root' :
+    value?.spaceId!=null && value.spaceId!==client.spaceId ? 'space' :
+    value?.folderId!=null && value.folderId!==String(remote.id) ? 'folder' : 'format';
+  const localName=workingComponent(remote.title);
+  const fingerprint=await digest(JSON.stringify([id,property.version?.number,value]));
+  const result={localName,proof:{ignored,fingerprint}};
+  // An old alias can only narrow the scope of a download.
+  if (typeof value?.localName==='string' && value.localName!==localName)
+    Object.defineProperty(result,'exclusionName',{value:value.localName});
+  return result;
+}
+async function rebuildFolderName(client, remote, property) {
   let proof, value;
   try {
     proof = folderPropertyProof(property);
     value = folderNameIdentityValue(client, remote, proof.value);
     if (!value.remoteTitle.trim()) throw new SyncError(FOLDER_NAME_STALE);
   } catch {
+    if (REBUILD_NAME_READS.has(client.config)) return currentFolderTitle(client,remote,property);
     throw new SyncError('Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.');
   }
   // A move alone does not invalidate an intentional local alias.
@@ -7694,20 +7727,35 @@ async function readFolderName(client, remote) {
   await client.check?.();
   if (!property) return { localName: remote.title, proof: null };
   if (REBUILD_NAME_READS.has(client.config)) return rebuildFolderName(client, remote, property);
-  const proof = folderPropertyProof(property);
-  try { return { localName: validFolderNameValue(client, remote, property.value).localName, proof }; }
+  try {
+    const proof = folderPropertyProof(property);
+    return { localName: validFolderNameValue(client, remote, property.value).localName, proof };
+  }
   catch (error) {
     const owner = client.config.folderNameOwner?.(String(remote.id));
     const recovered = owner?.entry?.recoveredName;
-    if (!recovered || !owner.unique || owner.target !== publicationTarget(client.config)) throw error;
-    folderNameOwnedValue(client, remote, proof, owner.entry);
+    if (!recovered || !owner.unique || owner.target !== publicationTarget(client.config)) {
+      // A fully excluded folder has no installed receipt. Keep pruning it on
+      // subsequent reads without granting authority to import its contents.
+      const alias = property.value?.localName;
+      if (!owner && property.key === FOLDER_NAME_KEY && typeof alias === 'string' && alias && !/[\\/]/.test(alias))
+        error.exclusionName = alias;
+      throw error;
+    }
+    const titleOnly=owner.entry.nameProof?.ignored ? await currentFolderTitle(client,remote,property) : null;
+    const proof=titleOnly?.proof??folderPropertyProof(property);
+    if (titleOnly) {
+      if (recovered.localName!==titleOnly.localName || owner.entry.localName!==titleOnly.localName ||
+          owner.entry.id!==String(remote.id) || owner.entry.parent!==String(remote.parentId) ||
+          owner.entry.title!==remote.title || owner.retired) throw error;
+    } else folderNameOwnedValue(client, remote, proof, owner.entry);
     if (recovered.propertyHash !== await digest(JSON.stringify(proof)) ||
         recovered.identityHash !== await digest(JSON.stringify(folderRecoveryIdentity(client, remote))) ||
         !/^[a-f0-9-]{36}$/.test(recovered.ticket)) throw error;
     const currentOwner = client.config.folderNameOwner?.(String(remote.id));
     if (!currentOwner?.unique || currentOwner.target !== owner.target || currentOwner.path !== owner.path ||
         JSON.stringify(currentOwner.entry?.recoveredName) !== JSON.stringify(recovered) || JSON.stringify(currentOwner.entry?.nameProof) !== JSON.stringify(proof)) throw error;
-    return { localName: workingComponent(recovered.localName), proof };
+    return titleOnly??{ localName: workingComponent(recovered.localName), proof };
   }
 }
 async function recoverableFolderName(client, remote, entry) {
@@ -7715,7 +7763,7 @@ async function recoverableFolderName(client, remote, entry) {
   catch (error) {
     const property = await client.folderNameProperty(numericId(remote.id)); await client.check?.();
     const proof = folderPropertyProof(property); folderNameOwnedValue(client, remote, proof, entry);
-    const {localName} = rebuildFolderName(client, remote, property);
+    const {localName} = await rebuildFolderName(client, remote, property);
     return { localName, proof, recoveredName: await folderNameReceipt(client, remote, proof, localName) };
   }
 }
@@ -7729,11 +7777,18 @@ function folderNameComparison(path, remote, name) {
 function excludedFolderPrefixes(config) {
   return new Set(syncExclusionRules(config).filter(rule => rule.endsWith('/')).map(syncPathFold));
 }
+function matchesAliasExclusion(rules, components, folder) {
+  return rules.some(parts => parts.length === components.length + Number(folder) &&
+    (!folder || parts.at(-1) === '') && components.every((choices,i) => choices.includes(parts[i])));
+}
 async function logicalTrailNames(client, trail, cache = new Map(), excludedFolders = null) {
   const names = [];
+  const components = [];
+  let aliasRules;
   let prefix = '';
   for (const [index, item] of trail.entries()) {
     let title = item.title;
+    let oldName;
     if (item.type === 'folder') {
       const id = numericId(item.id);
       if (!cache.has(id)) cache.set(id, readFolderName(client, item));
@@ -7741,15 +7796,34 @@ async function logicalTrailNames(client, trail, cache = new Map(), excludedFolde
       try { name = await cache.get(id); }
       catch (error) {
         if (error.exclusionName && excludedFolders?.has(syncPathFold(prefix + error.exclusionName + '/'))) return null;
+        if (error.exclusionName && aliasRules && matchesAliasExclusion(aliasRules,
+            [...components, [syncPathFold(error.exclusionName)]], true)) return null;
+        if (REBUILD_NAME_READS.has(client.config) && error.name!=='AbortError') {
+          const blocked=new SyncError('Cannot verify folder {title} [{id}]. {reason}',{
+            title:item.title,id,reason:localizedError(error,client.config.language??'en')});
+          blocked.blockingFolder=id;
+          throw blocked;
+        }
         throw error;
+      }
+      if (name.exclusionName && excludedFolders && client.config.excludedPaths) {
+        oldName = name.exclusionName;
+        aliasRules ??= syncExclusionRules(client.config).map(rule => syncPathFold(rule).split('/'));
       }
       names.push({ id, title, parentId: String(item.parentId), ...name });
       title = name.localName;
     }
     // Resolve aliases one component at a time, before reading any excluded children.
-    if (excludedFolders?.size && (item.type === 'folder' || index < trail.length - 1)) {
+    const folder = item.type === 'folder' || index < trail.length - 1;
+    if (excludedFolders?.size && folder) {
       prefix += title + '/';
       if (excludedFolders.has(syncPathFold(prefix))) return null;
+    }
+    // Match old aliases as individual components only. A single excluded note
+    // must not hide its siblings, even under multiple renamed directories.
+    if (excludedFolders && client.config.excludedPaths) {
+      components.push([title + (folder ? '' : '.md'), ...(oldName ? [oldName] : [])].map(syncPathFold));
+      if (aliasRules && matchesAliasExclusion(aliasRules, components, folder)) return null;
     }
   }
   return names;
@@ -7828,6 +7902,7 @@ async function folderNamingPlan(app, client, profile, tree, catalog) {
 }
 async function reviewFolderName(client, remote, entry, localName) {
   if (entry?.remoteKind === 'page') return { proof: null, needsWrite: false };
+  if (entry?.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
   const current = await readFolderName(client, remote), desired = folderNameValue(client, remote, localName);
   const same = JSON.stringify(current.proof?.value) === JSON.stringify(desired);
   const intent = entry?.nameIntent;
@@ -12968,6 +13043,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = row.interrupted ? "Interrupted working download" : "Conflict";
+      if (error.blockingFolder) row.blockingFolder = error.blockingFolder;
       if (options.partial && !row.interrupted && !row.blocker && error instanceof ApiError &&
           ([403,404,429].includes(error.status) || error.status>=500)) row.blocker='unavailable';
       row.reason = localizedError(error, client.config.language ?? "en");
@@ -13991,6 +14067,8 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
           throw unavailable.get(row.blockedBy);
         }
         const current = ancestor.type === 'page' ? await client.page(String(ancestor.id)) : await client.get(API + '/folders/' + ancestor.id);
+        if (ancestor.type==='folder' && current?.type!=='folder' &&
+            row.nameProofs.some(name=>name.id===String(ancestor.id) && name.proof?.ignored)) throw new SyncError(FOLDER_NAME_STALE);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }
       row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
@@ -14020,7 +14098,11 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
       const pageParents = row.ancestors.filter(ancestor => ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor));
       if (pageParents.length) row.reason = translate(config.language ?? 'en', 'Also select parent document: {path}', { path: pageParents.map(parent => parent.path + '.md').join(', ') });
       row.comparison = item.type === 'folder' ? folderNameComparison(row.path, item, row.nameProofs.find(name => name.id === id)) : null;
-    } catch (error) { if (error.name === 'AbortError') throw error; row.reason = localizedError(error, config.language); }
+    } catch (error) {
+      if (error.name === 'AbortError') throw error;
+      if (error.blockingFolder) row.blockingFolder = error.blockingFolder;
+      row.reason = localizedError(error, config.language);
+    }
     row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
   }
   // A collision invalidates every claimant, not only whichever happened to be last.
@@ -14571,6 +14653,7 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
     if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
     throw new SyncError(blockers.map(r=>r.reason).join('\n'));
   }
+  if (reset && review.folderRows.some(row=>row.mapping?.nameProof?.ignored)) await freshRootProof(projected);
   await client.check?.();
   if(state!==JSON.stringify(plugin.data) || destinationState!==await freshDestination(plugin,client.config,admission,destination)) throw new SyncError(LOCAL_PATH_STALE);
   return {schema:1,destination,destinationState,stateHash:await digest(state),oldTarget:admission.target,newTarget:publicationTarget(projected.config),remote:freshRemoteProof(review),retained:admission.journals.retained,journalObservation:admission.journals.observations,review};
@@ -16987,21 +17070,23 @@ async function runDownloadAction(modal, action, recoveryTicket) {
       }
       client.reviewProgress=stage;
       const confirm = async (plan,protectedItems) => {
-        const changed = rebuildNameChanges(plan);
+        const changed = rebuildNameChanges(plan).filter(([, , mapping]) => !mapping.nameProof.ignored);
+        const currentNames = rebuildCurrentTitleSummary(plan,t,client.config.folderId);
         const paths = changed.slice(0, 5).map(([,path]) => plan.source + path.slice(plan.destination.length));
         if (changed.length > paths.length) paths.push('…');
         resetApproved = await confirmSyncTask(modal,t('Reset and download again'),[
           ...(recoveryTicket ? [t('This ends the interrupted location change after replacement. The saved plan is archived. Nothing is uploaded.')] : []),
           t(plan.retirePending ? 'Archive previous tasks after replacement. No uploads or deletions will be retried. Automatic uploads will be off.' :
-            changed.length ? 'Nothing is uploaded. Automatic uploads will be off after folder recovery.' :
+            changed.length || currentNames ? 'Nothing is uploaded. Automatic uploads will be off after folder recovery.' :
             'Nothing is uploaded during this reset. Your connection settings stay the same.'),
+          ...(currentNames ? [currentNames] : []),
           ...(changed.length ? [t('Use the current Confluence structure for {count} renamed or moved folders.\n{paths}',
             {count:changed.length,paths:paths.join('\n')})] : []),
           t(plan.original === null ? 'Create {path} with {count} verified Confluence documents. No previous folder exists.' :
             'Replace {path} with {count} verified Confluence documents.',{path:plan.source,count:plan.remote.pages.length}),
           ...(plan.original === null ? [] : [t(plan.keepBackup?'Keep the previous folder at {path}.':'Send verified old copies to the vault trash after replacement.',{path:plan.previous})]),
           ...(!plan.keepBackup && protectedItems.length?[t('Protected items will be kept at {path}.',{path:plan.previous}),...protectedItems.map(item=>plan.source+item.path)]:[])
-        ].join('\n\n'),t('Reset and download again'));
+        ].join('\n\n'),t(currentNames ? 'Use current names and download' : 'Reset and download again'));
         return resetApproved;
       };
       return runRebuild(plugin,client,{check,keepBackup,recoveryTicket,confirm,startOver:true});
@@ -17276,14 +17361,23 @@ async function rebuildMove(plugin, job, from, to, manifest, check) {
 
 function rebuildPreviewError(blockers, language, destination) {
   // A single inaccessible parent can also block every document underneath it.
-  const reasons = new Map();
+  const reasons = new Map(), folders = new Map();
   for (const row of blockers) {
     const reason = translate(language, row.reason || FRESH_CHANGED).replaceAll(destination + '/', '');
+    if (row.blockingFolder) {
+      if (!folders.has(row.blockingFolder)) folders.set(row.blockingFolder, {reason, count:0});
+      folders.get(row.blockingFolder).count++;
+      continue;
+    }
     if (!reasons.has(reason)) reasons.set(reason, []);
     const items = reasons.get(reason);
     if (items.length < 3) items.push(row.title + ' [' + row.id + ']');
   }
-  const lines = [...reasons].slice(0, 5).map(([reason, items]) => items.join(', ') + ' — ' + reason);
+  const lines = [...folders.values()].map(({reason,count}) => reason + ' · ' + translate(language,'{count} affected items',{count}));
+  for (const [reason, items] of reasons) lines.push(items.join(', ') + ' — ' + reason);
+  if (lines.length > 5) lines.splice(5, lines.length, '…');
+  if (folders.size && !reasons.size) return new SyncError('Could not verify {folders} folders affecting {count} items. Your local folder was kept.\n{details}',
+    {folders:folders.size,count:blockers.length,details:lines.join('\n')});
   return new SyncError('Cannot download {count} items. Check these entries in Confluence.\n{details}',
     { count: blockers.length, details: lines.join('\n') });
 }
@@ -17291,9 +17385,22 @@ function rebuildPreviewError(blockers, language, destination) {
 function rebuildNameChanges(job) {
   return job.remote.folders.filter(([, , mapping]) => {
     const value = mapping?.nameProof?.value;
-    return mapping?.remoteKind === 'folder' && value &&
-      (value.remoteTitle !== mapping.title || value.parentId !== mapping.parent);
+    return mapping?.remoteKind === 'folder' && (mapping.nameProof?.ignored || value &&
+      (value.remoteTitle !== mapping.title || value.parentId !== mapping.parent));
   });
+}
+
+function rebuildCurrentTitleSummary(plan, t, rootId) {
+  const ignored = rebuildNameChanges(plan).filter(([, , mapping]) => mapping.nameProof.ignored);
+  if (!ignored.length) return '';
+  const ids = new Set(ignored.map(([, , mapping]) => mapping.id));
+  const pages = plan.remote.pages.filter(row => row[8].some(name => ids.has(name.id))).length;
+  const reasons = {root:'Different root folder',space:'Different space',folder:'Different folder ID',format:'Invalid alias metadata'};
+  const paths = ignored.slice(0,5).map(([,path,mapping]) =>
+    plan.source + path.slice(plan.destination.length) + ' [' + mapping.id + '] · ' + t(reasons[mapping.nameProof.ignored]));
+  if (ignored.length > paths.length) paths.push('…');
+  return [t('Root folder ID {rootId} · Use current Confluence names instead of saved aliases for {folders} folders affecting {pages} documents.',
+    {rootId,folders:ignored.length,pages}), ...paths, t(TITLE_ONLY_WARNING)].join('\n');
 }
 
 async function installRebuildNames(client, job, profile) {
@@ -17302,7 +17409,11 @@ async function installRebuildNames(client, job, profile) {
     requireRebuild(entry?.id === mapping.id && entry.title === mapping.title && entry.parent === mapping.parent &&
       entry.localName === mapping.localName && freshEqual(entry.nameProof, mapping.nameProof));
     const remote = {id: entry.id, title: entry.title, parentId: entry.parent};
-    folderNameOwnedValue(client, remote, mapping.nameProof, entry);
+    if (entry.nameProof?.ignored) {
+      requireRebuild(entry.localName===workingComponent(entry.title) &&
+        ['root','folder','space','format'].includes(entry.nameProof.ignored) &&
+        /^[a-f0-9]{64}$/.test(entry.nameProof.fingerprint));
+    } else folderNameOwnedValue(client, remote, mapping.nameProof, entry);
     entry.recoveredName = { ...await folderNameReceipt(client, remote, entry.nameProof, entry.localName), ticket: job.ticket };
   }
 }
@@ -18907,7 +19018,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       incoming.rows.every(row=>row.status==='Unchanged') && incoming.folderRows.every(row=>row.status==='Unchanged');
     const tree = root && !idle ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
-    const publication = options.incomingOnly && client.config.downloadOnly === true ?
+    const publication = options.incomingOnly && (client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
       await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
@@ -19045,6 +19156,8 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     const profile = activePathProfile(this.plugin);
+    const titleOnly = usesCurrentFolderTitles(profile);
+    if (titleOnly) contentEl.createEl('p',{text:t(TITLE_ONLY_WARNING)});
     if (freshActive(this.plugin)) {
       renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>this.close());
       return renderDownloadControls(this,{resetOnly:true});
@@ -19062,7 +19175,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const pendingReload = Boolean(profile?.reconnect);
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     if (showDownloads && !pendingReload && !profile?.pageOrder) renderRoutineRemoteLocations(this,contentEl);
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)))
+    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy || titleOnly).onClick(() => this.load(false)))
       .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
         try {
@@ -19083,7 +19196,7 @@ class SyncChangesModal extends WorkingFolderModal {
     advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
     renderRemoteItemsEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     renderSyncRecoveryTools(this,advanced,{pendingReload});
-    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
+    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy || titleOnly).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy && !this.taskOwned) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
@@ -19311,7 +19424,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.latestResult=null;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
-    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
+    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || usesCurrentFolderTitles(activePathProfile(this.plugin)) || incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.connectionContext = connectionContext(this.plugin);
@@ -20552,6 +20665,7 @@ class SyncSettings extends PluginSettingTab {
         .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => openConnectionSetup(plugin, () => this.display()))));
     };
     refreshEntry();
+    if (usesCurrentFolderTitles(activePathProfile(plugin))) containerEl.createEl('p',{text:t(TITLE_ONLY_WARNING)});
     if (ready) new Setting(containerEl).setName(t("Connection and access")).addButton(button => button.setButtonText(t("Open access details")).onClick(action(() => requireConnectionEntry(plugin) && new AccessModal(plugin).open())));
     new Setting(containerEl).setName(t('Download only'))
       .setDesc(t('Use Confluence as the source. Uploads are disabled. Scheduled downloads are optional.'))
@@ -20850,6 +20964,7 @@ class ConfluenceFolderSync extends Plugin {
     try {
       check();
       if (enabled) {
+        if (usesCurrentFolderTitles(activePathProfile(this))) throw new SyncError(TITLE_ONLY_WARNING);
         if (!requireConnectionEntry(this)) return false;
         if (!this.data.settings.autoCheck) throw new SyncError("Enable automatic checks before automatic uploads.");
         const config = validatedConfig(this.data.settings);
@@ -20948,8 +21063,10 @@ class ConfluenceFolderSync extends Plugin {
       const token = this.app.secretStorage.getSecret(config.secretId);
       const access = accessSession(this);
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
+      const titleOnly = usesCurrentFolderTitles(this.data.profiles[key]);
       const client = new ConfluenceCloud(config, token, requestUrl, {
-        readOnly: options.readOnly === true || config.downloadOnly === true,
+        readOnly: options.readOnly === true || config.downloadOnly === true || titleOnly,
+        readOnlyReason: titleOnly ? TITLE_ONLY_WARNING : undefined,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
         evidence: (operation, status) => observeAccess(this, access, operation, status),

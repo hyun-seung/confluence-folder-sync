@@ -242,14 +242,23 @@ async function rebuildMove(plugin, job, from, to, manifest, check) {
 
 function rebuildPreviewError(blockers, language, destination) {
   // A single inaccessible parent can also block every document underneath it.
-  const reasons = new Map();
+  const reasons = new Map(), folders = new Map();
   for (const row of blockers) {
     const reason = translate(language, row.reason || FRESH_CHANGED).replaceAll(destination + '/', '');
+    if (row.blockingFolder) {
+      if (!folders.has(row.blockingFolder)) folders.set(row.blockingFolder, {reason, count:0});
+      folders.get(row.blockingFolder).count++;
+      continue;
+    }
     if (!reasons.has(reason)) reasons.set(reason, []);
     const items = reasons.get(reason);
     if (items.length < 3) items.push(row.title + ' [' + row.id + ']');
   }
-  const lines = [...reasons].slice(0, 5).map(([reason, items]) => items.join(', ') + ' — ' + reason);
+  const lines = [...folders.values()].map(({reason,count}) => reason + ' · ' + translate(language,'{count} affected items',{count}));
+  for (const [reason, items] of reasons) lines.push(items.join(', ') + ' — ' + reason);
+  if (lines.length > 5) lines.splice(5, lines.length, '…');
+  if (folders.size && !reasons.size) return new SyncError('Could not verify {folders} folders affecting {count} items. Your local folder was kept.\n{details}',
+    {folders:folders.size,count:blockers.length,details:lines.join('\n')});
   return new SyncError('Cannot download {count} items. Check these entries in Confluence.\n{details}',
     { count: blockers.length, details: lines.join('\n') });
 }
@@ -257,9 +266,22 @@ function rebuildPreviewError(blockers, language, destination) {
 function rebuildNameChanges(job) {
   return job.remote.folders.filter(([, , mapping]) => {
     const value = mapping?.nameProof?.value;
-    return mapping?.remoteKind === 'folder' && value &&
-      (value.remoteTitle !== mapping.title || value.parentId !== mapping.parent);
+    return mapping?.remoteKind === 'folder' && (mapping.nameProof?.ignored || value &&
+      (value.remoteTitle !== mapping.title || value.parentId !== mapping.parent));
   });
+}
+
+function rebuildCurrentTitleSummary(plan, t, rootId) {
+  const ignored = rebuildNameChanges(plan).filter(([, , mapping]) => mapping.nameProof.ignored);
+  if (!ignored.length) return '';
+  const ids = new Set(ignored.map(([, , mapping]) => mapping.id));
+  const pages = plan.remote.pages.filter(row => row[8].some(name => ids.has(name.id))).length;
+  const reasons = {root:'Different root folder',space:'Different space',folder:'Different folder ID',format:'Invalid alias metadata'};
+  const paths = ignored.slice(0,5).map(([,path,mapping]) =>
+    plan.source + path.slice(plan.destination.length) + ' [' + mapping.id + '] · ' + t(reasons[mapping.nameProof.ignored]));
+  if (ignored.length > paths.length) paths.push('…');
+  return [t('Root folder ID {rootId} · Use current Confluence names instead of saved aliases for {folders} folders affecting {pages} documents.',
+    {rootId,folders:ignored.length,pages}), ...paths, t(TITLE_ONLY_WARNING)].join('\n');
 }
 
 async function installRebuildNames(client, job, profile) {
@@ -268,7 +290,11 @@ async function installRebuildNames(client, job, profile) {
     requireRebuild(entry?.id === mapping.id && entry.title === mapping.title && entry.parent === mapping.parent &&
       entry.localName === mapping.localName && freshEqual(entry.nameProof, mapping.nameProof));
     const remote = {id: entry.id, title: entry.title, parentId: entry.parent};
-    folderNameOwnedValue(client, remote, mapping.nameProof, entry);
+    if (entry.nameProof?.ignored) {
+      requireRebuild(entry.localName===workingComponent(entry.title) &&
+        ['root','folder','space','format'].includes(entry.nameProof.ignored) &&
+        /^[a-f0-9]{64}$/.test(entry.nameProof.fingerprint));
+    } else folderNameOwnedValue(client, remote, mapping.nameProof, entry);
     entry.recoveredName = { ...await folderNameReceipt(client, remote, entry.nameProof, entry.localName), ticket: job.ticket };
   }
 }

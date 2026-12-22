@@ -152,7 +152,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       incoming.rows.every(row=>row.status==='Unchanged') && incoming.folderRows.every(row=>row.status==='Unchanged');
     const tree = root && !idle ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
-    const publication = options.incomingOnly && client.config.downloadOnly === true ?
+    const publication = options.incomingOnly && (client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
       await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
     const localInputs = new Map(tree.notes.map(note => {
@@ -290,6 +290,8 @@ class SyncChangesModal extends WorkingFolderModal {
     }
     contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     const profile = activePathProfile(this.plugin);
+    const titleOnly = usesCurrentFolderTitles(profile);
+    if (titleOnly) contentEl.createEl('p',{text:t(TITLE_ONLY_WARNING)});
     if (freshActive(this.plugin)) {
       renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>this.close());
       return renderDownloadControls(this,{resetOnly:true});
@@ -307,7 +309,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const pendingReload = Boolean(profile?.reconnect);
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     if (showDownloads && !pendingReload && !profile?.pageOrder) renderRoutineRemoteLocations(this,contentEl);
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)))
+    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy || titleOnly).onClick(() => this.load(false)))
       .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
         try {
@@ -328,7 +330,7 @@ class SyncChangesModal extends WorkingFolderModal {
     advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
     renderRemoteItemsEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     renderSyncRecoveryTools(this,advanced,{pendingReload});
-    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
+    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy || titleOnly).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
       .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (this.busy && !this.taskOwned) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
@@ -556,7 +558,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.latestResult=null;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
-    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
+    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || usesCurrentFolderTitles(activePathProfile(this.plugin)) || incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.connectionContext = connectionContext(this.plugin);

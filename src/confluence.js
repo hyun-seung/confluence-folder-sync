@@ -164,7 +164,7 @@ function binaryGet(url, headers, expectedBytes) {
 }
 
 function assertRemoteWrite(client) {
-  if (client.readOnly === true) throw new SyncError("This check is read-only. Return to the document review to upload.");
+  if (client.readOnly === true) throw new SyncError(client.readOnlyReason ?? "This check is read-only. Return to the document review to upload.");
 }
 
 class ConfluenceCloud {
@@ -172,6 +172,7 @@ class ConfluenceCloud {
     this.config = config;
     // Execution capability only: legacy saved access flags remain recovery-proof data.
     Object.defineProperty(this, "readOnly", { value: timing.readOnly === true || config.downloadOnly === true });
+    this.readOnlyReason = timing.readOnlyReason;
     this.request = request;
     this.requests = timing.requests ?? new RequestQueue(timing);
     this.random = timing.random ?? Math.random;

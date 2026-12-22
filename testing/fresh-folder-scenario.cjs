@@ -288,9 +288,14 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const nameProperty={id:'910',key:'confluence-folder-sync.logical-folder-name',version:{number:1},
    value:{schema:'confluence-folder-sync/folder-name/v1',rootId:'999',folderId:'801',spaceId:'300',parentId:'100',remoteTitle:'Old folder',localName:'Old folder'}};
  client.folderNameProperty=async id=>id==='801'?clone(nameProperty):null;
- ui.confirm=async()=>{throw Error('unexpected confirmation for a foreign root');};
+ let aliasPreview=false;
+ ui.confirm=async(_title,summary)=>{
+   aliasPreview=summary.includes(missingPath+'/Empty folder [801]')&&summary.includes(ui.t('Different root folder'))&&
+     !summary.includes('CFS-stage-')&&!summary.includes('Old folder');
+   return false;
+ };
  action('Reset and download again').click();await waitIdle();
- check(only.status.includes('Empty folder [801]')&&only.status.includes(ui.t('Cannot verify the folder name metadata. Check the connection root and the Confluence folder ID.'))&&
+ check(aliasPreview&&
    !disk.folderRebuild&&!app.vault.getFolderByPath(missingPath),'missing folder diagnostic: '+only.status);
  nameProperty.value.rootId='100';
  let createApproved=false;
@@ -306,6 +311,18 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
    disk.profiles[target].folders['dir:'+missingPath+'/Empty folder']?.recoveredName?.ticket &&
    app.vault.getFileByPath(savedTree+'/Current document.md')&&app.vault.getFileByPath(missingPath+'/Current document.md'),
    'missing folder not recreated: '+only.status);
+ nameProperty.value.rootId='999';
+ let approvedCurrentNames=false;
+ ui.confirm=async(_title,summary,button)=>{
+   approvedCurrentNames=button===ui.t('Use current names and download')&&summary.includes(missingPath+'/Empty folder [801]')&&
+     summary.includes(ui.t('Different root folder'))&&!summary.includes('Old folder');
+   return approvedCurrentNames;
+ };
+ action('Reset and download again').click();await waitIdle();
+ const recovered=disk.profiles[target].folders['dir:'+missingPath+'/Empty folder'];
+ check(approvedCurrentNames&&only.status.startsWith(done)&&recovered?.nameProof?.ignored==='root'&&
+   recovered.recoveredName?.ticket&&!disk.settings.autoPublish&&app.vault.getFileByPath(missingPath+'/Current document.md'),
+   'current-name recovery failed: '+only.status);
  only.close();ui.confirm=originalConfirm;
  // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
  const renamedFrom=ui.data.settings.source+'/Current document.md',renamedTo=ui.data.settings.source+'/Renamed document.md';

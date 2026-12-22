@@ -314,6 +314,7 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
     if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
     throw new SyncError(blockers.map(r=>r.reason).join('\n'));
   }
+  if (reset && review.folderRows.some(row=>row.mapping?.nameProof?.ignored)) await freshRootProof(projected);
   await client.check?.();
   if(state!==JSON.stringify(plugin.data) || destinationState!==await freshDestination(plugin,client.config,admission,destination)) throw new SyncError(LOCAL_PATH_STALE);
   return {schema:1,destination,destinationState,stateHash:await digest(state),oldTarget:admission.target,newTarget:publicationTarget(projected.config),remote:freshRemoteProof(review),retained:admission.journals.retained,journalObservation:admission.journals.observations,review};
