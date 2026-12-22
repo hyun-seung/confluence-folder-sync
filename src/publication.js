@@ -63,8 +63,12 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "folders", done: ++folderDone, total: tree.folders.length });
   }
   let completed = 0;
-  reportReview(client, { phase: "outgoing", done: 0, total: tree.notes.length });
-  const rows = await mapConcurrent(tree.notes, async note => {
+  // Download revalidation only. Keep the full namespace, folder tree and
+  // link resolution above, but never generate upload rows for deferred IDs.
+  const candidates = options.deferredContent?.size
+    ? tree.notes.filter(note => !options.deferredContent.has(profile.pages["file:" + note.path]?.id)) : tree.notes;
+  reportReview(client, { phase: "outgoing", done: 0, total: candidates.length });
+  const rows = await mapConcurrent(candidates, async note => {
     await client.check(); scope(); assertSyncIncluded(config, note.path);
     reportReview(client, { phase: "outgoing", current: note.path });
     const entry = profile.pages["file:" + note.path];
@@ -129,7 +133,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       row.blocker = error.publicationBlocker ?? row.blocker ?? "other";
       row.reason = localizedError(error, config.language);
     }
-    reportReview(client, { phase: "outgoing", done: ++completed, total: tree.notes.length, current: note.path });
+    reportReview(client, { phase: "outgoing", done: ++completed, total: candidates.length, current: note.path });
     return row;
   });
   const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);

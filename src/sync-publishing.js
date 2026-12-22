@@ -65,8 +65,8 @@ async function assertSyncIndexReady(app, config, check = () => {}) {
   return { verified: true, source, entries: physical.size };
 }
 
-async function prepareSyncPublication(app, client, profile, tree, catalog) {
-  const review = await publicationReview(app, client, profile, tree, catalog, { structure: true });
+async function prepareSyncPublication(app, client, profile, tree, catalog, deferredContent) {
+  const review = await publicationReview(app, client, profile, tree, catalog, { structure: true, deferredContent });
   review.structure = true;
   return review;
 }

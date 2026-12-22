@@ -21,6 +21,26 @@ The combined draft requires a verified historical body, an exact local baseline 
 
 Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **Folder connections and advanced tools → Check all content** for a full comparison. **Open history** is available there too.
 
+### Changes in File Explorer
+
+After a review, Obsidian's File Explorer shows the last known state of the active connection. Folder counts include changes to the folder itself and its descendants.
+
+| Mark | Meaning |
+| --- | --- |
+| ↓ / ↑ | Download / upload |
+| R / ! | Move or reconnect / needs attention |
+| • | Several kinds of changes in a folder |
+| · | Local activity detected. Refresh the review. |
+
+Remote changes require a fresh check. Notes that do not yet exist on this PC contribute to their parent folder's count. Badges never alter files or connection records.
+
+### Pause and resume
+
+- In a workspace tab or popout, **Pause task** is available while checking for changes and downloading multiple documents. Active reads or the current document save finish first. While Obsidian is running, reopen the task from the status bar and choose **Resume task**.
+- **Cancel** stops the task and keeps completed work. After an interrupted apply, choose **Review interrupted task**, even after restarting Obsidian. History keeps identifiers and comparison details for the last tracked operation per connection, up to 10,000 items.
+- For selected imports and uploads, only items that still match the previous selection are checked again for you. For **Get latest documents**, review the remaining changes in the original scope. A new confirmation is required before applying anything. Dedicated move and reset recovery screens take priority.
+- Before importing selected pages, the plugin rechecks attachment inventories for those pages, their ancestors and items whose status has changed. All names and locations remain subject to validation. Choose **Check changes** for a fresh inventory across the connection.
+
 ## Get latest documents
 
 Choose **Import / upload → Get latest documents** to update notes and verified locations in the same folder. Use a reset when you want to replace the folder with a fresh copy.
@@ -95,7 +115,7 @@ A verified connection/path backup and durable per-action record precede local ch
 
 **Check changes** opens a nonmodal workspace tab beside the editor. Reopening reuses the current review and selections. Choose **Open in separate window**, or the **Open sync changes in separate window** command, to detach it. Moving the review retains its results, selections, candidate confirmations and backup choice. An existing idle modal can also transfer through **Open in separate window**.
 
-Opening or moving a review starts no remote request or synchronization. Run **Check changes** explicitly. Workspace restoration starts idle: document text, review results and selections are not serialized or automatically restored. While Obsidian stays open, closing the tab or popout hides the task: checks, connection verification and already-approved imports/uploads/location changes continue. Reopening reconnects to the same progress, draft, review and selections without another request. Use the Confluence status-bar item to reopen active work or its result. **Cancel** requests cancellation; plugin unload/app exit stops the session and existing durable recovery records preserve completed or uncertain writes. Restarted apps start idle and never automatically resume writes.
+Opening or moving a review starts no remote request or synchronization. Run **Check changes** explicitly. Workspace restoration starts idle. Reopen interrupted selections through a fresh review. The workspace stores no document text or write approval. While Obsidian stays open, closing the tab or popout hides the task: checks, connection verification and already-approved imports/uploads/location changes continue. Reopening reconnects to the same progress, draft, review and selections without another request. Use the Confluence status-bar item to reopen active work or its result. **Cancel** requests cancellation; plugin unload/app exit stops the session and existing durable recovery records preserve completed or uncertain writes. Restarted apps start idle and never automatically resume writes.
 
 If preparation reaches a new final confirmation while hidden, the status bar shows **confirmation needed**. Reopen the task and choose **Review prepared changes** to approve or decline it. The hidden task never approves changes or opens a blocking confirmation on its own.
 

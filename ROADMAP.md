@@ -10,7 +10,9 @@ The development branch uses existing connection records to prioritize changed co
 
 In a synthetic two-way connection, one remote edit among 100 notes was downloaded and verified. Compared with 0.37.4, the cumulative number of bodies requested fell from 304 to 7 and attachment inventory calls fell from 304 to 205. Batched page calls rose from 17 to 20. These counts come from the simulated client. Actual network requests and elapsed time require separate measurements.
 
-Further checks include cross-platform renames and moves on Windows and macOS, live server latency and rate limits, and the cost of attachment inventory checks. Attachments can change independently of the page version, so those checks remain enabled.
+The second phase adds File Explorer badges, pause and resume, and fresh review of interrupted selections. A separate synthetic test of importing one selected page out of 100 measured 105 attachment inventory calls from review through apply, down from 204 in the first development build. A full check still reads all eligible inventories because attachments can change independently of the page version.
+
+Further checks include cross-platform renames and moves on Windows and macOS, live server latency and rate limits.
 
 ## Earlier versions
 

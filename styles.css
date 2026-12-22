@@ -455,3 +455,15 @@
   .cfs-change-split:has(.cfs-inspector:not([hidden])) { min-height: 158px; }
   .cfs-changes .cfs-scan-tools > span:not(:empty) { min-width: 95%; }
 }
+
+/* Last reviewed direction in Obsidian's file explorer. */
+.cfs-explorer-mark {
+  flex: 0 0 auto; margin-inline-start: auto; padding-inline: 5px;
+  color: var(--text-muted); font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold, 600); font-variant-numeric: tabular-nums;
+}
+.cfs-explorer-mark[data-kind="↓"] { color: var(--color-green); }
+.cfs-explorer-mark[data-kind="↑"] { color: var(--color-blue); }
+.cfs-explorer-mark[data-kind="!"] { color: var(--text-warning); }
+.cfs-explorer-mark[data-kind="R"] { color: var(--color-purple); }
+.cfs-explorer-mark[data-kind="·"] { color: var(--text-accent); font-size: var(--font-ui-medium); }

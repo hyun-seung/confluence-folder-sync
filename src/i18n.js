@@ -1760,3 +1760,16 @@ Object.assign(KOREAN, {
   'Combined draft ready. Review it before saving.': '양쪽 수정으로 초안을 만들었습니다. 저장 전에 검토하세요.',
   'Check all content': '전체 본문 정밀 확인',
 });
+
+Object.assign(KOREAN,{
+  'Pause task':'작업 일시정지',
+  'Resume task':'작업 계속',
+  'Pausing after current work':'현재 처리 중인 항목을 마친 뒤 일시정지합니다.',
+  'Task paused':'작업 일시정지 중',
+  'Confluence: paused':'Confluence 작업 일시정지 중',
+  'Interrupted task · {direction}':'중단된 작업 · {direction}',
+  'Recheck the previous selection. Completed items are skipped. Changes need fresh confirmation.':'이전 선택을 다시 확인합니다. 완료된 항목은 건너뛰고 변경 적용 전에 다시 확인합니다.',
+  'Review interrupted task':'중단된 작업 다시 검토',
+  'Hide for now':'지금 숨기기',
+  'Rechecked previous selection · {count} still match. Completed or changed items were not selected.':'이전 선택 중 상태가 일치하는 {count}개를 선택했습니다. 완료되거나 달라진 항목은 선택하지 않았습니다.',
+});

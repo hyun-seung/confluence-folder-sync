@@ -163,11 +163,12 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
     remaining: final.rows.filter(row => row.group !== 'Unchanged').length };
 }
 
-async function applyLatestImportFromModal(modal) {
+async function applyLatestImportFromModal(modal,retry) {
   if (modal.busy || !modal.opened) return;
   const begin=Date.now(), counts={created:0,updated:0,matched:0,folders:0};
   modal.latestResult=null;
-  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal); modal.render();
+  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal);
+  modal.pausable=Boolean(modal.taskOwned); modal.render();
   let locations = 0, imported = 0, started = false;
   const options = { syncRecovery: true, readOnly: true, check: () => modal.guard(),
     onActivity: event => { modal.scanProgress?.network(event); updateReviewProgress(modal); } };
@@ -178,10 +179,12 @@ async function applyLatestImportFromModal(modal) {
     (modal.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(modal.plugin), true);
     const policy = reviewedContentBackup(modal);
     const plan = await modal.plugin.withConnection(({ client, profile }) =>
-      prepareLatestImport(modal.app, client, profile, () => modal.guard(), stage), options);
+      prepareLatestImport(modal.app, client, profile, () => syncReadBoundary(modal), stage,{retry}), options);
+    await finishPausableRead(modal);
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
       modal.review = plan.review;
+      reviewExplorer(modal.plugin,plan.review.rows);
       modal.selected.clear();
       modal.group = initialSyncGroup(plan.review);
       modal.status = modal.t(plan.attention ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.');
@@ -200,11 +203,12 @@ async function applyLatestImportFromModal(modal) {
       contentBackupConfirmation(modal, policy), modal.t('Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.')].join('\n\n');
     if (!await confirmSyncTask(modal, modal.t('Bring this folder up to date?'), summary, modal.t('Apply reviewed download'))) return;
     modal.guard(); started = true;
+    options.reviewBookmark=downloadBookmark(modal.plugin,plan);
     const result = await modal.plugin.operation('Import latest reviewed changes', async ({ client, profile, save }) => {
       const applied=await applyLatestImport(modal.app, client, profile, save, plan, receipt => modal.plugin.recordBackup(receipt), {
         check: () => modal.guard(), stage, backupOptions: policy, counts,
         locations: result => { locations = result.updated; modal.recoveryResult = result; },
-        progress: done => { imported = done; },
+        progress: (done,total) => { imported = done;return syncDocumentBoundary(modal,done,total); },
         imported: count => { imported = count; },
       });
       modal.guard();
@@ -212,6 +216,7 @@ async function applyLatestImportFromModal(modal) {
       return applied;
     }, options);
     modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
+    reviewExplorer(modal.plugin,result.review.rows);
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
       counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,elapsed:Date.now()-begin};
     modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', result);

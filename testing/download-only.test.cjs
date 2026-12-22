@@ -1527,3 +1527,36 @@ for (const status of [403,404]) test('unavailable folder alias reports HTTP '+st
   assert.equal(f.client.records.get('201').parentId,'110');
   assert.deepEqual(f.client.stats,{creates:0,updates:1,uploads:0});
 });
+
+test('interrupted download restores only remaining work after a fresh confirmation',async()=>{
+  const f=await downloadCase({record:true});
+  f.plugin.recordOperation=lib.ConfluenceFolderSync.prototype.recordOperation;
+  for(const id of ['101','111']) {
+    const page=f.client.records.get(id);
+    page.version.number++;page.body.storage.value='<p>Update '+id+'</p>';
+  }
+  const progress=async done=>{if(done===1) throw Object.assign(Error('Interrupted'),{name:'AbortError'});};
+  await assert.rejects(f.download({progress}),{name:'AbortError'});
+  const stored=lib.loadPluginData(await f.plugin.loadData());
+  const item=stored.history.at(-1);
+  assert.equal(item.status,'Cancelled');
+  const retry=new Set(item.reviewBookmark.items.map(row=>row.key));
+  assert.deepEqual(retry,new Set(['page:101','page:111']));
+  assert.ok(!JSON.stringify(item.reviewBookmark).includes('Update 101'));
+  const before=structuredClone(f.bodies);
+  remote(f,'115','page','Unrelated');
+  let prompts=0;
+  const confirmRetry=async plan=>{
+    prompts++;
+    assert.deepEqual(plan.incomingKeys,['page:111']);
+    return prompts===2;
+  };
+  assert.equal(await f.download({retry,confirmRetry}),null);
+  assert.deepEqual(new Map(f.bodies),before);
+  const result=await f.download({retry,confirmRetry});
+  assert.equal(result.imported,1);assert.equal(prompts,2);
+  assert.match(f.bodies.get('Docs/Old/Report.md'),/Update 111/);
+  assert.equal(f.bodies.get('Docs/A.md'),before.get('Docs/A.md'));
+  assert.equal(f.bodies.has('Docs/Unrelated.md'),false);
+  assert.equal((await f.plugin.loadData()).history.some(row=>row.reviewBookmark),false);
+});

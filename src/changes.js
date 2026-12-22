@@ -181,7 +181,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     await client.check();
     const publication = options.incomingOnly && (idle || client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
-      await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
+      await prepareSyncPublication(app, reads, profile, tree, await reads.catalog(), incoming.deferredContent);
     const localInputs = new Map(tree.notes.map(note => {
       const entry = profile.pages["file:" + note.path];
       const baseline = entry?.migratedInputHash ?? entry?.inputHash;
@@ -211,6 +211,8 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
         row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
       }
       merged.pageOrder = { plans: [] };
+    } else if (options.recheckIds) {
+      merged.pageOrder = {plans:[]};
     } else if (usesCurrentFolderTitles(profile)) {
       merged.aliasLinks = await reviewAliasLinks(app,reads,profile);
       merged.pageOrder = {plans:[]};
@@ -267,7 +269,12 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     await control.check?.();
     control.stage?.({ phase: "revalidation", total: null });
     if (review.mode === 'incoming' && direction !== 'Incoming') throw new SyncError('Use the full changes review before uploading.');
-    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage, { incomingOnly: review.mode === 'incoming' });
+    // Preserve global name reservations and all local inputs. Only narrow the
+    // second inventory pass for an explicit, page-only import.
+    const recheckIds = direction === 'Incoming' && keys.length && keys.every(key=>/^page:\d+$/.test(key))
+      ? new Set(keys.map(key=>key.slice(5))) : null;
+    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage,
+      { incomingOnly: review.mode === 'incoming', recheckIds });
     if (direction === 'Outgoing' && !!review.publication?.selectedFoldersOnly !== !!fresh.publication?.selectedFoldersOnly)
       throw new SyncError(FOLDER_NAME_STALE);
     const rows = checkedSyncSelection(review, fresh, direction, keys);
@@ -363,6 +370,7 @@ class SyncChangesModal extends WorkingFolderModal {
       return;
     }
     const pendingReload = Boolean(profile?.reconnect);
+    if (showDownloads && !pendingReload && !profile?.pageOrder) renderInterruptedReview(this,contentEl);
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     const toolbar = new Setting(contentEl);
     toolbar.settingEl.addClass('cfs-scan-tools');
@@ -671,15 +679,16 @@ class SyncChangesModal extends WorkingFolderModal {
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
     }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
-    startReviewProgress(this); this.status = ""; this.render();
+    startReviewProgress(this); this.pausable=Boolean(this.taskOwned); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
-      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
+      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => syncReadBoundary(this),
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
-      this.guard(); this.review = review; this.status = "";
+      await syncReadBoundary(this); this.review = review; this.status = "";
+      reviewExplorer(this.plugin,review.rows);
       const count=group=>review.rows.filter(row=>row.group===group).length;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
         {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
@@ -718,10 +727,11 @@ class SyncChangesModal extends WorkingFolderModal {
           '\n\n' + paths.join('\n'), this.t("Apply changes"))) return;
       this.guard();
       started = true; startReviewProgress(this); this.render();
-      const progress = (done, total) => {
+      const progress = async (done, total) => {
         completed = done; this.status = this.t("Syncing {done}/{total}", { done, total });
         if (this.opened && !this.backgrounded && this.statusEl) { this.statusEl.hidden = false; this.statusEl.textContent = this.status; }
         updateSyncTaskStatus(this.plugin);
+        if (incoming) await syncDocumentBoundary(this,done,total);
       };
       const count = await this.plugin.operation(incoming ? "Import selected changes" : "Upload selected changes", async ({ client, profile, save }) => {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
@@ -730,7 +740,9 @@ class SyncChangesModal extends WorkingFolderModal {
             orderAfterUpload: this.orderAfterUpload !== false, orderResult: result => { orderResult = result; },
             backupOptions: policy, check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
-      }, { reviewedUpload: !incoming, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
+      }, { reviewedUpload: !incoming, check: () => this.guard(),
+        reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
+        onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       this.review = null; this.selected.clear();
       this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :

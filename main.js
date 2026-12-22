@@ -4773,6 +4773,19 @@ Object.assign(KOREAN, {
   'Check all content': '전체 본문 정밀 확인',
 });
 
+Object.assign(KOREAN,{
+  'Pause task':'작업 일시정지',
+  'Resume task':'작업 계속',
+  'Pausing after current work':'현재 처리 중인 항목을 마친 뒤 일시정지합니다.',
+  'Task paused':'작업 일시정지 중',
+  'Confluence: paused':'Confluence 작업 일시정지 중',
+  'Interrupted task · {direction}':'중단된 작업 · {direction}',
+  'Recheck the previous selection. Completed items are skipped. Changes need fresh confirmation.':'이전 선택을 다시 확인합니다. 완료된 항목은 건너뛰고 변경 적용 전에 다시 확인합니다.',
+  'Review interrupted task':'중단된 작업 다시 검토',
+  'Hide for now':'지금 숨기기',
+  'Rechecked previous selection · {count} still match. Completed or changed items were not selected.':'이전 선택 중 상태가 일치하는 {count}개를 선택했습니다. 완료되거나 달라진 항목은 선택하지 않았습니다.',
+});
+
 const REQUEST_CONCURRENCY = 4;
 const RETRY_WAIT_BUDGET = 60_000;
 
@@ -5016,6 +5029,8 @@ function startReviewProgress(modal) {
   }, 1000);
 }
 function stopReviewProgress(modal) {
+  modal.pausable=false;
+  if (modal.syncPause) releaseSyncPause(modal);
   if (modal.scanTimer !== undefined) clearInterval(modal.scanTimer);
   if (modal.scanProgress?.fresh) modal.lastFreshProgress=modal.scanProgress.snapshot();
   if (modal.scanProgress?.timingSummary) modal.lastTimingSummary=modal.scanProgress.timingSummary();
@@ -5048,7 +5063,9 @@ function updateReviewProgress(modal) {
   if (!elements || !tracker && !modal.lastFreshProgress) return;
   const { t } = modal, state = tracker?.snapshot() ?? modal.lastFreshProgress;
   const set = (element, text) => { if (element.textContent !== text) element.textContent = text; };
-  const mode = modal.cancelled ? "Stopping reads; waiting for any active write…" : state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Operation in progress";
+  const mode = modal.cancelled ? "Stopping reads; waiting for any active write…" :
+    modal.syncPause ? modal.syncPause.waiting ? 'Task paused' : 'Pausing after current work' :
+    state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Operation in progress";
   set(elements.state, t(!tracker ? state.fresh?.validation === 'complete' ? 'Download complete' : 'Saved files kept; validation incomplete' : mode, { seconds: state.retry }));
   if(state.fresh) {
     const f=state.fresh;
@@ -8610,8 +8627,12 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "folders", done: ++folderDone, total: tree.folders.length });
   }
   let completed = 0;
-  reportReview(client, { phase: "outgoing", done: 0, total: tree.notes.length });
-  const rows = await mapConcurrent(tree.notes, async note => {
+  // Download revalidation only. Keep the full namespace, folder tree and
+  // link resolution above, but never generate upload rows for deferred IDs.
+  const candidates = options.deferredContent?.size
+    ? tree.notes.filter(note => !options.deferredContent.has(profile.pages["file:" + note.path]?.id)) : tree.notes;
+  reportReview(client, { phase: "outgoing", done: 0, total: candidates.length });
+  const rows = await mapConcurrent(candidates, async note => {
     await client.check(); scope(); assertSyncIncluded(config, note.path);
     reportReview(client, { phase: "outgoing", current: note.path });
     const entry = profile.pages["file:" + note.path];
@@ -8676,7 +8697,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       row.blocker = error.publicationBlocker ?? row.blocker ?? "other";
       row.reason = localizedError(error, config.language);
     }
-    reportReview(client, { phase: "outgoing", done: ++completed, total: tree.notes.length, current: note.path });
+    reportReview(client, { phase: "outgoing", done: ++completed, total: candidates.length, current: note.path });
     return row;
   });
   const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);
@@ -11466,8 +11487,8 @@ async function assertSyncIndexReady(app, config, check = () => {}) {
   return { verified: true, source, entries: physical.size };
 }
 
-async function prepareSyncPublication(app, client, profile, tree, catalog) {
-  const review = await publicationReview(app, client, profile, tree, catalog, { structure: true });
+async function prepareSyncPublication(app, client, profile, tree, catalog, deferredContent) {
+  const review = await publicationReview(app, client, profile, tree, catalog, { structure: true, deferredContent });
   review.structure = true;
   return review;
 }
@@ -13244,11 +13265,17 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       skipped.add(id);
   }
   await client.check?.(); scope();
-  if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
-  if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !skipped.has(id) && (!pageIds || pageIds.has(id))), async id => {
-    try { await client.attachments(id); }
-    catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
-  });
+  if (options.prefetchAttachments) {
+    const ids = [...remote.pages.keys()].filter(id => !skipped.has(id) && !remote.nameErrors.has(id) && (!pageIds || pageIds.has(id)));
+    let done = 0;
+    reportReview(client, { phase: 'attachmentMetadata', done, total: ids.length });
+    await mapConcurrent(ids, async id => {
+      scope();
+      try { await client.attachments(id); }
+      catch (error) { if (error.name === 'AbortError') throw error; /* Report the cached error on this document. */ }
+      reportReview(client, { phase: 'attachmentMetadata', done: ++done, total: ids.length });
+    });
+  }
   const source = client.config.source;
   reportReview(client, { phase: 'folders', total: null });
   const mappingProof = () => JSON.stringify([profile.pages, profile.folders]);
@@ -13346,6 +13373,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
       if (file && skipped.has(id)) continue;
+      skipped.delete(id);
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       reportReview(client, { phase: 'localRead', total: null, current: row.path });
       row.original = file ? await app.vault.read(file) : null;
@@ -13462,7 +13490,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   ownerSnapshot?.check();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root,
-    ...(options.partial ? {partial:true} : {}) };
+    ...(options.recheckIds ? {deferredContent:skipped} : {}), ...(options.partial ? {partial:true} : {}) };
 }
 
 function workingContentConflict(row, prior, review) {
@@ -17087,11 +17115,12 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
     remaining: final.rows.filter(row => row.group !== 'Unchanged').length };
 }
 
-async function applyLatestImportFromModal(modal) {
+async function applyLatestImportFromModal(modal,retry) {
   if (modal.busy || !modal.opened) return;
   const begin=Date.now(), counts={created:0,updated:0,matched:0,folders:0};
   modal.latestResult=null;
-  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal); modal.render();
+  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal);
+  modal.pausable=Boolean(modal.taskOwned); modal.render();
   let locations = 0, imported = 0, started = false;
   const options = { syncRecovery: true, readOnly: true, check: () => modal.guard(),
     onActivity: event => { modal.scanProgress?.network(event); updateReviewProgress(modal); } };
@@ -17102,10 +17131,12 @@ async function applyLatestImportFromModal(modal) {
     (modal.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(modal.plugin), true);
     const policy = reviewedContentBackup(modal);
     const plan = await modal.plugin.withConnection(({ client, profile }) =>
-      prepareLatestImport(modal.app, client, profile, () => modal.guard(), stage), options);
+      prepareLatestImport(modal.app, client, profile, () => syncReadBoundary(modal), stage,{retry}), options);
+    await finishPausableRead(modal);
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
       modal.review = plan.review;
+      reviewExplorer(modal.plugin,plan.review.rows);
       modal.selected.clear();
       modal.group = initialSyncGroup(plan.review);
       modal.status = modal.t(plan.attention ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.');
@@ -17124,11 +17155,12 @@ async function applyLatestImportFromModal(modal) {
       contentBackupConfirmation(modal, policy), modal.t('Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.')].join('\n\n');
     if (!await confirmSyncTask(modal, modal.t('Bring this folder up to date?'), summary, modal.t('Apply reviewed download'))) return;
     modal.guard(); started = true;
+    options.reviewBookmark=downloadBookmark(modal.plugin,plan);
     const result = await modal.plugin.operation('Import latest reviewed changes', async ({ client, profile, save }) => {
       const applied=await applyLatestImport(modal.app, client, profile, save, plan, receipt => modal.plugin.recordBackup(receipt), {
         check: () => modal.guard(), stage, backupOptions: policy, counts,
         locations: result => { locations = result.updated; modal.recoveryResult = result; },
-        progress: done => { imported = done; },
+        progress: (done,total) => { imported = done;return syncDocumentBoundary(modal,done,total); },
         imported: count => { imported = count; },
       });
       modal.guard();
@@ -17136,6 +17168,7 @@ async function applyLatestImportFromModal(modal) {
       return applied;
     }, options);
     modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
+    reviewExplorer(modal.plugin,result.review.rows);
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
       counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,elapsed:Date.now()-begin};
     modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', result);
@@ -17169,7 +17202,7 @@ function downloadReport(plugin,result,client) {
     items,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
 }
 
-async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false}) {
+async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false,progress,confirmRetry,readCheck=check}) {
   const {app} = plugin, {config} = client;
   if (!config.downloadOnly || freshPending(plugin.data)) throw new SyncError(CONNECTION_STALE);
   const started=Date.now(), failures=new Set(), counts={created:0,updated:0,matched:0,folders:0};
@@ -17180,8 +17213,8 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     if (Object.values(profile.pages).some(entry=>entry.workingImport))
       await freshJournalObservation(plugin,profile,publicationTarget(config));
   }
-  const plan = await prepareLatestImport(app,client,profile,check,stage,{retry,automatic,reviewIds});
-  onPlan?.(plan);
+  const plan = await prepareLatestImport(app,client,profile,readCheck,stage,{retry,automatic,reviewIds});
+  await onPlan?.(plan);
   const backup = async receipt => {
     const file = app.vault.getFileByPath(receipt.backup);
     if (!file || await digest(await app.vault.read(file)) !== receipt.backupHash)
@@ -17189,10 +17222,14 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     await check();
     await plugin.recordBackup(receipt);
   };
-  let {review,locations,imported} = plan.keys.length || plan.incomingKeys.length ?
-    await applyLatestImport(app,client,profile,save,plan,backup,{check,stage,immediate:true,counts,
-      failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic}}) :
-    {review:plan.review,locations:0,imported:0};
+  const hasChanges=plan.keys.length || plan.incomingKeys.length;
+  if (hasChanges && confirmRetry && !await confirmRetry(plan)) return null;
+  await check();
+  const apply=()=>applyLatestImport(app,client,profile,save,plan,backup,{check,stage,progress,
+    immediate:!confirmRetry,counts,failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic}});
+  const track=record && !automatic && typeof plugin.recordOperation==='function';
+  let {review,locations,imported} = !hasChanges ? {review:plan.review,locations:0,imported:0} :
+    track ? await plugin.recordOperation('Import latest reviewed changes',apply,downloadBookmark(plugin,plan)) : await apply();
   const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
     (row.incoming?.status === 'Local changes' || row.blocker === 'both-changed')).map(row=>row.incoming);
   if (!automatic && !retry && edits.length && await confirm?.(edits)) {
@@ -17266,6 +17303,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
       await check();
     }
     plugin.downloadReport=downloadReport(plugin,result,client);
+    if (!retry) reviewExplorer(plugin,pending);
   }
   return result;
 }
@@ -17399,20 +17437,21 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   }
 }
 
-async function runDownloadAction(modal, action, recoveryTicket) {
+async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
   if (!modal.opened || modal.busy) return;
   const {plugin,t} = modal, job = plugin.data.folderRebuild;
   const fresh = plugin.data.freshFolderImport;
   const keepBackup = modal.keepFolderBackup === true;
   let resetApproved = false;
-  const retry=action==='retry'?modal.retryKeys:null;
+  const retry=action==='retry'?(restoredKeys??modal.retryKeys):null;
   modal.latestResult=null;
   const reviewIds=retry ? (modal.downloadRemaining??[]).filter(item=>!item.retryable && item.id).map(item=>item.id) : [];
   plugin.downloadReport=null;
   modal.busy=true; modal.cancelled=false; modal.status=''; modal.downloadRemaining=[]; modal.retryKeys=null;
   modal.connectionContext=connectionContext(plugin);
   modal.offlineRestore=action==='restore';
-  startReviewProgress(modal); modal.render();
+  startReviewProgress(modal);
+  modal.pausable=Boolean(modal.taskOwned && (action==='latest'||action==='retry')); modal.render();
   const check = () => modal.guard();
   const stage = event => {modal.scanProgress?.report(event);updateReviewProgress(modal);};
   const options = {fresh:true,readOnly:true,check,onActivity:event=>{
@@ -17438,9 +17477,21 @@ async function runDownloadAction(modal, action, recoveryTicket) {
     if (action === 'latest' || action==='retry') {
       if (action==='retry' && !retry?.size) throw new SyncError(CONNECTION_STALE);
       const result = await plugin.withConnection(context=>syncDownloadOnly(plugin,context,{check,stage,retry,reviewIds,record:true,
-        onPlan:plan=>{modal.retryKeys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),...plan.keys.map(key=>'recovery:'+key)]);},
+        progress:(done,total)=>syncDocumentBoundary(modal,done,total),
+        confirmRetry:restoredKeys ? plan=>confirmSyncTask(modal,t('Bring this folder up to date?'),[
+          ...plan.locations.map(row=>syncRecoverySummary(t,row)),...plan.folders.map(row=>row.path),
+          ...plan.documents.map(row=>row.path),...plan.deferred.map(row=>row.path),
+          ...(plan.recovery?.rewrites??[]).map(row=>t('Local link update')+' · '+row.path),
+          t('Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.')
+        ].join('\n'),t('Apply reviewed download')) : undefined,
+        readCheck:()=>syncReadBoundary(modal),
+        onPlan:async plan=>{
+          modal.retryKeys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),...plan.keys.map(key=>'recovery:'+key)]);
+          await finishPausableRead(modal);
+        },
         confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Save a restore copy of each listed note and use the Confluence version. Cancel to keep local edits.'),
           ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
+      if (!result) return;
       modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
       setSyncSummary(plugin,modal.status);
       return;
@@ -19374,6 +19425,7 @@ function changeInspectorButton(modal,item,row) {
 // Vault events are hints only. They must never advance a comparison baseline
 // or grant permission to write. The authoritative review also checks disk.
 function noteLocalActivity(plugin, file, oldPath) {
+  dirtyExplorer(plugin,file,oldPath);
   if (!plugin.syncTaskStatusEl || plugin.unloaded || plugin.running || !plugin.syncSummary) return;
   const settings = plugin.data.settings;
   if (![file?.path,oldPath].some(path=>visibleSourcePath(path,settings.source) && !isSyncExcluded(settings,path))) return;
@@ -19405,6 +19457,120 @@ function registerPathReview(plugin) {
         await modal.load(false);
       }));
   }));
+}
+
+// Badges are a projection of the last review. They hold no content, credentials
+// or write permissions. Virtualized explorer rows can be recycled at any time.
+function explorerScope(plugin) {
+  const settings = plugin.data.settings;
+  return JSON.stringify([connectionContext(plugin),syncReviewModeKey(plugin),settings.excludedPaths,settings.downloadOnly]);
+}
+
+function explorerMarks(entries,source) {
+  const marks = new Map();
+  for (const [path,mark] of entries) {
+    if (!visibleSourcePath(path,source)) continue;
+    for (const key of [source,...ancestors(path,source),path]) {
+      const current = marks.get(key);
+      if (!current) marks.set(key,{mark,count:1});
+      else {
+        current.count++;
+        if (mark !== current.mark) current.mark = [mark,current.mark].includes('!') ? '!' : '•';
+      }
+    }
+  }
+  return marks;
+}
+
+function reviewExplorer(plugin,rows) {
+  const state = plugin.explorerHints;
+  if (state?.owner !== plugin) return;
+  const entries = new Map();
+  for (const row of rows) {
+    if (row.group === 'Unchanged') continue;
+    const path = row.recovery?.from || changePath(row);
+    if (!visibleSourcePath(path,plugin.data.settings.source) || isSyncExcluded(plugin.data.settings,path)) continue;
+    const mark = row.group==='Conflict' || row.group==='Recovery' && !row.recovery?.selectable ? '!' :
+      row.group==='Recovery' ? 'R' : row.group==='Incoming' ? '↓' : '↑';
+    entries.set(path,entries.has(path) && entries.get(path)!==mark ? '!' : mark);
+  }
+  state.scope=explorerScope(plugin); state.entries=entries; state.schedule(true);
+}
+
+function dirtyExplorer(plugin,file,oldPath) {
+  const state=plugin.explorerHints;
+  if (state?.owner !== plugin || !state.ready || plugin.unloaded || plugin.running) return;
+  const settings=plugin.data.settings;
+  if (!settings.source || !settings.folderUrl) return;
+  if (state.scope!==explorerScope(plugin)) reviewExplorer(plugin,[]);
+  let changed=false;
+  for (const path of [oldPath,file?.path]) {
+    if (!visibleSourcePath(path,settings.source) || isSyncExcluded(settings,path)) continue;
+    if (path===oldPath || Array.isArray(file?.children)) {
+      for (const key of state.entries.keys()) if (pathIn(key,path)) state.entries.delete(key);
+    }
+    state.entries.set(path,'·'); changed=true;
+  }
+  if (changed) state.schedule(true);
+}
+
+function paintExplorer(root,marks,t) {
+  const labels={'↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
+    '·':'Local changes detected · Refresh','•':'Changed items'};
+  for (const row of root.querySelectorAll('.nav-file-title[data-path], .nav-folder-title[data-path]')) {
+    const mark=marks.get(row.getAttribute('data-path'));
+    let badge=row.querySelector(':scope > .cfs-explorer-mark');
+    if (!mark) { badge?.remove(); continue; }
+    if (!badge) {
+      badge=row.ownerDocument.createElement('span');
+      badge.className='cfs-explorer-mark';
+      row.appendChild(badge);
+    }
+    const text=mark.mark+(mark.count>1 ? ' '+mark.count : '');
+    if (badge.textContent!==text) badge.textContent=text;
+    badge.dataset.kind=mark.mark;
+    badge.title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')';
+    badge.setAttribute('aria-label',badge.title);
+  }
+}
+
+function registerExplorerHints(plugin) {
+  const workspace=plugin.app.workspace;
+  if (!workspace?.getLeavesOfType || typeof MutationObserver!=='function') return;
+  const observers=new Map();
+  let timer,disposed=false,marks=new Map(),dirty=false;
+  const state=plugin.explorerHints={owner:plugin,scope:explorerScope(plugin),entries:new Map(),schedule};
+  const remove=root=>{
+    observers.get(root)?.disconnect(); observers.delete(root);
+    for (const badge of root.querySelectorAll('.cfs-explorer-mark')) badge.remove();
+  };
+  function refresh() {
+    timer=null;
+    if (disposed || plugin.unloaded) return;
+    const scope=explorerScope(plugin);
+    if (state.scope!==scope) { state.scope=scope; state.entries.clear(); dirty=true; }
+    if (dirty) { marks=explorerMarks(state.entries,plugin.data.settings.source); dirty=false; }
+    const roots=new Set(marks.size ? workspace.getLeavesOfType('file-explorer').map(leaf=>leaf.view?.containerEl).filter(Boolean) : []);
+    for (const root of observers.keys()) if (!roots.has(root)) remove(root);
+    for (const root of roots) {
+      if (!observers.has(root)) {
+        const observer=new MutationObserver(()=>schedule());
+        observers.set(root,observer);
+      }
+      const observer=observers.get(root);
+      observer.disconnect();
+      paintExplorer(root,marks,message=>plugin.t(message));
+      observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-path']});
+    }
+  }
+  function schedule(rebuild=false) {
+    dirty ||= rebuild;
+    if (!timer && !disposed) timer=setTimeout(refresh,80);
+  }
+  plugin.registerEvent(workspace.on('layout-change',()=>schedule()));
+  plugin.register(()=>{disposed=true;clearTimeout(timer);for (const root of observers.keys()) remove(root);
+    state.entries.clear();plugin.explorerHints=null;});
+  workspace.onLayoutReady(()=>{state.ready=true;schedule();});
 }
 
 const SYNC_GROUPS = ["Recovery", "Incoming", "Outgoing", "Conflict", "Unchanged"];
@@ -19590,7 +19756,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     await client.check();
     const publication = options.incomingOnly && (idle || client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
-      await prepareSyncPublication(app, reads, profile, tree, await reads.catalog());
+      await prepareSyncPublication(app, reads, profile, tree, await reads.catalog(), incoming.deferredContent);
     const localInputs = new Map(tree.notes.map(note => {
       const entry = profile.pages["file:" + note.path];
       const baseline = entry?.migratedInputHash ?? entry?.inputHash;
@@ -19620,6 +19786,8 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
         row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
       }
       merged.pageOrder = { plans: [] };
+    } else if (options.recheckIds) {
+      merged.pageOrder = {plans:[]};
     } else if (usesCurrentFolderTitles(profile)) {
       merged.aliasLinks = await reviewAliasLinks(app,reads,profile);
       merged.pageOrder = {plans:[]};
@@ -19676,7 +19844,12 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     await control.check?.();
     control.stage?.({ phase: "revalidation", total: null });
     if (review.mode === 'incoming' && direction !== 'Incoming') throw new SyncError('Use the full changes review before uploading.');
-    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage, { incomingOnly: review.mode === 'incoming' });
+    // Preserve global name reservations and all local inputs. Only narrow the
+    // second inventory pass for an explicit, page-only import.
+    const recheckIds = direction === 'Incoming' && keys.length && keys.every(key=>/^page:\d+$/.test(key))
+      ? new Set(keys.map(key=>key.slice(5))) : null;
+    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage,
+      { incomingOnly: review.mode === 'incoming', recheckIds });
     if (direction === 'Outgoing' && !!review.publication?.selectedFoldersOnly !== !!fresh.publication?.selectedFoldersOnly)
       throw new SyncError(FOLDER_NAME_STALE);
     const rows = checkedSyncSelection(review, fresh, direction, keys);
@@ -19772,6 +19945,7 @@ class SyncChangesModal extends WorkingFolderModal {
       return;
     }
     const pendingReload = Boolean(profile?.reconnect);
+    if (showDownloads && !pendingReload && !profile?.pageOrder) renderInterruptedReview(this,contentEl);
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     const toolbar = new Setting(contentEl);
     toolbar.settingEl.addClass('cfs-scan-tools');
@@ -20080,15 +20254,16 @@ class SyncChangesModal extends WorkingFolderModal {
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
     }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
-    startReviewProgress(this); this.status = ""; this.render();
+    startReviewProgress(this); this.pausable=Boolean(this.taskOwned); this.status = ""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
-      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => this.guard(),
+      const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => syncReadBoundary(this),
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
-      this.guard(); this.review = review; this.status = "";
+      await syncReadBoundary(this); this.review = review; this.status = "";
+      reviewExplorer(this.plugin,review.rows);
       const count=group=>review.rows.filter(row=>row.group===group).length;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
         {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
@@ -20127,10 +20302,11 @@ class SyncChangesModal extends WorkingFolderModal {
           '\n\n' + paths.join('\n'), this.t("Apply changes"))) return;
       this.guard();
       started = true; startReviewProgress(this); this.render();
-      const progress = (done, total) => {
+      const progress = async (done, total) => {
         completed = done; this.status = this.t("Syncing {done}/{total}", { done, total });
         if (this.opened && !this.backgrounded && this.statusEl) { this.statusEl.hidden = false; this.statusEl.textContent = this.status; }
         updateSyncTaskStatus(this.plugin);
+        if (incoming) await syncDocumentBoundary(this,done,total);
       };
       const count = await this.plugin.operation(incoming ? "Import selected changes" : "Upload selected changes", async ({ client, profile, save }) => {
         if (publicationTarget(client.config) !== review.target || (client.config.connectionContext ?? null) !== review.context) throw new SyncError(CONNECTION_STALE);
@@ -20139,7 +20315,9 @@ class SyncChangesModal extends WorkingFolderModal {
             orderAfterUpload: this.orderAfterUpload !== false, orderResult: result => { orderResult = result; },
             backupOptions: policy, check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
-      }, { reviewedUpload: !incoming, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
+      }, { reviewedUpload: !incoming, check: () => this.guard(),
+        reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
+        onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       this.review = null; this.selected.clear();
       this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
@@ -20169,6 +20347,7 @@ function syncTaskGuard(controller) {
 
 function cancelSyncTask(controller) {
   controller.cancelled = true;
+  releaseSyncPause(controller);
   const pending = controller.pendingTaskConfirmation;
   if (pending) {
     controller.pendingTaskConfirmation = null; pending.settled = true; pending.resolve(false);
@@ -20246,7 +20425,7 @@ function updateSyncTaskStatus(plugin) {
     }
     return;
   }
-  const state = current.pendingTaskConfirmation ? 'Confluence: confirmation needed' : current.busy ? current.cancelled ? 'Confluence: stopping' : 'Confluence: working in background' : 'Confluence: review task result';
+  const state = current.pendingTaskConfirmation ? 'Confluence: confirmation needed' : current.syncPause?.waiting ? 'Confluence: paused' : current.busy ? current.cancelled ? 'Confluence: stopping' : 'Confluence: working in background' : 'Confluence: review task result';
   const scan=current.scanProgress, counts=scan?.fresh?.documents??scan;
   element.textContent = plugin.t(state)+(current.busy && !current.cancelled && !current.pendingTaskConfirmation && counts?.total>0 ?
     ' · '+counts.done+'/'+counts.total : '');
@@ -20273,6 +20452,9 @@ async function confirmSyncTask(controller, title, summary, button) {
 function renderSyncTaskControls(controller, host) {
   renderSyncChangesWindowAction(controller, host);
   if (!controller.taskOwned) return;
+  if (controller.busy && controller.pausable && !controller.cancelled)
+    new Setting(host).addButton(button=>button.setButtonText(controller.t(controller.syncPause?'Resume task':'Pause task'))
+      .onClick(()=>toggleSyncPause(controller)));
   if (controller.busy) new Setting(host).setDesc(controller.t('This task keeps running when its tab or window is closed. Use Cancel to stop it.'))
     .addButton(button => button.setButtonText(controller.t('Cancel')).setDisabled(controller.cancelled === true).onClick(() => cancelSyncTask(controller)));
   const pending = controller.pendingTaskConfirmation;
@@ -20293,6 +20475,120 @@ function renderSyncTaskControls(controller, host) {
         }
       } finally { if (controller.opened) controller.render(); }
     }));
+}
+
+// A pause is honoured at a read boundary or between committed documents.
+// Never suspend a request or wait halfway through a write journal.
+function releaseSyncPause(modal) {
+  const pause=modal.syncPause;
+  modal.syncPause=null;
+  pause?.resolve();
+}
+
+function toggleSyncPause(modal) {
+  if (!modal.pausable || !modal.opened || modal.cancelled || !modal.busy) return;
+  if (modal.syncPause) releaseSyncPause(modal);
+  else {
+    const pause={waiting:false};
+    pause.done=new Promise(resolve=>{pause.resolve=resolve;});
+    modal.syncPause=pause;
+  }
+  modal.render();
+}
+
+async function syncReadBoundary(modal) {
+  modal.guard();
+  while (modal.syncPause) {
+    const pause=modal.syncPause;
+    if (!pause.waiting) {pause.waiting=true;updateReviewProgress(modal);}
+    await pause.done;
+    modal.guard();
+  }
+}
+
+async function syncDocumentBoundary(modal,done,total) {
+  if (!modal.taskOwned) return;
+  if (!done && total>1) { modal.pausable=true;modal.render(); }
+  if (done<total && modal.pausable) await syncReadBoundary(modal);
+  if (done===total && modal.pausable) {
+    modal.pausable=false;releaseSyncPause(modal);modal.render();
+  }
+}
+
+async function finishPausableRead(modal) {
+  if (!modal.pausable) return;
+  await syncReadBoundary(modal);
+  modal.pausable=false;
+  modal.render();
+}
+
+// Remember identifiers and comparison fingerprints only. A bookmark is a
+// filter for a new review. It cannot restore consent or bypass a journal.
+function reviewBookmark(plugin,kind,items) {
+  if (!items.length || items.length>10000) return;
+  return {version:1,kind,target:syncReviewModeKey(plugin),excluded:syncExclusionKey(plugin.data.settings),
+    downloadOnly:plugin.data.settings.downloadOnly===true,items};
+}
+
+function bookmarkScope(plugin) {
+  const settings=plugin.data.settings;
+  return digest(JSON.stringify([downloadScheduleScope(plugin),settings.connectionMode,settings.downloadOnly===true]));
+}
+
+function downloadBookmark(plugin,plan) {
+  const keys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),
+    ...plan.keys.map(key=>'recovery:'+key)]);
+  // A committed move may now need only its remaining content download.
+  for (const doc of plan.documents) if (doc.moved) keys.add('page:'+doc.id);
+  return reviewBookmark(plugin,'Latest',[...keys].map(key=>({key})));
+}
+
+function interruptedReview(plugin) {
+  if (plugin.running || plugin.unloaded || plugin.data.folderRebuild) return;
+  const item=plugin.data.history?.findLast(entry=>entry?.connectionId===plugin.data.activeConnectionId && entry.reviewBookmark);
+  const hint=item?.reviewBookmark;
+  if (!hint || !['Running','Failed','Cancelled'].includes(item.status) || hint.version!==1 || !/^[a-f0-9]{64}$/.test(hint.scope) ||
+      !['Latest','Incoming','Outgoing'].includes(hint.kind) || hint.target!==syncReviewModeKey(plugin) ||
+      hint.excluded!==syncExclusionKey(plugin.data.settings) || hint.downloadOnly!==(plugin.data.settings.downloadOnly===true) ||
+      hint.downloadOnly && hint.kind!=='Latest' || !Array.isArray(hint.items) ||
+      !hint.items.length || hint.items.length>10000 || !hint.items.every(i=>typeof i?.key==='string' && i.key.length<=8192)) return;
+  return hint;
+}
+
+function restoreReviewSelection(modal,hint) {
+  const prior=new Map(hint.items.map(item=>[item.key,item.proof]));
+  modal.selected.clear();
+  for (const row of modal.review.rows) {
+    const fingerprint=hint.kind==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
+    if (row.group===hint.kind && typeof fingerprint==='string' && fingerprint && prior.get(row.key)===fingerprint)
+      modal.selected.add(row.key);
+  }
+  modal.group=modal.selected.size?hint.kind:'Changes';
+  modal.status=modal.t('Rechecked previous selection · {count} still match. Completed or changed items were not selected.',{count:modal.selected.size});
+}
+
+function renderInterruptedReview(modal,host) {
+  if (modal.busy || modal.review || modal.requestedImportIds) return;
+  const {plugin,t}=modal, hint=interruptedReview(plugin);
+  if (!hint || modal.hiddenBookmark===hint) return;
+  const context=connectionContext(plugin);
+  new Setting(host).setName(t('Interrupted task · {direction}',{direction:t(hint.kind==='Latest'?'Review latest download':hint.kind)}))
+    .setDesc(t('Recheck the previous selection. Completed items are skipped. Changes need fresh confirmation.'))
+    .addButton(button=>button.setButtonText(t('Review interrupted task')).onClick(async()=>{
+      const scope=await bookmarkScope(plugin);
+      if (!modal.opened || modal.busy || modal.selected.size || modal.review || context!==connectionContext(plugin) || interruptedReview(plugin)!==hint) return;
+      if (scope!==hint.scope) {modal.status=t(CONNECTION_STALE);modal.hiddenBookmark=hint;modal.render();return;}
+      if (hint.kind==='Latest') {
+        const retry=new Set(hint.items.map(item=>item.key));
+        if (hint.downloadOnly) return runDownloadAction(modal,'retry',undefined,retry);
+        return applyLatestImportFromModal(modal,retry);
+      }
+      modal.query='';modal.userGroupChosen=false;
+      await modal.load(false);
+      if (!modal.opened || !modal.review || modal.busy || context!==connectionContext(plugin) || interruptedReview(plugin)!==hint) return;
+      restoreReviewSelection(modal,hint);modal.render();
+    }))
+    .addButton(button=>button.setButtonText(t('Hide for now')).onClick(()=>{modal.hiddenBookmark=hint;modal.render();}));
 }
 
 const SYNC_CHANGES_VIEW = 'confluence-folder-sync-changes';
@@ -21430,6 +21726,7 @@ class ConfluenceFolderSync extends Plugin {
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     registerSyncChangesWorkspace(this);
     registerPathReview(this);
+    registerExplorerHints(this);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
@@ -21481,6 +21778,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   persist() {
+    this.explorerHints?.schedule();
     freshAssertReady(this);
     syncActiveConnection(this.data);
     const snapshot = structuredClone(this.data), storageEpoch=this.storageEpoch??0;
@@ -21839,15 +22137,22 @@ class ConfluenceFolderSync extends Plugin {
 
   endFreshFolder() { return this.exclusive(() => finishFreshFolder(this,this.data.freshFolderImport?.phase === "prepared" ? "cancelled" : "finished-partial")); }
 
-  async recordOperation(action, task) {
+  async recordOperation(action, task, bookmark) {
+    if (this.explorerHints?.owner===this) reviewExplorer(this,[]);
     const item = { id: crypto.randomUUID(), time: new Date().toISOString(), action, status: "Running",
       connectionId: this.data.activeConnectionId ?? "default" };
+    if (bookmark) {
+      bookmark.scope=await bookmarkScope(this);
+      for (const prior of this.data.history) if (prior.connectionId===item.connectionId) delete prior.reviewBookmark;
+      item.reviewBookmark=bookmark;
+    }
     this.data.history.push(item);
     this.data.history = this.data.history.slice(-100);
     await this.persist();
     try {
       const result = await task();
       item.status = "Succeeded";
+      delete item.reviewBookmark;
       if (typeof result === "number") item.count = result;
       if (Array.isArray(result?.remoteBackupPaths)) item.remoteBackupPaths = result.remoteBackupPaths.slice(-500);
       if (result && typeof result.trashed === 'number' && typeof result.published !== 'number') {
@@ -21872,7 +22177,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   operation(action, task, options) {
-    return this.withConnection(context => this.recordOperation(action, () => task(context)), options);
+    return this.withConnection(context => this.recordOperation(action, () => task(context), options?.reviewBookmark), options);
   }
 
   async recordBackup(receipt) {

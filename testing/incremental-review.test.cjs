@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {fixture,own}=require('./local-paths-fixture.cjs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+
-  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergeDraft,mergeIndependentBlocks,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
+  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {applySyncChanges,prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergeDraft,mergeIndependentBlocks,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
     ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 async function library(size=100) {
   const f=fixture(), counts={bodies:0,attachments:0,batches:0};
@@ -36,6 +36,24 @@ test('regular status skips unchanged bodies, still checking every independent at
   assert.deepEqual(f.counts,{bodies:0,attachments:100,batches:4});
   await f.check({quick:false});
   assert.equal(f.counts.bodies,100);
+});
+for (const incomingOnly of [false,true]) test('selected import narrows revalidation while retaining the final attachment check · '+incomingOnly,async()=>{
+  const f=await library(), item=f.client.records.get('1001');
+  item.version.number++;item.body.storage.value='<p>Changed</p>';
+  const review=await f.check({incomingOnly});
+  assert.equal(f.counts.attachments,100);
+  await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Incoming',['page:1001'],async()=>{});
+  assert.equal(f.bodies.get('Docs/Note0.md'),'Changed\n');
+  assert.equal(f.counts.attachments,105);
+});
+test('selected import rejects an attachment-only change just before writing',async()=>{
+  const f=await library(10), item=f.client.records.get('1001');
+  item.version.number++;item.body.storage.value='<p>Changed</p>';
+  const review=await f.check({}),read=f.client.attachments;
+  let checks=0;
+  f.client.attachments=async id=>id==='1001' && ++checks===3 ? [{id:'att11',title:'changed.png',fileSize:21,version:{number:1}}] : read(id);
+  await assert.rejects(lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Incoming',['page:1001'],async()=>{}));
+  assert.equal(checks,3);assert.equal(f.bodies.get('Docs/Note0.md'),'Base\n');
 });
 test('one incoming edit among 100 notes reads only the affected content through post-write verification',async()=>{
   const f=await library(), item=f.client.records.get('1001');

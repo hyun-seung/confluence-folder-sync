@@ -105,11 +105,17 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       skipped.add(id);
   }
   await client.check?.(); scope();
-  if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
-  if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !skipped.has(id) && (!pageIds || pageIds.has(id))), async id => {
-    try { await client.attachments(id); }
-    catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
-  });
+  if (options.prefetchAttachments) {
+    const ids = [...remote.pages.keys()].filter(id => !skipped.has(id) && !remote.nameErrors.has(id) && (!pageIds || pageIds.has(id)));
+    let done = 0;
+    reportReview(client, { phase: 'attachmentMetadata', done, total: ids.length });
+    await mapConcurrent(ids, async id => {
+      scope();
+      try { await client.attachments(id); }
+      catch (error) { if (error.name === 'AbortError') throw error; /* Report the cached error on this document. */ }
+      reportReview(client, { phase: 'attachmentMetadata', done: ++done, total: ids.length });
+    });
+  }
   const source = client.config.source;
   reportReview(client, { phase: 'folders', total: null });
   const mappingProof = () => JSON.stringify([profile.pages, profile.folders]);
@@ -207,6 +213,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
       if (file && skipped.has(id)) continue;
+      skipped.delete(id);
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       reportReview(client, { phase: 'localRead', total: null, current: row.path });
       row.original = file ? await app.vault.read(file) : null;
@@ -323,7 +330,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   ownerSnapshot?.check();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root,
-    ...(options.partial ? {partial:true} : {}) };
+    ...(options.recheckIds ? {deferredContent:skipped} : {}), ...(options.partial ? {partial:true} : {}) };
 }
 
 function workingContentConflict(row, prior, review) {

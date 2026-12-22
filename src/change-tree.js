@@ -116,6 +116,7 @@ function changeInspectorButton(modal,item,row) {
 // Vault events are hints only. They must never advance a comparison baseline
 // or grant permission to write. The authoritative review also checks disk.
 function noteLocalActivity(plugin, file, oldPath) {
+  dirtyExplorer(plugin,file,oldPath);
   if (!plugin.syncTaskStatusEl || plugin.unloaded || plugin.running || !plugin.syncSummary) return;
   const settings = plugin.data.settings;
   if (![file?.path,oldPath].some(path=>visibleSourcePath(path,settings.source) && !isSyncExcluded(settings,path))) return;
@@ -147,4 +148,118 @@ function registerPathReview(plugin) {
         await modal.load(false);
       }));
   }));
+}
+
+// Badges are a projection of the last review. They hold no content, credentials
+// or write permissions. Virtualized explorer rows can be recycled at any time.
+function explorerScope(plugin) {
+  const settings = plugin.data.settings;
+  return JSON.stringify([connectionContext(plugin),syncReviewModeKey(plugin),settings.excludedPaths,settings.downloadOnly]);
+}
+
+function explorerMarks(entries,source) {
+  const marks = new Map();
+  for (const [path,mark] of entries) {
+    if (!visibleSourcePath(path,source)) continue;
+    for (const key of [source,...ancestors(path,source),path]) {
+      const current = marks.get(key);
+      if (!current) marks.set(key,{mark,count:1});
+      else {
+        current.count++;
+        if (mark !== current.mark) current.mark = [mark,current.mark].includes('!') ? '!' : '•';
+      }
+    }
+  }
+  return marks;
+}
+
+function reviewExplorer(plugin,rows) {
+  const state = plugin.explorerHints;
+  if (state?.owner !== plugin) return;
+  const entries = new Map();
+  for (const row of rows) {
+    if (row.group === 'Unchanged') continue;
+    const path = row.recovery?.from || changePath(row);
+    if (!visibleSourcePath(path,plugin.data.settings.source) || isSyncExcluded(plugin.data.settings,path)) continue;
+    const mark = row.group==='Conflict' || row.group==='Recovery' && !row.recovery?.selectable ? '!' :
+      row.group==='Recovery' ? 'R' : row.group==='Incoming' ? '↓' : '↑';
+    entries.set(path,entries.has(path) && entries.get(path)!==mark ? '!' : mark);
+  }
+  state.scope=explorerScope(plugin); state.entries=entries; state.schedule(true);
+}
+
+function dirtyExplorer(plugin,file,oldPath) {
+  const state=plugin.explorerHints;
+  if (state?.owner !== plugin || !state.ready || plugin.unloaded || plugin.running) return;
+  const settings=plugin.data.settings;
+  if (!settings.source || !settings.folderUrl) return;
+  if (state.scope!==explorerScope(plugin)) reviewExplorer(plugin,[]);
+  let changed=false;
+  for (const path of [oldPath,file?.path]) {
+    if (!visibleSourcePath(path,settings.source) || isSyncExcluded(settings,path)) continue;
+    if (path===oldPath || Array.isArray(file?.children)) {
+      for (const key of state.entries.keys()) if (pathIn(key,path)) state.entries.delete(key);
+    }
+    state.entries.set(path,'·'); changed=true;
+  }
+  if (changed) state.schedule(true);
+}
+
+function paintExplorer(root,marks,t) {
+  const labels={'↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
+    '·':'Local changes detected · Refresh','•':'Changed items'};
+  for (const row of root.querySelectorAll('.nav-file-title[data-path], .nav-folder-title[data-path]')) {
+    const mark=marks.get(row.getAttribute('data-path'));
+    let badge=row.querySelector(':scope > .cfs-explorer-mark');
+    if (!mark) { badge?.remove(); continue; }
+    if (!badge) {
+      badge=row.ownerDocument.createElement('span');
+      badge.className='cfs-explorer-mark';
+      row.appendChild(badge);
+    }
+    const text=mark.mark+(mark.count>1 ? ' '+mark.count : '');
+    if (badge.textContent!==text) badge.textContent=text;
+    badge.dataset.kind=mark.mark;
+    badge.title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')';
+    badge.setAttribute('aria-label',badge.title);
+  }
+}
+
+function registerExplorerHints(plugin) {
+  const workspace=plugin.app.workspace;
+  if (!workspace?.getLeavesOfType || typeof MutationObserver!=='function') return;
+  const observers=new Map();
+  let timer,disposed=false,marks=new Map(),dirty=false;
+  const state=plugin.explorerHints={owner:plugin,scope:explorerScope(plugin),entries:new Map(),schedule};
+  const remove=root=>{
+    observers.get(root)?.disconnect(); observers.delete(root);
+    for (const badge of root.querySelectorAll('.cfs-explorer-mark')) badge.remove();
+  };
+  function refresh() {
+    timer=null;
+    if (disposed || plugin.unloaded) return;
+    const scope=explorerScope(plugin);
+    if (state.scope!==scope) { state.scope=scope; state.entries.clear(); dirty=true; }
+    if (dirty) { marks=explorerMarks(state.entries,plugin.data.settings.source); dirty=false; }
+    const roots=new Set(marks.size ? workspace.getLeavesOfType('file-explorer').map(leaf=>leaf.view?.containerEl).filter(Boolean) : []);
+    for (const root of observers.keys()) if (!roots.has(root)) remove(root);
+    for (const root of roots) {
+      if (!observers.has(root)) {
+        const observer=new MutationObserver(()=>schedule());
+        observers.set(root,observer);
+      }
+      const observer=observers.get(root);
+      observer.disconnect();
+      paintExplorer(root,marks,message=>plugin.t(message));
+      observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-path']});
+    }
+  }
+  function schedule(rebuild=false) {
+    dirty ||= rebuild;
+    if (!timer && !disposed) timer=setTimeout(refresh,80);
+  }
+  plugin.registerEvent(workspace.on('layout-change',()=>schedule()));
+  plugin.register(()=>{disposed=true;clearTimeout(timer);for (const root of observers.keys()) remove(root);
+    state.entries.clear();plugin.explorerHints=null;});
+  workspace.onLayoutReady(()=>{state.ready=true;schedule();});
 }

@@ -191,6 +191,7 @@ class ConfluenceFolderSync extends Plugin {
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     registerSyncChangesWorkspace(this);
     registerPathReview(this);
+    registerExplorerHints(this);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
@@ -242,6 +243,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   persist() {
+    this.explorerHints?.schedule();
     freshAssertReady(this);
     syncActiveConnection(this.data);
     const snapshot = structuredClone(this.data), storageEpoch=this.storageEpoch??0;
@@ -600,15 +602,22 @@ class ConfluenceFolderSync extends Plugin {
 
   endFreshFolder() { return this.exclusive(() => finishFreshFolder(this,this.data.freshFolderImport?.phase === "prepared" ? "cancelled" : "finished-partial")); }
 
-  async recordOperation(action, task) {
+  async recordOperation(action, task, bookmark) {
+    if (this.explorerHints?.owner===this) reviewExplorer(this,[]);
     const item = { id: crypto.randomUUID(), time: new Date().toISOString(), action, status: "Running",
       connectionId: this.data.activeConnectionId ?? "default" };
+    if (bookmark) {
+      bookmark.scope=await bookmarkScope(this);
+      for (const prior of this.data.history) if (prior.connectionId===item.connectionId) delete prior.reviewBookmark;
+      item.reviewBookmark=bookmark;
+    }
     this.data.history.push(item);
     this.data.history = this.data.history.slice(-100);
     await this.persist();
     try {
       const result = await task();
       item.status = "Succeeded";
+      delete item.reviewBookmark;
       if (typeof result === "number") item.count = result;
       if (Array.isArray(result?.remoteBackupPaths)) item.remoteBackupPaths = result.remoteBackupPaths.slice(-500);
       if (result && typeof result.trashed === 'number' && typeof result.published !== 'number') {
@@ -633,7 +642,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   operation(action, task, options) {
-    return this.withConnection(context => this.recordOperation(action, () => task(context)), options);
+    return this.withConnection(context => this.recordOperation(action, () => task(context), options?.reviewBookmark), options);
   }
 
   async recordBackup(receipt) {

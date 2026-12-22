@@ -58,6 +58,32 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
   tree.rowsEl.querySelector('.cfs-branch-select').click();
   check(tree.selected.size===1&&tree.selected.has('page:203'),'folder escaped active filter');
   tree.close();
+  // Exercise production history persistence with synthetic plugin data. The
+  // interrupted command never gets a remote client or a writer.
+  setReview(['Outgoing','Outgoing','Outgoing']);
+  review.rows.forEach((entry,i)=>{entry.outgoing.fingerprint='proof-'+i;});
+  let disk;
+  ui.data.history=[];
+  ui.persist=async()=>{disk=structuredClone(ui.data.history);};
+  ui.confirm=async()=>true;
+  ui.operation=(action,_run,options)=>lib.ConfluenceFolderSync.prototype.recordOperation.call(ui,action,async()=>{
+    throw Object.assign(Error('Synthetic cancellation'),{name:'AbortError'});
+  },options.reviewBookmark);
+  const interrupted=new lib.SyncChangesModal(ui);interrupted.open();await interrupted.load();
+  for (const item of review.rows) interrupted.selected.add(item.key);
+  await interrupted.applyDirection('Outgoing');interrupted.close();
+  check(disk?.[0]?.status==='Cancelled' && disk[0].reviewBookmark?.items.length===3,'Interrupted selection history missing');
+  ui.data.history=structuredClone(disk);
+  setReview(['Unchanged','Outgoing','Outgoing','Outgoing']);
+  review.rows.forEach((entry,i)=>{entry.outgoing.fingerprint=i===2?'modified':'proof-'+i;});
+  ui.operation=async()=>{operations++;throw Error('Unexpected automatic write');};
+  const restored=new lib.SyncChangesModal(ui);restored.open();
+  const restart=button(restored,'Review interrupted task');
+  check(restart && !restored.review,'Restart did not wait for a new review');
+  restart.click();
+  for(let n=0;n<200&&!restored.selected.size;n++) await new Promise(resolve=>setTimeout(resolve,10));
+  check(restored.selected.size===1 && restored.selected.has('page:202') && !operations,'Retry included a completed, changed or unrelated note');
+  restored.close();ui.data.history=[];
   profile.reconnect={pending:true};setReview(['Outgoing']);
   const pending=new lib.SyncChangesModal(ui);pending.open();
   const continuation=button(pending,'Continue folder reload');
