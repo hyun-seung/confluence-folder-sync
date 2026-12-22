@@ -223,7 +223,7 @@ function freshUnknown(profile) {
       }
       if(group==='trashed')allowed.push('trashPending');
       if(!(group==='pages'?key.startsWith('file:'):group==='trashed'?/^(?:file:|dir:)/.test(key):key.startsWith('dir:'))||!e.id||!keys(e,allowed)||ids.has(e.id))fail();ids.add(e.id);
-      if(e.recoveredName&&!keys(e.recoveredName,['propertyHash','identityHash','localName','ticket']))fail();
+      if(e.recoveredName&&!keys(e.recoveredName,['propertyHash','identityHash','localName','ticket','confirmed']))fail();
       if(group==='trashed'&&(!keys(e.trashPending,['backup','remote','state'])||e.trashPending.state!=='confirmed'))fail();
     }
   }

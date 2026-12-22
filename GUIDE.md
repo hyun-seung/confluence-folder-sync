@@ -44,7 +44,13 @@ Fresh imports no longer scan all saved files at every network poll. Start, actua
 
 **Reset and download again** can recover renamed or moved folders when the connection root, space and folder IDs still match, even on a PC with no previous links. A move that keeps the Confluence title also keeps the local alias. Review the folder count and sample paths before confirming. Recovery leaves Confluence content and metadata untouched and turns off automatic uploads.
 
-If saved aliases refer to another root, space or folder ID, or have an invalid format, reset can still verify the actual folders and paths. Check the root ID, example paths and affected document count before choosing **Use current names and download**. Downloads use the visible Confluence names without copying settings from another PC. Uploads and remote deletions on this connection remain disabled until a new reset verifies the corrected metadata.
+If saved aliases refer to another root, space or folder ID, or have an invalid format, reset can still verify the actual folders and paths. Check the root ID, example paths and affected document count before choosing **Use current names and download**. Downloads use the visible Confluence names without copying settings from another PC. To upload from a regular connection, follow these steps.
+
+1. Expand **Check changes → Folder links** to see paths, folder IDs and reasons. You can upload selected documents in unaffected folders immediately.
+2. Choose **Confirm folder links on this PC** to approve verified links together. When a stored root ID differs, the plugin checks the live space, folder ID, ancestry, unique ownership, reset receipt and unchanged alias metadata. It keeps using the current name. A corrected or removed alias can also be reconciled if the local name matches. This step changes only local connection records.
+3. Choose documents to upload from the refreshed review. For renamed folders, compare the old and new paths. Pages keep their IDs and previous folders stay in Confluence.
+
+Mismatched folder or space IDs, malformed aliases, shared ownership and failed reads can block a branch. Check the connection root and access before reviewing again. Automatic uploads, whole-folder publication, reordering and remote cleanup remain restricted even after confirmation while any folder uses a fallback name.
 
 One failed folder lookup can affect many documents. Check the displayed folder ID, parent and access in Confluence. A conflicting path or mismatched live folder ID also stops replacement. Keep the existing folder and retry without linking each document individually.
 
@@ -214,7 +220,7 @@ With uploads enabled, rename the subfolder in Obsidian while the plugin is runni
 
 The plugin creates destination folders as needed and moves linked pages with their IDs and history intact. It leaves the previous folders in Confluence. After the moves, check changes again and use **Folder connections and advanced tools → Review old empty folders** to review cleanup separately. Documents added by other users remain in place.
 
-Returning an unpublished branch to its exact, unambiguous original path restores the links. After a partial upload, if both parent links can be verified, only pages already moved need to move back. Review edits to the remaining documents separately. Download-only connections and connections restricted by unverified aliases still block uploads. For empty folders, review **Apply folder structure only** in the whole-folder review.
+Returning an unpublished branch to its exact, unambiguous original path restores the links. After a partial upload, if both parent links can be verified, only pages already moved need to move back. Review edits to the remaining documents separately. Download-only connections block uploads. For alias warnings, review **Folder links** in **Check changes**. For empty folders, review **Apply folder structure only** in the whole-folder review.
 
 ### Review structure separately
 

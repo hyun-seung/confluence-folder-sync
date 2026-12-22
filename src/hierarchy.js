@@ -62,7 +62,7 @@ async function reviewFolderCreation(app, client, profile, tree, catalog) {
       const remote = await publisher.inspect('folder', profile.folders, 'dir:' + path, row.title, parent ?? null, catalog);
       row.id = remote?.id ?? null;
       const entry = profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path];
-      const metadata = remote ? await reviewFolderName(client, remote, entry, row.localName) : { proof: null, needsWrite: true };
+      const metadata = remote ? await reviewFolderName(client, remote, entry, row.localName, catalog) : { proof: null, needsWrite: true };
       row.nameProof = metadata.proof; row.needsWrite = metadata.needsWrite;
       row.status = remote ? metadata.needsWrite ? 'Metadata update' : 'Unchanged' : 'New';
       parents.set(path, row.id);

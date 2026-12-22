@@ -110,9 +110,12 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       row.group = "Outgoing"; row.reason = output.reason ?? output.status;
     } else if (input?.publishPending && output && ["New", "Changed"].includes(output.status)) {
       row.group = "Outgoing"; row.reason = output.reason ?? output.status;
+    } else if (input?.status === 'Unchanged' && !input.publishPending && row.localInputState === 'Unchanged' &&
+        output?.blocker === 'alias-unconfirmed' && !output.renamedFrom) {
+      row.group = 'Unchanged';
     } else if (input && INCOMING_STATUSES.includes(input.status)) {
       if (output?.status === "Conflict" && !(input.status === "Resume download" && output.blocker === "working-import") &&
-          !["remote-version", "remote-attachments", "sync-content-review"].includes(output.blocker)) {
+          !["remote-version", "remote-attachments", "sync-content-review", "alias-unconfirmed"].includes(output.blocker)) {
         row.reason = output.reason ?? "The document has no eligible sync action. Check changes again.";
       } else if (input.comparisonOnly) {
         row.group = 'Incoming'; row.reason = 'Update comparison only. Local text is already identical.';
@@ -203,6 +206,9 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
         row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
       }
       merged.pageOrder = { plans: [] };
+    } else if (usesCurrentFolderTitles(profile)) {
+      merged.aliasLinks = await reviewAliasLinks(app,reads,profile);
+      merged.pageOrder = {plans:[]};
     } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
@@ -251,6 +257,8 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
     control.stage?.({ phase: "revalidation", total: null });
     if (review.mode === 'incoming' && direction !== 'Incoming') throw new SyncError('Use the full changes review before uploading.');
     const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage, { incomingOnly: review.mode === 'incoming' });
+    if (direction === 'Outgoing' && !!review.publication?.selectedFoldersOnly !== !!fresh.publication?.selectedFoldersOnly)
+      throw new SyncError(FOLDER_NAME_STALE);
     const rows = checkedSyncSelection(review, fresh, direction, keys);
     await control.check?.();
     if (direction === "Incoming") return applyWorkingFolder(app, client, profile, save, fresh.incoming,
@@ -339,7 +347,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const pendingReload = Boolean(profile?.reconnect);
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     if (showDownloads && !pendingReload && !profile?.pageOrder) renderRoutineRemoteLocations(this,contentEl);
-    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy || titleOnly).onClick(() => this.load(false)))
+    new Setting(contentEl).addButton(button => button.setButtonText(t("Check changes")).setDisabled(this.busy).onClick(() => this.load(false)))
       .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
       .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
         try {
@@ -373,6 +381,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
+    if (this.review.aliasLinks) renderAliasLinks(this,contentEl,this.review.aliasLinks,t);
     if (!titleOnly && !this.plugin.data.settings.downloadOnly &&
         (this.recoveryResult || this.review.incoming?.folderRows?.some(row => row.previousFolder))) {
       new Setting(advanced).setName(t('Previous items need a separate cleanup review.'))
@@ -602,7 +611,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.latestResult=null;
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
-    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || usesCurrentFolderTitles(activePathProfile(this.plugin)) || incomingOnly === true;
+    this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.connectionContext = connectionContext(this.plugin);
@@ -665,7 +674,7 @@ class SyncChangesModal extends WorkingFolderModal {
             orderAfterUpload: this.orderAfterUpload !== false, orderResult: result => { orderResult = result; },
             backupOptions: policy, check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
-      }, { check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
+      }, { reviewedUpload: !incoming, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       this.review = null; this.selected.clear();
       this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :

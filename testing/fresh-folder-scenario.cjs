@@ -356,6 +356,21 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(approvedCurrentNames&&only.status.startsWith(done)&&recovered?.nameProof?.ignored==='root'&&
    recovered.recoveredName?.ticket&&!disk.settings.autoPublish&&app.vault.getFileByPath(missingPath+'/Current document.md'),
    'current-name recovery failed: '+only.status);
+ const aliasAction='Confirm folder links on this PC';
+ check(action('Check changes')&&!action('Check changes').disabled,'ordinary review blocked by a saved alias');
+ action('Check changes').click();await waitIdle();
+ check(action(aliasAction)&&only.review.aliasLinks.rows[0].mode==='verify','missing local link action: '+only.status);
+ let aliasPrompt=false;
+ ui.confirm=async(_title,summary,button)=>{
+   aliasPrompt=button===ui.t(aliasAction)&&summary.includes(beforeMove+' [801]')&&!summary.includes('Old folder');
+   return false;
+ };
+ action(aliasAction).click();await waitIdle();
+ check(aliasPrompt&&!disk.profiles[target].folders['dir:'+beforeMove].recoveredName.confirmed,'link cancellation failed');
+ ui.confirm=async()=>true;
+ action(aliasAction).click();await waitIdle();
+ check(disk.profiles[target].folders['dir:'+beforeMove].recoveredName.confirmed&&
+   only.review?.aliasLinks?.rows[0].mode==='confirmed'&&!action(aliasAction)&&!writes,'local confirmation failed: '+only.status);
  only.close();ui.confirm=originalConfirm;
  // Actual synthetic Vault rename, production queue dispatch, then the ordinary Import/Upload review.
  const renamedFrom=ui.data.settings.source+'/Current document.md',renamedTo=ui.data.settings.source+'/Renamed document.md';

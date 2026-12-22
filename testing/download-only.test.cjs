@@ -639,7 +639,7 @@ for(const kind of ['recovered','foreign','legacy']) test('rename twice and undo 
   if(kind==='legacy')delete f.profile.retiredFolders['dir:'+f.original].movedTo;
   if(kind==='foreign'){
     const review=await f.review();
-    assert.match(review.rows.find(row=>row.id==='201').reason,/Remote changes are disabled/);
+    assert.match(review.rows.find(row=>row.id==='201').reason,/Use Check changes/);
     await assert.rejects(f.upload(review,['page:201']));
   }
   await f.rename(f.destination,'Docs/Another');
@@ -1394,4 +1394,136 @@ test('a retry after access recovery also downloads the new child of a held move'
   f.client.currentPages=orig;
   assert.equal((await f.download({retry})).remaining,0);
   assert.ok(f.bodies.has('Docs/After/Child.md'));
+});
+
+function aliasFlow(f) {
+  f.config.verifySyncRecoveryPersistence=async expected=>
+    assert.deepEqual((await f.plugin.loadData()).profiles[f.lib.publicationTarget(f.config)],expected);
+  const review=()=>f.lib.prepareSyncChanges(f.app,f.client,f.profile);
+  const confirm=(plan,save=f.save)=>lib.confirmAliasLinks(f.app,f.client,f.profile,save,plan.aliasLinks);
+  const upload=(plan,...ids)=>{
+    f.client.readOnly=false;
+    return f.lib.applySyncChanges(f.app,f.client,f.profile,f.save,plan,'Outgoing',ids.map(id=>'page:'+id),check);
+  };
+  return {review,confirm,upload};
+}
+test('a different root holds only its branch until local approval and preserves the old alias and page IDs',async()=>{
+  const f=await renamedDownload('foreign',true),{review,confirm,upload}=aliasFlow(f);
+  const alias=structuredClone(f.property), path=f.destination+'/Report.md';
+  f.bodies.set('Docs/A.md','Edited in unaffected branch');
+  f.bodies.set(path,f.bodies.get(path)+'\nUnpublished draft');
+  const first=await review();
+  assert.equal(first.rows.find(row=>row.id==='201').group,'Conflict');
+  assert.equal(first.rows.find(row=>row.id==='101').group,'Outgoing');
+  assert.deepEqual(first.pageOrder.plans,[]);
+  await assert.rejects(upload(first,'201'));
+  await upload(first,'101');
+  assert.equal(f.client.records.get('201').parentId,'110');
+  assert.equal(f.client.stats.creates,0);
+  const plan=await review(), files=structuredClone(f.bodies), records=structuredClone(f.client.records);
+  assert.equal(plan.aliasLinks.rows[0].mode,'verify');
+  await confirm(plan);
+  assert.deepEqual(new Map(f.bodies),files);
+  assert.deepEqual(f.client.records,records);
+  await assert.rejects(confirm(plan));
+  const next=await review();
+  assert.equal(next.aliasLinks.rows[0].mode,'confirmed');
+  assert.equal(next.rows.find(row=>row.id==='201').outgoing.content,true);
+  await upload(next,'201','202');
+  const target=f.profile.folders['dir:'+f.destination].id;
+  for(const id of ['201','202']) assert.equal(f.client.records.get(id).parentId,target);
+  assert.deepEqual(f.client.properties.get('110'),alias);
+  assert.equal(f.client.records.get('110').status,'current');
+  assert.equal((await lib.structureReview(f.app,f.client,f.profile)).cleanup[0].status,'Conflict');
+});
+test('confirmed active branch uploads content without overwriting another root’s metadata',async()=>{
+  const f=await renamedDownload('foreign'),{review,confirm,upload}=aliasFlow(f);
+  await f.rename(f.destination,f.original);
+  const path=f.original+'/Report.md', properties=structuredClone(f.client.properties);
+  f.bodies.set(path,f.bodies.get(path)+'\nDraft');
+  await confirm(await review());
+  await upload(await review(),'201');
+  assert.deepEqual(f.client.properties,properties);
+  assert.equal(f.client.records.get('201').parentId,'110');
+  assert.equal(f.client.stats.updates,1);
+});
+for (const kind of ['fixed','removed']) test('repair '+kind+' metadata locally without reset',async()=>{
+  const f=await renamedDownload('foreign'),{review,confirm}=aliasFlow(f);
+  if(kind==='fixed') f.property.value.rootId='100';
+  else f.client.properties.delete('110');
+  const plan=await review();
+  assert.equal(plan.aliasLinks.rows[0].mode,'restore');
+  await confirm(plan);
+  assert.equal(lib.usesCurrentFolderTitles(f.profile),false);
+  assert.equal((await review()).rows.find(row=>row.id==='201').group,'Outgoing');
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+for(const change of ['property','peer','403','404','root','settings','rename','receipt','downloadOnly'])
+test('local folder confirmation rejects stale '+change,async()=>{
+  const f=await renamedDownload('foreign'),{review,confirm}=aliasFlow(f),plan=await review();
+  if(change==='property') f.property.version.number++;
+  if(change==='peer') f.data.profiles[JSON.stringify([f.config.origin,'999','Elsewhere'])]={folders:{'dir:Elsewhere':{id:'110'}},pages:{}};
+  if(change==='403'||change==='404') f.client.folderNameProperty=async()=>{throw new lib.ApiError('GET',Number(change));};
+  if(change==='root') f.client.get=async()=>({id:'100',spaceId:'300',type:'folder',status:'trashed'});
+  if(change==='settings') f.config.connectionId='other';
+  if(change==='rename') await f.rename(f.destination,'Docs/Second');
+  if(change==='receipt') f.profile.retiredFolders['dir:'+f.original].recoveredName.identityHash='invalid';
+  if(change==='downloadOnly') f.config.downloadOnly=true;
+  let saves=0;
+  await assert.rejects(confirm(plan,async()=>{saves++;}));
+  assert.equal(saves,0);
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('lost approval response is reconciled on disk, changed property stops an approved move',async()=>{
+  const f=await renamedDownload('foreign'),{review,confirm,upload}=aliasFlow(f);
+  await assert.rejects(confirm(await review(),async()=>{throw Error('save failed');}));
+  assert.equal((await review()).aliasLinks.rows[0].mode,'verify');
+  await confirm(await review(),async()=>{await f.save();throw Error('lost response');});
+  const next=await review();
+  assert.equal(next.aliasLinks.rows[0].mode,'confirmed');
+  f.property.version.number++;
+  await assert.rejects(upload(next,'201'));
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('one approval handles multiple verified folders and excludes mixed foreign and invalid metadata',async()=>{
+  const f=await standardConnection();
+  for(const [id,key] of [['110','rootId'],['111','rootId'],['112','folderId'],['113','spaceId'],['114','schema']]) {
+    remote(f,id,'folder','Branch '+id);
+    metadata(f,id,'Branch '+id).value[key]='999';
+  }
+  await f.reset();f.rebind();
+  f.profile=f.data.profiles[f.lib.publicationTarget(f.config)];
+  const {review,confirm,upload}=aliasFlow(f);
+  const plan=await review();
+  assert.deepEqual(plan.aliasLinks.rows.map(row=>row.mode),['verify','verify','blocked','blocked','blocked']);
+  await confirm(plan);
+  f.bodies.set('Docs/A.md','Draft');
+  const next=await review();
+  assert.deepEqual(next.aliasLinks.rows.map(row=>row.mode),['confirmed','confirmed','blocked','blocked','blocked']);
+  await upload(next,'101');
+  assert.deepEqual(f.client.stats,{creates:0,updates:1,uploads:0});
+});
+test('an unconfirmed folder does not turn unchanged files or incoming edits into upload conflicts',async()=>{
+  const f=await renamedDownload('foreign'),{review}=aliasFlow(f);
+  await f.rename(f.destination,f.original);
+  const row=async()=>(await review()).rows.find(item=>item.id==='201');
+  assert.equal((await row()).group,'Unchanged');
+  const page=f.client.records.get('201');
+  page.body.storage.value='<p>Updated in Confluence</p>';
+  page.version.number++;
+  assert.equal((await row()).group,'Incoming');
+  const path=f.original+'/Report.md';
+  f.bodies.set(path,f.bodies.get(path)+'\nLocal draft');
+  assert.equal((await row()).group,'Conflict');
+});
+for (const status of [403,404]) test('unavailable folder alias reports HTTP '+status+' without blocking its sibling',async()=>{
+  const f=await renamedDownload('foreign'),{review,upload}=aliasFlow(f);
+  f.client.folderNameProperty=async()=>{throw new f.lib.ApiError('GET',status);};
+  f.bodies.set('Docs/A.md','Updated in a sibling branch');
+  const plan=await review();
+  assert.equal(plan.aliasLinks.rows[0].mode,'blocked');
+  assert.equal(plan.aliasLinks.rows[0].status,status);
+  await upload(plan,'101');
+  assert.equal(f.client.records.get('201').parentId,'110');
+  assert.deepEqual(f.client.stats,{creates:0,updates:1,uploads:0});
 });

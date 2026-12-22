@@ -276,7 +276,7 @@ function rebuildCurrentTitleSummary(plan, t, rootId) {
   if (!ignored.length) return '';
   const ids = new Set(ignored.map(([, , mapping]) => mapping.id));
   const pages = plan.remote.pages.filter(row => row[8].some(name => ids.has(name.id))).length;
-  const reasons = {root:'Different root folder',space:'Different space',folder:'Different folder ID',format:'Invalid alias metadata'};
+  const reasons = ALIAS_REASONS;
   const paths = ignored.slice(0,5).map(([,path,mapping]) =>
     plan.source + path.slice(plan.destination.length) + ' [' + mapping.id + '] · ' + t(reasons[mapping.nameProof.ignored]));
   if (ignored.length > paths.length) paths.push('…');

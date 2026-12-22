@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.37.4
+
+- **Check changes** shows folder link issues by path and allows selected uploads from unaffected branches. An alias warning alone no longer marks every unchanged note as a conflict.
+- Confirm eligible folder links together on this PC without another reset. The plugin verifies the saved download against the live folder hierarchy before allowing selected uploads. Other roots’ aliases and previous folders stay untouched.
+- Automatic uploads, whole-folder publication, reordering and remote cleanup remain restricted while fallback names are in use.
+
+**한국어**
+
+- **변경사항 확인**에서 폴더별 연결 상태를 확인하고 정상 폴더의 문서를 선택해 올릴 수 있습니다. 폴더 별칭 경고만으로 수정하지 않은 문서를 충돌로 표시하지 않습니다.
+- **이 PC의 폴더 연결 확인**으로 전체 초기화 없이 검증된 연결을 한 번에 갱신합니다. 이전 다운로드 기록과 현재 폴더 구조를 대조하고 다른 최상위 폴더의 별칭과 이전 폴더를 보존합니다.
+- 현재 이름을 대신 쓰는 폴더가 남아 있는 동안 자동 올리기, 전체 올리기, 순서 변경과 원격 정리는 계속 제한됩니다.
+
 ## 0.37.3
 
 - **Check changes** recognizes local folder renames after download, including folders with verified name recovery. Select moves by path and review any content changes before uploading. Linked pages keep their IDs. Previous folders remain available for separate cleanup.

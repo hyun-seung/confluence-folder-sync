@@ -43,7 +43,7 @@ async function structureSnapshot(client, profile, key, catalog, kind = 'page') {
     for (const [index,path] of paths.entries()) {
       const folderKey = 'dir:' + path, previous = profile.retiredFolders[folderKey];
       if (!previous) continue;
-      if (previous.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
+      if (previous.nameProof?.ignored) await requireConfirmedAlias(client,previous,catalog);
       const ancestor = trail[index];
       if (ancestor?.type !== 'folder' || String(ancestor.id) !== previous.id) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
       const current = await client.get(API + '/folders/' + previous.id);
