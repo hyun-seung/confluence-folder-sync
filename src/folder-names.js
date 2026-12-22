@@ -40,7 +40,7 @@ function checkPreviousFolder(client, profile, key, remote, name) {
       name.localName !== folderLocalName(path) ||
       JSON.stringify(entry.nameProof ?? null) !== JSON.stringify(name.proof)) throw new SyncError(PREVIOUS_FOLDER_CHANGED);
 }
-const TITLE_ONLY_WARNING = 'This connection uses current Confluence names for unverified aliases. Remote changes are disabled. After fixing the folder metadata, reset again to verify it.';
+const TITLE_ONLY_WARNING = 'Some folders use current Confluence names. Use Check changes to review folder links and upload selected documents. Automatic uploads, whole-folder publication and remote cleanup remain disabled.';
 function usesCurrentFolderTitles(profile) {
   return [profile?.folders,profile?.retiredFolders].some(entries=>
     Object.values(entries??{}).some(entry=>entry?.nameProof?.ignored));
@@ -294,9 +294,13 @@ async function folderNamingPlan(app, client, profile, tree, catalog) {
   if (issues.length) throw publicationNamespaceError(issues);
   return names;
 }
-async function reviewFolderName(client, remote, entry, localName) {
+async function reviewFolderName(client, remote, entry, localName, catalog) {
   if (entry?.remoteKind === 'page') return { proof: null, needsWrite: false };
-  if (entry?.nameProof?.ignored) throw new SyncError(TITLE_ONLY_WARNING);
+  if (entry?.nameProof?.ignored) {
+    if (entry.id !== String(remote.id) || localName !== entry.localName) throw new SyncError(FOLDER_NAME_STALE);
+    await requireConfirmedAlias(client,entry,catalog);
+    return {proof:entry.nameProof,needsWrite:false};
+  }
   const current = await readFolderName(client, remote), desired = folderNameValue(client, remote, localName);
   const same = JSON.stringify(current.proof?.value) === JSON.stringify(desired);
   const intent = entry?.nameIntent;

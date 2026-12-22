@@ -54,7 +54,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       if (parent?.error) throw parent.error;
       const remote = await publisher.inspect("folder", profile.folders, "dir:" + path,
         tree.folderNames[path].title, parent?.id ?? null, catalog);
-      if (remote) await reviewFolderName(client, remote, profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path], folderLocalName(path));
+      if (remote) await reviewFolderName(client, remote, profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path], folderLocalName(path), catalog);
       folders.set(path, { id: remote?.id ?? null });
     } catch (error) {
       if (error.name === "AbortError") throw error;
@@ -138,7 +138,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
   const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
   scope();
   for (const row of rows) row.fingerprint = await digest(JSON.stringify(row));
-  return { target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, folderRows, folderHierarchy: tree.hierarchy ?? tree.folders, nameIssue: nameIssue ? localizedError(nameIssue, config.language) : null, source: config.source,
+  return { selectedFoldersOnly: usesCurrentFolderTitles(profile), target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, folderRows, folderHierarchy: tree.hierarchy ?? tree.folders, nameIssue: nameIssue ? localizedError(nameIssue, config.language) : null, source: config.source,
     destination: new URL(config.origin).hostname + " / " + config.folderId };
 }
 
@@ -148,7 +148,8 @@ function checkedSelection(review, current, paths) {
   if ((review.connectionContext ?? null) !== (current.connectionContext ?? null)) throw new SyncError(CONNECTION_STALE);
   const selected = new Set(paths);
   if (!selected.size) throw new Error("Select at least one eligible note.");
-  const wholeFolder = selected.size === review.rows.length;
+  if (!!review.selectedFoldersOnly !== !!current.selectedFoldersOnly) throw new SyncError(FOLDER_NAME_STALE);
+  const wholeFolder = !current.selectedFoldersOnly && selected.size === review.rows.length;
   const selectedParents = new Set([...selected].flatMap(path => ancestors(path, review.source)));
   const folderProof = plan => (plan.folderRows ?? []).filter(row => wholeFolder || selectedParents.has(row.path));
   const hierarchy = plan => (plan.folderHierarchy ?? (plan.folderRows ?? []).map(row => row.path)).filter(path => wholeFolder || selectedParents.has(path));
@@ -223,7 +224,7 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const catalog = await client.catalog();
   const current = await publicationReview(app, client, profile, tree, catalog, { structure: control.structure === true });
   const selected = checkedSelection(review, current, paths);
-  const subset = selectionTree(tree, selected, { wholeFolder: selected.size === review.rows.length });
+  const subset = selectionTree(tree, selected, { wholeFolder: !current.selectedFoldersOnly && selected.size === review.rows.length });
   // Re-read after remote preflight. A modal can stay open while local files change.
   for (const note of subset.notes) {
     await checkPublicationInput(app, note, client.config.source, client.config, profile);

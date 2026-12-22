@@ -482,7 +482,7 @@ class ConfluenceFolderSync extends Plugin {
       if (!token) throw new Error("Choose a valid token in the plugin settings.");
       const titleOnly = usesCurrentFolderTitles(this.data.profiles[key]);
       const client = new ConfluenceCloud(config, token, requestUrl, {
-        readOnly: options.readOnly === true || config.downloadOnly === true || titleOnly,
+        readOnly: options.readOnly === true || config.downloadOnly === true || (titleOnly && options.reviewedUpload !== true),
         readOnlyReason: titleOnly ? TITLE_ONLY_WARNING : undefined,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,

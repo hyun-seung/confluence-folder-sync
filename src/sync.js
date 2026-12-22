@@ -329,6 +329,7 @@ class Publisher {
     this.profile = profile;
     this.authoritative = authoritative;
     this.structure = structure;
+    this.fallbacks = new Map(fallbackFolders(profile).map(({entry}) => [entry.id,entry]));
     this.exclusionKey = syncExclusionKey(client.config);
     this.save = async () => { assertSyncExclusionKey(client.config, this.exclusionKey); await save(); assertSyncExclusionKey(client.config, this.exclusionKey); };
   }
@@ -387,6 +388,16 @@ class Publisher {
       const expectedParent = recovery ? recorded.pending.parent ?? parent : recorded.renamedFrom ? recorded.parent : parent;
       const expectedTitle = recovery ? recorded.pending.title ?? title : recorded.renamedFrom ? recorded.title : title;
       confirmParent(kind, remote, recorded, expectedParent, expectedTitle, this.client.spaceId);
+      if (this.fallbacks.size && kind === 'page') {
+        structureOwner(this.client,this.profile,key,recorded);
+        // Moving one document out of a folder must also validate its old branch.
+        const trail = authorityTrail(catalog,recorded.id,this.client.config.folderId);
+        if (String(trail.at(-1).parentId) !== expectedParent) throw new SyncError(FOLDER_NAME_STALE);
+        for (const item of trail.slice(0,-1)) {
+          const previous = this.fallbacks.get(String(item.id));
+          if (previous) await requireConfirmedAlias(this.client,previous,catalog);
+        }
+      }
       if (kind === "page") validateVersion(remote, recorded);
       if (kind === "page" && recorded.renamedFrom && title !== remote.title) {
         const matches = await this.client.pageTitles(title);
@@ -431,7 +442,7 @@ class Publisher {
     for (const path of tree.folders) {
       const remote = await this.inspect("folder", this.profile.folders, "dir:" + path,
         tree.folderNames[path].title, folders.get(parentPath(path)), catalog);
-      this.folderProofs.set(path, remote ? await reviewFolderName(this.client, remote, this.profile.folders['dir:' + path] ?? this.profile.retiredFolders?.['dir:' + path], folderLocalName(path)) : { proof: null });
+      this.folderProofs.set(path, remote ? await reviewFolderName(this.client, remote, this.profile.folders['dir:' + path] ?? this.profile.retiredFolders?.['dir:' + path], folderLocalName(path), catalog) : { proof: null });
       folders.set(path, remote ? numericId(remote.id) : null);
     }
     for (const note of tree.notes) {
