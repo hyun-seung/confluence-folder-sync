@@ -27,6 +27,10 @@ class ReviewProgress {
   }
   report(event) {
     this.advanceTiming();
+    if (event.phase!==undefined && event.phase!==this.phase || event.total!==undefined && event.total!==this.total ||
+        event.done!==undefined && event.done<this.done || !this.pace) {
+      this.pace={time:this.now(),done:event.done??0};
+    }
     const changed = ["phase", "done", "total", "current", "detail"].some(key => event[key] !== undefined && event[key] !== this[key]);
     if (event.phase !== undefined && event.phase !== this.phase) { this.done = 0; this.total = null; this.current = ""; this.detail = ""; }
     for (const key of ["phase", "done", "total", "current", "detail"]) if (event[key] !== undefined) this[key] = event[key];
@@ -43,6 +47,13 @@ class ReviewProgress {
       if (event.type === "response") { this.responses++; this.lastResponse = now; }
     }
     if (event.type === "retry") this.retryUntil = Math.max(this.retryUntil, now + event.milliseconds);
+  }
+  estimate() {
+    if (!this.pace || !this.total || this.done>=this.total || this.now()-this.advanced>15000 ||
+        this.retryUntil>this.now()) return null;
+    const seconds=(this.now()-this.pace.time)/1000, count=this.done-this.pace.done;
+    if (seconds<5 || count<3) return null;
+    return {rate:(count/seconds*60).toFixed(1),seconds:Math.ceil((this.total-this.done)*seconds/count)};
   }
   snapshot() {
     const now = this.now(), age = time => Math.max(0, Math.floor((now - time) / 1000));
@@ -129,7 +140,10 @@ function updateReviewProgress(modal) {
   elements.saved.hidden=!state.fresh;elements.validation.hidden=!state.fresh;
   elements.box.setAttribute('data-fresh',String(Boolean(state.fresh)));
   elements.state.previousElementSibling.hidden=!tracker;
-  set(elements.phase, t(REVIEW_PHASES[state.phase] ?? REVIEW_PHASES.connection) + (state.total === null ? "" : " · " + state.done + "/" + state.total));
+  const pace=!modal.cancelled && !modal.syncPause && !state.waiting && !state.slow && tracker?.estimate?.();
+  set(elements.phase, t(REVIEW_PHASES[state.phase] ?? REVIEW_PHASES.connection) + (state.total === null ? "" : " · " + state.done + "/" + state.total) +
+    (pace?' · '+t('{rate}/min · About {time} left in this step',{rate:pace.rate,time:Math.floor(pace.seconds/60)+':'+String(pace.seconds%60).padStart(2,'0')}):''));
+
   if (state.fresh && state.fresh.validation !== 'complete') elements.bar.removeAttribute('value');
   else if (state.total !== null && state.total > 0) { elements.bar.max = state.total; elements.bar.value = Math.min(state.total, state.done); }
   else elements.bar.removeAttribute("value");

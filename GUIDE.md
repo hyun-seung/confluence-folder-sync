@@ -21,7 +21,7 @@ A wide view shows the change categories, file tree and comparison side by side. 
 
 ## Read text and link changes
 
-Select a note under **Check changes**. When the comparison can simplify differences, it opens in **Content view**. Use **Compare source** to inspect the original Markdown paths and Confluence addresses. Switching views preserves selections and drafts.
+Select a note under **Check changes**. **Document view** formats supported headings, lists, quotes and emphasis. **Content view** focuses on text, links and table differences. Plain text can open directly. Code and unsupported syntax stay visible as source. Use **Compare source** to inspect the original Markdown paths and Confluence addresses. Switching views preserves selections and drafts.
 
 For **To upload**, compare the current Confluence page with the PC note to upload. A green **+** marks additions from your PC. A red **−** marks what the upload would remove. For **To import**, the PC note comes first and Confluence supplies the changes. Tables and links follow the same order.
 
@@ -57,6 +57,12 @@ The existing **Check documents to upload** shortcut opens the **To upload** tab 
 
 In **Changed items**, click a filename to see paths, connection details and available text differences. These appear on the right in a wide window. In a narrow window, choose **Back to list** to return. With a filename focused, press ↑ or ↓ to browse and Space to toggle selection.
 
+**PC edits kept** lists local-only edits that were preserved. **Both edited** identifies changes to both bodies. **Could not check** means the lookup failed. Check access, then use **Recheck access**. The app asks before clearing an existing selection.
+
+Use **All types** to filter additions, edits, moves or renames. **Collapse folders** and **Expand folders** affect this page. Drag the divider in a wide pane or focus it and use the arrow keys. Double-click or press Enter to reset it. The pane remembers the width and comparison mode during the session.
+
+From the list or comparison pane, use Ctrl+F (⌘F on Mac) to search. Alt+↓ or Alt+↑ (Option on Mac) moves between notes edited on both sides. This clears search and type filters while retaining selections.
+
 Search the loaded review by name, old or new path, page ID, or a Confluence page or folder URL from the connected site. Use `id:501` for an exact ID match. Search uses no extra server requests. Category counts follow the search while **Selected items** counts all checked items. If the current category has no matches, choose **Show results in all groups**.
 
 Open **Selected items** to clear the previous search and review checked items across folders and pages. Inspecting a file leaves its checkbox unchanged. You can also choose **Select item** in the detail pane. Review and apply imports, uploads and connection changes separately.
@@ -88,6 +94,12 @@ Regular checks can skip remote bodies for verified notes whose version, local te
 Selected imports and uploads recheck the connection, destination, document ID and reviewed changes. Both selected imports and latest downloads check local attachments and conversion settings before replacing text. If an attachment changed during a download, inspect any applied edits and backups, then check changes again.
 
 Two moves to paths that differ only in case or Unicode normalization are held for review. Check their old and new paths and page IDs in the location review. Give the documents distinct paths in Confluence and refresh. Independent downloads can proceed separately.
+
+### After a transfer
+
+A successful selected import or upload refreshes the review. Transferred pages get a body check. Other pages use the usual change checks. Selections for the opposite direction return only when the same connection, IDs, paths and comparison evidence still match. Confirm again to apply them. Review moves and reconnections separately.
+
+If refresh fails, check the completed count before retrying. Recheck remaining changes or use **Review interrupted task** for a recorded interruption. Progress estimates cover only the current step and appear once enough items have completed. Estimates disappear during pauses and extended waits.
 
 ### Reading the counts after reopening
 

@@ -4,6 +4,8 @@
 
 ### Sync workspace
 
+- Separate preserved PC edits, edits on both sides and unavailable pages. Refresh after a selected transfer and restore unchanged opposite-direction selections for confirmation.
+- Read structured Markdown in Document view. Filter by change type, resize the list and collapse folders. Reopening a comparison reuses bounded text analysis within the review. Progress estimates refer to the current step.
 - Upload comparisons show the current Confluence page first. Additions from your PC appear in green across text, links and tables.
 - Search reviewed paths, IDs or Confluence links locally. Check selection counts across pages, undo a cleared selection and confirm which items will be applied.
 - Review renamed or moved files with separate path labels and one retained ID. See the impact of a batch before applying it. Wide tables show changed columns first. Narrow panes stack the compared text.
@@ -15,6 +17,8 @@
 
 ### 한국어
 
+- PC 수정 보존, 양쪽 수정, 조회 실패를 구분합니다. 선택 작업 후 목록을 다시 확인하고 변경되지 않은 반대 방향 선택을 복원합니다. 실행은 다시 승인합니다.
+- 문서 비교, 변경 유형 필터, 목록 너비 조절, 폴더 접기와 단계별 예상 시간을 추가했습니다. 같은 검토에서 다시 연 문서의 비교 계산을 재사용합니다.
 - 올리기 비교에서 현재 Confluence를 기준으로 PC에서 추가한 문장, 링크, 표의 값을 초록색으로 표시합니다.
 - 추가 조회 없이 경로, ID, Confluence 주소로 문서를 찾습니다. 다른 페이지에서 선택한 항목과 이번에 적용할 범위를 확인하고, 실수로 해제한 전체 선택을 복원할 수 있습니다.
 - 이름 변경과 이동을 구분하고 이전 경로와 새 경로를 나누어 표시합니다. 여러 항목을 적용하기 전에 경로·ID 변경과 수정 보존 건수를 확인하세요. 넓은 표는 바뀐 열부터, 좁은 창에서는 두 본문을 위아래로 보여 줍니다.

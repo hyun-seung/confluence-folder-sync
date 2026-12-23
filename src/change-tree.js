@@ -4,10 +4,12 @@ function changePath(row) {
   return row.path || row.recovery?.to || row.recovery?.from || '';
 }
 function changeKind(row) {
-  if (row.incoming?.blocker === 'unavailable') return ['?', 'Unable to verify'];
+  if (syncDisplayGroup(row)==='Kept') return ['✓','PC edits kept'];
+  if (syncDisplayGroup(row)==='Both') return ['!','Both edited'];
+  if (syncDisplayGroup(row)==='Unavailable') return ['?', 'Unable to verify'];
   if (row.group === 'Conflict') return ['!', 'Needs attention'];
+  if (row.group==='Unchanged') return ['=','Unchanged'];
   if (row.incoming?.restoreMissing) return ['D', 'Local copy missing'];
-  if (row.group === 'Unchanged') return ['=', 'Unchanged'];
   if (row.group==='Recovery' && !row.recovery?.selectable) return ['?', 'Needs attention'];
   if (row.recovery?.mode==='replace-id') return ['R','Replace document connection'];
   const from=row.recovery?.from??row.outgoing?.renamedFrom, to=row.recovery?.to??row.path;
@@ -44,11 +46,13 @@ function changeTree(modal, page) {
     const members = folders.get(path);
     if (!members) return modal.rowsEl;
     const branch = container(parentPath(path)).createEl('details',{cls:'cfs-branch'});
+    branch.dataset.path=path;
     branch.open = !modal.collapsedFolders.has(path);
     branch.addEventListener('toggle',()=>{
       if (!modal.rowsEl?.contains(branch)) return;
       if (branch.open) modal.collapsedFolders.delete(path);
       else modal.collapsedFolders.add(path);
+      modal.updateFoldButton();
     });
     const summary = branch.createEl('summary');
     summary.createSpan({text:path.split('/').at(-1),attr:{title:path}});
@@ -82,7 +86,7 @@ function changeTree(modal, page) {
 
 function renderChangeEntry(modal,parent,row) {
   const {t}=modal,path=changePath(row),[mark,label]=changeKind(row);
-  const item=parent.createDiv({cls:'cfs-sync-row',attr:{'data-direction':row.group}});
+  const item=parent.createDiv({cls:'cfs-sync-row',attr:{'data-direction':syncDisplayGroup(row)}});
   const from=row.recovery?.from??row.outgoing?.renamedFrom;
   const location=from && from!==path ? from+' → '+path : path;
   const title=path?.split('/').at(-1) || row.title;
@@ -105,7 +109,7 @@ function renderChangeEntry(modal,parent,row) {
     modal.rowToggles.set(row.key,toggle);
   }
   const button=item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
-    title:location||title,'aria-label':[t('Inspect change'),location||title,t(row.group),t(label)].join(' · ')}});
+    title:location||title,'aria-label':[t('Inspect change'),location||title,t(modal.groupLabels[syncDisplayGroup(row)]??row.group),t(label)].join(' · ')}});
   modal.inspectButtons.set(row.key,button);
   button.createSpan({cls:'cfs-change-mark',text:mark});
   const name=button.createSpan({cls:'cfs-entry-name'});
@@ -247,8 +251,9 @@ function renderChangeDetails(modal,host,row) {
   const {t}=modal,input=row.incoming,output=row.outgoing;
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
   renderPathComparison(host,from,to,t);
-  const detail=output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
-  host.createEl('p',{cls:'cfs-sync-direction',text:[t(row.group),detail].filter(Boolean).join(' · ')});
+  const kept=syncDisplayGroup(row)==='Kept';
+  const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
+  host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
   if (row.kind==='folder') host.createEl('p',{cls:'cfs-field-hint',text:t('Folder')+
     (input?.comparison?' · '+t(input.comparison.reason)+' · '+input.comparison.actualTitle:'')});
@@ -267,7 +272,7 @@ function renderChangeDetails(modal,host,row) {
   if (row.group==='Outgoing' && typeof local!=='string') return;
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
     renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{
-      direction:row.group,document:{plugin:modal.plugin,path:input?.path??row.path}
+      direction:kept?'Kept':row.group,review:modal.review,view:modal,document:{plugin:modal.plugin,path:input?.path??row.path}
     });
 }
 
@@ -403,7 +408,7 @@ function reviewExplorer(plugin,rows) {
     if (row.group === 'Unchanged') continue;
     const path = row.recovery?.from || changePath(row);
     if (!visibleSourcePath(path,plugin.data.settings.source) || isSyncExcluded(plugin.data.settings,path)) continue;
-    const mark = row.group==='Conflict' || row.group==='Recovery' && !row.recovery?.selectable ? '!' :
+    const mark = syncDisplayGroup(row)==='Kept'?'✓':row.group==='Conflict' || row.group==='Recovery' && !row.recovery?.selectable ? '!' :
       row.group==='Recovery' ? 'R' : row.group==='Incoming' ? '↓' : '↑';
     entries.set(path,entries.has(path) && entries.get(path)!==mark ? '!' : mark);
   }
@@ -446,7 +451,7 @@ function bindExplorerMark(plugin,badge,row,path,scope) {
 
 function paintExplorer(root,marks,plugin,bindings) {
   const scope=explorerScope(plugin), t=key=>plugin.t(key);
-  const labels={'↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
+  const labels={'✓':'PC edits kept','↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
     '·':'Local changes detected · Refresh','•':'Changed items'};
   for (const row of root.querySelectorAll('.nav-file-title[data-path], .nav-folder-title[data-path]')) {
     const path=row.getAttribute('data-path'),mark=marks.get(path);

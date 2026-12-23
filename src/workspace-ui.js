@@ -150,9 +150,34 @@ function revealSyncTab(modal) {
   else if (active.right>frame.right) strip.scrollLeft+=active.right-frame.right;
 }
 
+function renderReviewDivider(modal,split) {
+  const handle=split.createDiv({cls:'cfs-review-divider',attr:{role:'separator',tabindex:'0','aria-orientation':'vertical',
+    'aria-label':modal.t('Resize document list'),'aria-valuemin':'28','aria-valuemax':'65',title:modal.t('Drag or use arrow keys. Double-click to reset.')}});
+  const set=value=>{
+    const width=modal.listWidth=Math.max(28,Math.min(65,Math.round(value)));
+    split.style.setProperty('--cfs-list-width',width+'%');
+    handle.setAttribute('aria-valuenow',String(width));
+  };
+  set(modal.listWidth??38);
+  handle.addEventListener('pointerdown',event=>{
+    if (event.button===0 && !modal.busy) {handle.setPointerCapture(event.pointerId);event.preventDefault();}
+  });
+  handle.addEventListener('pointermove',event=>{
+    if (!handle.hasPointerCapture(event.pointerId) || modal.busy) return;
+    const rect=split.getBoundingClientRect();
+    if (rect.width) set((event.clientX-rect.left)*100/rect.width);
+  });
+  handle.addEventListener('dblclick',()=>set(38));
+  handle.addEventListener('keydown',event=>{
+    if (event.altKey || event.metaKey || event.ctrlKey || modal.busy) return;
+    const next={ArrowLeft:modal.listWidth-3,ArrowRight:modal.listWidth+3,Home:28,End:65,Enter:38};
+    if (Object.hasOwn(next,event.key)) { event.preventDefault();set(next[event.key]); }
+  });
+}
+
 function renderSyncNavigation(modal,host) {
   const icons = {Changes:'list-filter',Selected:'list-checks',Incoming:'arrow-down',Outgoing:'arrow-up',
-    Recovery:'folder-sync',Conflict:'triangle-alert',All:'files',Unchanged:'check-check'};
+    Recovery:'folder-sync',Kept:'shield-check',Both:'git-merge',Unavailable:'cloud-off',Conflict:'triangle-alert',All:'files',Unchanged:'check-check'};
   const nav = host.createDiv({cls:'cfs-review-nav'});
   nav.appendChild(modal.tabsEl);
   if (reviewTimes.has(modal.review)) {

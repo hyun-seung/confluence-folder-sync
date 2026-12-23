@@ -272,6 +272,9 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(confirmations === beforeLatestConfirm + 2, 'Integrated download required unexpected extra confirmations');
     assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('New remote content after move'), 'Integrated download did not import at the reviewed new path: ' + panel.status);
     assert(panel.review && !panel.busy, 'Integrated download did not retain its final verification');
+    assert(panel.group==='Kept' && panel.tabButtons.get('Kept')?.textContent.includes('1') &&
+      panel.tabButtons.get('Conflict').textContent.includes('0') && !panel.reviewPage.rows.some(row=>panel.eligible(row)),
+      'Protected local changes appeared as unresolved conflicts or became selectable');
     await options.capture?.('downloads', panel, options.width ?? 1280);
     await panel.load();
     assert(!panel.review.rows.some(row => row.group === 'Recovery' || row.group === 'Incoming' || row.group === 'Conflict' && row.id !== '1001'), 'Pure remote changes left recovery, import or content conflicts');

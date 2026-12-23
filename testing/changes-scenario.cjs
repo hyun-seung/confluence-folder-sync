@@ -119,6 +119,21 @@ config,spaceId:'300',catalog:async()=>new Map(records),
       check(details.querySelectorAll('td').length===12 && details.textContent.includes(ko?'담당':'Owner'),'Expanded table lost headers or cells');
       check(fields.querySelector('thead th:nth-child(2)').textContent===plugin.t('PC note') &&
         fields.querySelector('td.cfs-diff-added').textContent.includes('15'),'Import comparison reversed the reviewed values');
+      const tableInputs=row.incoming;
+      const docText=ko?'## 점검 일정\n\n- **담당** 운영팀\n\n> 매주 월요일에 확인합니다.':'## Review schedule\n\n- **Owner** Operations\n\n> Check every Monday.';
+      row.incoming={...incoming,original:docText,remote:docText.replace('점검','배포').replace('운영팀','개발팀').replace('월요일','수요일')
+        .replace('Review','Release').replace('Operations','Development').replace('Monday','Wednesday')};
+      panel.comparisonMode=undefined;panel.renderRows();
+      const mode=label=>[...view.querySelectorAll('.cfs-reading-modes button')].find(button=>button.textContent===plugin.t(label));
+      check(view.querySelector('.cfs-doc-heading') && view.querySelector('.cfs-doc-bullet') &&
+        view.querySelector('.cfs-doc-quote') && view.querySelector('.cfs-diff-text strong'),'Structured document view missing');
+      await options.onDocument?.();
+      mode('Compare source').click();
+      check(view.textContent.includes('## ') && view.textContent.includes('**') && !view.querySelector('.cfs-doc-heading'),'Source view lost syntax');
+      panel.renderRows();
+      check(mode('Compare source').getAttribute('aria-pressed')==='true','Comparison mode was lost');
+      mode('Content view').click();
+      row.incoming=tableInputs;
       const upload=panel.review.rows.find(item=>item.id==='501'), prior=upload.incoming;
       try {
         panel.inspectedKey=upload.key;
@@ -158,10 +173,19 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   panel.selected.add('page:504');
   const direction=panel.contentEl.querySelector('[role=tab][data-group=Outgoing]');
   check(direction && direction.textContent.includes('1'),'Directional tab/count missing');
+  const kind=panel.kindSelect;
+  kind.value='Added';kind.dispatchEvent(new Event('change',{bubbles:true}));
+  check(panel.reviewPage.rows.length===1 && panel.reviewPage.rows[0].id==='504' && panel.selected.size===2,'Kind filter changed the selection or showed unrelated rows');
+  panel.clearPathButton.click();
+  const divider=panel.contentEl.querySelector('.cfs-review-divider');
+  divider.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  check(panel.listWidth===41,'Divider keyboard resize failed');
+  direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));
+  check(panel.group==='Both' && panel.inspectedKey==='page:503','Conflict shortcut did not isolate the conflicting page');
   direction.click();
   check(direction.getAttribute('aria-selected')==='true' && direction.tabIndex===0,'Selected tab state missing');
   direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
-  check(panel.group==='Conflict' && panel.visibleRows().every(row=>row.group==='Conflict'),'Keyboard direction navigation failed');
+  check(panel.group==='Both' && panel.visibleRows().length===1 && panel.visibleRows()[0].incoming?.blocker==='both-changed','Keyboard direction navigation failed');
   direction.click();
   check(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1 && panel.selectionEl.textContent.includes('1'),'Hidden selection or filter count missing');
   const search=panel.contentEl.querySelector('[aria-label="'+plugin.t('Search documents')+'"]');
@@ -189,7 +213,7 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   query('no matching item');
   accept=false;await panel.applyDirection('Outgoing');check(writes===0 && panel.review && panel.selected.size===2,'Declining confirmation changed documents or dropped the review');
   check(approval.includes(plugin.t('Includes {count} selections outside this page.',{count:1})) &&
-    approval.includes(plugin.t('{count} selections for other actions will not be applied. Select them again after refreshing.',{count:1})),
+    approval.includes(plugin.t('{count} selections for other actions are excluded. Only unchanged import or upload selections can be restored.',{count:1})),
     'Confirmation omitted selections outside search or counted a different direction');
   panel.searchInput.setValue('');panel.query='';panel.renderRows();
   accept=true;await app.vault.process(file('501'),text=>text+'\nLate local edit\n');
@@ -197,10 +221,19 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(writes===0 && !panel.review && panel.selected.size===0,'Stale outgoing review wrote or retained old selections');
   panel.group='All';panel.query='';await panel.load();
   panel.selected.add('page:501');panel.selected.add('page:504');
+  const appliedReview=panel.review;
   const local=await app.vault.read(file('501'));await panel.applyDirection('Incoming');
   check(writes===0 && profile.pages['file:'+source+'/04. New remote.md'] && await app.vault.read(file('501'))===local,'Incoming action applied the opposite direction');
-  check(!panel.review && !panel.selected.size,'Applied review was not invalidated');
-  await panel.load();panel.selected.add('page:501');await panel.applyDirection('Outgoing');
+  check(panel.review && panel.review!==appliedReview && panel.selected.size===1 && panel.selected.has('page:501') &&
+    panel.group==='Selected' && panel.review.rows.find(row=>row.id==='504')?.group==='Unchanged',
+    'Refresh lost verified upload or reused completed import '+panel.status);
+  const connected=uiPlugin.withConnection;
+  uiPlugin.withConnection=async()=>{throw new Error('Synthetic post-transfer read failure');};
+  await panel.applyDirection('Outgoing');
+  uiPlugin.withConnection=connected;
+  check(!panel.review && !panel.selected.size && panel.status.includes(plugin.t('Processed {count} upload selections',{count:1})) &&
+    panel.status.includes(plugin.t('Refresh incomplete. Check remaining changes before retrying.')),
+    'A refresh failure lost the completed transfer or left an actionable stale selection');
   check(writes===1 && records.get('501').body.storage.value.includes('Late local edit'),'Unified outgoing did not use the existing same-ID writer');
   await app.vault.createBinary(source+'/asset.png',new Uint8Array([1,2]).buffer);
   await app.vault.process(file('501'),text=>text+'\n![[asset.png]]\n');

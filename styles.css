@@ -751,3 +751,30 @@
 .cfs-path-comparison bdi { white-space: pre-wrap; font-weight: var(--font-medium); }
 .cfs-path-preserve, .cfs-path-warning { margin-block: 8px; font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .cfs-path-warning { border-inline-start: 3px solid var(--text-warning); padding-inline-start: 8px; }
+
+.cfs-changes .cfs-kind-filter { max-width: min(14em,100%); min-width: 0; font-size: var(--font-ui-small); }
+.cfs-sync-row[data-direction=Kept] .cfs-change-mark { color: var(--color-green); }
+.cfs-sync-row:is([data-direction=Both],[data-direction=Unavailable]) .cfs-change-mark { color: var(--text-warning); }
+.cfs-item-nav:has(.cfs-previous-item:disabled):has(.cfs-next-item:disabled) > :is(.cfs-previous-item,.cfs-next-item,span) { display: none; }
+.cfs-doc-mode .cfs-diff-text { font-family: var(--font-text); line-height: 1.55; }
+.cfs-doc-heading { font-size: 1.12em; font-weight: var(--font-semibold); }
+.cfs-doc-level { font-family: var(--font-interface); font-size: .8em; color: var(--text-muted); }
+.cfs-doc-quote { border-inline-start: 3px solid var(--interactive-accent); padding-inline-start: 8px; }
+.cfs-doc-bullet { color: var(--text-muted); font-weight: var(--font-semibold); }
+.cfs-doc-mode .cfs-diff-row { align-items: stretch; }
+@container cfs-review (max-width: 720px) {
+  .cfs-change-filter .cfs-kind-filter { width: 100%; max-width: 100%; padding-inline-start: 6px; }
+}
+.cfs-review-divider { display: none; }
+.cfs-review-top > .cfs-download-result { margin: 4px 0; font-size: var(--font-ui-small); }
+@container cfs-review (min-width: 721px) {
+  .cfs-changes .cfs-change-split:has(.cfs-inspector:not([hidden])) > .cfs-sync-rows { flex: 0 0 var(--cfs-list-width,38%); }
+  .cfs-review-divider:has(+ .cfs-inspector:not([hidden])) {
+    display: block; flex: 0 0 7px; cursor: col-resize; touch-action: none;
+    background: linear-gradient(to right,transparent 3px,var(--background-modifier-border) 3px 4px,transparent 4px);
+  }
+  .cfs-review-divider:is(:hover,:focus-visible,:active) { background: var(--interactive-accent); }
+  .cfs-review-divider + .cfs-inspector:not([hidden]) { border-inline-start: 0; flex: 1 1 0; }
+}
+.cfs-doc-mode .cfs-document-gap { height: 6px; }
+.cfs-explorer-mark[data-kind="✓"] { color: var(--color-green); }

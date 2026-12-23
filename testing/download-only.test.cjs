@@ -1284,7 +1284,10 @@ test('last full success survives a partial result and a scoped retry, without re
   assert.equal(f.plugin.downloadReport.items[0].compare,true);
   assert.ok(!JSON.stringify(f.plugin.downloadReport).includes('My draft'));
   assert.equal(saved.length,2);
-  assert.equal(saved[1].record.Conflict,1);
+  assert.equal(saved[1].record.Conflict,0);
+  assert.equal(saved[1].record.Kept,1);
+  assert.equal(f.plugin.downloadReport.items[0].category,'Kept');
+  assert.equal(f.plugin.downloadReport.kept,1);
   assert.ok(!JSON.stringify(saved).includes('My draft'));
   await f.download({retry:new Set(['page:101'])});
   assert.equal(saved.length,2);

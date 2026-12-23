@@ -149,17 +149,21 @@ async function applyLatestImportFromModal(modal,retry) {
       modal.review = plan.review;
       if (!retry) {
         reviewExplorer(modal.plugin,plan.review.rows);
-        await rememberSyncCheck(modal.plugin,syncReviewCounts(plan.review),true,()=>modal.guard());
+        await rememberSyncCheck(modal.plugin,syncSummaryCounts(plan.review),true,()=>modal.guard());
         modal.guard();
       }
       modal.selected.clear();
       modal.group = initialSyncGroup(plan.review);
-      modal.status = modal.t(plan.attention ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.');
+      const kept=syncDisplayCounts(plan.review.rows).Kept??0;
+      modal.status = modal.t(plan.attention>kept ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.')+
+        (kept?' · '+modal.t('PC edits kept ({count})',{count:kept}):'');
       setSyncSummary(modal.plugin,modal.status);
       return;
     }
+    const protectedCount=syncDisplayCounts(plan.review.rows).Kept??0;
     const summary = [modal.t('Locations {locations} · Download candidates {documents} · Need attention {attention}', {
-      locations: plan.keys.length, documents: plan.documents.length + plan.deferred.length + plan.incomingKeys.filter(key => key.startsWith('folder:')).length, attention: plan.attention }),
+      locations: plan.keys.length, documents: plan.documents.length + plan.deferred.length + plan.incomingKeys.filter(key => key.startsWith('folder:')).length, attention: Math.max(0,plan.attention-protectedCount) }),
+      ...(protectedCount?[modal.t('PC edits kept ({count})',{count:protectedCount})]:[]),
       ...plan.locations.map(row => syncRecoverySummary(modal.t, row)),
       ...plan.deferred.map(row=>modal.t('New after move · {path}',row)+(row.kind==='folder'?'':'\n'+modal.t('Page {id} · Version {version}',row.incoming))),
       ...plan.folders.map(row => modal.t('Folder') + ': ' + row.path),
@@ -185,12 +189,16 @@ async function applyLatestImportFromModal(modal,retry) {
     modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
     if (!retry) {
       reviewExplorer(modal.plugin,result.review.rows);
-      await rememberSyncCheck(modal.plugin,syncReviewCounts(result.review),true,()=>modal.guard());
+      await rememberSyncCheck(modal.plugin,syncSummaryCounts(result.review),true,()=>modal.guard());
       modal.guard();
     }
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
       counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry),elapsed:Date.now()-begin};
-    modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', result);
+    const kept=syncDisplayCounts(result.review.rows).Kept??0;
+    modal.latestResult.kept=kept;
+    modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', {...result,remaining:result.remaining-kept})+
+      (kept?' · '+modal.t('PC edits kept ({count})',{count:kept}):'');
+    modal.latestResult.status=modal.status;
     setSyncSummary(modal.plugin,modal.status);
     modal.group = initialSyncGroup(result.review);
   } catch (error) {

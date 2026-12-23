@@ -113,32 +113,49 @@ function textDiffModel(left, right, wordBudget) {
   return { limited: false, blocks, changes, wordLimited, lineEndingsOnly: !changes && left !== right };
 }
 
+// Scope retained work to one live review. Only text-derived models and syntax
+// are reusable. Resolve link ownership and local image availability every time.
+const reviewDiffModels=new WeakMap();
+function reviewDiffModel(left,right,options) {
+  const review=options.review,path=options.document?.path;
+  if (!review || !path || options.wordBudget || left.length+right.length>80000)
+    return {model:textDiffModel(left,right,options.wordBudget)};
+  let cache=reviewDiffModels.get(review);
+  if (!cache) reviewDiffModels.set(review,cache=new Map());
+  let entry=cache.get(path);
+  cache.delete(path);
+  if (!entry || entry.left!==left || entry.right!==right) entry={left,right,model:textDiffModel(left,right)};
+  if (cache.size>=8) cache.delete(cache.keys().next().value);
+  cache.set(path,entry);
+  return entry;
+}
+
 function renderTextDiff(parent, left, right, t, options = {}) {
-  // Compare the destination with its proposed replacement. Only an upload
-  // reverses the usual PC/Confluence order. Keep the reviewed inputs intact.
-  if (options.direction==='Outgoing') [left,right]=[right,left];
+  // Compare the destination with its proposed replacement. Uploads and
+  // preserved edits show local additions on the right. Never mutate the review.
+  if (options.direction==='Outgoing' || options.direction==='Kept') [left,right]=[right,left];
   const compact = Boolean(options.compact);
-  const model = textDiffModel(left, right, options.wordBudget);
+  const entry=reviewDiffModel(left,right,options), model=entry.model;
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
-  const plan = contentDiffPlan(model,left,right,options,t);
-  if (!plan || [...plan.rows.values()].every(row=>row.kind==='code'))
+  const plan = contentDiffPlan(model,left,right,options,t,entry);
+  if (!plan || !plan.structured && [...plan.rows.values()].every(row=>row.kind==='code'))
     return renderDiffBody(root,model,t,options,null);
   const body = root.createDiv({cls:'cfs-reading-body'});
   const paint = view => {
     body.empty();
     renderDiffBody(body,model,t,options,view);
   };
-  renderContentModes(root,plan,t,paint);
+  renderContentModes(root,plan,t,paint,options.view);
   root.appendChild(body);
-  paint(plan);
   return {element:root,model};
 }
 
 function renderDiffBody(root,model,t,options,plan) {
-  const compact=Boolean(options.compact), upload=options.direction==='Outgoing';
-  const leftLabel=upload?'Current Confluence':'PC note';
-  const rightLabel=upload?'PC note to upload':options.rightLabel ?? 'Confluence';
-  const sides={left:t(leftLabel),right:t(rightLabel),upload};
+  const compact=Boolean(options.compact), kept=options.direction==='Kept', upload=options.direction==='Outgoing';
+  root.classList.toggle('cfs-doc-mode',Boolean(plan?.documentMode));
+  const leftLabel=upload || kept?'Current Confluence':'PC note';
+  const rightLabel=upload?'PC note to upload':kept?'PC edits kept':options.rightLabel ?? 'Confluence';
+  const sides={left:t(leftLabel),right:t(rightLabel),localOnRight:upload||kept};
   let previous, position, next, toolbar, headers;
   if (!compact) {
     toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
@@ -173,6 +190,7 @@ function renderDiffBody(root,model,t,options,plan) {
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });
     column.createEl("span", { cls: "cfs-diff-marker", text: kind === "removed" ? "−" : kind === "added" ? "+" : " ", attr: { "aria-hidden": "true" } });
     const text = column.createEl("span", { cls: "cfs-diff-text" });
+    if (plan?.documentMode && renderDocumentLine(text,line,kind,plan.syntax[side].get(line.number))) return;
     if (line.parts) for (const part of line.parts) text.createEl("span", {
       text: part.text, cls: part.changed ? "cfs-diff-word-" + kind : "",
     });
@@ -184,7 +202,7 @@ function renderDiffBody(root,model,t,options,plan) {
   };
   const visible = block => block.left.some(line=>!foldedDiffRow(plan?.rows.get(line))) || block.right.length>block.left.length;
   const count = plan ? model.blocks.filter(block=>block.type==='change' && visible(block)).length : model.changes;
-  if (!compact && (plan || upload || options.direction==='Incoming') && count<=1) {
+  if (!compact && (plan || kept || upload || options.direction==='Incoming') && count<=1) {
     toolbar.remove();
     if (!count) headers.remove();
   }
@@ -202,6 +220,10 @@ function renderDiffBody(root,model,t,options,plan) {
         else lineRow(region,before,after,true);
       }
       if (folded.length) renderFoldedDiff(regions,folded,t,lineRow);
+      continue;
+    }
+    if (plan?.documentMode && block.left.length===1 && block.left[0].text==='') {
+      regions.createDiv({cls:'cfs-document-gap',attr:{'aria-hidden':'true'}});
       continue;
     }
     const element = regions.createDiv({ cls: "cfs-diff-context" });

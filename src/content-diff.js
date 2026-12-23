@@ -59,7 +59,65 @@ function diffTableCells(value) {
 
 // Only simplify literal inline links that the Markdown parser actually saw.
 // Code, frontmatter, escapes, nested labels and complex destinations stay raw.
-function diffMarkdownLines(source) {
+// Match only complete, parser-confirmed single lines. Raw HTML, embedded
+// resources, code and unsupported Markdown never become live DOM elements.
+function documentLineStyle(value,token) {
+  if (!value || value.length>TEXT_DIFF_LIMITS.wordCharacters || !token.content || !value.endsWith(token.content)) return;
+  const prefix=value.slice(0,value.length-token.content.length);
+  const heading=/^(#{1,6}) $/.exec(prefix), quote=prefix==='> ';
+  const list=/^ {0,8}(?:[-*+] |[0-9]{1,9}[.)] )$/.test(prefix);
+  if (prefix && !heading && !quote && !list) return;
+  const emphasis=[];
+  let at=prefix.length,start=null;
+  for (const child of token.children??[]) {
+    if (child.type==='text') {
+      if (!value.startsWith(child.content,at)) return;
+      at+=child.content.length;
+    } else if (child.type==='strong_open' || child.type==='em_open') {
+      if (start || !value.startsWith(child.markup,at)) return;
+      start={at,marker:child.markup,tag:child.type==='strong_open'?'strong':'em'};
+      at+=child.markup.length;
+    } else if (child.type==='strong_close' || child.type==='em_close') {
+      if (!start || start.marker!==child.markup || !value.startsWith(child.markup,at)) return;
+      emphasis.push({...start,end:at}); start=null; at+=child.markup.length;
+    } else return;
+  }
+  if (at!==value.length || start || !prefix && !emphasis.length) return;
+  return {value,prefix,heading:heading?.[1].length,quote,list,emphasis};
+}
+function renderDocumentLine(host,line,kind,meta) {
+  const style=meta?.style;
+  if (!style || meta.kind || style.value!==line.text) return false;
+  const {prefix,heading,quote,list,emphasis}=style;
+  if (heading) {
+    host.addClass('cfs-doc-heading');
+    host.setAttribute('role','heading');host.setAttribute('aria-level',String(heading));
+    host.createSpan({cls:'cfs-doc-level',text:'H'+heading+' '});
+  }
+  if (quote) host.addClass('cfs-doc-quote');
+  if (list) host.createSpan({cls:'cfs-doc-bullet',text:prefix.replace(/[-*+] /,'• ')});
+  const paint=(parent,start,end)=>{
+    if (end<=start) return;
+    if (!line.parts) {parent.createSpan({text:line.text.slice(start,end)});return;}
+    let offset=0;
+    for (const part of line.parts) {
+      const next=offset+part.text.length;
+      if (next>start && offset<end) parent.createSpan({text:line.text.slice(Math.max(start,offset),Math.min(end,next)),
+        cls:part.changed?'cfs-diff-word-'+kind:''});
+      offset=next;
+    }
+  };
+  let offset=prefix.length;
+  for (const {at,end,tag,marker} of emphasis) {
+    paint(host,offset,at);
+    paint(host.createEl(tag),at+marker.length,end);
+    offset=end+marker.length;
+  }
+  paint(host,offset,line.text.length);
+  return true;
+}
+
+function diffMarkdownLines(source,styled=false) {
   const lines = new Map(), text = source.replace(/\r\n?/g,'\n');
   const sourceLines=text.split('\n');
   for (const token of markdownParser.parse(text,{})) {
@@ -71,6 +129,10 @@ function diffMarkdownLines(source) {
       for (let n=start+1;n<=end;n++) lines.set(n,{kind:table?'table':'code',headers,body:n>start+2});
     } else if (token.type==='inline') {
       let n=start+1;
+      if (styled && end===n && !lines.has(n)) {
+        const style=documentLineStyle(sourceLines[start],token);
+        if (style) lines.set(n,{links:[],style});
+      }
       for (const child of token.children ?? []) {
         if (child.type==='softbreak' || child.type==='hardbreak') { n++; continue; }
         if (n>end || lines.get(n)?.kind) continue;
@@ -179,15 +241,17 @@ function diffReadableRow(before,after,a,b,lookup,t,budget) {
   return {kind,targets,left:{...before,text:l,parts:parts.left},right:{...after,text:r,parts:parts.right}};
 }
 
-function contentDiffPlan(model,left,right,options,t) {
+function contentDiffPlan(model,left,right,options,t,entry={}) {
   if (!options.document || model.limited || !model.changes) return null;
   // The common prose-only path needs no additional Markdown pass.
-  if (!/[\[|`\t]|\*\*|__|~~~| {2}| [\r\n]| $/.test(left) &&
+  const styled=Boolean(options.view && /^(?:#{1,6} |> | {0,8}(?:[-*+] |\d+[.)] ))|[*_]/m.test(left+'\n'+right));
+  if (!styled && !/[\[|`\t]|\*\*|__|~~~| {2}| [\r\n]| $/.test(left) &&
       !/[\[|`\t]|\*\*|__|~~~| {2}| [\r\n]| $/.test(right)) return null;
   const rows=new Map(), counts=new Map();
   const budget=options.wordBudget??{cells:TEXT_DIFF_LIMITS.totalWordCells,parts:TEXT_DIFF_LIMITS.wordParts};
   try {
-    const a=diffMarkdownLines(left), b=diffMarkdownLines(right);
+    entry.syntax??={left:diffMarkdownLines(left,styled),right:diffMarkdownLines(right,styled)};
+    const {left:a,right:b}=entry.syntax;
     const resolve=link=>{
       const doc=options.document;
       if (doc.lookup===undefined) doc.lookup=diffLinkLookup(doc.plugin,doc.path);
@@ -203,7 +267,8 @@ function contentDiffPlan(model,left,right,options,t) {
       }
     }
   } catch { return null; } // Unsupported input keeps the existing exact comparison.
-  return rows.size ? {rows,counts} : null;
+  const structured=styled && [entry.syntax.left,entry.syntax.right].some(lines=>[...lines.values()].some(line=>line.style));
+  return rows.size || structured ? {rows,counts,structured,syntax:entry.syntax} : null;
 }
 
 const DIFF_SUMMARIES = {
@@ -212,18 +277,23 @@ const DIFF_SUMMARIES = {
   code:'Code ({count})',links:'Check links or images ({count})',
 };
 
-function renderContentModes(root,plan,t,paint) {
+function renderContentModes(root,plan,t,paint,view) {
   const bar=root.createDiv({cls:'cfs-reading-bar'});
   const group=bar.createDiv({cls:'cfs-reading-modes',attr:{role:'group','aria-label':t('Comparison display')}});
-  const buttons=['Content view','Compare source'].map((label,index)=>{
-    const button=group.createEl('button',{text:t(label),attr:{type:'button','aria-pressed':String(!index)}});
+  const modes=plan.structured?['Document view','Content view','Compare source']:['Content view','Compare source'];
+  const initial=modes.includes(view?.comparisonMode)?view.comparisonMode:modes[0];
+  const show=label=>paint(label==='Compare source'?null:label==='Document view'?{...plan,documentMode:true}:plan);
+  const buttons=modes.map(label=>{
+    const button=group.createEl('button',{text:t(label),attr:{type:'button','aria-pressed':String(label===initial)}});
     button.addEventListener('click',()=>{
       if (button.getAttribute('aria-pressed')==='true') return;
       for (const item of buttons) item.setAttribute('aria-pressed',String(item===button));
-      paint(index===0 ? plan : null);
+      if (view) view.comparisonMode=label;
+      show(label);
     });
     return button;
   });
+  show(initial);
   bar.createSpan({cls:'cfs-reading-summary',text:[...plan.counts].map(([key,count])=>t(DIFF_SUMMARIES[key],{count})).join('  ·  ')});
 }
 
@@ -298,7 +368,7 @@ function renderContentRow(region,before,after,row,t,lineRow,doc,labels) {
       for (const [side,value] of [['removed',target.from],['added',target.to]]) {
         card.createDiv({cls:'cfs-diff-'+side,attr:{'data-side':side==='removed'?labels.left:labels.right},text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
       }
-      if (image) diffImagePreview(card,doc,labels.upload?target.to:target.from,t);
+      if (image) diffImagePreview(card,doc,labels.localOnRight?target.to:target.from,t);
     }
     if (row.left.text===row.right.text) {
       if (row.targets.length!==1 || row.left.text!=='['+row.targets[0].name+']')

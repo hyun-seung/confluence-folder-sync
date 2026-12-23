@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
-const lib = new Function('require','module',readFileSync('main.js','utf8')+'\nreturn {syncReviewPage,SyncChangesModal,syncReviewModeKey};')(
+const lib = new Function('require','module',readFileSync('main.js','utf8')+'\nreturn {syncReviewPage,SyncChangesModal,syncReviewModeKey,syncSummaryCounts,syncDisplayGroup,remainingSelections,verifiedSelections,ReviewProgress,reviewDiffModel,contentDiffPlan};')(
   () => ({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const review = count => ({rows:Array.from({length:count},(_,i)=>({key:'page:'+i,title:'Document '+i,path:'Docs/'+i+'.md',group:'Incoming'}))});
 test('review pages cover empty and boundary sizes without skipping or duplicating rows',()=>{
@@ -62,4 +62,69 @@ test('filtered group totals follow normalized current and proposed paths without
   data.rows[0].path='Docs/new/a.md';
   data.rows[1].incoming.proposedPath='Docs/new/b.md';
   assert.deepEqual(find(),[data.rows[3]]);
+});
+
+test('protected PC edits are distinct from conflicts and failed reads, never made eligible',()=>{
+  const kept={key:'pc',group:'Conflict',incoming:{status:'Local changes'}};
+  const rows=[kept,{...kept,key:'both',blocker:'both-changed'},{...kept,key:'failed',blocker:'unavailable'},
+    {...kept,key:'move',outgoing:{status:'Conflict'}},{...kept,key:'held',incoming:{...kept.incoming,interrupted:true}}];
+  assert.deepEqual(rows.map(lib.syncDisplayGroup),['Kept','Both','Unavailable','Conflict','Conflict']);
+  assert.equal(lib.syncSummaryCounts({rows}).Conflict,4);
+  assert.deepEqual(lib.syncReviewPage({rows},'Kept','').rows,[kept]);
+  assert.equal(lib.syncReviewPage({rows},'Conflict','').rows.length,2);
+  assert.ok(rows.every(row=>!lib.SyncChangesModal.prototype.eligible(row) && row.group==='Conflict'));
+});
+
+test('filtered moves and edits retain independent scope across paging',()=>{
+  const data=review(104);
+  data.rows.forEach((row,i)=>{if (i%2) Object.assign(row,{group:'Outgoing',outgoing:{renamedFrom:'Docs/old-'+i+'.md'}});});
+  const last=lib.syncReviewPage(data,'Changes','',1,new Set(),'Renamed');
+  assert.deepEqual(last.rows,[data.rows[101],data.rows[103]]);
+  assert.equal(last.counts.Incoming,0);assert.equal(last.counts.Outgoing,52);
+  assert.equal(lib.syncReviewPage(data,'Incoming','',0,new Set(),'Modified').matching.length,52);
+});
+
+test('only unchanged opposite-direction selections survive a completed transfer in the same scope',()=>{
+  const data={target:'a',context:'one',settingsProof:'s',exclusionKey:'k',rows:[
+    {key:'out',id:'1',path:'Docs/out.md',group:'Outgoing',outgoing:{fingerprint:'f1'},incoming:{fingerprint:'b1'}},
+    {key:'in',id:'2',path:'Docs/in.md',group:'Incoming',incoming:{fingerprint:'f2'}},
+    {key:'unknown',group:'Outgoing',outgoing:{}},{key:'move',group:'Recovery',recovery:{selectable:true}}]};
+  const selected=new Set(data.rows.map(row=>row.key));
+  const saved=lib.remainingSelections(data,selected,'Incoming');
+  assert.deepEqual(lib.verifiedSelections(saved,structuredClone(data)),['out']);
+  assert.deepEqual(lib.verifiedSelections(lib.remainingSelections(data,selected,'Outgoing'),data),['in']);
+  for (const patch of [{target:'b'},{context:'two'},{settingsProof:'new'},{mode:'incoming'},{exclusionKey:'other'},
+    {pageOrder:{pending:true}},{rows:[]},{rows:[...data.rows,data.rows[0]]}])
+    assert.deepEqual(lib.verifiedSelections(saved,{...data,...patch}),[]);
+  for (const patch of [{id:'3'},{path:'elsewhere'},{group:'Incoming'},{outgoing:{fingerprint:'other'}},{incoming:{fingerprint:'other'}}])
+    assert.deepEqual(lib.verifiedSelections(saved,{...data,rows:[{...data.rows[0],...patch}]}),[]);
+});
+
+test('step estimates require meaningful progress and vanish for retries, resets and stalls',()=>{
+  let now=0; const tracker=new lib.ReviewProgress(()=>now);
+  tracker.report({phase:'imports',done:0,total:20});now=3000;tracker.report({done:3});
+  assert.equal(tracker.estimate(),null);
+  now=6000;tracker.report({done:5});
+  assert.deepEqual(tracker.estimate(),{rate:'50.0',seconds:18});
+  tracker.network({type:'retry',milliseconds:2000});assert.equal(tracker.estimate(),null);
+  now=30000;assert.equal(tracker.estimate(),null);
+  tracker.report({phase:'finalChecks',done:0,total:5});assert.equal(tracker.estimate(),null);
+  tracker.report({done:5});assert.equal(tracker.estimate(),null);
+});
+
+test('diff reuse is bounded to the reviewed texts and never interprets code or HTML as markup',()=>{
+  const options={review:{},view:{},document:{path:'Docs/one.md'}};
+  const a='## Title\n\n~~~\n## Code\n~~~\n\n- **Safe**\n\n<img src="https://example.test/a">';
+  const b=a.replace('Title','Another').replace('Code','More').replace('Safe','Also safe');
+  const entry=lib.reviewDiffModel(a,b,options);
+  const plan=lib.contentDiffPlan(entry.model,a,b,options,text=>text,entry);
+  assert.equal(plan.syntax.left.get(1).style.heading,2);
+  assert.equal(plan.syntax.left.get(4).style,undefined);
+  assert.equal(plan.syntax.left.get(7).style.emphasis.length,1);
+  assert.equal(plan.syntax.left.get(9)?.style,undefined);
+  assert.equal(lib.reviewDiffModel(a,b,options),entry);
+  assert.notEqual(lib.reviewDiffModel(a,b,{...options,review:{}}),entry);
+  for(let i=0;i<8;i++)lib.reviewDiffModel(a,b,{...options,document:{path:String(i)}});
+  assert.notEqual(lib.reviewDiffModel(a,b,options),entry);
+  assert.notEqual(lib.reviewDiffModel(b,a,options).model,entry.model);
 });

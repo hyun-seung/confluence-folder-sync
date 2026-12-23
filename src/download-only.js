@@ -10,11 +10,12 @@ function downloadReport(plugin,result,client) {
       move?.localEdits?'Local edits hold this move. Open the original note to review it.':
       move?.reason??(row.incoming?.status==='Local changes'?'Local changes':row.reason||row.group);
     return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,
+      category:row.failed || row.retryable?'retry':syncDisplayGroup(row),
       compare:typeof row.incoming?.original==='string' && typeof row.incoming?.remote==='string',
       url:row.kind!=='folder' && /^\d+$/.test(row.id)?client.pageUrl(row.id):null};
   });
   return {scope:downloadScheduleScope(plugin),context:connectionContext(plugin),time:Date.now(),
-    items,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
+    items,kept:items.filter(item=>item.category==='Kept').length,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
 }
 
 async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false,progress,confirmRetry,readCheck=check}) {
@@ -120,7 +121,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     plugin.downloadReport=downloadReport(plugin,result,client);
     if (!retry) {
       reviewExplorer(plugin,pending);
-      await rememberSyncCheck(plugin,syncReviewCounts(review),true,check);
+      await rememberSyncCheck(plugin,syncSummaryCounts(review),true,check);
     }
   }
   return result;
@@ -133,9 +134,11 @@ function renderDownloadSummary(modal,host) {
   if (last?.target===syncReviewModeKey(plugin) && last.excluded===syncExclusionKey(plugin.data.settings) && Number.isFinite(last.time))
     host.createEl('p',{cls:'cfs-field-hint',text:t('Last successful download · {time}',{time:new Date(last.time).toLocaleString()})});
   if (modal.busy || !report || report.context!==connectionContext(plugin) || report.scope!==downloadScheduleScope(plugin)) return;
-  const review=report.remaining??report.items.filter(item=>!item.retryable).length;
-  host.createEl('p',{cls:'cfs-download-result',text:t('New {created} · Updated {updated} · Folders {folders} · Moves {locations} · Failed {failed} · Review {review}',{
-    ...report.counts,locations:report.locations,failed:report.failed,review})});
+  const review=report.remaining!=null?report.remaining-(report.kept??0):report.items.filter(item=>!item.retryable && item.category!=='Kept').length;
+  const summary=t('New {created} · Updated {updated} · Folders {folders} · Moves {locations} · Failed {failed} · Review {review}',{
+    ...report.counts,locations:report.locations,failed:report.failed,review});
+  host.createEl('p',{cls:'cfs-download-result',attr:{role:'status'},text:summary+
+    (report.kept?' · '+t('PC edits kept ({count})',{count:report.kept}):'')});
   host.createEl('p',{cls:'cfs-field-hint',text:t('Checked {time} · {seconds} s · Baseline only {matched}',{
     time:new Date(report.time).toLocaleTimeString(),seconds:(report.elapsed/1000).toFixed(1),matched:report.counts.matched})});
   if (report.scoped) host.createEl('p',{cls:'cfs-field-hint',text:t('Retry checked selected documents. Use Get latest documents for a full check.')});
@@ -173,7 +176,8 @@ function renderDownloadItem(modal,host,item) {
       const row=review.rows.find(row=>row.id===item.id && row.path===item.path);
       if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
       body.empty();
-      renderTextDiff(body,row.original,row.remote,t,{document:{plugin,path:row.path}});
+      renderTextDiff(body,row.original,row.remote,t,{document:{plugin,path:row.path},view:modal,
+        direction:row.status==='Local changes'?'Kept':'Conflict'});
     } catch(error) {body.textContent=localizedError(error,plugin.language);}
     finally {loading=false;}
   });
@@ -247,11 +251,14 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   }
   if (!busy && !job && !resetOnly && modal.downloadRemaining?.length) {
     if (modal.retryKeys?.size) new Setting(host).addButton(button('Retry remaining downloads','retry'));
-    for (const canRetry of [true,false]) {
-      const items=modal.downloadRemaining.filter(item=>(typeof item==='string'||item.retryable)===canRetry);
+    const category=item=>typeof item==='string'||item.retryable?'retry':
+      item.category==='Kept'?'kept':item.category==='Both'?'both':'review';
+    for (const [key,label] of [['retry','Can retry · {count}'],['both','Both edited ({count})'],
+                               ['review','Needs your review · {count}'],['kept','PC edits kept ({count})']]) {
+      const items=modal.downloadRemaining.filter(item=>category(item)===key);
       if (!items.length) continue;
       const details = host.createEl('details');
-      details.createEl('summary',{text:t(canRetry?'Can retry · {count}':'Needs your review · {count}',{count:items.length})});
+      details.createEl('summary',{text:t(label,{count:items.length})});
       details.addEventListener('toggle',()=>{
         if (!details.open || details.dataset.loaded) return;
         details.dataset.loaded='true';
@@ -319,7 +326,9 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
         confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Save a restore copy of each listed note and use the Confluence version. Cancel to keep local edits.'),
           ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
       if (!result) return;
-      modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
+      const kept=result.pending.filter(row=>!row.failed && !row.retryable && syncDisplayGroup(row)==='Kept').length;
+      modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{...result,remaining:result.remaining-kept})+
+        (kept?' · '+t('PC edits kept ({count})',{count:kept}):'');
       setSyncSummary(plugin,modal.status);
       return;
     }
