@@ -69,6 +69,14 @@ module.exports = async function diffScenario(lib, plugin, options = {}) {
     const table='| A | B |\n| --- | --- |\n';
     const tableDiff=lib.renderTextDiff(host,table+'| same | 1 |',table+'| same | 2 |',t,{document:doc}).element;
     check(tableDiff.querySelectorAll('td').length===4 && tableDiff.querySelectorAll('td.cfs-diff-added').length===1,'Table cell highlighting is incorrect');
+    check(tableDiff.querySelector('thead')?.textContent.includes('B'),'Unchanged table headers are missing');
+    const spacing=lib.renderTextDiff(host,'two  spaces','two\tspaces',t,{document:doc}).element;
+    check(spacing.querySelector('.cfs-diff-cell-left').textContent.includes('··') &&
+      spacing.querySelector('.cfs-diff-cell-right').textContent.includes('⇥'),'Whitespace differences are invisible');
+    button(spacing,'Compare source').click();
+    check(spacing.querySelector('.cfs-diff-cell-right .cfs-diff-text').textContent==='two\tspaces','Whitespace source changed');
+    const narrow=lib.renderTextDiff(host,'Old','New',t,{rightLabel:'Local backup'}).element;
+    check(narrow.querySelector('.cfs-diff-cell-right')?.dataset.side===t('Local backup'),'Comparison used the wrong right-hand label');
     const emphasis=lib.renderTextDiff(host,'**Name**','__Name__',t,{document:doc}).element;
     check(emphasis.querySelector('.cfs-folded-diff') && !emphasis.querySelector('.cfs-diff-region'),'Format-only change not folded');
     button(emphasis,'Compare source').click();

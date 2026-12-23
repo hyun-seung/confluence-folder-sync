@@ -116,7 +116,8 @@ function renderTextDiff(parent, left, right, t, options = {}) {
   const model = textDiffModel(left, right, options.wordBudget);
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
   const plan = contentDiffPlan(model,left,right,options,t);
-  if (!plan) return renderDiffBody(root,model,t,options,null);
+  if (!plan || [...plan.rows.values()].every(row=>row.kind==='code'))
+    return renderDiffBody(root,model,t,options,null);
   const body = root.createDiv({cls:'cfs-reading-body'});
   const paint = view => {
     body.empty();
@@ -158,6 +159,7 @@ function renderDiffBody(root,model,t,options,plan) {
     const column = row.createDiv({ cls: "cfs-diff-cell cfs-diff-cell-" + side + (line ? kind ? " cfs-diff-" + kind : "" : " cfs-diff-empty") });
     if (!line) { column.setAttribute("aria-hidden", "true"); return; }
     column.setAttribute("role", "group");
+    column.setAttribute("data-side",t(side==="left" ? "PC note" : rightLabel));
     column.setAttribute("aria-label", t("{side}, line {number}", { side: t(side === "left" ? "PC note" : rightLabel), number: line.number }) +
       (kind ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });

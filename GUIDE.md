@@ -30,6 +30,14 @@ Select a note under **Check changes**. When the comparison can simplify differen
 - Simple tables highlight changed cells. Code blocks keep their literal text. For changed image references, compare filenames and expand **Preview PC image** for supported local images. The viewer never fetches external images.
 - Folding only changes the display. The original sync checks, conflict decisions and saved content still apply. Review the source for complex Markdown or uncertain mappings.
 
+### Read table and path changes
+
+- Tables keep the column names beside the values. Simple tables with 5–32 columns show changed fields first, with the first value above them when it stayed the same. Expand **Full row** for all columns. Complex tables or changes to the column structure fall back to source.
+- Whitespace comparisons use `·` for spaces and `⇥` for tabs. These are display marks only. Narrow panes stack the two versions with a label for each side.
+- Path comparisons show the common folder once above the old and new paths. A retained ID appears once. Check both IDs for a replacement. For a batch of connection changes, review the counts for paths, IDs, preserved edits and separate content reviews. One item can count toward multiple totals.
+
+![Two changed columns in a six-column table](assets/table-diff-en.png)
+
 ## Review changes by folder
 
 Keep your existing connection and working folder after upgrading. You can skip resetting and downloading the folder again. On a two-way connection, open **Sync tab → Check changes** and review any interrupted work first. To receive team changes, choose **Get latest documents**. Check the paths before approving a move.

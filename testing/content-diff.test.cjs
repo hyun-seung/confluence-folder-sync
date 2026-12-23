@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {fixtureConfig} = require('./fixtures.cjs');
 const lib = new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+
-  '\nreturn {textDiffModel,contentDiffPlan,translate,validatedConfig,publicationTarget};')(
+  '\nreturn {changeKind,recoveryBatchSummary,syncRecoverySummary,textDiffModel,contentDiffPlan,translate,validatedConfig,publicationTarget};')(
   ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const file='Docs/00. 전체/00. 목록.md', path='Docs/01. 서비스/개요.md';
 const local='../00. 전체/00. 목록.md', origin='https://example.atlassian.net';
@@ -84,4 +84,40 @@ test('a connection without a usable profile cannot claim equivalence',()=>{
   assert.equal(read(line(local),line(remote),f)[0].targets[0].label,'unknown');
   const model=lib.textDiffModel(line(local),line(remote));
   assert.equal(lib.contentDiffPlan(model,line(local),line(remote),{},String),null);
+});
+test('table comparisons preserve the column meaning and fall back for changed schemas',()=>{
+  const header='key | status | owner\n--- | --- | ---\n';
+  const old=header+'task | draft | ops';
+  const next=old.replace('draft','open');
+  assert.deepEqual(read(old,next)[0].headers,['key','status','owner']);
+  assert.equal(read(old,next.replace('status','priority')).length,0);
+  const escaped=header+'task | draft | a\\|b';
+  assert.equal(read(escaped,escaped.replace('draft','open')).length,0);
+  assert.equal(read(old,next.replace(' | ops','')).length,0);
+});
+test('recovery descriptions distinguish name, location, replacement and unverified ownership',()=>{
+  const row={group:'Recovery',recovery:{selectable:true,mode:'same-id',from:'A/Old.md',to:'A/New.md',oldId:'42',id:'42'}};
+  const summary=()=>lib.syncRecoverySummary((key,values)=>lib.translate('ko',key,values),row.recovery);
+  assert.equal(lib.changeKind(row)[1],'Renamed');
+  assert.match(summary(),/이전 경로  A\/Old.md\n새 경로  A\/New.md/);
+  assert.equal(summary().split('42').length,2);
+  row.recovery.to='B/Old.md';assert.equal(lib.changeKind(row)[1],'Moved');
+  row.recovery.to='B/New.md';assert.equal(lib.changeKind(row)[1],'Moved and renamed');
+  Object.assign(row.recovery,{mode:'replace-id',id:'43'});
+  assert.equal(lib.changeKind(row)[1],'Replace document connection');
+  assert.match(summary(),/42 → 43/);
+  Object.assign(row.recovery,{mode:'unavailable',id:'42',selectable:false});
+  assert.equal(lib.changeKind(row)[0],'?');
+  assert.ok(!summary().includes('ID 유지'));
+});
+test('batch confirmation separates overlapping counts and retains both identities and all destinations',()=>{
+  const rows=[
+    {mode:'same-id',id:'41',oldId:'41',from:'Docs/A.md',to:'Docs/B.md',localEdits:true},
+    {mode:'replace-id',id:'45',oldId:'42',from:'Docs/C.md',to:'Docs/D.md',contentReviewRequired:true},
+    {mode:'same-id',kind:'folder',id:'43',oldId:'43',from:'Docs/Folder',to:'Docs/Folder'}
+  ];
+  const summary=lib.recoveryBatchSummary((key,values)=>lib.translate('ko',key,values),rows);
+  assert.ok(summary.startsWith('선택 3개 · 경로 변경 2개 · ID 변경 1개\nPC 수정 보존 1개 · 본문 별도 검토 1개'));
+  assert.match(summary,/42 → 45/);
+  for (const r of rows) assert.ok(summary.includes(r.from) && summary.includes(r.to));
 });

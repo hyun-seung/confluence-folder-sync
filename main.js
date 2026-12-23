@@ -3022,7 +3022,23 @@ const KOREAN = {
   "Table ({count})": "표 {count}행",
   "Code ({count})": "코드 {count}줄",
   "Check links or images ({count})": "링크·이미지 확인 {count}줄",
-  "Whitespace changed": "공백 변경",
+  "Whitespace changed · space (·), tab (⇥)": "공백 변경 · 띄어쓰기(·), 탭(⇥)",
+  "Compare PC and Confluence text": "PC와 Confluence 본문 비교",
+  "Selected {total} · Path changes {moves} · ID changes {links}": "선택 {total}개 · 경로 변경 {moves}개 · ID 변경 {links}개",
+  "Local edits kept {edits} · Separate content reviews {review}": "PC 수정 보존 {edits}개 · 본문 별도 검토 {review}개",
+  "Previous path": "이전 경로",
+  "New path": "새 경로",
+  "Renamed": "이름 변경",
+  "Moved": "위치 이동",
+  "Moved and renamed": "이동 및 이름 변경",
+  "Same Confluence ID · {id}": "Confluence ID 유지 · {id}",
+  "Saved Confluence ID · {id}": "기존 Confluence ID · {id}",
+  "Column {number}": "{number}열",
+  "Version": "버전",
+  "Line {number}": "{number}번째 줄",
+  "Lines {before} → {after}": "{before}줄 → {after}줄",
+  "Changed column": "변경된 열",
+  "Full row · {count} columns": "전체 행 보기 · {count}열",
   "Image reference changed": "이미지 경로 변경",
   "Link destination changed": "링크 대상 변경",
   "Check link destination": "링크 대상 확인 필요",
@@ -9547,11 +9563,12 @@ function diffLinkLookup(plugin, path) {
   const {source, origin} = config;
   if (!pathIn(path, source)) return null;
   const byId = syncMappingsById(profile.pages);
+  const excluded = exclusionPreviewMatcher(source,config.excludedPaths);
   const owners = new Map(), paths = new Set();
   for (const [id, entries] of byId) {
     if (!/^[1-9]\d*$/.test(id) || entries.length !== 1) continue;
     const [key, entry] = entries[0], file = key.slice(5);
-    if (!key.startsWith('file:') || !visibleSourcePath(file,source) || isSyncExcluded(config,file) || !/\.md$/i.test(file) ||
+    if (!key.startsWith('file:') || !visibleSourcePath(file,source) || excluded(file) || !/\.md$/i.test(file) ||
         mappingInterrupted(entry) || entry.renamedFrom || entry.structureMove || entry.syncContentReview) continue;
     owners.set(id,file);
     paths.add(file);
@@ -9589,15 +9606,25 @@ function diffLinkLookup(plugin, path) {
   };
 }
 
+// Restrict cell alignment to ordinary rectangular pipe tables.
+function diffTableCells(value) {
+  if (!value || value.length>TEXT_DIFF_LIMITS.wordCharacters || /[\\`]/.test(value)) return [];
+  const cells=value.replace(/^\|/,'').replace(/\|$/,'').split('|');
+  return cells.length>1 && cells.length<=32 ? cells : [];
+}
+
 // Only simplify literal inline links that the Markdown parser actually saw.
 // Code, frontmatter, escapes, nested labels and complex destinations stay raw.
 function diffMarkdownLines(source) {
   const lines = new Map(), text = source.replace(/\r\n?/g,'\n');
+  const sourceLines=text.split('\n');
   for (const token of markdownParser.parse(text,{})) {
     if (!token.map) continue;
     const [start,end] = token.map;
     if (['fence','code_block','table_open'].includes(token.type)) {
-      for (let n=start+1;n<=end;n++) lines.set(n,{kind:token.type==='table_open'?'table':'code'});
+      const table=token.type==='table_open';
+      const headers=table ? diffTableCells(sourceLines[start]).map(name=>name.trim()) : [];
+      for (let n=start+1;n<=end;n++) lines.set(n,{kind:table?'table':'code',headers,body:n>start+2});
     } else if (token.type==='inline') {
       let n=start+1;
       for (const child of token.children ?? []) {
@@ -9613,7 +9640,7 @@ function diffMarkdownLines(source) {
     }
   }
   if (/^\uFEFF?---[ \t]*\n/.test(text)) {
-    const body = text.split('\n');
+    const body = sourceLines;
     for (let n=0;n<body.length;n++) {
       lines.delete(n+1);
       if (n && /^---[ \t]*$/.test(body[n])) break;
@@ -9660,11 +9687,13 @@ function diffReadableRow(before,after,a,b,lookup,t,budget) {
   }
   if (a?.kind==='code' || b?.kind==='code') return {kind:'code'};
   if (a?.kind==='table' && b?.kind==='table') {
-    const cells = value => /^\|[^\\`]+\|$/.test(value) ? value.slice(1,-1).split('|') : [];
-    const left=cells(before.text), right=cells(after.text);
-    if (left.length && left.length===right.length && left.length<=20 &&
-        !left.every(cell=>/^\s*:?-+:?\s*$/.test(cell)) && !right.every(cell=>/^\s*:?-+:?\s*$/.test(cell)))
-      return {kind:'table',left,right};
+    const left=diffTableCells(before.text),right=diffTableCells(after.text);
+    // A changed header, different schema, or pipe-only edit needs the source.
+    if (a.body && b.body && left.length && left.length===right.length &&
+        before.text.startsWith('|')===after.text.startsWith('|') && before.text.endsWith('|')===after.text.endsWith('|') &&
+        a.headers.length===left.length && b.headers.length===left.length &&
+        a.headers.every((name,i)=>name===b.headers[i]) && left.some((value,i)=>value!==right[i]))
+      return {kind:'table',left,right,headers:a.headers};
     return null;
   }
   if (!a || !b || a.kind || b.kind) return null;
@@ -9754,18 +9783,66 @@ function renderContentModes(root,plan,t,paint) {
   bar.createSpan({cls:'cfs-reading-summary',text:[...plan.counts].map(([key,count])=>t(DIFF_SUMMARIES[key],{count})).join('  ·  ')});
 }
 
-function renderContentRow(region,before,after,row,t,lineRow,doc) {
-  if (row.kind==='table') {
-    const wrap=region.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
+function diffSpaces(value) {
+  return value.replace(/ /g,'·').replace(/\t/g,'⇥');
+}
+
+function renderDiffTable(region,before,after,row,t) {
+  const changed=row.left.map((value,i)=>value!==row.right[i]);
+  const wide=row.left.length>4;
+  const main=region.createDiv({cls:'cfs-table-change'});
+  const title=(i)=>row.headers[i] || t('Column {number}',{number:i+1});
+  const cell=(tr,side,value,i)=>{
+    const spaces=changed[i] && row.left[i].trim()===row.right[i].trim();
+    tr.createEl('td',{text:spaces?diffSpaces(value):value,cls:changed[i]?'cfs-diff-'+side:''});
+  };
+  const sides=[['removed',row.left,before,t('PC note')],['added',row.right,after,t('Confluence')]];
+  const full=host=>{
+    const wrap=host.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
     const table=wrap.createEl('table');
-    for (const [side,cells,line] of [['removed',row.left,before],['added',row.right,after]]) {
-      const tr=table.createEl('tr');
-      tr.createEl('th',{text:(side==='removed'?'− ':'+ ')+line.number,attr:{scope:'row'}});
-      cells.forEach((text,i)=>tr.createEl('td',{text,cls:row.left[i]===row.right[i]?'':'cfs-diff-'+side}));
+    const head=table.createEl('thead').createEl('tr');
+    head.createEl('th',{text:t('Version'),attr:{scope:'col'}});
+    row.headers.forEach((_,i)=>head.createEl('th',{text:title(i),attr:{scope:'col'}}));
+    const body=table.createEl('tbody');
+    for (const [side,cells,line,label] of sides) {
+      const tr=body.createEl('tr');
+      tr.createEl('th',{text:label+' · '+line.number,attr:{scope:'row'}});
+      cells.forEach((value,i)=>cell(tr,side,value,i));
     }
-    return;
+  };
+  if (!wide) return full(main);
+  // Show the row identifier beside changed columns, even when the header
+  // was folded into unchanged context. Never infer a key for a moved row.
+  const identifier=!changed[0] && row.left[0].trim();
+  const context=before.number===after.number ? t('Line {number}',{number:before.number}) :
+    t('Lines {before} → {after}',{before:before.number,after:after.number});
+  main.createDiv({cls:'cfs-table-key',text:identifier ? title(0)+' · '+identifier+'  ('+context+')' : context});
+  const delta=main.createEl('table',{cls:'cfs-table-fields'});
+  const head=delta.createEl('thead').createEl('tr');
+  for (const label of [t('Changed column'),t('PC note'),t('Confluence')])
+    head.createEl('th',{text:label,attr:{scope:'col'}});
+  const body=delta.createEl('tbody');
+  changed.forEach((different,i)=>{
+    if (!different) return;
+    const tr=body.createEl('tr');
+    tr.createEl('th',{text:title(i),attr:{scope:'row'}});
+    for (const [side,cells] of sides) cell(tr,side,cells[i],i);
+  });
+  const details=main.createEl('details');
+  details.createEl('summary',{text:t('Full row · {count} columns',{count:row.left.length})});
+  details.addEventListener('toggle',()=>{
+    if (details.open && !details.querySelector('table')) full(details);
+  });
+}
+
+function renderContentRow(region,before,after,row,t,lineRow,doc) {
+  if (row.kind==='table') return renderDiffTable(region,before,after,row,t);
+  if (row.kind==='spacing') {
+    region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed · space (·), tab (⇥)')});
+    const visible=line=>({...line,text:diffSpaces(line.text),
+      parts:line.parts?.map(part=>({...part,text:diffSpaces(part.text)}))});
+    return lineRow(region,visible(before),visible(after),true);
   }
-  if (row.kind==='spacing') region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed')});
   if (row.targets) {
     for (const target of row.targets) {
       const title={image:'Image reference changed',target:'Link destination changed',unknown:'Check link destination'}[target.label];
@@ -9969,7 +10046,8 @@ function renderTextDiff(parent, left, right, t, options = {}) {
   const model = textDiffModel(left, right, options.wordBudget);
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
   const plan = contentDiffPlan(model,left,right,options,t);
-  if (!plan) return renderDiffBody(root,model,t,options,null);
+  if (!plan || [...plan.rows.values()].every(row=>row.kind==='code'))
+    return renderDiffBody(root,model,t,options,null);
   const body = root.createDiv({cls:'cfs-reading-body'});
   const paint = view => {
     body.empty();
@@ -10011,6 +10089,7 @@ function renderDiffBody(root,model,t,options,plan) {
     const column = row.createDiv({ cls: "cfs-diff-cell cfs-diff-cell-" + side + (line ? kind ? " cfs-diff-" + kind : "" : " cfs-diff-empty") });
     if (!line) { column.setAttribute("aria-hidden", "true"); return; }
     column.setAttribute("role", "group");
+    column.setAttribute("data-side",t(side==="left" ? "PC note" : rightLabel));
     column.setAttribute("aria-label", t("{side}, line {number}", { side: t(side === "left" ? "PC note" : rightLabel), number: line.number }) +
       (kind ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });
@@ -17540,12 +17619,36 @@ async function applyRoutineRemoteLocations(modal) {
   modal.render();
 }
 
-function syncRecoverySummary(t, row) {
-  const type = row.mode === 'replace-id' ? 'Replace document connection' : row.mode === 'local-move' ? 'Recover an external local move' :
-    row.mode === 'same-id' ? 'Follow the existing document ID' : 'The existing connection needs verification.';
-  return t(type) + '\n' + row.from + ' → ' + (row.to ?? row.from) + '\n' +
-    t('Connection {old} → {next}', { old: row.oldId ?? row.id, next: row.id ?? row.oldId }) + '\n' +
-    t(row.contentReviewRequired ? 'Local text kept; content needs a separate review.' : row.localEdits ? 'Unpublished local edits are kept.' : 'Local text and comparison baselines are kept.');
+function recoveryDisplay(t,row) {
+  const old=row.oldId??row.id, next=row.id??old;
+  const reason=row.mode==='replace-id' ? 'Replace document connection' : row.mode==='local-move' ? 'Recover an external local move' :
+    row.mode==='same-id' ? 'Follow the existing document ID' : 'The existing connection needs verification.';
+  const known=row.mode==='same-id' || row.mode==='local-move';
+  const identity=!old ? '' : String(old)!==String(next) ? t('Connection {old} → {next}',{old,next}) :
+    t(known ? 'Same Confluence ID · {id}' : 'Saved Confluence ID · {id}',{id:old});
+  const preservation=row.contentReviewRequired ? 'Local text kept; content needs a separate review.' :
+    row.localEdits ? 'Unpublished local edits are kept.' : 'Local text and comparison baselines are kept.';
+  return {reason:t(reason),identity,preservation:row.kind==='folder' ? '' : t(preservation)};
+}
+
+function syncRecoverySummary(t,row) {
+  const {reason,identity,preservation}=recoveryDisplay(t,row);
+  const paths=row.to && row.to!==row.from ?
+    [t('Previous path')+'  '+row.from,t('New path')+'  '+row.to] : [row.from];
+  return [reason,...paths,identity,preservation].filter(Boolean).join('\n');
+}
+
+function recoveryBatchSummary(t,rows) {
+  const items=rows.map(row=>syncRecoverySummary(t,row));
+  if (rows.length>1) {
+    const moves=rows.filter(row=>row.from && row.to && row.from!==row.to).length;
+    const links=rows.filter(row=>row.oldId && row.id && String(row.oldId)!==String(row.id)).length;
+    const edits=rows.filter(row=>row.localEdits).length;
+    const review=rows.filter(row=>row.contentReviewRequired).length;
+    items.unshift(t('Selected {total} · Path changes {moves} · ID changes {links}',{total:rows.length,moves,links})+
+      '\n'+t('Local edits kept {edits} · Separate content reviews {review}',{edits,review}));
+  }
+  return items.join('\n\n');
 }
 
 // One shared entry for exceptional recovery. Normal remote moves and imports
@@ -17589,12 +17692,24 @@ function renderSyncRecoveryPending(modal, host) {
 }
 function renderSyncRecoveryRow(modal, item, row) {
   const { t } = modal, change = row.recovery;
-  item.createEl('p', { text: syncRecoverySummary(t, change), cls: 'cfs-recovery-path' });
-  if (change.reason) item.createEl('p', { text: t(change.reason), cls: 'cfs-field-hint' });
-  if (change.evidence?.length) item.createEl('p', { text: change.evidence.map(value => t(typeof value === 'string' ? value : value.detail ?? value.kind ?? '')).join(' · '), cls: 'cfs-field-hint' });
-  const links = new Setting(item).setName(t('Document connections'));
-  if (change.oldUrl) links.addButton(button => button.setButtonText(t('Open previous connection')).setDisabled(modal.busy).onClick(() => window.open(change.oldUrl, '_blank', 'noopener')));
-  if (change.url) links.addButton(button => button.setButtonText(t('Open current connection')).setDisabled(modal.busy).onClick(() => window.open(change.url, '_blank', 'noopener')));
+  const {reason,identity,preservation}=recoveryDisplay(t,change);
+  if (!change.selectable && change.reason)
+    item.createEl('p',{cls:'cfs-path-warning',text:t(change.reason)});
+  if (change.mode!=='same-id') item.createEl('p',{cls:'cfs-field-hint',text:reason});
+  renderPathComparison(item,change.from,change.to,t);
+  if (preservation && (change.selectable || change.localEdits || change.contentReviewRequired))
+    item.createEl('p',{cls:'cfs-path-preserve',text:preservation});
+  if (change.selectable && change.reason) item.createEl('p',{cls:'cfs-field-hint',text:t(change.reason)});
+  const evidence=(change.evidence??[]).filter(value=>!identity || ![
+    'The existing Confluence page ID is unchanged.','The existing Confluence folder ID is unchanged.',
+    'The existing Confluence page ID is retained.'
+  ].includes(value));
+  if (evidence.length) item.createEl('p', { text: evidence.map(value => t(typeof value === 'string' ? value : value.detail ?? value.kind ?? '')).join(' · '), cls: 'cfs-field-hint' });
+  if (identity || change.oldUrl || change.url) {
+    const links=new Setting(item).setName(identity||t('Document connections'));
+    if (change.oldUrl && change.oldUrl!==change.url) links.addButton(button => button.setButtonText(t('Open previous connection')).setDisabled(modal.busy).onClick(() => window.open(change.oldUrl, '_blank', 'noopener')));
+    if (change.url) links.addButton(button => button.setButtonText(t('Open current connection')).setDisabled(modal.busy).onClick(() => window.open(change.url, '_blank', 'noopener')));
+  }
   if (change.candidates?.length) {
     const choice = modal.recoveryChoices[change.key] ?? {};
     new Setting(item).setName(t('Replacement document candidate')).addDropdown(dropdown => {
@@ -17647,9 +17762,21 @@ function renderSyncRecoveryRow(modal, item, row) {
       });
   }
   if (typeof change.localText === 'string' && typeof change.remoteText === 'string') {
-    const comparison = item.createEl('details'); comparison.createEl('summary', { text: t('Compare local and candidate text') });
-    let shown = false;
-    comparison.addEventListener('toggle', () => { if (comparison.open && !shown) { shown = true; renderTextDiff(comparison, change.localText, change.remoteText, t, {document:{plugin:modal.plugin,path:change.from}}); } });
+    const same=change.mode==='same-id';
+    const local=same ? syncRecoveryComparable(change.localText) : change.localText;
+    const remote=same ? syncRecoveryComparable(change.remoteText) : change.remoteText;
+    if (same && local===remote) {
+      item.createEl('p',{cls:'cfs-field-hint',text:t('No text differences.')});
+      return;
+    }
+    const comparison=item.createEl('details');
+    comparison.createEl('summary',{text:t(same?'Compare PC and Confluence text':'Compare local and candidate text')});
+    let shown=false;
+    comparison.addEventListener('toggle',()=>{
+      if (!comparison.open || shown) return;
+      shown=true;
+      renderTextDiff(comparison,local,remote,t,{document:{plugin:modal.plugin,path:change.from}});
+    });
   }
 }
 
@@ -17678,7 +17805,7 @@ async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
       modal.guard();
       const rows = plan.rows.filter(row => keys.includes(row.key));
       const rewrites = plan.rewrites ?? plan.linkChanges ?? [];
-      const summary = rows.map(row => syncRecoverySummary(t, row)).join('\n\n') +
+      const summary = recoveryBatchSummary(t, rows) +
         (rewrites.length ? '\n\n' + t('Reviewed local link updates: {count}', { count: rewrites.length }) + '\n' + rewrites.map(row => row.path ?? row.from).join('\n') : '');
       if (!await confirmSyncTask(modal, t('Apply reviewed connection and location changes?'), summary, t('Apply reviewed changes'))) return;
       modal.guard();
@@ -20046,6 +20173,13 @@ function changeKind(row) {
   if (row.group === 'Conflict') return ['!', 'Needs attention'];
   if (row.incoming?.restoreMissing) return ['D', 'Local copy missing'];
   if (row.group === 'Unchanged') return ['=', 'Unchanged'];
+  if (row.group==='Recovery' && !row.recovery?.selectable) return ['?', 'Needs attention'];
+  if (row.recovery?.mode==='replace-id') return ['R','Replace document connection'];
+  const from=row.recovery?.from??row.outgoing?.renamedFrom, to=row.recovery?.to??row.path;
+  if (from && to && from!==to) {
+    if (parentPath(from)===parentPath(to)) return ['R','Renamed'];
+    return ['R',from.split('/').at(-1)===to.split('/').at(-1)?'Moved':'Moved and renamed'];
+  }
   if (row.group === 'Recovery' || row.outgoing?.move || row.outgoing?.renamedFrom) return ['R','Move or reconnect'];
   if (row.outgoing?.status === 'New' || row.incoming?.original === null ||
       row.incoming?.status === 'New remote folder') return ['A','Added'];
@@ -20266,10 +20400,29 @@ function updateInspectSelection(modal) {
   modal.inspectSelection.setAttribute('aria-pressed',String(selected));
 }
 
+// Display only. Keep exact spelling and normalization for case-sensitive moves.
+function renderPathComparison(host,from,to,t) {
+  if (!from || !to || from===to) {
+    if (from || to) host.createEl('p',{cls:'cfs-inspect-path',text:to||from});
+    return;
+  }
+  const left=from.split('/'),right=to.split('/');
+  let common=0;
+  while (common<Math.min(left.length,right.length)-1 && left[common]===right[common]) common++;
+  const block=host.createDiv({cls:'cfs-path-comparison'});
+  if (common) block.createDiv({cls:'cfs-path-parent',text:left.slice(0,common).join('/')+'/'});
+  for (const [parts,label,side] of [[left,'Previous path','old'],[right,'New path','new']]) {
+    const path=parts.slice(common).join('/');
+    const line=block.createDiv({cls:'cfs-path-'+side,attr:{title:parts.join('/')}});
+    line.createSpan({text:t(label)});
+    line.createEl('bdi',{text:path});
+  }
+}
+
 function renderChangeDetails(modal,host,row) {
   const {t}=modal,input=row.incoming,output=row.outgoing;
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
-  if (from || to) host.createEl('p',{cls:'cfs-inspect-path',text:from && to && from!==to ? from+' → '+to : to||from});
+  renderPathComparison(host,from,to,t);
   const detail=output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
   host.createEl('p',{cls:'cfs-sync-direction',text:[t(row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
@@ -21509,6 +21662,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load(incomingOnly,fullContent=false,inspectAfterLoad=null) {
     if (this.busy || !this.opened) return;
+    this.advancedOpen=false;
     this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
     if(this.group==='Selected') { this.group='Changes'; this.userGroupChosen=false; this.initialGroupChosen=false; }
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?

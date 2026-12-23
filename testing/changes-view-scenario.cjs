@@ -97,6 +97,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(!panel.containerEl.isConnected, 'The native modal overlay was attached');
     assert(reads === beforeOpen, 'Opening an idle workspace view read Confluence');
     let release; gate = new Promise(resolve => { release = resolve; unblock.push(resolve); });
+    panel.advancedOpen=true;
     const pending = panel.load(); await wait(() => gateReached);
     assert(panel.busy, 'The synthetic read did not remain in progress');
     await workspace.openLinkText(editorPath, '', false);
@@ -191,6 +192,15 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(JSON.stringify(view.getState()) === '{}' && JSON.stringify(view.getEphemeralState()) === '{}', 'Private review state was serialized');
     await options.capture?.('popout', panel, options.width ?? 1280);
     panel.rowsEl.querySelector('.cfs-inspect-button').click();
+    const comparison=panel.inspector.querySelector('.cfs-path-comparison');
+    assert(!panel.contentEl.querySelector('.cfs-advanced-entry')?.open &&
+      comparison?.querySelector('.cfs-path-old bdi')?.textContent==='01. Old 1.md' &&
+      comparison.querySelector('.cfs-path-new bdi')?.textContent==='01. New 1.md' &&
+      comparison.querySelector('.cfs-path-parent')?.textContent===source+'/',
+      'Rename preview lost the old or new file or repeated the source path');
+    assert(panel.inspector.textContent.includes(panel.t('Same Confluence ID · {id}',{id:'1001'})) &&
+      !panel.inspector.textContent.includes('1001 → 1001') &&
+      !panel.inspector.textContent.includes(panel.t('Open previous connection')), 'Duplicate connection controls for a retained ID');
     await options.capture?.('detail', panel, options.width ?? 1280);
     const pick=panel.inspector.querySelector('.cfs-select-item');
     assert(pick?.getClientRects().length,'Popout cannot select the inspected item');

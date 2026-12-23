@@ -103,6 +103,20 @@ config,spaceId:'300',catalog:async()=>new Map(records),
       buttons[0].click();
       check(!view.textContent.includes('viewpage.action') && row.incoming.remote===remote && row.incoming.original===original &&
         panel.selected.size===selected && remoteReads===reads,'Switching comparison changed data or issued a remote read');
+      const headers=ko?'| 문서 | 담당 | 상태 | 간격 | 재시도 | 비고 |':'| Document | Owner | Status | Interval | Retries | Notes |';
+      const table=headers+'\n| --- | --- | --- | --- | --- | --- |\n';
+      const old=table+(ko?'| 작업 목록 | 운영팀 | 사용 | 30분 | 2 | 정기 |':'| Jobs | Ops | On | 30 min | 2 | Daily |');
+      row.incoming={...incoming,original:old,remote:old.replace('30','15').replace(' 2 ',' 4 ')};
+      panel.renderRows();
+      const fields=view.querySelector('.cfs-table-fields'), details=view.querySelector('.cfs-table-change details');
+      check(fields?.querySelectorAll('tbody tr').length===2 && fields.textContent.includes(ko?'재시도':'Retries') &&
+        !fields.textContent.includes(ko?'운영팀':'Ops') && !details?.open,'Wide table did not isolate changed columns');
+      check(view.querySelector('.cfs-table-key').textContent.includes(plugin.t('Line {number}',{number:3})) &&
+        view.querySelector('.cfs-table-key').textContent.indexOf('→')===-1,'Identical line numbers repeated');
+      await options.onTable?.();
+      details.open=true;details.dispatchEvent(new Event('toggle'));
+      check(details.querySelectorAll('td').length===12 && details.textContent.includes(ko?'담당':'Owner'),'Expanded table lost headers or cells');
+      check(panel.selected.size===selected && remoteReads===reads,'Reading the table changed selection or issued a request');
     } finally {
       row.incoming=incoming;uiPlugin.data.profiles=profiles;panel.inspectedKey=oldKey;panel.renderRows();
     }

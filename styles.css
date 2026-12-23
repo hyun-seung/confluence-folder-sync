@@ -187,10 +187,6 @@
 .cfs-merge-review > .cfs-field-hint { margin: 4px 0 8px; }
 .cfs-merge-region .cfs-text-diff { margin: 0; }
 @media (max-width: 600px) {
-  .cfs-diff-cell { padding: 4px; gap: 4px; }
-  .cfs-diff-row { grid-template-columns: 1fr; }
-  .cfs-diff-cell-left::before { content: "PC"; font-size: var(--font-ui-smaller); color: var(--text-muted); flex-shrink: 0; }
-  .cfs-diff-cell-right::before { content: "Confluence"; font-size: var(--font-ui-smaller); color: var(--text-muted); flex-shrink: 0; }
   .cfs-sync-tab { padding: 5px 8px; }
   .cfs-resolution { min-height: 16vh; }
 }
@@ -703,8 +699,39 @@
 .cfs-folded-diff summary { cursor: pointer; padding: 8px 10px; line-height: 1.5; }
 .cfs-folded-diff summary:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .cfs-table-delta { overflow-x: auto; max-width: 100%; }
-.cfs-table-delta table { margin: 0; width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
-.cfs-table-delta th, .cfs-table-delta td { border: 1px solid var(--background-modifier-border); padding: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cfs-table-delta th { white-space: nowrap; width: 1%; color: var(--text-muted); }
+.cfs-table-change { min-width: 0; margin-block: 6px; font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.cfs-table-change table { margin: 0; width: 100%; border-collapse: collapse; font-size: inherit; }
+.cfs-table-change :is(th,td) { border: 1px solid var(--background-modifier-border); padding: 5px 7px; white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; vertical-align: top; }
+.cfs-table-change th { font-weight: var(--font-medium); background: var(--background-secondary); }
+.cfs-table-delta th:first-child { white-space: nowrap; width: 1%; color: var(--text-muted); }
+.cfs-table-delta :is(th,td):not(:first-child) { min-width: 6em; }
+/* A table already labels each side. Restore the document headers if
+   opening context introduces a side-by-side text row. */
+.cfs-reading-body:has(.cfs-table-change):not(:has(.cfs-diff-row)) > .cfs-diff-columns { display: none; }
+.cfs-table-fields { table-layout: fixed; }
+.cfs-table-fields th:first-child { width: 26%; }
+.cfs-table-key { padding: 4px 8px; font-weight: var(--font-medium); }
+.cfs-table-change summary { cursor: pointer; color: var(--text-muted); padding: 4px 8px; }
 .cfs-diff-image summary { cursor: pointer; margin-top: 5px; }
 .cfs-diff-image img { max-width: 100%; max-height: 180px; object-fit: contain; }
+
+/* The width of the comparison pane matters even in a wide window. */
+.cfs-text-diff, .cfs-merge-review { container: cfs-diff / inline-size; }
+@container cfs-diff (max-width: 445px) {
+  .cfs-diff-row, .cfs-diff-fallback { grid-template-columns: minmax(0,1fr); }
+  .cfs-diff-cell { flex-wrap: wrap; gap: 2px 5px; padding: 4px 6px; }
+  .cfs-diff-cell::before { content: attr(data-side); font-size: var(--font-ui-smaller); color: var(--text-muted); font-family: var(--font-interface); }
+  .cfs-diff-cell .cfs-diff-text { flex-basis: 100%; }
+  .cfs-diff-row .cfs-diff-empty, .cfs-diff-columns:has(> .cfs-diff-header) { display: none; }
+  .cfs-diff-preview::before { content: attr(aria-label); display: block; font-weight: var(--font-semibold); }
+  .cfs-table-change :is(th,td) { padding: 4px; }
+}
+.cfs-path-comparison { margin-block: 8px; font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.cfs-path-parent { margin-bottom: 5px; color: var(--text-muted); }
+.cfs-path-old, .cfs-path-new { display: grid; grid-template-columns: 6.5em minmax(0,1fr); gap: 6px; padding: 6px 8px; background: var(--background-secondary); }
+.cfs-path-old { border-radius: var(--radius-s) var(--radius-s) 0 0; }
+.cfs-path-new { border-radius: 0 0 var(--radius-s) var(--radius-s); background: color-mix(in srgb,var(--interactive-accent) 12%,var(--background-primary)); }
+.cfs-path-comparison span { color: var(--text-muted); }
+.cfs-path-comparison bdi { white-space: pre-wrap; font-weight: var(--font-medium); }
+.cfs-path-preserve, .cfs-path-warning { margin-block: 8px; font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.cfs-path-warning { border-inline-start: 3px solid var(--text-warning); padding-inline-start: 8px; }

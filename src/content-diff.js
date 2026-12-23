@@ -7,11 +7,12 @@ function diffLinkLookup(plugin, path) {
   const {source, origin} = config;
   if (!pathIn(path, source)) return null;
   const byId = syncMappingsById(profile.pages);
+  const excluded = exclusionPreviewMatcher(source,config.excludedPaths);
   const owners = new Map(), paths = new Set();
   for (const [id, entries] of byId) {
     if (!/^[1-9]\d*$/.test(id) || entries.length !== 1) continue;
     const [key, entry] = entries[0], file = key.slice(5);
-    if (!key.startsWith('file:') || !visibleSourcePath(file,source) || isSyncExcluded(config,file) || !/\.md$/i.test(file) ||
+    if (!key.startsWith('file:') || !visibleSourcePath(file,source) || excluded(file) || !/\.md$/i.test(file) ||
         mappingInterrupted(entry) || entry.renamedFrom || entry.structureMove || entry.syncContentReview) continue;
     owners.set(id,file);
     paths.add(file);
@@ -49,15 +50,25 @@ function diffLinkLookup(plugin, path) {
   };
 }
 
+// Restrict cell alignment to ordinary rectangular pipe tables.
+function diffTableCells(value) {
+  if (!value || value.length>TEXT_DIFF_LIMITS.wordCharacters || /[\\`]/.test(value)) return [];
+  const cells=value.replace(/^\|/,'').replace(/\|$/,'').split('|');
+  return cells.length>1 && cells.length<=32 ? cells : [];
+}
+
 // Only simplify literal inline links that the Markdown parser actually saw.
 // Code, frontmatter, escapes, nested labels and complex destinations stay raw.
 function diffMarkdownLines(source) {
   const lines = new Map(), text = source.replace(/\r\n?/g,'\n');
+  const sourceLines=text.split('\n');
   for (const token of markdownParser.parse(text,{})) {
     if (!token.map) continue;
     const [start,end] = token.map;
     if (['fence','code_block','table_open'].includes(token.type)) {
-      for (let n=start+1;n<=end;n++) lines.set(n,{kind:token.type==='table_open'?'table':'code'});
+      const table=token.type==='table_open';
+      const headers=table ? diffTableCells(sourceLines[start]).map(name=>name.trim()) : [];
+      for (let n=start+1;n<=end;n++) lines.set(n,{kind:table?'table':'code',headers,body:n>start+2});
     } else if (token.type==='inline') {
       let n=start+1;
       for (const child of token.children ?? []) {
@@ -73,7 +84,7 @@ function diffMarkdownLines(source) {
     }
   }
   if (/^\uFEFF?---[ \t]*\n/.test(text)) {
-    const body = text.split('\n');
+    const body = sourceLines;
     for (let n=0;n<body.length;n++) {
       lines.delete(n+1);
       if (n && /^---[ \t]*$/.test(body[n])) break;
@@ -120,11 +131,13 @@ function diffReadableRow(before,after,a,b,lookup,t,budget) {
   }
   if (a?.kind==='code' || b?.kind==='code') return {kind:'code'};
   if (a?.kind==='table' && b?.kind==='table') {
-    const cells = value => /^\|[^\\`]+\|$/.test(value) ? value.slice(1,-1).split('|') : [];
-    const left=cells(before.text), right=cells(after.text);
-    if (left.length && left.length===right.length && left.length<=20 &&
-        !left.every(cell=>/^\s*:?-+:?\s*$/.test(cell)) && !right.every(cell=>/^\s*:?-+:?\s*$/.test(cell)))
-      return {kind:'table',left,right};
+    const left=diffTableCells(before.text),right=diffTableCells(after.text);
+    // A changed header, different schema, or pipe-only edit needs the source.
+    if (a.body && b.body && left.length && left.length===right.length &&
+        before.text.startsWith('|')===after.text.startsWith('|') && before.text.endsWith('|')===after.text.endsWith('|') &&
+        a.headers.length===left.length && b.headers.length===left.length &&
+        a.headers.every((name,i)=>name===b.headers[i]) && left.some((value,i)=>value!==right[i]))
+      return {kind:'table',left,right,headers:a.headers};
     return null;
   }
   if (!a || !b || a.kind || b.kind) return null;
@@ -214,18 +227,66 @@ function renderContentModes(root,plan,t,paint) {
   bar.createSpan({cls:'cfs-reading-summary',text:[...plan.counts].map(([key,count])=>t(DIFF_SUMMARIES[key],{count})).join('  ·  ')});
 }
 
-function renderContentRow(region,before,after,row,t,lineRow,doc) {
-  if (row.kind==='table') {
-    const wrap=region.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
+function diffSpaces(value) {
+  return value.replace(/ /g,'·').replace(/\t/g,'⇥');
+}
+
+function renderDiffTable(region,before,after,row,t) {
+  const changed=row.left.map((value,i)=>value!==row.right[i]);
+  const wide=row.left.length>4;
+  const main=region.createDiv({cls:'cfs-table-change'});
+  const title=(i)=>row.headers[i] || t('Column {number}',{number:i+1});
+  const cell=(tr,side,value,i)=>{
+    const spaces=changed[i] && row.left[i].trim()===row.right[i].trim();
+    tr.createEl('td',{text:spaces?diffSpaces(value):value,cls:changed[i]?'cfs-diff-'+side:''});
+  };
+  const sides=[['removed',row.left,before,t('PC note')],['added',row.right,after,t('Confluence')]];
+  const full=host=>{
+    const wrap=host.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
     const table=wrap.createEl('table');
-    for (const [side,cells,line] of [['removed',row.left,before],['added',row.right,after]]) {
-      const tr=table.createEl('tr');
-      tr.createEl('th',{text:(side==='removed'?'− ':'+ ')+line.number,attr:{scope:'row'}});
-      cells.forEach((text,i)=>tr.createEl('td',{text,cls:row.left[i]===row.right[i]?'':'cfs-diff-'+side}));
+    const head=table.createEl('thead').createEl('tr');
+    head.createEl('th',{text:t('Version'),attr:{scope:'col'}});
+    row.headers.forEach((_,i)=>head.createEl('th',{text:title(i),attr:{scope:'col'}}));
+    const body=table.createEl('tbody');
+    for (const [side,cells,line,label] of sides) {
+      const tr=body.createEl('tr');
+      tr.createEl('th',{text:label+' · '+line.number,attr:{scope:'row'}});
+      cells.forEach((value,i)=>cell(tr,side,value,i));
     }
-    return;
+  };
+  if (!wide) return full(main);
+  // Show the row identifier beside changed columns, even when the header
+  // was folded into unchanged context. Never infer a key for a moved row.
+  const identifier=!changed[0] && row.left[0].trim();
+  const context=before.number===after.number ? t('Line {number}',{number:before.number}) :
+    t('Lines {before} → {after}',{before:before.number,after:after.number});
+  main.createDiv({cls:'cfs-table-key',text:identifier ? title(0)+' · '+identifier+'  ('+context+')' : context});
+  const delta=main.createEl('table',{cls:'cfs-table-fields'});
+  const head=delta.createEl('thead').createEl('tr');
+  for (const label of [t('Changed column'),t('PC note'),t('Confluence')])
+    head.createEl('th',{text:label,attr:{scope:'col'}});
+  const body=delta.createEl('tbody');
+  changed.forEach((different,i)=>{
+    if (!different) return;
+    const tr=body.createEl('tr');
+    tr.createEl('th',{text:title(i),attr:{scope:'row'}});
+    for (const [side,cells] of sides) cell(tr,side,cells[i],i);
+  });
+  const details=main.createEl('details');
+  details.createEl('summary',{text:t('Full row · {count} columns',{count:row.left.length})});
+  details.addEventListener('toggle',()=>{
+    if (details.open && !details.querySelector('table')) full(details);
+  });
+}
+
+function renderContentRow(region,before,after,row,t,lineRow,doc) {
+  if (row.kind==='table') return renderDiffTable(region,before,after,row,t);
+  if (row.kind==='spacing') {
+    region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed · space (·), tab (⇥)')});
+    const visible=line=>({...line,text:diffSpaces(line.text),
+      parts:line.parts?.map(part=>({...part,text:diffSpaces(part.text)}))});
+    return lineRow(region,visible(before),visible(after),true);
   }
-  if (row.kind==='spacing') region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed')});
   if (row.targets) {
     for (const target of row.targets) {
       const title={image:'Image reference changed',target:'Link destination changed',unknown:'Check link destination'}[target.label];

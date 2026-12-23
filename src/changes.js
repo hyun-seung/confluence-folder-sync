@@ -784,6 +784,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   async load(incomingOnly,fullContent=false,inspectAfterLoad=null) {
     if (this.busy || !this.opened) return;
+    this.advancedOpen=false;
     this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
     if(this.group==='Selected') { this.group='Changes'; this.userGroupChosen=false; this.initialGroupChosen=false; }
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?

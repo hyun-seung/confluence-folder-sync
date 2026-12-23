@@ -8,6 +8,13 @@ function changeKind(row) {
   if (row.group === 'Conflict') return ['!', 'Needs attention'];
   if (row.incoming?.restoreMissing) return ['D', 'Local copy missing'];
   if (row.group === 'Unchanged') return ['=', 'Unchanged'];
+  if (row.group==='Recovery' && !row.recovery?.selectable) return ['?', 'Needs attention'];
+  if (row.recovery?.mode==='replace-id') return ['R','Replace document connection'];
+  const from=row.recovery?.from??row.outgoing?.renamedFrom, to=row.recovery?.to??row.path;
+  if (from && to && from!==to) {
+    if (parentPath(from)===parentPath(to)) return ['R','Renamed'];
+    return ['R',from.split('/').at(-1)===to.split('/').at(-1)?'Moved':'Moved and renamed'];
+  }
   if (row.group === 'Recovery' || row.outgoing?.move || row.outgoing?.renamedFrom) return ['R','Move or reconnect'];
   if (row.outgoing?.status === 'New' || row.incoming?.original === null ||
       row.incoming?.status === 'New remote folder') return ['A','Added'];
@@ -228,10 +235,29 @@ function updateInspectSelection(modal) {
   modal.inspectSelection.setAttribute('aria-pressed',String(selected));
 }
 
+// Display only. Keep exact spelling and normalization for case-sensitive moves.
+function renderPathComparison(host,from,to,t) {
+  if (!from || !to || from===to) {
+    if (from || to) host.createEl('p',{cls:'cfs-inspect-path',text:to||from});
+    return;
+  }
+  const left=from.split('/'),right=to.split('/');
+  let common=0;
+  while (common<Math.min(left.length,right.length)-1 && left[common]===right[common]) common++;
+  const block=host.createDiv({cls:'cfs-path-comparison'});
+  if (common) block.createDiv({cls:'cfs-path-parent',text:left.slice(0,common).join('/')+'/'});
+  for (const [parts,label,side] of [[left,'Previous path','old'],[right,'New path','new']]) {
+    const path=parts.slice(common).join('/');
+    const line=block.createDiv({cls:'cfs-path-'+side,attr:{title:parts.join('/')}});
+    line.createSpan({text:t(label)});
+    line.createEl('bdi',{text:path});
+  }
+}
+
 function renderChangeDetails(modal,host,row) {
   const {t}=modal,input=row.incoming,output=row.outgoing;
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
-  if (from || to) host.createEl('p',{cls:'cfs-inspect-path',text:from && to && from!==to ? from+' → '+to : to||from});
+  renderPathComparison(host,from,to,t);
   const detail=output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
   host.createEl('p',{cls:'cfs-sync-direction',text:[t(row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});

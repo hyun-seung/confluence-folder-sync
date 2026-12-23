@@ -4,6 +4,7 @@
 
 ### Sync workspace
 
+- Review renamed or moved files with separate path labels and one retained ID. See the impact of a batch before applying it. Wide tables show changed columns first. Narrow panes stack the compared text.
 - Compare note content with long, equivalent link addresses folded. Inspect changes to destinations, text, images and simple table cells, or switch back to the Markdown source. Link checks reuse saved mappings without extra Confluence requests.
 - Open a connected workspace directly from the ribbon. Return to your selection without another remote read. Wide windows show filters, files and the comparison together.
 - Find account settings and local history in the header. **More sync tools** groups additional checks, recovery, snapshots and Confluence management. Download-only connections hide publishing tools.
@@ -12,6 +13,7 @@
 
 ### 한국어
 
+- 이름 변경과 이동을 구분하고 이전 경로와 새 경로를 나누어 표시합니다. 여러 항목을 적용하기 전에 경로·ID 변경과 수정 보존 건수를 확인하세요. 넓은 표는 바뀐 열부터, 좁은 창에서는 두 본문을 위아래로 보여 줍니다.
 - **내용 보기**에서 같은 문서의 링크 주소 차이를 접고 본문과 링크 대상 변경, 이미지 경로, 단순한 표의 셀 변경을 확인할 수 있습니다. **원문 비교**로 전환할 수 있으며, 링크 판단에는 추가 원격 조회 없이 현재 연결 기록을 사용합니다.
 - 연결을 설정한 뒤 리본에서 동기화 탭을 바로 엽니다. 선택한 문서를 유지한 채 추가 원격 조회 없이 돌아올 수 있습니다. 넓은 창에서는 변경 유형, 파일 목록, 본문 비교를 함께 봅니다.
 - 상단에서 연결 설정과 작업 기록을 열고 **관리 도구**에서 추가 검사, 복구, 별도 사본, 원격 관리를 선택할 수 있습니다. 내려받기 전용에서는 게시 도구를 숨깁니다.
