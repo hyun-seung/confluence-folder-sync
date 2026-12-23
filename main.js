@@ -4765,6 +4765,14 @@ Object.assign(KOREAN, {
   'Clear folder ({count})': '폴더 선택 해제 ({count})',
   'Select folder ({count})': '폴더 선택 ({count})',
   'Inspect change': '변경 내용 보기',
+  'Selected items': '선택 항목',
+  'Select item': '이 항목 선택',
+  'Back to list': '목록으로',
+  'Deselect item': '이 항목 선택 해제',
+  'Previous item': '이전 항목',
+  'Next item': '다음 항목',
+  'From {path}': '이전 경로 · {path}',
+  'No items selected. Select changes in the other tabs to review them here.': '선택한 항목이 없습니다. 다른 탭에서 선택한 항목을 여기에서 함께 확인할 수 있습니다.',
   'Changed items': '변경 항목',
   'Review uploads': '올릴 문서 확인',
   'Refresh and clear the current selection?': '현재 선택을 해제하고 변경사항을 다시 확인할까요?',
@@ -16970,7 +16978,7 @@ function renderSyncRecoveryRow(modal, item, row) {
         if (option) option.disabled = candidate.selectable === false;
       }
       dropdown.setValue(choice.id ?? '').setDisabled(modal.busy).onChange(async id => {
-        modal.recoveryChoices[change.key] = { id, confirmed: false }; await modal.load();
+        modal.recoveryChoices[change.key] = { id, confirmed: false }; await modal.load(undefined,false,row.key);
       });
     });
     if (choice.id) {
@@ -16982,7 +16990,7 @@ function renderSyncRecoveryRow(modal, item, row) {
         .addToggle(toggle => {
           toggle.toggleEl?.setAttribute('aria-label', t('Confirm replacement identity for {path}', { path: change.from }));
           toggle.setValue(choice.confirmed === true).setDisabled(modal.busy).onChange(async confirmed => {
-            modal.recoveryChoices[change.key] = { id: choice.id, confirmed }; await modal.load();
+            modal.recoveryChoices[change.key] = { id: choice.id, confirmed }; await modal.load(undefined,false,row.key);
           });
         });
     }
@@ -16999,14 +17007,14 @@ function renderSyncRecoveryRow(modal, item, row) {
         if (option && candidate.selectable === false) option.disabled = true;
       }
       dropdown.setValue(choice.path ?? '').setDisabled(modal.busy).onChange(async path => {
-        modal.localRecoveryChoices[change.key] = { path, confirmed: false }; await modal.load();
+        modal.localRecoveryChoices[change.key] = { path, confirmed: false }; await modal.load(undefined,false,row.key);
       });
     });
     if (choice.path) new Setting(item).setName(t('I confirm the selected local file continues this existing document.'))
       .addToggle(toggle => {
         toggle.toggleEl?.setAttribute('aria-label', t('Confirm local move for {path}', { path: change.from }));
         toggle.setValue(choice.confirmed === true).setDisabled(modal.busy).onChange(async confirmed => {
-          modal.localRecoveryChoices[change.key] = { path: choice.path, confirmed }; await modal.load();
+          modal.localRecoveryChoices[change.key] = { path: choice.path, confirmed }; await modal.load(undefined,false,row.key);
         });
       });
   }
@@ -19430,7 +19438,12 @@ function changeTree(modal, page) {
     const members = folders.get(path);
     if (!members) return modal.rowsEl;
     const branch = container(parentPath(path)).createEl('details',{cls:'cfs-branch'});
-    branch.open = true;
+    branch.open = !modal.collapsedFolders.has(path);
+    branch.addEventListener('toggle',()=>{
+      if (!modal.rowsEl?.contains(branch)) return;
+      if (branch.open) modal.collapsedFolders.delete(path);
+      else modal.collapsedFolders.add(path);
+    });
     const summary = branch.createEl('summary');
     summary.createSpan({text:path.split('/').at(-1),attr:{title:path}});
     summary.createSpan({cls:'cfs-branch-count',text:String(members.length)});
@@ -19453,7 +19466,11 @@ function changeTree(modal, page) {
           else modal.selected.add(row.key);
         }
         // Preserve collapsed branches, scroll position and keyboard focus.
-        for (const row of eligible) modal.rowToggles.get(row.key)?.setValue(!clear);
+        if (modal.group==='Selected') { modal.renderRows(); return; }
+        for (const row of eligible) {
+          const toggle=modal.rowToggles.get(row.key);
+          if (toggle) toggle.checked=!clear;
+        }
         modal.updateActions();
       });
     }
@@ -19468,42 +19485,141 @@ function changeTree(modal, page) {
   };
 }
 
-function inspectChange(modal, row, button) {
-  const host = modal.inspector, t = modal.t;
-  if (!host || !modal.review || !modal.review.rows.includes(row)) return;
-  modal.inspectButton?.setAttribute('aria-pressed','false');
-  modal.inspectButton = button;
-  button.setAttribute('aria-pressed','true');
-  modal.inspectedKey = row.key;
-  host.empty(); host.hidden = false;
-  const [mark,kind] = changeKind(row);
-  const header = host.createDiv({cls:'cfs-inspect-head'});
-  header.createEl('strong',{text:mark+' · '+t(kind)});
-  header.createEl('button',{text:t('Close'),attr:{type:'button'}}).addEventListener('click',()=>{
-    host.hidden = true; host.empty(); modal.inspectedKey = null;
-    button.setAttribute('aria-pressed','false'); button.focus();
-  });
-  const from = row.outgoing?.renamedFrom || row.recovery?.from || row.path;
-  const to = row.recovery?.to || row.incoming?.proposedPath || row.path;
-  host.createEl('p',{cls:'cfs-inspect-path',text:from && to && from!==to ? from+' → '+to : to || from || row.title});
-  if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(row.incoming?.version?' · v'+row.incoming.version:'')});
-  const local = row.recovery?.localText ?? row.incoming?.original ?? modal.review.newLocalText?.get(row.path);
-  const remote = row.recovery?.remoteText ?? row.incoming?.remote;
-  if (typeof remote==='string' || row.outgoing?.status==='New' && typeof local==='string') {
-    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(remote??''),t);
-  } else if (row.reason) host.createEl('p',{text:t(row.reason)});
-  if (row.group==='Outgoing' && row.outgoing?.content && row.outgoing?.move)
-    host.createEl('p',{text:t('Update content')});
-  host.scrollTop = 0;
-}
-function changeInspectorButton(modal,item,row) {
-  const [mark,label] = changeKind(row);
-  const button = item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
-    'aria-label':modal.t('Inspect change')+' · '+(changePath(row)||row.title)}});
+function renderChangeEntry(modal,parent,row) {
+  const {t}=modal,path=changePath(row),[mark,label]=changeKind(row);
+  const item=parent.createDiv({cls:'cfs-sync-row',attr:{'data-direction':row.group}});
+  const from=row.recovery?.from??row.outgoing?.renamedFrom;
+  const location=from && from!==path ? from+' → '+path : path;
+  const title=path?.split('/').at(-1) || row.title;
+  if (modal.eligible(row)) {
+    const toggle=item.createEl('input',{attr:{type:'checkbox','aria-label':t('Select document: {title}',{title:location||title})}});
+    toggle.checked=modal.selected.has(row.key);
+    toggle.disabled=Boolean(modal.busy);
+    toggle.addEventListener('change',()=>{
+      if (modal.busy || modal.rowToggles.get(row.key)!==toggle) return;
+      if (toggle.checked) modal.selected.add(row.key);
+      else modal.selected.delete(row.key);
+      if (modal.group==='Selected') {
+        const index=modal.reviewPage.rows.indexOf(row);
+        modal.renderRows();
+        const next=modal.reviewPage.rows[index]??modal.reviewPage.rows.at(-1);
+        const focused=modal.rowToggles.get(next?.key);
+        (focused?.getClientRects().length ? focused : next ? modal.inspector : modal.tabButtons.get('Selected')).focus();
+      } else modal.updateActions();
+    });
+    modal.rowToggles.set(row.key,toggle);
+  }
+  const button=item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
+    title:location||title,'aria-label':[t('Inspect change'),location||title,t(row.group),t(label)].join(' · ')}});
+  modal.inspectButtons.set(row.key,button);
   button.createSpan({cls:'cfs-change-mark',text:mark});
-  button.createSpan({text:modal.t(label)});
-  button.addEventListener('click',()=>inspectChange(modal,row,button));
-  if (modal.inspectedKey===row.key) inspectChange(modal,row,button);
+  const name=button.createSpan({cls:'cfs-entry-name'});
+  name.createSpan({text:title});
+  if (from && from!==path) name.createSpan({cls:'cfs-entry-from',text:t('From {path}',{path:from.replace(modal.plugin.data.settings.source+'/','')})});
+  if (row.recovery?.localEdits) name.createSpan({cls:'cfs-entry-local',text:t('Unpublished local edits are kept.')});
+  const status=row.group==='Recovery' && !row.recovery?.selectable ? t('Needs attention') :
+    (row.group==='Incoming'?'↓ ':row.group==='Outgoing'?'↑ ':'')+t(label);
+  button.createSpan({cls:'cfs-entry-kind',text:status});
+  button.addEventListener('click',()=>inspectChange(modal,row,true));
+  button.addEventListener('keydown',event=>{
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || modal.busy) return;
+    if (event.key===' ' && modal.rowToggles.has(row.key)) {
+      event.preventDefault();
+      if (!event.repeat) modal.rowToggles.get(row.key).click();
+    } else if (['ArrowDown','ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      navigateChange(modal,row,event.key==='ArrowDown'?1:-1,false);
+    }
+  });
+}
+
+function navigateChange(modal,row,step,fromInspector) {
+  if (modal.busy || !modal.reviewPage) return;
+  const {rows,start,matching}=modal.reviewPage,index=rows.indexOf(row);
+  if (index<0 || !matching[start+index+step]) return;
+  modal.inspectorClosed=false;
+  if (!rows[index+step]) {
+    modal.rowPage+=step;
+    modal.renderRows(step<0?'last':'first');
+  } else inspectChange(modal,rows[index+step]);
+  const button=modal.inspectButton;
+  for (let branch=button.closest('.cfs-branch');branch;branch=branch.parentElement.closest('.cfs-branch')) branch.open=true;
+  button.scrollIntoView({block:'nearest',inline:'nearest'});
+  if (fromInspector) {
+    const action=modal.inspector.querySelector(step===1?'.cfs-next-item':'.cfs-previous-item');
+    (action.disabled?modal.inspector:action).focus({preventScroll:true});
+  } else button.focus({preventScroll:true});
+}
+
+function inspectChange(modal,row,explicit=false) {
+  const host=modal.inspector,t=modal.t,button=modal.inspectButtons.get(row.key);
+  if (!host || !button || !modal.reviewPage?.rows.includes(row)) return;
+  modal.inspectButton?.setAttribute('aria-pressed','false');
+  modal.inspectButton=button; modal.inspectedKey=row.key; modal.inspectorClosed=false;
+  button.setAttribute('aria-pressed','true');
+  host.empty();host.hidden=false;
+  if (explicit) host.addClass('cfs-detail-open');
+  const [mark,kind]=changeKind(row), page=modal.reviewPage, position=page.start+page.rows.indexOf(row);
+  const header=host.createDiv({cls:'cfs-inspect-head'});
+  header.createEl('strong',{text:mark+' · '+t(kind)});
+  modal.inspectSelection=null;
+  const toggle=modal.rowToggles.get(row.key);
+  if (toggle) {
+    const select=modal.inspectSelection=header.createEl('button',{cls:'cfs-select-item',attr:{type:'button'}});
+    select.disabled=Boolean(modal.busy);
+    select.addEventListener('click',()=>toggle.click());
+    updateInspectSelection(modal);
+  }
+  const nav=header.createDiv({cls:'cfs-item-nav'});
+  const previous=nav.createEl('button',{cls:'cfs-previous-item',text:'‹',attr:{type:'button','aria-label':t('Previous item'),title:t('Previous item')}});
+  previous.disabled=modal.busy || position===0;
+  previous.addEventListener('click',()=>navigateChange(modal,row,-1,true));
+  nav.createSpan({text:(position+1)+' / '+page.matching.length,attr:{role:'status'}});
+  const next=nav.createEl('button',{cls:'cfs-next-item',text:'›',attr:{type:'button','aria-label':t('Next item'),title:t('Next item')}});
+  next.disabled=modal.busy || position===page.matching.length-1;
+  next.addEventListener('click',()=>navigateChange(modal,row,1,true));
+  nav.createEl('button',{text:t('Back to list'),attr:{type:'button'}}).addEventListener('click',()=>{
+    host.hidden=true;host.empty();host.classList.remove('cfs-detail-open');
+    modal.inspectedKey=null;modal.inspectorClosed=true;modal.inspectSelection=null;
+    button.setAttribute('aria-pressed','false');button.focus();
+  });
+  host.createEl('h3',{cls:'cfs-item-title',text:changePath(row).split('/').at(-1)||row.title});
+  if (row.group==='Recovery') renderSyncRecoveryRow(modal,host,row);
+  else renderChangeDetails(modal,host,row);
+  host.scrollTop=0;
+  if (explicit && button.getClientRects().length===0) host.focus();
+}
+
+function updateInspectSelection(modal) {
+  if (!modal.inspectSelection) return;
+  const selected=modal.selected.has(modal.inspectedKey);
+  modal.inspectSelection.textContent=modal.t(selected?'Deselect item':'Select item');
+  modal.inspectSelection.setAttribute('aria-pressed',String(selected));
+}
+
+function renderChangeDetails(modal,host,row) {
+  const {t}=modal,input=row.incoming,output=row.outgoing;
+  const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
+  if (from || to) host.createEl('p',{cls:'cfs-inspect-path',text:from && to && from!==to ? from+' → '+to : to||from});
+  const detail=output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
+  host.createEl('p',{cls:'cfs-sync-direction',text:[t(row.group),detail].filter(Boolean).join(' · ')});
+  if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
+  if (row.kind==='folder') host.createEl('p',{cls:'cfs-field-hint',text:t('Folder')+
+    (input?.comparison?' · '+t(input.comparison.reason)+' · '+input.comparison.actualTitle:'')});
+  if (row.group==='Outgoing' && ['New','Changed'].includes(output?.status))
+    new Setting(host).addButton(button=>button.setButtonText(t('Preview conversion')).setDisabled(modal.busy)
+      .onClick(()=>openPublicationPreview(modal,modal.review.publication,row.path)));
+  if (row.group==='Conflict') {
+    renderSyncConflictHelp(modal,host,row);
+    if (['Conflict','Remote changes','Formatting update'].includes(input?.status) && input.path && input.original!==undefined && input.body)
+      new Setting(host).addButton(button=>button.setButtonText(t('Resolve text conflict')).setDisabled(modal.busy).onClick(()=>modal.resolve(row.id)));
+  }
+  if (input?.interrupted) new Setting(host).addButton(button=>button.setButtonText(t('Recover working-copy link'))
+    .setDisabled(modal.busy).onClick(()=>modal.recover(row.id)));
+  modal.renderMermaidOptions(host,row);
+  const local=input?.original??modal.review.newLocalText?.get(row.path);
+  if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
+    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t);
 }
 
 // Vault events are hints only. They must never advance a comparison baseline
@@ -19887,21 +20003,23 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
 
-function visibleSyncRows(review, group, query) {
+function visibleSyncRows(review, group, query, selected) {
   const search = normalized(query ?? "").trim().toLowerCase();
+  const matches=row=>group==='All' || (group==='Selected' ? selected?.has(row.key) :
+    group==='Changes' ? row.group!=='Unchanged' : row.group===group);
   if (search.startsWith('path:') && search.length > 5) {
     const path = search.slice(5);
-    return review.rows.filter(row=>(group==='All' || (group==='Changes' ? row.group!=='Unchanged' : row.group===group)) &&
+    return review.rows.filter(row=>matches(row) &&
       [row.path,row.outgoing?.renamedFrom,row.recovery?.from,row.recovery?.to].some(value=>
         value && pathIn(normalized(value).toLowerCase(),path)));
   }
-  return review.rows.filter(row => (group === "All" || (group === "Changes" ? row.group !== "Unchanged" : row.group === group)) &&
-    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? row.recovery?.from ?? '')).toLowerCase().includes(search));
+  return review.rows.filter(row => matches(row) && (!search ||
+    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? row.recovery?.from ?? '')).toLowerCase().includes(search)));
 }
 
 const SYNC_REVIEW_PAGE_SIZE = 50;
-function syncReviewPage(review, group, query, page = 0) {
-  const matching = visibleSyncRows(review, group, query);
+function syncReviewPage(review, group, query, page = 0, selected) {
+  const matching = visibleSyncRows(review, group, query, selected);
   const index = Math.max(0, Math.min(Number.isInteger(page) ? page : 0, Math.ceil(matching.length / SYNC_REVIEW_PAGE_SIZE) - 1));
   const start = index * SYNC_REVIEW_PAGE_SIZE;
   return { matching, index, start, rows: matching.slice(start, start + SYNC_REVIEW_PAGE_SIZE) };
@@ -20052,6 +20170,8 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   releaseTree() {
     this.inspector = this.inspectButton = this.rowsEl = null;
+    this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = null;
+    this.inspectButtons?.clear();
     this.rowToggles?.clear(); this.branchControls = [];
   }
   guard() {
@@ -20185,15 +20305,18 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.review.publication?.nameIssue && !this.review.recovery?.rows.length) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
-    const labels = { Changes:"Changed items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
-    const groups = ["Changes", ...(this.review.rows.some(row => row.group === "Recovery") ? ["Recovery"] : []), "Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
+    const labels = this.groupLabels = { Changes:"Changed items", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const groups = ["Changes", "Selected", ...(this.review.rows.some(row => row.group === "Recovery") ? ["Recovery"] : []), "Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
+    if (!groups.includes(this.group)) this.group=initialSyncGroup(this.review);
+    const counts=syncReviewCounts(this.review);
     for (const group of groups) {
-      const count = group === "All" ? this.review.rows.length : this.review.rows.filter(row => group === "Changes" ? row.group !== "Unchanged" : row.group === group).length;
+      const count = group==='All' ? this.review.rows.length : group==='Changes' ? this.review.rows.length-counts.Unchanged :
+        group==='Selected' ? this.selected.size : counts[group];
       const tab = this.tabsEl.createEl("button", { cls: "cfs-sync-tab", attr: { type: "button", role: "tab", "data-group": group } });
       tab.createSpan({ text: t(labels[group]) });
       tab.createSpan({ cls: "cfs-tab-count", text: String(count) });
       tab.disabled = Boolean(this.busy);
-      tab.addEventListener("click", () => { this.userGroupChosen = true; this.group = group; this.renderRows(); });
+      tab.addEventListener("click", () => this.showGroup(group));
       tab.addEventListener("keydown", event => {
         let index = groups.indexOf(group);
         if (event.key === "ArrowRight") index = (index + 1) % groups.length;
@@ -20202,13 +20325,14 @@ class SyncChangesModal extends WorkingFolderModal {
         else if (event.key === "End") index = groups.length - 1;
         else return;
         event.preventDefault();
-        this.userGroupChosen = true; this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
+        this.showGroup(groups[index]); this.tabButtons.get(this.group)?.focus();
       });
       this.tabButtons.set(group, tab);
     }
     const filters = new Setting(contentEl);
     filters.settingEl.addClass('cfs-change-filter');
     filters.addText(input => {
+      this.searchInput=input;
       input.inputEl.setAttribute("aria-label", t("Search documents"));
       input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
@@ -20220,11 +20344,13 @@ class SyncChangesModal extends WorkingFolderModal {
       .onClick(() => { this.selected.clear(); this.renderRows(); }));
     this.eligibilityEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: {role:"status", "aria-live":"polite"} });
     const top = contentEl.createDiv({cls:'cfs-review-top'});
-    for (const child of [...contentEl.children]) if (child !== top && child !== this.tabsEl) top.appendChild(child);
-    contentEl.appendChild(this.tabsEl);
+    contentEl.insertBefore(top,this.tabsEl);
+    while (contentEl.firstElementChild!==top) top.appendChild(contentEl.firstElementChild);
+    const tools=contentEl.createDiv({cls:'cfs-list-tools'});
+    tools.appendChild(filters.settingEl);tools.appendChild(this.eligibilityEl);
     const split = contentEl.createDiv({cls:'cfs-change-split'});
     this.rowsEl = split.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
-    this.inspector = split.createDiv({cls:'cfs-inspector',attr:{role:'region','aria-label':t('Version differences')}});
+    this.inspector = split.createDiv({cls:'cfs-inspector',attr:{role:'region',tabindex:'-1','aria-label':t('Version differences')}});
     this.inspector.hidden = true;
     const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
     renderContentBackupChoice(this, footer, this.review.rows.some(row => row.group === "Incoming" && row.kind !== "folder" && this.app.vault.getFileByPath(row.path)));
@@ -20237,17 +20363,40 @@ class SyncChangesModal extends WorkingFolderModal {
     this.renderRows();
   }
   eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" || row.group === 'Recovery' && row.recovery?.selectable === true; }
-  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage).rows; }
+  showGroup(group) {
+    if (this.busy) return;
+    if (group==='Selected') {
+      this.query='';
+      this.searchInput?.setValue('');
+    }
+    this.userGroupChosen=true; this.group=group; this.renderRows();
+  }
+  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected).rows; }
   selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
-  renderRows() {
+  renderRows(edge) {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
-    if (this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query) this.rowPage = 0;
+    const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query;
+    if (changed) {
+      this.rowPage=0; this.inspectorClosed=false; this.rowsEl.scrollTop=0;
+      this.inspector.classList.remove('cfs-detail-open');
+    }
+    if (this.pageReview!==this.review) this.collapsedFolders=new Set();
     this.pageReview = this.review; this.pageGroup = this.group; this.pageQuery = this.query;
-    const page = syncReviewPage(this.review, this.group, this.query, this.rowPage);
+    if (this.restoreInspection) {
+      const index=visibleSyncRows(this.review,this.group,this.query,this.selected).findIndex(row=>row.key===this.restoreInspection);
+      if (index>=0) {
+        this.rowPage=Math.floor(index/SYNC_REVIEW_PAGE_SIZE);
+        this.inspectedKey=this.restoreInspection;
+        this.inspector.addClass('cfs-detail-open');
+      }
+      this.restoreInspection=null;
+    }
+    const page = this.reviewPage = syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected);
     this.rowPage = page.index;
     this.rowsEl.empty();
-    this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = null;
+    this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = this.inspectSelection = null;
+    this.inspectButtons=new Map();
     const branch = changeTree(this,page);
     if (this.group !== 'Recovery' && this.review.recovery?.rows.length) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
       .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
@@ -20263,8 +20412,13 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.setAttribute("aria-selected", String(group === this.group));
       tab.tabIndex = group === this.group ? 0 : -1;
     }
-    const labels = { Changes:"Changed items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
-    this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
+    this.rowsEl.setAttribute("aria-label", t(this.groupLabels[this.group]));
+    const tab=this.tabButtons.get(this.group);
+    if (this.tabsEl.scrollWidth>this.tabsEl.clientWidth) {
+      const activeTab=tab.getBoundingClientRect(),strip=this.tabsEl.getBoundingClientRect();
+      if (activeTab.left<strip.left) this.tabsEl.scrollLeft+=activeTab.left-strip.left;
+      else if (activeTab.right>strip.right) this.tabsEl.scrollLeft+=activeTab.right-strip.right;
+    }
     const rows = page.rows;
     const displayed = new Set(rows);
     for (const move of folderMoveGroups(page.matching)) {
@@ -20294,43 +20448,21 @@ class SyncChangesModal extends WorkingFolderModal {
           this.renderRows();
         }));
     }
-    if (!rows.length) this.rowsEl.createEl("p", { text: t(this.group==='Changes' && !this.query ? 'No changes to apply.' : "No documents match this view.") });
+    if (!rows.length) this.rowsEl.createEl("p", { cls:'cfs-list-empty',text:t(this.group==='Selected' && !this.query ?
+      'No items selected. Select changes in the other tabs to review them here.' :
+      this.group==='Changes' && !this.query ? 'No changes to apply.' : "No documents match this view.") });
+    // Folder grouping can bring non-adjacent results together on the same page.
+    const entries=new Map();
     for (const row of rows) {
-      const item = branch(row).createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
-      const headline = item.createDiv({cls:'cfs-row-heading'});
-      changeInspectorButton(this,headline,row);
-      const from = row.outgoing?.renamedFrom;
-      const setting = new Setting(headline).setName(row.title);
-      if (from && from !== row.path) item.createEl('p',{cls:'cfs-inspect-path',text:from + ' → ' + row.path});
-      else if (row.path) setting.settingEl.setAttribute('title',row.path);
-      if (row.group === "Outgoing" && ["New", "Changed"].includes(row.outgoing?.status)) {
-        setting.addButton(button => button.setButtonText(t("Preview conversion")).setDisabled(this.busy)
-          .onClick(() => openPublicationPreview(this, this.review.publication, row.path)));
-      }
-      setting.addToggle(toggle => {
-        this.rowToggles.set(row.key,toggle);
-        toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
-        toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
-          if (this.busy || !this.eligible(row)) return;
-          if (value) this.selected.add(row.key); else this.selected.delete(row.key);
-          this.updateActions();
-        });
-      });
-      const detail = from && from !== row.path && row.group === 'Outgoing' ?
-        t('Move document') + (row.outgoing.content ? ' · ' + t('Update content') : '') : row.reason ? t(row.reason) : '';
-      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) + (detail ? " · " + detail : "") });
-      if (row.group === 'Conflict') renderSyncConflictHelp(this, item, row);
-      if (row.group === 'Recovery') { renderSyncRecoveryRow(this, item, row); continue; }
-      if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
-      this.renderMermaidOptions(item, row);
-      const input = row.incoming;
-      if (row.group === "Conflict" && ["Conflict", "Remote changes", "Formatting update"].includes(input?.status) && input.path && input.original !== undefined && input.body) {
-        new Setting(item).addButton(button => button.setButtonText(t("Resolve text conflict")).setDisabled(this.busy)
-          .onClick(() => this.resolve(row.id)));
-      }
-      if (input?.interrupted) new Setting(item).addButton(button => button.setButtonText(t("Recover working-copy link"))
-        .setDisabled(this.busy).onClick(() => this.recover(row.id)));
+      renderChangeEntry(this,branch(row),row);
+      entries.set(this.inspectButtons.get(row.key),row);
     }
+    page.rows=Array.from(this.rowsEl.querySelectorAll('.cfs-inspect-button'),button=>entries.get(button));
+    if (rows.length && !this.inspectorClosed) {
+      const row=edge==='last'?page.rows.at(-1):page.rows.find(item=>item.key===this.inspectedKey)??page.rows[0];
+      inspectChange(this,row);
+    }
+    if (!rows.length) this.inspector.classList.remove('cfs-detail-open');
     this.updateActions();
   }
   renderMermaidOptions(item, row) {
@@ -20381,6 +20513,7 @@ class SyncChangesModal extends WorkingFolderModal {
     } finally { this.busy = false; if (this.opened) this.render(); }
   }
   updateActions() {
+    updateInspectSelection(this);
     for (const update of this.branchControls ?? []) update();
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
@@ -20391,21 +20524,25 @@ class SyncChangesModal extends WorkingFolderModal {
     this.incomingButton.buttonEl?.classList.toggle("mod-cta", primary === "Incoming");
     this.outgoingButton.buttonEl?.classList.toggle("mod-cta", primary === "Outgoing");
     if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = outgoing ? "" : this.t("Select documents in To upload first.");
-    const visibleRows = this.visibleRows();
+    const visibleRows = this.reviewPage.rows;
     const available = visibleRows.filter(row => this.eligible(row)).length;
     this.selectVisibleButton?.setDisabled(this.busy || !available);
     if (this.eligibilityEl) {
-      const page = syncReviewPage(this.review, this.group, this.query, this.rowPage);
+      const page = this.reviewPage;
       this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
         (page.matching.length > SYNC_REVIEW_PAGE_SIZE ? ' · ' + this.t('Showing {from}–{to} of {total}', {from:page.start+1,to:page.start+page.rows.length,total:page.matching.length}) : '');
     }
     const visible = new Set(visibleRows);
+    const selectedTab=this.tabButtons.get('Selected');
+    selectedTab.querySelector('.cfs-tab-count').textContent=String(this.selected.size);
+    this.recoveryButton?.buttonEl?.classList.toggle('mod-cta',this.group==='Recovery' && !this.recoveryButton.buttonEl.disabled);
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
     this.selectionEl.textContent = this.t("Selected: {count} · outside this page: {hidden}", { count: this.selected.size, hidden });
   }
-  async load(incomingOnly,fullContent=false) {
+  async load(incomingOnly,fullContent=false,inspectAfterLoad=null) {
     if (this.busy || !this.opened) return;
-    this.latestResult=null; this.inspectedKey=null;
+    this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
+    if(this.group==='Selected') { this.group='Changes'; this.userGroupChosen=false; this.initialGroupChosen=false; }
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
     this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
@@ -20427,6 +20564,8 @@ class SyncChangesModal extends WorkingFolderModal {
       const counts=syncReviewCounts(review);
       if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
       this.guard(); this.review = review; this.status = "";
+      if (inspectAfterLoad && review.rows.some(row=>row.group==='Recovery' && row.key===inspectAfterLoad))
+        this.restoreInspection=inspectAfterLoad;
       reviewExplorer(this.plugin,review.rows);
       const count=group=>counts[group]??0;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',

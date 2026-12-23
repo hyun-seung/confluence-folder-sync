@@ -37,7 +37,12 @@ function changeTree(modal, page) {
     const members = folders.get(path);
     if (!members) return modal.rowsEl;
     const branch = container(parentPath(path)).createEl('details',{cls:'cfs-branch'});
-    branch.open = true;
+    branch.open = !modal.collapsedFolders.has(path);
+    branch.addEventListener('toggle',()=>{
+      if (!modal.rowsEl?.contains(branch)) return;
+      if (branch.open) modal.collapsedFolders.delete(path);
+      else modal.collapsedFolders.add(path);
+    });
     const summary = branch.createEl('summary');
     summary.createSpan({text:path.split('/').at(-1),attr:{title:path}});
     summary.createSpan({cls:'cfs-branch-count',text:String(members.length)});
@@ -60,7 +65,11 @@ function changeTree(modal, page) {
           else modal.selected.add(row.key);
         }
         // Preserve collapsed branches, scroll position and keyboard focus.
-        for (const row of eligible) modal.rowToggles.get(row.key)?.setValue(!clear);
+        if (modal.group==='Selected') { modal.renderRows(); return; }
+        for (const row of eligible) {
+          const toggle=modal.rowToggles.get(row.key);
+          if (toggle) toggle.checked=!clear;
+        }
         modal.updateActions();
       });
     }
@@ -75,42 +84,141 @@ function changeTree(modal, page) {
   };
 }
 
-function inspectChange(modal, row, button) {
-  const host = modal.inspector, t = modal.t;
-  if (!host || !modal.review || !modal.review.rows.includes(row)) return;
-  modal.inspectButton?.setAttribute('aria-pressed','false');
-  modal.inspectButton = button;
-  button.setAttribute('aria-pressed','true');
-  modal.inspectedKey = row.key;
-  host.empty(); host.hidden = false;
-  const [mark,kind] = changeKind(row);
-  const header = host.createDiv({cls:'cfs-inspect-head'});
-  header.createEl('strong',{text:mark+' · '+t(kind)});
-  header.createEl('button',{text:t('Close'),attr:{type:'button'}}).addEventListener('click',()=>{
-    host.hidden = true; host.empty(); modal.inspectedKey = null;
-    button.setAttribute('aria-pressed','false'); button.focus();
-  });
-  const from = row.outgoing?.renamedFrom || row.recovery?.from || row.path;
-  const to = row.recovery?.to || row.incoming?.proposedPath || row.path;
-  host.createEl('p',{cls:'cfs-inspect-path',text:from && to && from!==to ? from+' → '+to : to || from || row.title});
-  if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(row.incoming?.version?' · v'+row.incoming.version:'')});
-  const local = row.recovery?.localText ?? row.incoming?.original ?? modal.review.newLocalText?.get(row.path);
-  const remote = row.recovery?.remoteText ?? row.incoming?.remote;
-  if (typeof remote==='string' || row.outgoing?.status==='New' && typeof local==='string') {
-    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(remote??''),t);
-  } else if (row.reason) host.createEl('p',{text:t(row.reason)});
-  if (row.group==='Outgoing' && row.outgoing?.content && row.outgoing?.move)
-    host.createEl('p',{text:t('Update content')});
-  host.scrollTop = 0;
-}
-function changeInspectorButton(modal,item,row) {
-  const [mark,label] = changeKind(row);
-  const button = item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
-    'aria-label':modal.t('Inspect change')+' · '+(changePath(row)||row.title)}});
+function renderChangeEntry(modal,parent,row) {
+  const {t}=modal,path=changePath(row),[mark,label]=changeKind(row);
+  const item=parent.createDiv({cls:'cfs-sync-row',attr:{'data-direction':row.group}});
+  const from=row.recovery?.from??row.outgoing?.renamedFrom;
+  const location=from && from!==path ? from+' → '+path : path;
+  const title=path?.split('/').at(-1) || row.title;
+  if (modal.eligible(row)) {
+    const toggle=item.createEl('input',{attr:{type:'checkbox','aria-label':t('Select document: {title}',{title:location||title})}});
+    toggle.checked=modal.selected.has(row.key);
+    toggle.disabled=Boolean(modal.busy);
+    toggle.addEventListener('change',()=>{
+      if (modal.busy || modal.rowToggles.get(row.key)!==toggle) return;
+      if (toggle.checked) modal.selected.add(row.key);
+      else modal.selected.delete(row.key);
+      if (modal.group==='Selected') {
+        const index=modal.reviewPage.rows.indexOf(row);
+        modal.renderRows();
+        const next=modal.reviewPage.rows[index]??modal.reviewPage.rows.at(-1);
+        const focused=modal.rowToggles.get(next?.key);
+        (focused?.getClientRects().length ? focused : next ? modal.inspector : modal.tabButtons.get('Selected')).focus();
+      } else modal.updateActions();
+    });
+    modal.rowToggles.set(row.key,toggle);
+  }
+  const button=item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
+    title:location||title,'aria-label':[t('Inspect change'),location||title,t(row.group),t(label)].join(' · ')}});
+  modal.inspectButtons.set(row.key,button);
   button.createSpan({cls:'cfs-change-mark',text:mark});
-  button.createSpan({text:modal.t(label)});
-  button.addEventListener('click',()=>inspectChange(modal,row,button));
-  if (modal.inspectedKey===row.key) inspectChange(modal,row,button);
+  const name=button.createSpan({cls:'cfs-entry-name'});
+  name.createSpan({text:title});
+  if (from && from!==path) name.createSpan({cls:'cfs-entry-from',text:t('From {path}',{path:from.replace(modal.plugin.data.settings.source+'/','')})});
+  if (row.recovery?.localEdits) name.createSpan({cls:'cfs-entry-local',text:t('Unpublished local edits are kept.')});
+  const status=row.group==='Recovery' && !row.recovery?.selectable ? t('Needs attention') :
+    (row.group==='Incoming'?'↓ ':row.group==='Outgoing'?'↑ ':'')+t(label);
+  button.createSpan({cls:'cfs-entry-kind',text:status});
+  button.addEventListener('click',()=>inspectChange(modal,row,true));
+  button.addEventListener('keydown',event=>{
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || modal.busy) return;
+    if (event.key===' ' && modal.rowToggles.has(row.key)) {
+      event.preventDefault();
+      if (!event.repeat) modal.rowToggles.get(row.key).click();
+    } else if (['ArrowDown','ArrowUp'].includes(event.key)) {
+      event.preventDefault();
+      navigateChange(modal,row,event.key==='ArrowDown'?1:-1,false);
+    }
+  });
+}
+
+function navigateChange(modal,row,step,fromInspector) {
+  if (modal.busy || !modal.reviewPage) return;
+  const {rows,start,matching}=modal.reviewPage,index=rows.indexOf(row);
+  if (index<0 || !matching[start+index+step]) return;
+  modal.inspectorClosed=false;
+  if (!rows[index+step]) {
+    modal.rowPage+=step;
+    modal.renderRows(step<0?'last':'first');
+  } else inspectChange(modal,rows[index+step]);
+  const button=modal.inspectButton;
+  for (let branch=button.closest('.cfs-branch');branch;branch=branch.parentElement.closest('.cfs-branch')) branch.open=true;
+  button.scrollIntoView({block:'nearest',inline:'nearest'});
+  if (fromInspector) {
+    const action=modal.inspector.querySelector(step===1?'.cfs-next-item':'.cfs-previous-item');
+    (action.disabled?modal.inspector:action).focus({preventScroll:true});
+  } else button.focus({preventScroll:true});
+}
+
+function inspectChange(modal,row,explicit=false) {
+  const host=modal.inspector,t=modal.t,button=modal.inspectButtons.get(row.key);
+  if (!host || !button || !modal.reviewPage?.rows.includes(row)) return;
+  modal.inspectButton?.setAttribute('aria-pressed','false');
+  modal.inspectButton=button; modal.inspectedKey=row.key; modal.inspectorClosed=false;
+  button.setAttribute('aria-pressed','true');
+  host.empty();host.hidden=false;
+  if (explicit) host.addClass('cfs-detail-open');
+  const [mark,kind]=changeKind(row), page=modal.reviewPage, position=page.start+page.rows.indexOf(row);
+  const header=host.createDiv({cls:'cfs-inspect-head'});
+  header.createEl('strong',{text:mark+' · '+t(kind)});
+  modal.inspectSelection=null;
+  const toggle=modal.rowToggles.get(row.key);
+  if (toggle) {
+    const select=modal.inspectSelection=header.createEl('button',{cls:'cfs-select-item',attr:{type:'button'}});
+    select.disabled=Boolean(modal.busy);
+    select.addEventListener('click',()=>toggle.click());
+    updateInspectSelection(modal);
+  }
+  const nav=header.createDiv({cls:'cfs-item-nav'});
+  const previous=nav.createEl('button',{cls:'cfs-previous-item',text:'‹',attr:{type:'button','aria-label':t('Previous item'),title:t('Previous item')}});
+  previous.disabled=modal.busy || position===0;
+  previous.addEventListener('click',()=>navigateChange(modal,row,-1,true));
+  nav.createSpan({text:(position+1)+' / '+page.matching.length,attr:{role:'status'}});
+  const next=nav.createEl('button',{cls:'cfs-next-item',text:'›',attr:{type:'button','aria-label':t('Next item'),title:t('Next item')}});
+  next.disabled=modal.busy || position===page.matching.length-1;
+  next.addEventListener('click',()=>navigateChange(modal,row,1,true));
+  nav.createEl('button',{text:t('Back to list'),attr:{type:'button'}}).addEventListener('click',()=>{
+    host.hidden=true;host.empty();host.classList.remove('cfs-detail-open');
+    modal.inspectedKey=null;modal.inspectorClosed=true;modal.inspectSelection=null;
+    button.setAttribute('aria-pressed','false');button.focus();
+  });
+  host.createEl('h3',{cls:'cfs-item-title',text:changePath(row).split('/').at(-1)||row.title});
+  if (row.group==='Recovery') renderSyncRecoveryRow(modal,host,row);
+  else renderChangeDetails(modal,host,row);
+  host.scrollTop=0;
+  if (explicit && button.getClientRects().length===0) host.focus();
+}
+
+function updateInspectSelection(modal) {
+  if (!modal.inspectSelection) return;
+  const selected=modal.selected.has(modal.inspectedKey);
+  modal.inspectSelection.textContent=modal.t(selected?'Deselect item':'Select item');
+  modal.inspectSelection.setAttribute('aria-pressed',String(selected));
+}
+
+function renderChangeDetails(modal,host,row) {
+  const {t}=modal,input=row.incoming,output=row.outgoing;
+  const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
+  if (from || to) host.createEl('p',{cls:'cfs-inspect-path',text:from && to && from!==to ? from+' → '+to : to||from});
+  const detail=output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
+  host.createEl('p',{cls:'cfs-sync-direction',text:[t(row.group),detail].filter(Boolean).join(' · ')});
+  if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
+  if (row.kind==='folder') host.createEl('p',{cls:'cfs-field-hint',text:t('Folder')+
+    (input?.comparison?' · '+t(input.comparison.reason)+' · '+input.comparison.actualTitle:'')});
+  if (row.group==='Outgoing' && ['New','Changed'].includes(output?.status))
+    new Setting(host).addButton(button=>button.setButtonText(t('Preview conversion')).setDisabled(modal.busy)
+      .onClick(()=>openPublicationPreview(modal,modal.review.publication,row.path)));
+  if (row.group==='Conflict') {
+    renderSyncConflictHelp(modal,host,row);
+    if (['Conflict','Remote changes','Formatting update'].includes(input?.status) && input.path && input.original!==undefined && input.body)
+      new Setting(host).addButton(button=>button.setButtonText(t('Resolve text conflict')).setDisabled(modal.busy).onClick(()=>modal.resolve(row.id)));
+  }
+  if (input?.interrupted) new Setting(host).addButton(button=>button.setButtonText(t('Recover working-copy link'))
+    .setDisabled(modal.busy).onClick(()=>modal.recover(row.id)));
+  modal.renderMermaidOptions(host,row);
+  const local=input?.original??modal.review.newLocalText?.get(row.path);
+  if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
+    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t);
 }
 
 // Vault events are hints only. They must never advance a comparison baseline

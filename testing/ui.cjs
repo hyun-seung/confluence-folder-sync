@@ -139,7 +139,8 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
         await page.evaluate(()=>{document.querySelector('.cfs-local-paths .cfs-advanced-footer button:last-child').setAttribute('data-path-apply','true');});
         await page.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await page.keyboard.press('Tab');reached=await page.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}assert.ok(reached,'Path footer keyboard unreachable');
       }
-      if(kind==='fresh-rename-review'){assert.equal(geometry.horizontal,true);console.log('Ordinary rename review geometry '+JSON.stringify({language,width,...geometry}));}else assert.deepEqual(geometry,{horizontal:true,footer:true},'Path capture '+kind+' '+language+' '+width);await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png'),fullPage:true});
+      assert.deepEqual(geometry,{horizontal:true,footer:true},'Path capture '+kind+' '+language+' '+width);
+      await page.screenshot({path:join(process.env.CFS_UI_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png'),fullPage:true});
       await page.evaluate(()=>{document.getElementById('path-style').remove();document.querySelector('[data-path-capture]').removeAttribute('data-path-capture');});
     });
     await page.exposeFunction("__cfsCaptureRemote", async (language,width) => {

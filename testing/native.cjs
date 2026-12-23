@@ -174,7 +174,16 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
       const selector=kind.startsWith('view-')?'.cfs-changes-view':(kind.startsWith('sync-')||kind.startsWith('order-'))?'.cfs-changes':kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
-      let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
+      let owner;
+      for(const candidate of await browser.pages()){
+        // A just-closed review popout can outlive its frame in the pages snapshot.
+        if(candidate.isClosed()||candidate.mainFrame().detached)continue;
+        try {
+          if(await candidate.$(selector)){owner=candidate;break;}
+        } catch(error) {
+          if(!candidate.isClosed()&&!candidate.mainFrame().detached)throw error;
+        }
+      }
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
       const geometry=await owner.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal')??c,footer=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions')??c.querySelector('button:not([disabled])');const r=footer.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
@@ -191,7 +200,7 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
         await owner.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}if(!reached)throw Error('Path native footer keyboard unreachable');
       }
       await owner.screenshot({path:join(process.env.CFS_NATIVE_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png')});
-      if(kind==='fresh-rename-review'){if(!geometry.horizontal)throw Error('Ordinary rename horizontal overflow');console.log('Ordinary rename review geometry '+JSON.stringify({language,width,...geometry}));}else if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
+      if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
       await owner.setViewport({width:1280,height:900});
     });
     const mermaidEvidence=evidenceWriter(process.env.CFS_MERMAID_CAPTURE);

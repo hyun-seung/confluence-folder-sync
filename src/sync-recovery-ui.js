@@ -134,7 +134,7 @@ function renderSyncRecoveryRow(modal, item, row) {
         if (option) option.disabled = candidate.selectable === false;
       }
       dropdown.setValue(choice.id ?? '').setDisabled(modal.busy).onChange(async id => {
-        modal.recoveryChoices[change.key] = { id, confirmed: false }; await modal.load();
+        modal.recoveryChoices[change.key] = { id, confirmed: false }; await modal.load(undefined,false,row.key);
       });
     });
     if (choice.id) {
@@ -146,7 +146,7 @@ function renderSyncRecoveryRow(modal, item, row) {
         .addToggle(toggle => {
           toggle.toggleEl?.setAttribute('aria-label', t('Confirm replacement identity for {path}', { path: change.from }));
           toggle.setValue(choice.confirmed === true).setDisabled(modal.busy).onChange(async confirmed => {
-            modal.recoveryChoices[change.key] = { id: choice.id, confirmed }; await modal.load();
+            modal.recoveryChoices[change.key] = { id: choice.id, confirmed }; await modal.load(undefined,false,row.key);
           });
         });
     }
@@ -163,14 +163,14 @@ function renderSyncRecoveryRow(modal, item, row) {
         if (option && candidate.selectable === false) option.disabled = true;
       }
       dropdown.setValue(choice.path ?? '').setDisabled(modal.busy).onChange(async path => {
-        modal.localRecoveryChoices[change.key] = { path, confirmed: false }; await modal.load();
+        modal.localRecoveryChoices[change.key] = { path, confirmed: false }; await modal.load(undefined,false,row.key);
       });
     });
     if (choice.path) new Setting(item).setName(t('I confirm the selected local file continues this existing document.'))
       .addToggle(toggle => {
         toggle.toggleEl?.setAttribute('aria-label', t('Confirm local move for {path}', { path: change.from }));
         toggle.setValue(choice.confirmed === true).setDisabled(modal.busy).onChange(async confirmed => {
-          modal.localRecoveryChoices[change.key] = { path: choice.path, confirmed }; await modal.load();
+          modal.localRecoveryChoices[change.key] = { path: choice.path, confirmed }; await modal.load(undefined,false,row.key);
         });
       });
   }

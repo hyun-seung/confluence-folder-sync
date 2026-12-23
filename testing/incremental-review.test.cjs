@@ -182,6 +182,14 @@ test('a stale selected page is rejected even with matching catalog metadata',asy
   await assert.rejects(lib.applyLatestImport(f.app,f.client,f.profile,f.save,plan,async()=>{}));
   assert.equal(f.bodies.get('Docs/Note0.md'),'Base\n');
 });
+test('selected items span transfer directions and remain searchable by path',()=>{
+  const rows=['Incoming','Outgoing','Recovery','Incoming'].map((group,i)=>({group,key:String(i),path:'Docs/'+i+'.md',title:'Note '+i}));
+  const selected=new Set(['1','0','2','obsolete']);
+  assert.deepEqual(lib.visibleSyncRows({rows},'Selected','',selected),rows.slice(0,3));
+  assert.deepEqual(lib.visibleSyncRows({rows},'Selected','Docs/1',selected),[rows[1]]);
+  assert.deepEqual(lib.visibleSyncRows({rows},'Selected','',new Set()),[]);
+});
+
 test('scoped search includes the subtree and moves but never a similarly named sibling',()=>{
   const review={rows:[
     {group:'Incoming',path:'Docs/One/A.md'},

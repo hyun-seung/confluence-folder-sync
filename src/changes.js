@@ -228,21 +228,23 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
 
-function visibleSyncRows(review, group, query) {
+function visibleSyncRows(review, group, query, selected) {
   const search = normalized(query ?? "").trim().toLowerCase();
+  const matches=row=>group==='All' || (group==='Selected' ? selected?.has(row.key) :
+    group==='Changes' ? row.group!=='Unchanged' : row.group===group);
   if (search.startsWith('path:') && search.length > 5) {
     const path = search.slice(5);
-    return review.rows.filter(row=>(group==='All' || (group==='Changes' ? row.group!=='Unchanged' : row.group===group)) &&
+    return review.rows.filter(row=>matches(row) &&
       [row.path,row.outgoing?.renamedFrom,row.recovery?.from,row.recovery?.to].some(value=>
         value && pathIn(normalized(value).toLowerCase(),path)));
   }
-  return review.rows.filter(row => (group === "All" || (group === "Changes" ? row.group !== "Unchanged" : row.group === group)) &&
-    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? row.recovery?.from ?? '')).toLowerCase().includes(search));
+  return review.rows.filter(row => matches(row) && (!search ||
+    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? row.recovery?.from ?? '')).toLowerCase().includes(search)));
 }
 
 const SYNC_REVIEW_PAGE_SIZE = 50;
-function syncReviewPage(review, group, query, page = 0) {
-  const matching = visibleSyncRows(review, group, query);
+function syncReviewPage(review, group, query, page = 0, selected) {
+  const matching = visibleSyncRows(review, group, query, selected);
   const index = Math.max(0, Math.min(Number.isInteger(page) ? page : 0, Math.ceil(matching.length / SYNC_REVIEW_PAGE_SIZE) - 1));
   const start = index * SYNC_REVIEW_PAGE_SIZE;
   return { matching, index, start, rows: matching.slice(start, start + SYNC_REVIEW_PAGE_SIZE) };
@@ -393,6 +395,8 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   releaseTree() {
     this.inspector = this.inspectButton = this.rowsEl = null;
+    this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = null;
+    this.inspectButtons?.clear();
     this.rowToggles?.clear(); this.branchControls = [];
   }
   guard() {
@@ -526,15 +530,18 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.review.publication?.nameIssue && !this.review.recovery?.rows.length) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
-    const labels = { Changes:"Changed items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
-    const groups = ["Changes", ...(this.review.rows.some(row => row.group === "Recovery") ? ["Recovery"] : []), "Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
+    const labels = this.groupLabels = { Changes:"Changed items", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const groups = ["Changes", "Selected", ...(this.review.rows.some(row => row.group === "Recovery") ? ["Recovery"] : []), "Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
+    if (!groups.includes(this.group)) this.group=initialSyncGroup(this.review);
+    const counts=syncReviewCounts(this.review);
     for (const group of groups) {
-      const count = group === "All" ? this.review.rows.length : this.review.rows.filter(row => group === "Changes" ? row.group !== "Unchanged" : row.group === group).length;
+      const count = group==='All' ? this.review.rows.length : group==='Changes' ? this.review.rows.length-counts.Unchanged :
+        group==='Selected' ? this.selected.size : counts[group];
       const tab = this.tabsEl.createEl("button", { cls: "cfs-sync-tab", attr: { type: "button", role: "tab", "data-group": group } });
       tab.createSpan({ text: t(labels[group]) });
       tab.createSpan({ cls: "cfs-tab-count", text: String(count) });
       tab.disabled = Boolean(this.busy);
-      tab.addEventListener("click", () => { this.userGroupChosen = true; this.group = group; this.renderRows(); });
+      tab.addEventListener("click", () => this.showGroup(group));
       tab.addEventListener("keydown", event => {
         let index = groups.indexOf(group);
         if (event.key === "ArrowRight") index = (index + 1) % groups.length;
@@ -543,13 +550,14 @@ class SyncChangesModal extends WorkingFolderModal {
         else if (event.key === "End") index = groups.length - 1;
         else return;
         event.preventDefault();
-        this.userGroupChosen = true; this.group = groups[index]; this.renderRows(); this.tabButtons.get(this.group)?.focus();
+        this.showGroup(groups[index]); this.tabButtons.get(this.group)?.focus();
       });
       this.tabButtons.set(group, tab);
     }
     const filters = new Setting(contentEl);
     filters.settingEl.addClass('cfs-change-filter');
     filters.addText(input => {
+      this.searchInput=input;
       input.inputEl.setAttribute("aria-label", t("Search documents"));
       input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
@@ -561,11 +569,13 @@ class SyncChangesModal extends WorkingFolderModal {
       .onClick(() => { this.selected.clear(); this.renderRows(); }));
     this.eligibilityEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: {role:"status", "aria-live":"polite"} });
     const top = contentEl.createDiv({cls:'cfs-review-top'});
-    for (const child of [...contentEl.children]) if (child !== top && child !== this.tabsEl) top.appendChild(child);
-    contentEl.appendChild(this.tabsEl);
+    contentEl.insertBefore(top,this.tabsEl);
+    while (contentEl.firstElementChild!==top) top.appendChild(contentEl.firstElementChild);
+    const tools=contentEl.createDiv({cls:'cfs-list-tools'});
+    tools.appendChild(filters.settingEl);tools.appendChild(this.eligibilityEl);
     const split = contentEl.createDiv({cls:'cfs-change-split'});
     this.rowsEl = split.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
-    this.inspector = split.createDiv({cls:'cfs-inspector',attr:{role:'region','aria-label':t('Version differences')}});
+    this.inspector = split.createDiv({cls:'cfs-inspector',attr:{role:'region',tabindex:'-1','aria-label':t('Version differences')}});
     this.inspector.hidden = true;
     const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
     renderContentBackupChoice(this, footer, this.review.rows.some(row => row.group === "Incoming" && row.kind !== "folder" && this.app.vault.getFileByPath(row.path)));
@@ -578,17 +588,40 @@ class SyncChangesModal extends WorkingFolderModal {
     this.renderRows();
   }
   eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" || row.group === 'Recovery' && row.recovery?.selectable === true; }
-  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage).rows; }
+  showGroup(group) {
+    if (this.busy) return;
+    if (group==='Selected') {
+      this.query='';
+      this.searchInput?.setValue('');
+    }
+    this.userGroupChosen=true; this.group=group; this.renderRows();
+  }
+  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected).rows; }
   selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
-  renderRows() {
+  renderRows(edge) {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
-    if (this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query) this.rowPage = 0;
+    const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query;
+    if (changed) {
+      this.rowPage=0; this.inspectorClosed=false; this.rowsEl.scrollTop=0;
+      this.inspector.classList.remove('cfs-detail-open');
+    }
+    if (this.pageReview!==this.review) this.collapsedFolders=new Set();
     this.pageReview = this.review; this.pageGroup = this.group; this.pageQuery = this.query;
-    const page = syncReviewPage(this.review, this.group, this.query, this.rowPage);
+    if (this.restoreInspection) {
+      const index=visibleSyncRows(this.review,this.group,this.query,this.selected).findIndex(row=>row.key===this.restoreInspection);
+      if (index>=0) {
+        this.rowPage=Math.floor(index/SYNC_REVIEW_PAGE_SIZE);
+        this.inspectedKey=this.restoreInspection;
+        this.inspector.addClass('cfs-detail-open');
+      }
+      this.restoreInspection=null;
+    }
+    const page = this.reviewPage = syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected);
     this.rowPage = page.index;
     this.rowsEl.empty();
-    this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = null;
+    this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = this.inspectSelection = null;
+    this.inspectButtons=new Map();
     const branch = changeTree(this,page);
     if (this.group !== 'Recovery' && this.review.recovery?.rows.length) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
       .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
@@ -604,8 +637,13 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.setAttribute("aria-selected", String(group === this.group));
       tab.tabIndex = group === this.group ? 0 : -1;
     }
-    const labels = { Changes:"Changed items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
-    this.rowsEl.setAttribute("aria-label", t(labels[this.group]));
+    this.rowsEl.setAttribute("aria-label", t(this.groupLabels[this.group]));
+    const tab=this.tabButtons.get(this.group);
+    if (this.tabsEl.scrollWidth>this.tabsEl.clientWidth) {
+      const activeTab=tab.getBoundingClientRect(),strip=this.tabsEl.getBoundingClientRect();
+      if (activeTab.left<strip.left) this.tabsEl.scrollLeft+=activeTab.left-strip.left;
+      else if (activeTab.right>strip.right) this.tabsEl.scrollLeft+=activeTab.right-strip.right;
+    }
     const rows = page.rows;
     const displayed = new Set(rows);
     for (const move of folderMoveGroups(page.matching)) {
@@ -635,43 +673,21 @@ class SyncChangesModal extends WorkingFolderModal {
           this.renderRows();
         }));
     }
-    if (!rows.length) this.rowsEl.createEl("p", { text: t(this.group==='Changes' && !this.query ? 'No changes to apply.' : "No documents match this view.") });
+    if (!rows.length) this.rowsEl.createEl("p", { cls:'cfs-list-empty',text:t(this.group==='Selected' && !this.query ?
+      'No items selected. Select changes in the other tabs to review them here.' :
+      this.group==='Changes' && !this.query ? 'No changes to apply.' : "No documents match this view.") });
+    // Folder grouping can bring non-adjacent results together on the same page.
+    const entries=new Map();
     for (const row of rows) {
-      const item = branch(row).createDiv({ cls: "cfs-sync-row", attr: { "data-direction": row.group } });
-      const headline = item.createDiv({cls:'cfs-row-heading'});
-      changeInspectorButton(this,headline,row);
-      const from = row.outgoing?.renamedFrom;
-      const setting = new Setting(headline).setName(row.title);
-      if (from && from !== row.path) item.createEl('p',{cls:'cfs-inspect-path',text:from + ' → ' + row.path});
-      else if (row.path) setting.settingEl.setAttribute('title',row.path);
-      if (row.group === "Outgoing" && ["New", "Changed"].includes(row.outgoing?.status)) {
-        setting.addButton(button => button.setButtonText(t("Preview conversion")).setDisabled(this.busy)
-          .onClick(() => openPublicationPreview(this, this.review.publication, row.path)));
-      }
-      setting.addToggle(toggle => {
-        this.rowToggles.set(row.key,toggle);
-        toggle.toggleEl?.setAttribute("aria-label", t("Select document: {title}", { title: row.title }));
-        toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !this.eligible(row)).onChange(value => {
-          if (this.busy || !this.eligible(row)) return;
-          if (value) this.selected.add(row.key); else this.selected.delete(row.key);
-          this.updateActions();
-        });
-      });
-      const detail = from && from !== row.path && row.group === 'Outgoing' ?
-        t('Move document') + (row.outgoing.content ? ' · ' + t('Update content') : '') : row.reason ? t(row.reason) : '';
-      item.createEl("p", { cls: "cfs-sync-direction", text: t(row.group) + (detail ? " · " + detail : "") });
-      if (row.group === 'Conflict') renderSyncConflictHelp(this, item, row);
-      if (row.group === 'Recovery') { renderSyncRecoveryRow(this, item, row); continue; }
-      if (row.kind === 'folder') item.createEl('p', { cls: 'cfs-field-hint', text: t('Folder') + (row.incoming?.comparison ? ' · ' + t(row.incoming.comparison.reason) + ': ' + row.incoming.comparison.actualTitle : '') });
-      this.renderMermaidOptions(item, row);
-      const input = row.incoming;
-      if (row.group === "Conflict" && ["Conflict", "Remote changes", "Formatting update"].includes(input?.status) && input.path && input.original !== undefined && input.body) {
-        new Setting(item).addButton(button => button.setButtonText(t("Resolve text conflict")).setDisabled(this.busy)
-          .onClick(() => this.resolve(row.id)));
-      }
-      if (input?.interrupted) new Setting(item).addButton(button => button.setButtonText(t("Recover working-copy link"))
-        .setDisabled(this.busy).onClick(() => this.recover(row.id)));
+      renderChangeEntry(this,branch(row),row);
+      entries.set(this.inspectButtons.get(row.key),row);
     }
+    page.rows=Array.from(this.rowsEl.querySelectorAll('.cfs-inspect-button'),button=>entries.get(button));
+    if (rows.length && !this.inspectorClosed) {
+      const row=edge==='last'?page.rows.at(-1):page.rows.find(item=>item.key===this.inspectedKey)??page.rows[0];
+      inspectChange(this,row);
+    }
+    if (!rows.length) this.inspector.classList.remove('cfs-detail-open');
     this.updateActions();
   }
   renderMermaidOptions(item, row) {
@@ -722,6 +738,7 @@ class SyncChangesModal extends WorkingFolderModal {
     } finally { this.busy = false; if (this.opened) this.render(); }
   }
   updateActions() {
+    updateInspectSelection(this);
     for (const update of this.branchControls ?? []) update();
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
     this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
@@ -732,21 +749,25 @@ class SyncChangesModal extends WorkingFolderModal {
     this.incomingButton.buttonEl?.classList.toggle("mod-cta", primary === "Incoming");
     this.outgoingButton.buttonEl?.classList.toggle("mod-cta", primary === "Outgoing");
     if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = outgoing ? "" : this.t("Select documents in To upload first.");
-    const visibleRows = this.visibleRows();
+    const visibleRows = this.reviewPage.rows;
     const available = visibleRows.filter(row => this.eligible(row)).length;
     this.selectVisibleButton?.setDisabled(this.busy || !available);
     if (this.eligibilityEl) {
-      const page = syncReviewPage(this.review, this.group, this.query, this.rowPage);
+      const page = this.reviewPage;
       this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
         (page.matching.length > SYNC_REVIEW_PAGE_SIZE ? ' · ' + this.t('Showing {from}–{to} of {total}', {from:page.start+1,to:page.start+page.rows.length,total:page.matching.length}) : '');
     }
     const visible = new Set(visibleRows);
+    const selectedTab=this.tabButtons.get('Selected');
+    selectedTab.querySelector('.cfs-tab-count').textContent=String(this.selected.size);
+    this.recoveryButton?.buttonEl?.classList.toggle('mod-cta',this.group==='Recovery' && !this.recoveryButton.buttonEl.disabled);
     const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
     this.selectionEl.textContent = this.t("Selected: {count} · outside this page: {hidden}", { count: this.selected.size, hidden });
   }
-  async load(incomingOnly,fullContent=false) {
+  async load(incomingOnly,fullContent=false,inspectAfterLoad=null) {
     if (this.busy || !this.opened) return;
-    this.latestResult=null; this.inspectedKey=null;
+    this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
+    if(this.group==='Selected') { this.group='Changes'; this.userGroupChosen=false; this.initialGroupChosen=false; }
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
       syncReviewMode(this.plugin) : this.incomingOnly ?? false;
     this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
@@ -768,6 +789,8 @@ class SyncChangesModal extends WorkingFolderModal {
       const counts=syncReviewCounts(review);
       if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
       this.guard(); this.review = review; this.status = "";
+      if (inspectAfterLoad && review.rows.some(row=>row.group==='Recovery' && row.key===inspectAfterLoad))
+        this.restoreInspection=inspectAfterLoad;
       reviewExplorer(this.plugin,review.rows);
       const count=group=>counts[group]??0;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',

@@ -13,7 +13,11 @@ Keep your existing connection and working folder. Open **Check changes** on a tw
 | Inspect one path | Right-click a note or folder in Obsidian and choose **Review in Confluence Sync**. This checks the connection and filters the results to that path. |
 | Resolve edits on both sides | Open the conflict comparison. If **Merge separate edits** is available, review the combined draft. Saving and publishing each require confirmation. |
 
-**Changed items** includes edits and items needing attention. Select a status button to inspect the path and available text differences. A means added, M modified, R moved or reconnected, D missing locally, ! needs attention and ? unavailable. D and ? never authorize remote deletion.
+In **Changed items**, click a filename to see paths, connection details and available text differences. These appear on the right in a wide window. In a narrow window, choose **Back to list** to return. With a filename focused, press ↑ or ↓ to browse and Space to toggle selection.
+
+Open **Selected items** to clear the previous search and review checked items across folders and pages. Inspecting a file leaves its checkbox unchanged. You can also choose **Select item** in the detail pane. Review and apply imports, uploads and connection changes separately.
+
+A means added, M modified, R moved or reconnected, D missing locally, ! needs attention and ? unavailable. D and ? never authorize remote deletion.
 
 **Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear selection** first to work on just one folder. Apply each direction separately.
 

@@ -102,6 +102,13 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(reads === beforeMove, 'Popout migration re-read Confluence');
     assert(JSON.stringify(view.getState()) === '{}' && JSON.stringify(view.getEphemeralState()) === '{}', 'Private review state was serialized');
     await options.capture?.('popout', panel, options.width ?? 1280);
+    panel.rowsEl.querySelector('.cfs-inspect-button').click();
+    await options.capture?.('detail', panel, options.width ?? 1280);
+    const pick=panel.inspector.querySelector('.cfs-select-item');
+    assert(pick?.getClientRects().length,'Popout cannot select the inspected item');
+    pick.click();assert(panel.selected.size===15,'Detail deselection failed');
+    pick.click();assert(panel.selected.size===16,'Detail selection failed');
+    panel.inspector.querySelector('.cfs-item-nav button:last-child').click();
     const oldPath = source + '/01. Old 1.md';
     await app.vault.process(app.vault.getFileByPath(oldPath), text => text + '\nUnpublished edit while reviewing\n');
     await panel.applyRecovery();
@@ -180,6 +187,12 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     };
     assert(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===50, 'Large review rendered more than one page');
     click('Select visible changes'); assert(panel.selected.size===50, 'Page selection included hidden rows');
+    [...panel.rowsEl.querySelectorAll('.cfs-inspect-button')].at(-1).click();
+    panel.inspector.querySelector('.cfs-next-item').click();
+    assert(panel.rowPage===1&&panel.inspectedKey==='page:paging-50'&&panel.selected.size===50,'Detail navigation across pages failed');
+    panel.inspector.querySelector('.cfs-previous-item').click();
+    assert(panel.rowPage===0&&panel.inspectedKey==='page:paging-49','Detail navigation back to previous page failed');
+    panel.inspector.querySelector('.cfs-item-nav button:last-child').click();
     click('Next page'); assert(panel.rowPage===1 && panel.selected.size===50, 'Paging lost selections');
     assert(panel.selectionEl.textContent.includes(panel.t('Selected: {count} · outside this page: {hidden}',{count:50,hidden:50})), 'Other-page selection count missing');
     click('Next page'); assert(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1, 'Last page boundary failed');

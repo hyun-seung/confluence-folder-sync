@@ -68,10 +68,13 @@ module.exports = async function syncRecoveryScenario(lib, plugin, options = {}) 
   await panel.load();const key='file:'+twoB;let row=panel.review?.recovery.rows.find(row=>row.key===key);
   check(row?.mode==='ambiguous'&&!row.selectable&&row.candidates.length===2,'Copies were silently connected or hidden');
   [...panel.contentEl.querySelectorAll('button')].find(button=>button.textContent===ui.t('Review connection changes'))?.click();
-  const dropdown=panel.contentEl.querySelector('select[aria-label="'+ui.t('Replacement candidate for {path}',{path:twoB})+'"]');check(dropdown,'Replacement candidate selector missing');
+  panel.rowsEl.querySelector('.cfs-inspect-button').click();
+  const inspected=panel.inspectedKey;
+  const dropdown=panel.inspector.querySelector('select[aria-label="'+ui.t('Replacement candidate for {path}',{path:twoB})+'"]');check(dropdown,'Replacement candidate selector missing');
   dropdown.value='901';dropdown.dispatchEvent(new Event('change',{bubbles:true}));
   for(let tries=0;tries<300&&(panel.busy||panel.recoveryChoices[key]?.id!=='901');tries++)await new Promise(resolve=>setTimeout(resolve,10));
   check(!panel.review.recovery.rows.find(row=>row.key===key).selectable,'Unconfirmed selection became applicable');
+  check(panel.inspectedKey===inspected&&panel.inspector.classList.contains('cfs-detail-open'),'Candidate refresh closed the inspected document');
   check([...panel.contentEl.querySelectorAll('summary')].some(summary=>summary.textContent===ui.t('Compare local and candidate text')),'Candidate text is hidden until after identity confirmation');
   const identity=panel.contentEl.querySelector('[aria-label="'+ui.t('Confirm replacement identity for {path}',{path:twoB})+'"]');check(identity,'Explicit identity confirmation missing');identity.click();
   for(let tries=0;tries<300&&(panel.busy||!panel.recoveryChoices[key]?.confirmed);tries++)await new Promise(resolve=>setTimeout(resolve,10));
