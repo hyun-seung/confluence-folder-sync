@@ -10,6 +10,17 @@ function syncMappingsById(mappings) {
   return index;
 }
 
+// Preserve ambiguity. A repeated ID or key must never pick whichever row
+// happened to arrive first or last.
+function uniqueSyncRows(rows, identify = row=>row.key) {
+  const index=new Map();
+  for (const row of rows) {
+    const key=identify(row);
+    index.set(key,index.has(key)?null:row);
+  }
+  return index;
+}
+
 function parentPath(path) {
   const lastSlash = path.lastIndexOf("/");
   return lastSlash === -1 ? "" : path.slice(0, lastSlash);

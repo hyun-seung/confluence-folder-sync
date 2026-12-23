@@ -375,31 +375,35 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
   const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
-  const folderKeys = new Set(requestedFolders);
+  const folderKeys = new Set(), idSet=new Set(ids);
+  const foldersByKey=uniqueSyncRows(current.folderRows),priorFolders=uniqueSyncRows(review.folderRows??[]);
+  const pagesById=uniqueSyncRows(current.rows,row=>row.id),priorPages=uniqueSyncRows(review.rows,row=>row.id);
   const addFolder = key => {
-    const row = current.folderRows.find(row => row.key === key);
+    if (folderKeys.has(key)) return;
+    const row = foldersByKey.get(key);
+    if (row===null) throw new SyncError(LOCAL_PATH_STALE);
     if (!row) return;
     if (row.status === 'Conflict') throw new SyncError(row.reason ?? LOCAL_PATH_STALE);
     folderKeys.add(key); for (const dependency of row.dependencies.filter(key => key.startsWith('folder:'))) addFolder(dependency);
   };
   for (const key of requestedFolders) {
-    const row = current.folderRows.find(row => row.key === key), prior = review.folderRows?.find(row => row.key === key);
+    const row = foldersByKey.get(key), prior = priorFolders.get(key);
     if (!row || !prior || !FOLDER_INCOMING_STATUSES.includes(row.status) || row.fingerprint !== prior.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
     addFolder(key);
   }
   for (const id of ids) {
-    const row = current.rows.find(row => row.id === id);
+    const row = pagesById.get(id);
     for (const folder of row?.folders ?? []) {
       const key = 'folder:' + folder.mapping.id;
-      if (current.folderRows.some(row => row.key === key)) addFolder(key);
-      if (folder.mapping.remoteKind === 'page' && !ids.includes(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
+      if (foldersByKey.has(key)) addFolder(key);
+      if (folder.mapping.remoteKind === 'page' && !idSet.has(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
     }
   }
-  if (selected.length && current.folderRows.some(row => row.key === 'folder:root')) addFolder('folder:root');
+  if (selected.length && foldersByKey.has('folder:root')) addFolder('folder:root');
   const folderRows = current.folderRows.filter(row => folderKeys.has(row.key)).sort((a, b) => a.path.split('/').length - b.path.split('/').length);
   for (const row of folderRows) for (const dependency of row.dependencies.filter(key => key.startsWith('page:'))) {
     const id = dependency.slice(5);
-    if (!ids.includes(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
+    if (!idSet.has(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
   }
   const applyFolders = async readyOnly => {
     for (const row of folderRows) {
@@ -412,9 +416,9 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   };
   if (!ids.length && !requestedFolders.length) throw new Error("Select at least one eligible note.");
   const rows = ids.map(id => {
-    const row = current.rows.find(item => item.id === id);
-    if (!row || !["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"].includes(row.status) ||
-        row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
+    const row = pagesById.get(id), prior=priorPages.get(id);
+    if (!row || !prior || !INCOMING_STATUSES.includes(row.status) ||
+        row.fingerprint !== prior.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
     return row;
   });
   rows.sort((a, b) => a.path.split("/").length - b.path.split("/").length);

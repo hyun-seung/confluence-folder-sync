@@ -4531,6 +4531,7 @@ Object.assign(KOREAN, {
   'An existing local document moved.': '기존 로컬 문서가 이동했습니다.',
   'The existing Confluence document moved or was renamed.': '기존 Confluence 문서의 위치나 이름이 변경되었습니다.',
   'The existing connection needs verification.': '기존 연결을 확인해야 합니다.',
+  'Multiple moves have the same destination on this PC. Check the page IDs and give each item a distinct path in Confluence.':'여러 항목이 이 PC에서 같은 경로로 이동하려 합니다. 페이지 ID를 확인하고 Confluence에서 각 항목의 경로를 구분하세요.',
   'Replace document connection': '기존 문서 연결 변경',
   'Recover an external local move': '외부에서 이동한 로컬 문서 연결 복구',
   'Follow the existing document ID': '같은 문서 ID의 구조 변경 반영',
@@ -6629,6 +6630,17 @@ function syncMappingsById(mappings) {
   return index;
 }
 
+// Preserve ambiguity. A repeated ID or key must never pick whichever row
+// happened to arrive first or last.
+function uniqueSyncRows(rows, identify = row=>row.key) {
+  const index=new Map();
+  for (const row of rows) {
+    const key=identify(row);
+    index.set(key,index.has(key)?null:row);
+  }
+  return index;
+}
+
 function parentPath(path) {
   const lastSlash = path.lastIndexOf("/");
   return lastSlash === -1 ? "" : path.slice(0, lastSlash);
@@ -8664,10 +8676,11 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "folders", done: ++folderDone, total: tree.folders.length });
   }
   let completed = 0;
-  // Download revalidation only. Keep the full namespace, folder tree and
-  // link resolution above, but never generate upload rows for deferred IDs.
-  const candidates = options.deferredContent?.size
-    ? tree.notes.filter(note => !options.deferredContent.has(profile.pages["file:" + note.path]?.id)) : tree.notes;
+  // Keep the entire namespace, hierarchy, page metadata and link resolution.
+  // Only content checks can be restricted to the reviewed selection.
+  const candidates = tree.notes.filter(note =>
+    (!options.selectedPaths || options.selectedPaths.has(note.path)) &&
+    !options.deferredContent?.has(profile.pages["file:" + note.path]?.id));
   reportReview(client, { phase: "outgoing", done: 0, total: candidates.length });
   const rows = await mapConcurrent(candidates, async note => {
     await client.check(); scope(); assertSyncIncluded(config, note.path);
@@ -8737,7 +8750,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "outgoing", done: ++completed, total: candidates.length, current: note.path });
     return row;
   });
-  const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);
+  const titles=uniqueSyncRows(tree.notes,note=>note.title.toLowerCase());
+  const duplicate = tree.notes.find(note => titles.get(note.title.toLowerCase())===null);
   const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nAdd a short topic or module name to the duplicate document titles, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
   const nameIssue = nameError || duplicateNotice;
   const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
@@ -8761,8 +8775,8 @@ function checkedSelection(review, current, paths) {
   if (JSON.stringify(folderProof(review)) !== JSON.stringify(folderProof(current)) || JSON.stringify(hierarchy(review)) !== JSON.stringify(hierarchy(current))) {
     throw new Error("A selected folder or its contents changed. Refresh the publication review.");
   }
-  const ready = new Map(current.rows.map(row => [row.path, row]));
-  const previous = new Map(review.rows.map(row => [row.path, row]));
+  const ready = uniqueSyncRows(current.rows,row=>row.path);
+  const previous = uniqueSyncRows(review.rows,row=>row.path);
   for (const path of selected) {
     const row = ready.get(path);
     const prior = previous.get(path);
@@ -8827,7 +8841,9 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
   const catalog = await client.catalog();
-  const current = await publicationReview(app, client, profile, tree, catalog, { structure: control.structure === true });
+  const current = await publicationReview(app, client, profile, tree, catalog, {
+    structure: control.structure === true, selectedPaths:new Set(paths),
+  });
   const selected = checkedSelection(review, current, paths);
   const subset = selectionTree(tree, selected, { wholeFolder: !current.selectedFoldersOnly && selected.size === review.rows.length });
   // Re-read after remote preflight. A modal can stay open while local files change.
@@ -13572,31 +13588,35 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
   const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
-  const folderKeys = new Set(requestedFolders);
+  const folderKeys = new Set(), idSet=new Set(ids);
+  const foldersByKey=uniqueSyncRows(current.folderRows),priorFolders=uniqueSyncRows(review.folderRows??[]);
+  const pagesById=uniqueSyncRows(current.rows,row=>row.id),priorPages=uniqueSyncRows(review.rows,row=>row.id);
   const addFolder = key => {
-    const row = current.folderRows.find(row => row.key === key);
+    if (folderKeys.has(key)) return;
+    const row = foldersByKey.get(key);
+    if (row===null) throw new SyncError(LOCAL_PATH_STALE);
     if (!row) return;
     if (row.status === 'Conflict') throw new SyncError(row.reason ?? LOCAL_PATH_STALE);
     folderKeys.add(key); for (const dependency of row.dependencies.filter(key => key.startsWith('folder:'))) addFolder(dependency);
   };
   for (const key of requestedFolders) {
-    const row = current.folderRows.find(row => row.key === key), prior = review.folderRows?.find(row => row.key === key);
+    const row = foldersByKey.get(key), prior = priorFolders.get(key);
     if (!row || !prior || !FOLDER_INCOMING_STATUSES.includes(row.status) || row.fingerprint !== prior.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
     addFolder(key);
   }
   for (const id of ids) {
-    const row = current.rows.find(row => row.id === id);
+    const row = pagesById.get(id);
     for (const folder of row?.folders ?? []) {
       const key = 'folder:' + folder.mapping.id;
-      if (current.folderRows.some(row => row.key === key)) addFolder(key);
-      if (folder.mapping.remoteKind === 'page' && !ids.includes(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
+      if (foldersByKey.has(key)) addFolder(key);
+      if (folder.mapping.remoteKind === 'page' && !idSet.has(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
     }
   }
-  if (selected.length && current.folderRows.some(row => row.key === 'folder:root')) addFolder('folder:root');
+  if (selected.length && foldersByKey.has('folder:root')) addFolder('folder:root');
   const folderRows = current.folderRows.filter(row => folderKeys.has(row.key)).sort((a, b) => a.path.split('/').length - b.path.split('/').length);
   for (const row of folderRows) for (const dependency of row.dependencies.filter(key => key.startsWith('page:'))) {
     const id = dependency.slice(5);
-    if (!ids.includes(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
+    if (!idSet.has(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
   }
   const applyFolders = async readyOnly => {
     for (const row of folderRows) {
@@ -13609,9 +13629,9 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   };
   if (!ids.length && !requestedFolders.length) throw new Error("Select at least one eligible note.");
   const rows = ids.map(id => {
-    const row = current.rows.find(item => item.id === id);
-    if (!row || !["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"].includes(row.status) ||
-        row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
+    const row = pagesById.get(id), prior=priorPages.get(id);
+    if (!row || !prior || !INCOMING_STATUSES.includes(row.status) ||
+        row.fingerprint !== prior.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
     return row;
   });
   rows.sort((a, b) => a.path.split("/").length - b.path.split("/").length);
@@ -16610,18 +16630,28 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
         ancestors:current.ancestors,remoteProof:current.proof,oldUrl:reads.pageUrl(entry.id),url:reads.pageUrl(entry.id)});
     }catch(error){if(error.name==='AbortError')throw error;folderRows.set(key,{key,kind:'folder',mode:'unavailable',from:key.slice(4),to:key.slice(4),oldId:entry.id,id:entry.id,selectable:false,dependencies:[],candidates:[],evidence:[],reason:localizedError(error,config.language)});}
   }
+  const reviewedPages=new Set(rows.map(row=>row.key));
   for(const row of folderRows.values()) {
     try{syncRecoveryOwner(config,foldersById,row.key,profile.folders[row.key],'folder');
       if(syncPathFold(row.to)===syncPathFold(row.from)&&row.to!==row.from)throw new SyncError('A case or Unicode-equivalent path change needs an explicit intermediate rename before recovery.');
       for(const path of [...ancestors(row.to,config.source),row.to])checkDestination(path,'folder');
-      row.dependencies=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&rows.some(candidate=>candidate.key===key));
+      row.dependencies=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&reviewedPages.has(key));
       row.dependencies.push(...Object.keys(profile.folders).filter(key=>key!==row.key&&pathIn(key.slice(4),row.from)&&folderRows.has(key)));
       if(profile.folders[row.key].remoteKind==='page')row.dependencies.push(...Object.keys(profile.pages).filter(key=>profile.pages[key].id===row.id));
-      const absent=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&!rows.some(candidate=>candidate.key===key));
+      const absent=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&!reviewedPages.has(key));
       if(absent.length)throw new SyncError('Select all linked descendants before changing their parent folder connection.');
     }catch(error){row.selectable=false;row.reason=localizedError(error,config.language);}rows.push(row);
   }
-  for(const row of rows)row.fingerprint=await digest(JSON.stringify(row));
+  // Two remote moves can claim the same empty destination on another PC.
+  // Do not allow selection order to decide which ID owns it.
+  const destinations=uniqueSyncRows(rows.filter(row=>row.selectable),row=>syncPathFold(row.to));
+  for(const row of rows) {
+    if(row.selectable && !destinations.get(syncPathFold(row.to))) {
+      row.selectable=false;
+      row.reason=localizedError(new SyncError('Multiple moves have the same destination on this PC. Check the page IDs and give each item a distinct path in Confluence.'),config.language);
+    }
+    row.fingerprint=await digest(JSON.stringify(row));
+  }
   const linkRows=options.selectedKeys?syncRecoverySelect(result,options.selectedKeys):rows;
   const moves=linkRows.filter(row=>row.selectable&&row.kind==='page'&&row.mode!=='local-move'&&row.from!==row.to).map(row=>({from:row.from,to:row.to,id:row.id,hash:locals.find(item=>item.path===row.from)?.hash}));
   try{result.rewrites=moves.length?await syncRecoveryLinkPlan(app,config,manifest,moves,guard):[];}catch(error){if(error.name==='AbortError')throw error;result.linkIssue=localizedError(error,config.language);}
@@ -16631,7 +16661,8 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
 
 function syncRecoverySelect(review,keys) {
   if(!Array.isArray(keys)||!keys.length||keys.length>500||new Set(keys).size!==keys.length)throw new SyncError('Select between 1 and 500 connection changes.');
-  const rows=keys.map(key=>{const row=review.rows.find(row=>row.key===key);if(!row?.selectable)throw new SyncError(SYNC_RECOVERY_STALE);return row;});
+  const byKey=uniqueSyncRows(review.rows);
+  const rows=keys.map(key=>{const row=byKey.get(key);if(!row?.selectable)throw new SyncError(SYNC_RECOVERY_STALE);return row;});
   const selected=new Set(keys);for(const row of rows)for(const key of row.dependencies??[])if(!selected.has(key))throw new SyncError('Select the related parent and child connection changes together.');
   return rows;
 }
@@ -16804,40 +16835,47 @@ async function resumeSyncRecovery(app,client,profile,save,control={}) {
 }
 
 function attachSyncRecoveryRows(review, localInputs = new Map()) {
+  const coveredIds=new Set(),coveredPaths=new Set(),recoveries=[];
   for (const change of review.recovery?.rows ?? []) {
     if (change.mode === 'unchanged') continue;
     const paths = [change.from, change.to, ...(change.localCandidates ?? []).map(candidate => typeof candidate === 'string' ? candidate : candidate.path)].filter(Boolean), ids = [change.oldId, change.id].filter(Boolean);
     // Two moves can share a destination/source. Never collapse a different ID
     // or a recovery row already emitted for another connection.
-    review.rows = review.rows.filter(row => row.recovery ||
-      (row.id ? (row.kind ?? 'page') !== change.kind || !ids.includes(row.id) : !paths.includes(row.path)));
-    review.rows.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
+    for (const id of ids) coveredIds.add(change.kind+':'+id);
+    for (const path of paths) coveredPaths.add(path);
+    recoveries.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
       path: change.to ?? change.from, title: change.title ?? (change.from ?? '').split('/').at(-1),
       localInputState: localInputs.get(change.from) ?? 'Unknown',
       reason: change.mode === 'replace-id' ? 'The remote document connection changed.' : change.mode === 'local-move' ?
         'An existing local document moved.' : change.mode === 'same-id' ? 'The existing Confluence document moved or was renamed.' :
         'The existing connection needs verification.', recovery: change });
   }
+  review.rows=review.rows.filter(row=>row.recovery || (row.id ?
+    !coveredIds.has((row.kind??'page')+':'+row.id) : !coveredPaths.has(row.path))).concat(recoveries);
   review.rows.sort((a, b) => SYNC_GROUPS.indexOf(a.group) - SYNC_GROUPS.indexOf(b.group) || (a.path ?? '').localeCompare(b.path ?? ''));
 }
 
 // This shortcut chooses only proven unchanged local inputs. It reuses the
 // ordinary guarded recovery writer and its final confirmation; no auto-merge.
-function routineRemoteLocationRows(review) {
+function routineRemoteLocationRows(review,wanted=()=>true) {
   if (review.recovery?.linkIssue || review.recovery?.pending) return [];
   const candidates = review.rows.filter(row => row.group === 'Recovery' && row.recovery?.selectable &&
     row.recovery.mode === 'same-id' && !row.recovery.localEdits && !row.recovery.contentReviewRequired &&
-    (row.kind === 'folder' || row.localInputState === 'Unchanged'));
-  const keys = new Set(candidates.map(row => row.recovery.key));
-  // Drop the whole dependent set if any related item requires human review.
-  let changed;
-  do {
-    changed = false;
-    for (const row of candidates) if (keys.has(row.recovery.key) && (row.recovery.dependencies ?? []).some(key => !keys.has(key))) {
-      keys.delete(row.recovery.key); changed = true;
+    (row.kind === 'folder' || row.localInputState === 'Unchanged') && wanted(row));
+  // Propagate a missing dependency once, even through folder/page cycles.
+  // A retry must retain the same closed group as the full download.
+  const eligible=uniqueSyncRows(candidates,row=>row.recovery.key);
+  const dependants=new Map(),blocked=new Set();
+  for (const {recovery} of candidates) {
+    if (!eligible.get(recovery.key)) blocked.add(recovery.key);
+    for (const key of recovery.dependencies??[]) {
+      if (!eligible.get(key)) blocked.add(recovery.key);
+      if (!dependants.has(key)) dependants.set(key,[]);
+      dependants.get(key).push(recovery.key);
     }
-  } while (changed);
-  return candidates.filter(row => keys.has(row.recovery.key));
+  }
+  for (const key of blocked) for (const child of dependants.get(key)??[]) blocked.add(child);
+  return candidates.filter(row=>!blocked.has(row.recovery.key));
 }
 
 function renderRoutineRemoteLocations(modal, toolbar) {
@@ -17029,41 +17067,6 @@ function latestContentProof(row) {
     row.bodyHash, row.inventory, row.imageRecords]);
 }
 
-async function latestLocalInputGuards(app, client, profile, plan, selected, check, current) {
-  const updates = new Set(current.incoming.rows.filter(row => !row.comparisonOnly && ['Remote changes','Formatting update'].includes(row.status)).map(row=>String(row.id)));
-  const paths = new Set(plan.documents.filter(row => updates.has(row.id) && selected.includes(row.id)).map(row => row.path));
-  const tree = paths.size ? await preparedNotes(app, client.config, check, paths, profile) : {notes:[]};
-  const proofs = new Map();
-  for (const path of paths) {
-    const note = tree.notes.find(row => row.path === path), entry = profile.pages['file:'+path];
-    const approved = plan.documents.find(row => row.path === path);
-    if (!note || note.problem || note.original !== approved.original ||
-        note.inputHash !== (entry?.migratedInputHash ?? entry?.inputHash)) throw new SyncError(LATEST_IMPORT_STALE);
-    proofs.set(path, {mode:note.mermaidMode, assets:[...note.assets].map(([path,asset])=>({path,hash:asset.hash}))});
-  }
-  return async row => {
-    const proof = proofs.get(row.path);
-    if (!proof) throw new SyncError(LATEST_IMPORT_STALE);
-    const stamps = [];
-    const guard = () => {
-      syncRecoveryScopeCheck(client.config,plan);
-      client.config.checkPreparation?.();
-      if (noteMermaidMode(client.config,profile,row.path) !== proof.mode || stamps.some(({file,path,stamp})=>
-        app.vault.getFileByPath(path)!==file || file.path!==path || JSON.stringify(file.stat)!==stamp))
-        throw new SyncError(LATEST_IMPORT_STALE);
-    };
-    await check(); guard();
-    for (const asset of proof.assets) {
-      const file=app.vault.getFileByPath(asset.path);
-      if (!file) throw new SyncError(LATEST_IMPORT_STALE);
-      stamps.push({file,path:asset.path,stamp:JSON.stringify(file.stat)});
-      if (await digest(await app.vault.readBinary(file)) !== asset.hash) throw new SyncError(LATEST_IMPORT_STALE);
-      await check(); guard();
-    }
-    return guard;
-  };
-}
-
 // This is a single-use, in-memory approval. Durable recovery journals remain
 // owned by the existing writers; restarting never resumes a content approval.
 async function prepareLatestImport(app, client, profile, check = () => {}, progress, {retry,automatic=false,reviewIds=[]}={}) {
@@ -17072,24 +17075,24 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
   const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, retryIds });
   if (profile.syncRecovery || review.pageOrder?.pending) throw new SyncError(SYNC_RECOVERY_PENDING);
   const wanted = row=>!retry || retry.has(row.key);
-  let locations = routineRemoteLocationRows(review).filter(wanted);
-  if (retry) {
-    let count;
-    do {
-      count=locations.length;
-      const allowed=new Set(locations.map(row=>row.recovery.key));
-      locations=locations.filter(row=>row.recovery.dependencies.every(key=>allowed.has(key)));
-    } while(locations.length!==count);
-  }
+  let locations = routineRemoteLocationRows(review,wanted);
   let keys = locations.map(row => row.recovery.key);
-  let recovery = keys.length ? await prepareSyncRecovery(app, client, profile, { selectedKeys: keys, incomingOnly: true }) : null;
+  // The full preview already contains link rewrites for all selectable
+  // moves. A subset needs its own link plan. Both are rechecked on apply.
+  let recovery=null;
+  if (keys.length) {
+    syncRecoverySelect(review.recovery,keys);
+    recovery=keys.length===review.recovery.rows.filter(row=>row.selectable).length ? review.recovery :
+      await prepareSyncRecovery(app, client, profile, { selectedKeys: keys, incomingOnly: true });
+  }
   if (automatic && recovery?.rewrites.some(item=>profile.pages['file:'+item.path]?.sourceHash!==item.beforeHash)) {
     // A location update would also edit an unrelated or unpublished note.
     recovery=null; locations=[]; keys=[];
   }
   if (recovery) {
     if (recovery.linkIssue || recovery.beforeHash !== review.recovery.beforeHash) throw new SyncError(LATEST_IMPORT_STALE);
-    for (const row of locations) if (recovery.rows.find(item => item.key === row.recovery.key)?.fingerprint !== row.recovery.fingerprint)
+    const byKey=uniqueSyncRows(recovery.rows);
+    for (const row of locations) if (byKey.get(row.recovery.key)?.fingerprint !== row.recovery.fingerprint)
       throw new SyncError(LATEST_IMPORT_STALE);
   }
   // Retain the original fingerprint from before ancestor blocking. Only
@@ -17115,8 +17118,10 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
       proof: latestContentProof({ ...remote, path: change.to }),
     });
   }
+  const rewrites=uniqueSyncRows(recovery?.rewrites??[],item=>item.to);
   for (const document of documents) {
-    const rewrite = recovery?.rewrites.find(item => item.to === document.path);
+    const rewrite = rewrites.get(document.path);
+    if (rewrite===null) throw new SyncError(LATEST_IMPORT_STALE);
     if (rewrite) document.original = rewrite.after;
   }
   await check();
@@ -17127,19 +17132,13 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
 }
 
 async function applyLatestImport(app, client, profile, save, plan, recordBackup, control = {}) {
-  const check = control.check ?? (() => {}), policy = contentBackupPolicy(control.backupOptions);
+  const policy = contentBackupPolicy(control.backupOptions);
   if (plan.consumed || profile.syncRecovery) throw new SyncError(LATEST_IMPORT_STALE);
   plan.consumed = true;
-  await check(); syncRecoveryScopeCheck(client.config, plan);
-  // A content-only approval needs fresh content proofs for its selected IDs.
-  // All names, page metadata, new versions and ancestry are still checked.
-  const recheckIds = !plan.keys.length && !plan.folders.length && !plan.deferred?.length ?
-    new Set(plan.documents.map(row => row.id)) : null;
-  const before = control.immediate === true && !plan.keys.length ? plan.review :
-    await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, recheckIds });
+  syncRecoveryScopeCheck(client.config, plan);
+  const {current:before,check}=await revalidateSyncExecution(app,client,profile,plan.review,'Incoming',plan.incomingKeys,control,plan);
   const safe = new Set(routineRemoteLocationRows(before).map(row => row.recovery.key));
   if (plan.keys.some(key => !safe.has(key))) throw new SyncError(LATEST_IMPORT_STALE);
-  if (plan.incomingKeys.length) checkedSyncSelection(plan.review, before, 'Incoming', plan.incomingKeys);
   let locations = 0;
   if (plan.keys.length) {
     const result = await applySyncRecovery(app, client, profile, save, plan.recovery, plan.keys, { check });
@@ -17152,8 +17151,10 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
   const verifyIds = new Set([...plan.documents,...(plan.deferred??[])].map(row=>row.id));
   const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, verifyIds }) : before;
   const selected = [];
+  const byId=uniqueSyncRows(current.rows.filter(row=>row.kind!=='folder'),row=>String(row.id));
+  const byKey=uniqueSyncRows(current.rows), priorByKey=uniqueSyncRows(plan.review.rows);
   for (const document of plan.documents) {
-    const row = current.rows.find(row => row.kind !== 'folder' && String(row.id) === document.id);
+    const row = byId.get(document.id);
     if (!row || !['Incoming', 'Unchanged'].includes(row.group) || !row.incoming ||
         latestContentProof(row.incoming) !== document.proof || row.incoming.original !== document.original ||
         document.moved && row.group === 'Incoming' && row.localInputState !== 'Unchanged')
@@ -17161,23 +17162,23 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
     if (row.group === 'Incoming') selected.push(row.id);
   }
   for (const key of plan.incomingKeys) {
-    const prior = plan.review.rows.find(row => row.key === key);
+    const prior = priorByKey.get(key);
+    if (!prior) throw new SyncError(LATEST_IMPORT_STALE);
     if (prior.kind !== 'folder') continue;
-    const row = current.rows.find(row => row.key === key);
+    const row = byKey.get(key);
     if (!row || !['Incoming', 'Unchanged'].includes(row.group) || row.path !== prior.path ||
         row.group === 'Incoming' && row.incoming.fingerprint !== prior.incoming.fingerprint)
       throw new SyncError(LATEST_IMPORT_STALE);
     if (row.group === 'Incoming') selected.push(row.key);
   }
   for (const prior of plan.deferred??[]) {
-    const row=current.rows.find(item=>item.key===prior.key);
+    const row=byKey.get(prior.key);
     if (row?.group!=='Incoming' || row.incoming.status!==prior.incoming.deferredStatus ||
         row.incoming.fingerprint!==prior.incoming.fingerprint) throw new SyncError(LATEST_IMPORT_STALE);
     selected.push(row.kind==='folder'?row.key:row.id);
   }
-  const verifyLocalInputs = await latestLocalInputGuards(app,client,profile,plan,selected,check,current);
-  const imported = selected.length ? await applyWorkingFolder(app, client, profile, save, current.incoming,
-    selected, recordBackup, check, control.progress, policy, {verifyLocalInputs,failures:control.failures,counts:control.counts}) : 0;
+  const imported = selected.length ? await applySyncDownload(app,client,profile,save,current,
+    selected,recordBackup,{...control,check,backupOptions:policy}) : 0;
   control.imported?.(imported);
   await check();
   const final = await prepareSyncChanges(app, client, profile, check, control.stage, {
@@ -19730,11 +19731,11 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   let nextOrder = 0;
   const index = (item, group) => {
     if (item.row.id) byId.set(String(item.row.id), group);
-    if (item.row.path) byPath.set(item.row.path, group);
+    if (item.row.path) byPath.set(syncPathFold(item.row.path), group);
   };
   for (const [direction, rows] of [["incoming", incoming.rows], ["outgoing", publication.rows]]) {
     for (const row of rows) {
-      const matches = [...new Set([row.id ? byId.get(String(row.id)) : null, row.path ? byPath.get(row.path) : null].filter(Boolean))]
+      const matches = [...new Set([row.id ? byId.get(String(row.id)) : null, row.path ? byPath.get(syncPathFold(row.path)) : null].filter(Boolean))]
         .sort((a, b) => a.order - b.order);
       const group = matches[0] ?? { order: nextOrder++, items: [] };
       groups.add(group);
@@ -19807,7 +19808,12 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   return { target: incoming.target, context: incoming.context ?? null, exclusionKey: incoming.exclusionKey ?? "", rows, incoming, publication };
 }
 
+function syncExecutionSettings(config) {
+  return (config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config);
+}
+
 async function prepareSyncChanges(app, client, profile, check = () => {}, progress, options = {}) {
+  const settingsProof=syncExecutionSettings(client.config);
   const previous = client.check;
   const previousProgress = client.reviewProgress;
   if (progress) client.reviewProgress = progress;
@@ -19875,6 +19881,8 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       merged.aliasLinks = await reviewAliasLinks(app,reads,profile);
       merged.pageOrder = {plans:[]};
     } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
+    if (settingsProof!==syncExecutionSettings(client.config)) throw new SyncError(CONNECTION_STALE);
+    merged.settingsProof=settingsProof;
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
@@ -19901,16 +19909,12 @@ function syncReviewPage(review, group, query, page = 0) {
 
 function checkedSyncSelection(review, current, direction, keys) {
   if ((current.mode ?? 'both') !== (review.mode ?? 'both')) throw new SyncError('The review mode changed. Check changes again.');
-  if (current.target !== review.target || current.context !== review.context || (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
+  if (current.target !== review.target || current.context !== review.context || current.settingsProof!==review.settingsProof ||
+      (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
-  const revision = row => JSON.stringify([row.group, row.id, row.path, row.localInputState,
+  const revision = row => JSON.stringify([row.group, row.kind??'page', row.id, row.path, row.localInputState,
     row.incoming?.fingerprint ?? null, row.outgoing?.fingerprint ?? null]);
-  const byKey = rows => {
-    const index = new Map();
-    for (const row of rows) { const key = row.key; if (!index.has(key)) index.set(key, row); }
-    return index;
-  };
-  const priorRows = byKey(review.rows), currentRows = byKey(current.rows);
+  const priorRows = uniqueSyncRows(review.rows), currentRows = uniqueSyncRows(current.rows);
   return [...new Set(keys)].map(key => {
     const prior = priorRows.get(key), row = currentRows.get(key);
     if (!prior || !row || row.group !== direction || prior.group !== direction || revision(row) !== revision(prior)) {
@@ -19920,25 +19924,92 @@ function checkedSyncSelection(review, current, direction, keys) {
   });
 }
 
+// One preflight for selected transfers and the latest-download plan. Only a
+// direct download with no intervening confirmation can reuse its own review.
+async function revalidateSyncExecution(app,client,profile,review,direction,keys,control,latest) {
+  const check=async(...args)=>{
+    await control.check?.(...args);
+    if (review.settingsProof!==undefined && review.settingsProof!==syncExecutionSettings(client.config))
+      throw new SyncError(CONNECTION_STALE);
+  };
+  await check();
+  if (review.mode==='incoming' && direction!=='Incoming') throw new SyncError('Use the full changes review before uploading.');
+  const moving=latest?.keys.length>0;
+  const pageOnly=keys.length && keys.every(key=>/^page:\d+$/.test(key));
+  let narrow=direction==='Incoming' && pageOnly && !moving && !latest?.deferred?.length;
+  if (direction==='Outgoing' && pageOnly && !review.pageOrder?.plans.length && !review.publication?.selectedFoldersOnly) {
+    const selected=uniqueSyncRows(review.rows);
+    narrow=keys.every(key=>{
+      const row=selected.get(key),output=row?.outgoing;
+      return row?.group==='Outgoing' && output?.status==='Changed' && !output.move &&
+        !output.renamedFrom && !output.recovery && !output.dependencies?.length;
+    });
+  }
+  const recheckIds=narrow?new Set(keys.map(key=>key.slice(5))):null;
+  const current=latest && control.immediate===true && !moving ? review :
+    await prepareSyncChanges(app,client,profile,check,control.stage,{incomingOnly:review.mode==='incoming',recheckIds});
+  if (direction==='Outgoing' && !!review.publication?.selectedFoldersOnly !== !!current.publication?.selectedFoldersOnly)
+    throw new SyncError(FOLDER_NAME_STALE);
+  const rows=latest && !keys.length ? [] : checkedSyncSelection(review,current,direction,keys);
+  await check();
+  return {current,rows,check};
+}
+
+// Both import entry points must fence the same local attachments and
+// conversion settings through the backup, Vault edit and baseline commit.
+async function syncDownloadInputGuards(app,client,profile,scope,updates,check) {
+  const paths=new Set(updates.keys());
+  const tree=paths.size ? await preparedNotes(app,client.config,check,paths,profile) : {notes:[]};
+  const notes=uniqueSyncRows(tree.notes,note=>note.path), proofs=new Map();
+  for (const [path,approved] of updates) {
+    const note=notes.get(path),entry=profile.pages['file:'+path];
+    if (!note || note.problem || note.original!==approved.original ||
+        note.inputHash!==(entry?.migratedInputHash??entry?.inputHash)) throw new SyncError(LATEST_IMPORT_STALE);
+    proofs.set(path, {mode:note.mermaidMode, assets:[...note.assets].map(([path,asset])=>({path,hash:asset.hash}))});
+  }
+  return async row => {
+    const proof = proofs.get(row.path);
+    if (!proof) throw new SyncError(LATEST_IMPORT_STALE);
+    const stamps = [];
+    const guard = () => {
+      syncRecoveryScopeCheck(client.config,scope);
+      client.config.checkPreparation?.();
+      if (noteMermaidMode(client.config,profile,row.path) !== proof.mode || stamps.some(({file,path,stamp})=>
+        app.vault.getFileByPath(path)!==file || file.path!==path || JSON.stringify(file.stat)!==stamp))
+        throw new SyncError(LATEST_IMPORT_STALE);
+    };
+    await check(); guard();
+    for (const asset of proof.assets) {
+      const file=app.vault.getFileByPath(asset.path);
+      if (!file) throw new SyncError(LATEST_IMPORT_STALE);
+      stamps.push({file,path:asset.path,stamp:JSON.stringify(file.stat)});
+      if (await digest(await app.vault.readBinary(file)) !== asset.hash) throw new SyncError(LATEST_IMPORT_STALE);
+      await check(); guard();
+    }
+    return guard;
+  };
+}
+
+async function applySyncDownload(app,client,profile,save,current,selected,recordBackup,control) {
+  const policy=contentBackupPolicy(control.backupOptions);
+  const scope=syncRecoveryScope(client.config), ids=new Set(selected);
+  const updates=uniqueSyncRows(current.incoming.rows.filter(row=>ids.has(row.id) && !row.comparisonOnly &&
+    ['Remote changes','Formatting update'].includes(row.status)),row=>row.path);
+  if ([...updates.values()].includes(null)) throw new SyncError(LATEST_IMPORT_STALE);
+  const verifyLocalInputs=await syncDownloadInputGuards(app,client,profile,scope,updates,control.check);
+  await control.check();
+  return applyWorkingFolder(app,client,profile,save,current.incoming,selected,recordBackup,
+    control.check,control.progress,policy,{verifyLocalInputs,failures:control.failures,counts:control.counts});
+}
+
 async function applySyncChanges(app, client, profile, save, review, direction, keys, recordBackup, control = {}) {
   const previousProgress = client.reviewProgress;
   if (control.stage) client.reviewProgress = control.stage;
   try {
-    await control.check?.();
     control.stage?.({ phase: "revalidation", total: null });
-    if (review.mode === 'incoming' && direction !== 'Incoming') throw new SyncError('Use the full changes review before uploading.');
-    // Preserve global name reservations and all local inputs. Only narrow the
-    // second inventory pass for an explicit, page-only import.
-    const recheckIds = direction === 'Incoming' && keys.length && keys.every(key=>/^page:\d+$/.test(key))
-      ? new Set(keys.map(key=>key.slice(5))) : null;
-    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage,
-      { incomingOnly: review.mode === 'incoming', recheckIds });
-    if (direction === 'Outgoing' && !!review.publication?.selectedFoldersOnly !== !!fresh.publication?.selectedFoldersOnly)
-      throw new SyncError(FOLDER_NAME_STALE);
-    const rows = checkedSyncSelection(review, fresh, direction, keys);
-    await control.check?.();
-    if (direction === "Incoming") return applyWorkingFolder(app, client, profile, save, fresh.incoming,
-      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress, contentBackupPolicy(control.backupOptions));
+    const {current:fresh,rows,check}=await revalidateSyncExecution(app,client,profile,review,direction,keys,control);
+    if (direction === "Incoming") return await applySyncDownload(app,client,profile,save,fresh,
+      rows.map(row=>row.kind==='folder'?row.key:row.incoming.id),recordBackup,{...control,check});
     // Freeze the ordering review before publication. A fresh body review cannot
     // authorize a different sibling order on the user's behalf.
     const orderReview = control.orderAfterUpload === false || !review.pageOrder?.plans.some(plan =>
@@ -19947,10 +20018,14 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
       const current = fresh.pageOrder.plans.find(item => item.key === plan.key);
       if (!current || !pageOrderEqual(current, plan)) throw new SyncError(PAGE_ORDER_STALE);
     }
-    const result = await publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), { ...control, structure: fresh.publication.structure === true });
+    // A narrowed check can have fewer rows. Keep the original approved
+    // folder scope so a single-page selection cannot become a full upload.
+    const paths=rows.map(row=>row.outgoing.path);
+    checkedSelection(review.publication,fresh.publication,paths);
+    const result = await publishSelection(app, client, profile, save, review.publication, paths, { ...control, check, structure: fresh.publication.structure === true });
     if (orderReview) {
       try {
-        const ordered = await pageOrderAfterUpload(app, client, profile, save, orderReview, rows.map(row => row.path), control);
+        const ordered = await pageOrderAfterUpload(app, client, profile, save, orderReview, rows.map(row => row.path), {...control,check});
         control.orderResult?.(ordered);
       }
       catch (error) { throw new SyncError('Documents were uploaded, but page ordering needs review. {reason}', { reason: localizedError(error, client.config.language) }); }

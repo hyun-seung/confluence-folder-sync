@@ -22,7 +22,11 @@ The second development build adds File Explorer badges, pause and resume, and fr
 | Incoming reports and new pages | `preview`, `import` | Compare destinations and behavior with working-folder downloads before consolidation |
 | Remote management, recovery and backups | `remote-items`, `connections`, `history` | Review routine moves in the change list and confirm deletion and restoration separately |
 
-Incoming review and move recovery index saved paths by ID, retaining duplicate owners for validation. Each review rebuilds the index. Full and download check times and counts survive restarts on this PC. Current document states require a fresh check. Unifying download and upload execution and testing migration of existing data remain open.
+Incoming review and move recovery index saved paths by ID, retaining duplicate owners for validation. Each review rebuilds the index. Full and download check times and counts survive restarts on this PC. Current document states require a fresh check.
+
+Selected imports, selected uploads and latest downloads share preflight validation. Both import paths use the same local attachment checks and file writer. Remote publication, connection recovery and folder resets retain their respective persistence and resume procedures. Migration testing remains open.
+
+For one selected edit among 100 linked synthetic notes, attachment inventory calls from review through publication fell from 303 to 105. One existing page was updated and no pages or folders were created. Moves, new notes, unpublished dependencies and ordering plans require broader checks.
 
 With versions absent from a synthetic hierarchy listing and 51 remote edits among 100 notes, four metadata calls were followed by three body batches in place of 51 individual body reads. Attachment inventory calls remained at 100. These are simulated client counts. Run `node --test testing/incremental-review.test.cjs` to reproduce the check.
 

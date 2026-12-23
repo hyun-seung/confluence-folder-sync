@@ -13,6 +13,33 @@ test('one reviewed download moves the same ID, imports its new body and verifies
  assert.equal(f.profile.pages['file:Docs/New.md'].id,'201');assert.equal(f.bodies.get('Docs/New.md'),'Updated\n');assert(!f.bodies.has('Docs/Old.md'));noWrites(f);
  await assert.rejects(apply(f,p),/review|Review/);
 });
+test('the complete move preview reuses link proofs while a partial plan limits rewrites to the selected moves',async()=>{
+ const f=await setup();
+ await own(f,'Docs/Other.md','202');
+ f.client.records.get('202').title='Second';
+ f.bodies.set('Docs/Index.md','[[Old]] and [[Other]]\n');
+ const plan=await prepare(f);
+ assert.equal(plan.keys.length,2);
+ assert.equal(plan.recovery,plan.review.recovery);
+ const partial=await lib.prepareLatestImport(f.app,f.client,f.profile,()=>{},undefined,{retry:new Set(['recovery:file:Docs/Old.md'])});
+ assert.deepEqual(partial.keys,['file:Docs/Old.md']);
+ assert.equal(partial.recovery.rewrites.length,1);
+ assert.match(partial.recovery.rewrites[0].after,/New/);
+ assert.match(partial.recovery.rewrites[0].after,/\[\[Other\]\]/);
+ noWrites(f);
+});
+test('two equivalent move destinations hold both IDs and allow independent downloads',async()=>{
+ const f=await setup();await own(f,'Docs/Other.md','202');
+ f.client.records.get('202').title='NEW';
+ remote(f,'203','page','Separate');
+ const plan=await prepare(f);
+ assert.deepEqual(plan.keys,[]);
+ assert.equal(plan.review.recovery.rows.filter(row=>!row.selectable).length,2);
+ assert.ok(plan.review.recovery.rows.every(row=>row.reason.includes('same destination')));
+ await apply(f,plan);
+ assert.ok(f.bodies.has('Docs/Old.md')&&f.bodies.has('Docs/Other.md')&&f.bodies.has('Docs/Separate.md'));
+ assert.equal(f.events.length,0);noWrites(f);
+});
 test('location-only change preserves text without importing it again',async()=>{
  const f=await setup();f.client.records.get('201').body.storage.value='<p>Base</p>';
  const r=await apply(f,await prepare(f));assert.equal(r.locations,1);assert.equal(r.imported,0);assert.equal(f.bodies.get('Docs/New.md'),'Base\n');noWrites(f);

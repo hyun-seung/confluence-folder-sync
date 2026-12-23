@@ -72,11 +72,11 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   let nextOrder = 0;
   const index = (item, group) => {
     if (item.row.id) byId.set(String(item.row.id), group);
-    if (item.row.path) byPath.set(item.row.path, group);
+    if (item.row.path) byPath.set(syncPathFold(item.row.path), group);
   };
   for (const [direction, rows] of [["incoming", incoming.rows], ["outgoing", publication.rows]]) {
     for (const row of rows) {
-      const matches = [...new Set([row.id ? byId.get(String(row.id)) : null, row.path ? byPath.get(row.path) : null].filter(Boolean))]
+      const matches = [...new Set([row.id ? byId.get(String(row.id)) : null, row.path ? byPath.get(syncPathFold(row.path)) : null].filter(Boolean))]
         .sort((a, b) => a.order - b.order);
       const group = matches[0] ?? { order: nextOrder++, items: [] };
       groups.add(group);
@@ -149,7 +149,12 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
   return { target: incoming.target, context: incoming.context ?? null, exclusionKey: incoming.exclusionKey ?? "", rows, incoming, publication };
 }
 
+function syncExecutionSettings(config) {
+  return (config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config);
+}
+
 async function prepareSyncChanges(app, client, profile, check = () => {}, progress, options = {}) {
+  const settingsProof=syncExecutionSettings(client.config);
   const previous = client.check;
   const previousProgress = client.reviewProgress;
   if (progress) client.reviewProgress = progress;
@@ -217,6 +222,8 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       merged.aliasLinks = await reviewAliasLinks(app,reads,profile);
       merged.pageOrder = {plans:[]};
     } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
+    if (settingsProof!==syncExecutionSettings(client.config)) throw new SyncError(CONNECTION_STALE);
+    merged.settingsProof=settingsProof;
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
@@ -243,16 +250,12 @@ function syncReviewPage(review, group, query, page = 0) {
 
 function checkedSyncSelection(review, current, direction, keys) {
   if ((current.mode ?? 'both') !== (review.mode ?? 'both')) throw new SyncError('The review mode changed. Check changes again.');
-  if (current.target !== review.target || current.context !== review.context || (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
+  if (current.target !== review.target || current.context !== review.context || current.settingsProof!==review.settingsProof ||
+      (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
-  const revision = row => JSON.stringify([row.group, row.id, row.path, row.localInputState,
+  const revision = row => JSON.stringify([row.group, row.kind??'page', row.id, row.path, row.localInputState,
     row.incoming?.fingerprint ?? null, row.outgoing?.fingerprint ?? null]);
-  const byKey = rows => {
-    const index = new Map();
-    for (const row of rows) { const key = row.key; if (!index.has(key)) index.set(key, row); }
-    return index;
-  };
-  const priorRows = byKey(review.rows), currentRows = byKey(current.rows);
+  const priorRows = uniqueSyncRows(review.rows), currentRows = uniqueSyncRows(current.rows);
   return [...new Set(keys)].map(key => {
     const prior = priorRows.get(key), row = currentRows.get(key);
     if (!prior || !row || row.group !== direction || prior.group !== direction || revision(row) !== revision(prior)) {
@@ -262,25 +265,92 @@ function checkedSyncSelection(review, current, direction, keys) {
   });
 }
 
+// One preflight for selected transfers and the latest-download plan. Only a
+// direct download with no intervening confirmation can reuse its own review.
+async function revalidateSyncExecution(app,client,profile,review,direction,keys,control,latest) {
+  const check=async(...args)=>{
+    await control.check?.(...args);
+    if (review.settingsProof!==undefined && review.settingsProof!==syncExecutionSettings(client.config))
+      throw new SyncError(CONNECTION_STALE);
+  };
+  await check();
+  if (review.mode==='incoming' && direction!=='Incoming') throw new SyncError('Use the full changes review before uploading.');
+  const moving=latest?.keys.length>0;
+  const pageOnly=keys.length && keys.every(key=>/^page:\d+$/.test(key));
+  let narrow=direction==='Incoming' && pageOnly && !moving && !latest?.deferred?.length;
+  if (direction==='Outgoing' && pageOnly && !review.pageOrder?.plans.length && !review.publication?.selectedFoldersOnly) {
+    const selected=uniqueSyncRows(review.rows);
+    narrow=keys.every(key=>{
+      const row=selected.get(key),output=row?.outgoing;
+      return row?.group==='Outgoing' && output?.status==='Changed' && !output.move &&
+        !output.renamedFrom && !output.recovery && !output.dependencies?.length;
+    });
+  }
+  const recheckIds=narrow?new Set(keys.map(key=>key.slice(5))):null;
+  const current=latest && control.immediate===true && !moving ? review :
+    await prepareSyncChanges(app,client,profile,check,control.stage,{incomingOnly:review.mode==='incoming',recheckIds});
+  if (direction==='Outgoing' && !!review.publication?.selectedFoldersOnly !== !!current.publication?.selectedFoldersOnly)
+    throw new SyncError(FOLDER_NAME_STALE);
+  const rows=latest && !keys.length ? [] : checkedSyncSelection(review,current,direction,keys);
+  await check();
+  return {current,rows,check};
+}
+
+// Both import entry points must fence the same local attachments and
+// conversion settings through the backup, Vault edit and baseline commit.
+async function syncDownloadInputGuards(app,client,profile,scope,updates,check) {
+  const paths=new Set(updates.keys());
+  const tree=paths.size ? await preparedNotes(app,client.config,check,paths,profile) : {notes:[]};
+  const notes=uniqueSyncRows(tree.notes,note=>note.path), proofs=new Map();
+  for (const [path,approved] of updates) {
+    const note=notes.get(path),entry=profile.pages['file:'+path];
+    if (!note || note.problem || note.original!==approved.original ||
+        note.inputHash!==(entry?.migratedInputHash??entry?.inputHash)) throw new SyncError(LATEST_IMPORT_STALE);
+    proofs.set(path, {mode:note.mermaidMode, assets:[...note.assets].map(([path,asset])=>({path,hash:asset.hash}))});
+  }
+  return async row => {
+    const proof = proofs.get(row.path);
+    if (!proof) throw new SyncError(LATEST_IMPORT_STALE);
+    const stamps = [];
+    const guard = () => {
+      syncRecoveryScopeCheck(client.config,scope);
+      client.config.checkPreparation?.();
+      if (noteMermaidMode(client.config,profile,row.path) !== proof.mode || stamps.some(({file,path,stamp})=>
+        app.vault.getFileByPath(path)!==file || file.path!==path || JSON.stringify(file.stat)!==stamp))
+        throw new SyncError(LATEST_IMPORT_STALE);
+    };
+    await check(); guard();
+    for (const asset of proof.assets) {
+      const file=app.vault.getFileByPath(asset.path);
+      if (!file) throw new SyncError(LATEST_IMPORT_STALE);
+      stamps.push({file,path:asset.path,stamp:JSON.stringify(file.stat)});
+      if (await digest(await app.vault.readBinary(file)) !== asset.hash) throw new SyncError(LATEST_IMPORT_STALE);
+      await check(); guard();
+    }
+    return guard;
+  };
+}
+
+async function applySyncDownload(app,client,profile,save,current,selected,recordBackup,control) {
+  const policy=contentBackupPolicy(control.backupOptions);
+  const scope=syncRecoveryScope(client.config), ids=new Set(selected);
+  const updates=uniqueSyncRows(current.incoming.rows.filter(row=>ids.has(row.id) && !row.comparisonOnly &&
+    ['Remote changes','Formatting update'].includes(row.status)),row=>row.path);
+  if ([...updates.values()].includes(null)) throw new SyncError(LATEST_IMPORT_STALE);
+  const verifyLocalInputs=await syncDownloadInputGuards(app,client,profile,scope,updates,control.check);
+  await control.check();
+  return applyWorkingFolder(app,client,profile,save,current.incoming,selected,recordBackup,
+    control.check,control.progress,policy,{verifyLocalInputs,failures:control.failures,counts:control.counts});
+}
+
 async function applySyncChanges(app, client, profile, save, review, direction, keys, recordBackup, control = {}) {
   const previousProgress = client.reviewProgress;
   if (control.stage) client.reviewProgress = control.stage;
   try {
-    await control.check?.();
     control.stage?.({ phase: "revalidation", total: null });
-    if (review.mode === 'incoming' && direction !== 'Incoming') throw new SyncError('Use the full changes review before uploading.');
-    // Preserve global name reservations and all local inputs. Only narrow the
-    // second inventory pass for an explicit, page-only import.
-    const recheckIds = direction === 'Incoming' && keys.length && keys.every(key=>/^page:\d+$/.test(key))
-      ? new Set(keys.map(key=>key.slice(5))) : null;
-    const fresh = await prepareSyncChanges(app, client, profile, control.check, control.stage,
-      { incomingOnly: review.mode === 'incoming', recheckIds });
-    if (direction === 'Outgoing' && !!review.publication?.selectedFoldersOnly !== !!fresh.publication?.selectedFoldersOnly)
-      throw new SyncError(FOLDER_NAME_STALE);
-    const rows = checkedSyncSelection(review, fresh, direction, keys);
-    await control.check?.();
-    if (direction === "Incoming") return applyWorkingFolder(app, client, profile, save, fresh.incoming,
-      rows.map(row => row.kind === "folder" ? row.key : row.incoming.id), recordBackup, control.check, control.progress, contentBackupPolicy(control.backupOptions));
+    const {current:fresh,rows,check}=await revalidateSyncExecution(app,client,profile,review,direction,keys,control);
+    if (direction === "Incoming") return await applySyncDownload(app,client,profile,save,fresh,
+      rows.map(row=>row.kind==='folder'?row.key:row.incoming.id),recordBackup,{...control,check});
     // Freeze the ordering review before publication. A fresh body review cannot
     // authorize a different sibling order on the user's behalf.
     const orderReview = control.orderAfterUpload === false || !review.pageOrder?.plans.some(plan =>
@@ -289,10 +359,14 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
       const current = fresh.pageOrder.plans.find(item => item.key === plan.key);
       if (!current || !pageOrderEqual(current, plan)) throw new SyncError(PAGE_ORDER_STALE);
     }
-    const result = await publishSelection(app, client, profile, save, fresh.publication, rows.map(row => row.outgoing.path), { ...control, structure: fresh.publication.structure === true });
+    // A narrowed check can have fewer rows. Keep the original approved
+    // folder scope so a single-page selection cannot become a full upload.
+    const paths=rows.map(row=>row.outgoing.path);
+    checkedSelection(review.publication,fresh.publication,paths);
+    const result = await publishSelection(app, client, profile, save, review.publication, paths, { ...control, check, structure: fresh.publication.structure === true });
     if (orderReview) {
       try {
-        const ordered = await pageOrderAfterUpload(app, client, profile, save, orderReview, rows.map(row => row.path), control);
+        const ordered = await pageOrderAfterUpload(app, client, profile, save, orderReview, rows.map(row => row.path), {...control,check});
         control.orderResult?.(ordered);
       }
       catch (error) { throw new SyncError('Documents were uploaded, but page ordering needs review. {reason}', { reason: localizedError(error, client.config.language) }); }

@@ -1519,6 +1519,7 @@ Object.assign(KOREAN, {
   'An existing local document moved.': '기존 로컬 문서가 이동했습니다.',
   'The existing Confluence document moved or was renamed.': '기존 Confluence 문서의 위치나 이름이 변경되었습니다.',
   'The existing connection needs verification.': '기존 연결을 확인해야 합니다.',
+  'Multiple moves have the same destination on this PC. Check the page IDs and give each item a distinct path in Confluence.':'여러 항목이 이 PC에서 같은 경로로 이동하려 합니다. 페이지 ID를 확인하고 Confluence에서 각 항목의 경로를 구분하세요.',
   'Replace document connection': '기존 문서 연결 변경',
   'Recover an external local move': '외부에서 이동한 로컬 문서 연결 복구',
   'Follow the existing document ID': '같은 문서 ID의 구조 변경 반영',

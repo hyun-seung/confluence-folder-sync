@@ -63,10 +63,11 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "folders", done: ++folderDone, total: tree.folders.length });
   }
   let completed = 0;
-  // Download revalidation only. Keep the full namespace, folder tree and
-  // link resolution above, but never generate upload rows for deferred IDs.
-  const candidates = options.deferredContent?.size
-    ? tree.notes.filter(note => !options.deferredContent.has(profile.pages["file:" + note.path]?.id)) : tree.notes;
+  // Keep the entire namespace, hierarchy, page metadata and link resolution.
+  // Only content checks can be restricted to the reviewed selection.
+  const candidates = tree.notes.filter(note =>
+    (!options.selectedPaths || options.selectedPaths.has(note.path)) &&
+    !options.deferredContent?.has(profile.pages["file:" + note.path]?.id));
   reportReview(client, { phase: "outgoing", done: 0, total: candidates.length });
   const rows = await mapConcurrent(candidates, async note => {
     await client.check(); scope(); assertSyncIncluded(config, note.path);
@@ -136,7 +137,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     reportReview(client, { phase: "outgoing", done: ++completed, total: candidates.length, current: note.path });
     return row;
   });
-  const duplicate = tree.notes.find(note => tree.notes.filter(other => other.title.toLowerCase() === note.title.toLowerCase()).length > 1);
+  const titles=uniqueSyncRows(tree.notes,note=>note.title.toLowerCase());
+  const duplicate = tree.notes.find(note => titles.get(note.title.toLowerCase())===null);
   const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nAdd a short topic or module name to the duplicate document titles, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
   const nameIssue = nameError || duplicateNotice;
   const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
@@ -160,8 +162,8 @@ function checkedSelection(review, current, paths) {
   if (JSON.stringify(folderProof(review)) !== JSON.stringify(folderProof(current)) || JSON.stringify(hierarchy(review)) !== JSON.stringify(hierarchy(current))) {
     throw new Error("A selected folder or its contents changed. Refresh the publication review.");
   }
-  const ready = new Map(current.rows.map(row => [row.path, row]));
-  const previous = new Map(review.rows.map(row => [row.path, row]));
+  const ready = uniqueSyncRows(current.rows,row=>row.path);
+  const previous = uniqueSyncRows(review.rows,row=>row.path);
   for (const path of selected) {
     const row = ready.get(path);
     const prior = previous.get(path);
@@ -226,7 +228,9 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
   const catalog = await client.catalog();
-  const current = await publicationReview(app, client, profile, tree, catalog, { structure: control.structure === true });
+  const current = await publicationReview(app, client, profile, tree, catalog, {
+    structure: control.structure === true, selectedPaths:new Set(paths),
+  });
   const selected = checkedSelection(review, current, paths);
   const subset = selectionTree(tree, selected, { wholeFolder: !current.selectedFoldersOnly && selected.size === review.rows.length });
   // Re-read after remote preflight. A modal can stay open while local files change.

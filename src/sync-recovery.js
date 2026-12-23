@@ -237,18 +237,28 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
         ancestors:current.ancestors,remoteProof:current.proof,oldUrl:reads.pageUrl(entry.id),url:reads.pageUrl(entry.id)});
     }catch(error){if(error.name==='AbortError')throw error;folderRows.set(key,{key,kind:'folder',mode:'unavailable',from:key.slice(4),to:key.slice(4),oldId:entry.id,id:entry.id,selectable:false,dependencies:[],candidates:[],evidence:[],reason:localizedError(error,config.language)});}
   }
+  const reviewedPages=new Set(rows.map(row=>row.key));
   for(const row of folderRows.values()) {
     try{syncRecoveryOwner(config,foldersById,row.key,profile.folders[row.key],'folder');
       if(syncPathFold(row.to)===syncPathFold(row.from)&&row.to!==row.from)throw new SyncError('A case or Unicode-equivalent path change needs an explicit intermediate rename before recovery.');
       for(const path of [...ancestors(row.to,config.source),row.to])checkDestination(path,'folder');
-      row.dependencies=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&rows.some(candidate=>candidate.key===key));
+      row.dependencies=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&reviewedPages.has(key));
       row.dependencies.push(...Object.keys(profile.folders).filter(key=>key!==row.key&&pathIn(key.slice(4),row.from)&&folderRows.has(key)));
       if(profile.folders[row.key].remoteKind==='page')row.dependencies.push(...Object.keys(profile.pages).filter(key=>profile.pages[key].id===row.id));
-      const absent=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&!rows.some(candidate=>candidate.key===key));
+      const absent=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&!reviewedPages.has(key));
       if(absent.length)throw new SyncError('Select all linked descendants before changing their parent folder connection.');
     }catch(error){row.selectable=false;row.reason=localizedError(error,config.language);}rows.push(row);
   }
-  for(const row of rows)row.fingerprint=await digest(JSON.stringify(row));
+  // Two remote moves can claim the same empty destination on another PC.
+  // Do not allow selection order to decide which ID owns it.
+  const destinations=uniqueSyncRows(rows.filter(row=>row.selectable),row=>syncPathFold(row.to));
+  for(const row of rows) {
+    if(row.selectable && !destinations.get(syncPathFold(row.to))) {
+      row.selectable=false;
+      row.reason=localizedError(new SyncError('Multiple moves have the same destination on this PC. Check the page IDs and give each item a distinct path in Confluence.'),config.language);
+    }
+    row.fingerprint=await digest(JSON.stringify(row));
+  }
   const linkRows=options.selectedKeys?syncRecoverySelect(result,options.selectedKeys):rows;
   const moves=linkRows.filter(row=>row.selectable&&row.kind==='page'&&row.mode!=='local-move'&&row.from!==row.to).map(row=>({from:row.from,to:row.to,id:row.id,hash:locals.find(item=>item.path===row.from)?.hash}));
   try{result.rewrites=moves.length?await syncRecoveryLinkPlan(app,config,manifest,moves,guard):[];}catch(error){if(error.name==='AbortError')throw error;result.linkIssue=localizedError(error,config.language);}
@@ -258,7 +268,8 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
 
 function syncRecoverySelect(review,keys) {
   if(!Array.isArray(keys)||!keys.length||keys.length>500||new Set(keys).size!==keys.length)throw new SyncError('Select between 1 and 500 connection changes.');
-  const rows=keys.map(key=>{const row=review.rows.find(row=>row.key===key);if(!row?.selectable)throw new SyncError(SYNC_RECOVERY_STALE);return row;});
+  const byKey=uniqueSyncRows(review.rows);
+  const rows=keys.map(key=>{const row=byKey.get(key);if(!row?.selectable)throw new SyncError(SYNC_RECOVERY_STALE);return row;});
   const selected=new Set(keys);for(const row of rows)for(const key of row.dependencies??[])if(!selected.has(key))throw new SyncError('Select the related parent and child connection changes together.');
   return rows;
 }

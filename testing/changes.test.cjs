@@ -51,6 +51,24 @@ test('duplicate IDs, path collisions and transitive link ambiguity cannot offer 
     review([incoming('Unchanged'),incoming('Unchanged',{id:'202',path:'Docs/Two.md'})],[outgoing('Changed',{path:'Docs/Two.md'})]),
   ]) assert.ok(result.rows.every(row=>row.group==='Conflict'));
 });
+test('portable path collisions never expose a second create or upload',()=>{
+  for(const [left,right] of [['Report','REPORT'],['한글','한글'.normalize('NFD')]]){
+    const result=review([incoming('New remote page',{path:'Docs/'+left+'.md'})],
+      [outgoing('New',{id:null,path:'Docs/'+right+'.md'})]);
+    assert.deepEqual(result.rows.map(row=>row.group),['Conflict']);
+  }
+});
+test('duplicate keys and item kind drift cannot reuse an approval in either direction',()=>{
+  for (const direction of ['Incoming','Outgoing']){
+    const prior=direction==='Incoming'?review([incoming('Remote changes')],[remoteBlock()]):
+      review([incoming('Local changes')],[outgoing('Changed')],'Changed');
+    const current=structuredClone(prior);
+    current.rows.push({...current.rows[0],path:'Docs/Other.md'});
+    assert.throws(()=>lib.checkedSyncSelection(prior,current,direction,['page:201']),/changed during review/);
+    current.rows.pop();current.rows[0].kind='folder';
+    assert.throws(()=>lib.checkedSyncSelection(prior,current,direction,['page:201']),/changed during review/);
+  }
+});
 test('bridged groups keep their first document and include later links through either original group', () => {
   const result=review([
     incoming('Unchanged',{id:'201',path:'Docs/A.md',title:'A'}),

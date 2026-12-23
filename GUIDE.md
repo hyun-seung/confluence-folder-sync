@@ -21,6 +21,12 @@ The combined draft requires a verified historical body, an exact local baseline 
 
 Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **Folder connections and advanced tools → Check all content** for a full comparison. **Open history** is available there too.
 
+### When items change after review
+
+Selected imports and uploads recheck the connection, destination, document ID and reviewed changes. Both selected imports and latest downloads check local attachments and conversion settings before replacing text. If an attachment changed during a download, inspect any applied edits and backups, then check changes again.
+
+Two moves to paths that differ only in case or Unicode normalization are held for review. Check their old and new paths and page IDs in the location review. Give the documents distinct paths in Confluence and refresh. Independent downloads can proceed separately.
+
 ### Reading the counts after reopening
 
 **Last full check** shows the time and counts for downloads, uploads, connection or location changes, and items to review. If you subsequently checked downloads only, **Last download check** appears separately. The upload count still refers to the full check. Retrying selected items preserves those results.

@@ -46,6 +46,61 @@ for (const incomingOnly of [false,true]) test('selected import narrows revalidat
   assert.equal(f.bodies.get('Docs/Note0.md'),'Changed\n');
   assert.equal(f.counts.attachments,105);
 });
+for(const incomingOnly of [true,false])for(const stage of ['before','after'])
+test('selected import protects local image edits '+stage+' write, incoming='+incomingOnly,async()=>{
+  const f=await library(1),path='Docs/Note0.md',entry=f.profile.pages['file:'+path];
+  const original='Base\n![](image.png)\n';
+  f.bodies.set('Docs/image.png','first');f.bodies.set(path,original);
+  const tree=await f.lib.preparedNotes(f.app,f.config,()=>{},new Set([path]),f.profile);
+  entry.sourceHash=tree.notes[0].sourceHash;entry.inputHash=tree.notes[0].inputHash;
+  const item=f.client.records.get('1001');
+  item.version.number++;item.body.storage.value='<p>Changed</p>';
+  const review=await f.check({incomingOnly}),baseline=structuredClone(entry);
+  assert.equal(review.rows.find(row=>row.id==='1001').group,'Incoming');
+  const process=f.vault.process;
+  f.vault.process=async(file,fn)=>{
+    const result=await process(file,fn);
+    if(stage==='after')f.bodies.set('Docs/image.png','edited');
+    return result;
+  };
+  await assert.rejects(lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Incoming',['page:1001'],
+    async()=>{if(stage==='before')f.bodies.set('Docs/image.png','edited');},{backupOptions:{contentBackup:true}}));
+  assert.equal(f.bodies.get('Docs/image.png'),'edited');
+  if(stage==='before')assert.equal(f.bodies.get(path),original);
+  assert.deepEqual(f.profile.pages['file:'+path],baseline);
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+test('one selected upload among 100 notes checks all inventories once then only the selected page',async()=>{
+  const f=await library(100);
+  f.client.readOnly=false;
+  f.bodies.set('Docs/Note0.md','Local edit\n');
+  f.dirs.add('Docs/Unselected empty folder');
+  const review=await f.check({});
+  assert.equal(f.counts.attachments,100);
+  const read=f.client.attachments,ids=[];
+  f.client.attachments=async id=>{ids.push(id);return read(id);};
+  await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',['page:1001'],async()=>{});
+  assert.equal(f.counts.attachments,105);
+  assert.ok(ids.every(id=>id==='1001'));
+  assert.equal(f.client.records.get('1001').version.number,2);
+  assert.equal(f.profile.pages['file:Docs/Note0.md'].id,'1001');
+  assert.deepEqual(f.client.stats,{creates:0,updates:1,uploads:0});
+});
+for (const drift of ['inventory','settings','mode','title']) test('selected upload rejects changed '+drift+' without writes',async()=>{
+  const f=await library(5);
+  f.client.readOnly=false;
+  f.bodies.set('Docs/Note0.md','Local edit\n');
+  const review=await f.check({});
+  const read=f.client.attachments;let checks=0;
+  if(drift==='inventory')f.client.attachments=async id=>id==='1001' && ++checks>=2 ?
+    [{id:'att11',title:'changed.png',fileSize:21,version:{number:1}}] : read(id);
+  if(drift==='settings')f.config.inbox='Different';
+  if(drift==='mode')f.config.downloadOnly=true;
+  if(drift==='title'){f.dirs.add('Docs/Other');f.bodies.set('Docs/Other/Note0.md','A different note');}
+  await assert.rejects(lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',['page:1001'],async()=>{}));
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  assert.equal(f.bodies.get('Docs/Note0.md'),'Local edit\n');
+});
 test('selected import rejects an attachment-only change just before writing',async()=>{
   const f=await library(10), item=f.client.records.get('1001');
   item.version.number++;item.body.storage.value='<p>Changed</p>';

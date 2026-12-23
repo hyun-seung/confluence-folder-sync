@@ -1,38 +1,45 @@
 function attachSyncRecoveryRows(review, localInputs = new Map()) {
+  const coveredIds=new Set(),coveredPaths=new Set(),recoveries=[];
   for (const change of review.recovery?.rows ?? []) {
     if (change.mode === 'unchanged') continue;
     const paths = [change.from, change.to, ...(change.localCandidates ?? []).map(candidate => typeof candidate === 'string' ? candidate : candidate.path)].filter(Boolean), ids = [change.oldId, change.id].filter(Boolean);
     // Two moves can share a destination/source. Never collapse a different ID
     // or a recovery row already emitted for another connection.
-    review.rows = review.rows.filter(row => row.recovery ||
-      (row.id ? (row.kind ?? 'page') !== change.kind || !ids.includes(row.id) : !paths.includes(row.path)));
-    review.rows.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
+    for (const id of ids) coveredIds.add(change.kind+':'+id);
+    for (const path of paths) coveredPaths.add(path);
+    recoveries.push({ key: 'recovery:' + change.key, group: 'Recovery', kind: change.kind, id: change.id ?? change.oldId,
       path: change.to ?? change.from, title: change.title ?? (change.from ?? '').split('/').at(-1),
       localInputState: localInputs.get(change.from) ?? 'Unknown',
       reason: change.mode === 'replace-id' ? 'The remote document connection changed.' : change.mode === 'local-move' ?
         'An existing local document moved.' : change.mode === 'same-id' ? 'The existing Confluence document moved or was renamed.' :
         'The existing connection needs verification.', recovery: change });
   }
+  review.rows=review.rows.filter(row=>row.recovery || (row.id ?
+    !coveredIds.has((row.kind??'page')+':'+row.id) : !coveredPaths.has(row.path))).concat(recoveries);
   review.rows.sort((a, b) => SYNC_GROUPS.indexOf(a.group) - SYNC_GROUPS.indexOf(b.group) || (a.path ?? '').localeCompare(b.path ?? ''));
 }
 
 // This shortcut chooses only proven unchanged local inputs. It reuses the
 // ordinary guarded recovery writer and its final confirmation; no auto-merge.
-function routineRemoteLocationRows(review) {
+function routineRemoteLocationRows(review,wanted=()=>true) {
   if (review.recovery?.linkIssue || review.recovery?.pending) return [];
   const candidates = review.rows.filter(row => row.group === 'Recovery' && row.recovery?.selectable &&
     row.recovery.mode === 'same-id' && !row.recovery.localEdits && !row.recovery.contentReviewRequired &&
-    (row.kind === 'folder' || row.localInputState === 'Unchanged'));
-  const keys = new Set(candidates.map(row => row.recovery.key));
-  // Drop the whole dependent set if any related item requires human review.
-  let changed;
-  do {
-    changed = false;
-    for (const row of candidates) if (keys.has(row.recovery.key) && (row.recovery.dependencies ?? []).some(key => !keys.has(key))) {
-      keys.delete(row.recovery.key); changed = true;
+    (row.kind === 'folder' || row.localInputState === 'Unchanged') && wanted(row));
+  // Propagate a missing dependency once, even through folder/page cycles.
+  // A retry must retain the same closed group as the full download.
+  const eligible=uniqueSyncRows(candidates,row=>row.recovery.key);
+  const dependants=new Map(),blocked=new Set();
+  for (const {recovery} of candidates) {
+    if (!eligible.get(recovery.key)) blocked.add(recovery.key);
+    for (const key of recovery.dependencies??[]) {
+      if (!eligible.get(key)) blocked.add(recovery.key);
+      if (!dependants.has(key)) dependants.set(key,[]);
+      dependants.get(key).push(recovery.key);
     }
-  } while (changed);
-  return candidates.filter(row => keys.has(row.recovery.key));
+  }
+  for (const key of blocked) for (const child of dependants.get(key)??[]) blocked.add(child);
+  return candidates.filter(row=>!blocked.has(row.recovery.key));
 }
 
 function renderRoutineRemoteLocations(modal, toolbar) {
