@@ -6,6 +6,8 @@ This redesign starts from **0.37.4**. See [CHANGELOG.md](CHANGELOG.md) for previ
 
 ## Change review redesign
 
+Version 1.0.0 marks the stable release of folder-based review and incremental sync. Selection rechecks and download retries batch changed content even when the hierarchy omits page versions. In a synthetic review of 51 changed targets among 100 documents under those conditions, 51 individual content calls in 0.38.0 became three batch calls. Metadata and attachment inventory calls are counted separately.
+
 Version 0.38.0 uses existing connection records to prioritize changed content. Inspect one document alongside the change list and review selections across pages in **Selected items**. The [user guide](GUIDE.md) covers folder selection, keyboard navigation and merging edits from a verified baseline.
 
 In a synthetic two-way connection, one remote edit among 100 notes was downloaded and verified. Compared with 0.37.4, the cumulative number of bodies requested fell from 304 to 7 and attachment inventory calls fell from 304 to 205. Batched page calls rose from 17 to 20. These counts come from the simulated client. Actual network requests and elapsed time require separate measurements.

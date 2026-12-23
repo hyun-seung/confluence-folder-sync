@@ -61,6 +61,49 @@ test('body batches are isolated by review, and access denial does not fall back 
   assert.equal(direct, 0);
 });
 
+test('partial review counts completed IDs individually during access checks and limits concurrent retries', async () => {
+  const ids = Array.from({length: 50}, (_, i) => String(2000+i)), retries = [], progress = [];
+  let active = 0, peak = 0;
+  const reads = new lib.ReviewReads({
+    reviewProgress: event => progress.push(event.done),
+    currentPages: async (batch, options) => {
+      if (batch.length > 1) throw new lib.ApiError('GET', 403);
+      const id = batch[0];
+      retries.push([id, options.readBody]);
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      if (id === '2002') throw new lib.ApiError('GET', 404);
+      return new Map([[id, {id}]]);
+    }
+  }, {includeBodies: true, bodyIds: ids.slice(0,25)});
+  await reads.preloadPages(ids, true);
+  assert.equal(peak, 4);
+  assert.deepEqual(retries.sort(), ids.map((id,i) => [id, i<25]));
+  assert.deepEqual(progress, Array.from({length: 51}, (_, i) => i));
+  await assert.rejects(reads.page('2002'), /404/);
+  assert.equal((await reads.page('2028')).id, '2028');
+});
+
+test('cancelling a denied batch drains pending checks without starting the remaining retries', async () => {
+  const abort = Object.assign(new Error('cancelled'), {name: 'AbortError'});
+  let active = 0, started = 0;
+  const reads = new lib.ReviewReads({
+    currentPages: async batch => {
+      if (batch.length > 1) throw new lib.ApiError('GET', 404);
+      started++;
+      if (started === 1) throw abort;
+      active++;
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      return new Map();
+    }
+  });
+  await assert.rejects(reads.preloadPages(Array.from({length: 50}, (_,i) => String(2000+i)), true), abort);
+  assert.ok(started > 1 && started <= 4);
+  assert.equal(active, 0);
+});
+
 test('bulk-body transport rejects foreign and duplicate IDs instead of caching ambiguous results', async () => {
   for (const mode of ['foreign', 'duplicate', 'space']) {
     const page = { id: mode === 'foreign' ? '999' : '2000', spaceId: mode === 'space' ? '999' : '300', status: 'current',

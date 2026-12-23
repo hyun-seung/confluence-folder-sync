@@ -50,12 +50,16 @@ class ReviewReads {
     return structuredClone(await this.cache.get(key));
   }
 
-  async preloadPages(ids, isolate = false) {
+  async preloadPages(ids, isolate = false, phase = "metadata") {
     const missing = [...new Set(ids)].filter(id => !this.metadata.has(id));
-    if (typeof this.client.currentPages !== "function") return;
-    const batches = [];
+    if (!missing.length || typeof this.client.currentPages !== "function") return;
+    const batches = [], retries = [];
     let completed = 0;
-    if (missing.length) reportReview(this, { phase: "metadata", done: 0, total: missing.length });
+    const advance = count => {
+      completed += count;
+      reportReview(this, { phase, done: completed, total: missing.length });
+    };
+    advance(0);
     const bodyIds = missing.filter(id => this.includeBodies && (!this.bodyIds || this.bodyIds.has(id)));
     const metadataIds = missing.filter(id => !this.includeBodies || this.bodyIds && !this.bodyIds.has(id));
     for (const [ids, readBody] of [[bodyIds, true], [metadataIds, false]]) {
@@ -70,22 +74,25 @@ class ReviewReads {
       } catch (error) {
         if (error.name === "AbortError") throw error;
         if (isolate && batch.length>1 && error instanceof ApiError && [403,404].includes(error.status)) {
-          // Retry each ID at most once through the same scoped read endpoint.
-          // Never guess which page caused the denial or treat absence as deletion.
-          await mapConcurrent(batch,async id=>{
-            await this.check();
-            try {
-              const pages=await this.client.currentPages([id],{allowMissing:true,readBody});
-              this.metadata.set(id,pages.has(id)?{page:structuredClone(pages.get(id))}:{missing:true,error});
-            } catch(single) {
-              if(single.name==='AbortError')throw single;
-              this.metadata.set(id,{error:single});
-            }
-          });
-        } else for (const id of batch) this.metadata.set(id, { error });
+          for (const id of batch) retries.push({ id, readBody, error });
+          return;
+        }
+        for (const id of batch) this.metadata.set(id, { error });
       }
-      completed += batch.length;
-      reportReview(this, { phase: "metadata", done: completed, total: missing.length });
+      advance(batch.length);
+    });
+    // Share one worker pool across rejected batches. Retry each ID only once
+    // in the same scope. An inaccessible or absent ID never proves deletion.
+    await mapConcurrent(retries, async ({ id, readBody, error }) => {
+      await this.check();
+      try {
+        const pages = await this.client.currentPages([id], { allowMissing: true, readBody });
+        this.metadata.set(id, pages.has(id) ? { page: structuredClone(pages.get(id)) } : { missing: true, error });
+      } catch (single) {
+        if (single.name === "AbortError") throw single;
+        this.metadata.set(id, { error: single });
+      }
+      advance(1);
     });
   }
 
@@ -94,7 +101,7 @@ class ReviewReads {
   async preloadChangedBodies(ids, isolate) {
     if (ids.length<2 || !this.includeBodies || typeof this.client.currentPages!=='function') return;
     const bodies=new ReviewReads(this.client,{includeBodies:true});
-    await bodies.preloadPages(ids,isolate);
+    await bodies.preloadPages(ids,isolate,"pageContent");
     for (const id of ids) {
       const record=this.metadata.get(id), initial=record?.page, result=bodies.metadata.get(id);
       if (!initial || !result) continue;
