@@ -153,7 +153,14 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     }},oldFile,'file-explorer');
     const cached=menu.find(item=>item.title===plugin.t('Show last Confluence review for this path'));
     assert(cached,'No cached path review in the menu');
+    // Filter the renamed file out before opening it from the explorer.
+    panel.review.rows.push({key:'page:8888',group:'Incoming',id:'8888',title:'Example',path:source+'/Example.md',incoming:{original:null,remote:'Example'}});
+    panel.showGroup('All');panel.render();
+    panel.kindSelect.value='Added';panel.kindSelect.dispatchEvent(new Event('change',{bubbles:true}));
+    assert(panel.visibleRows().length===1 && panel.visibleRows()[0].id==='8888','Fixture did not filter out the move');
     await cached.action();
+    assert(!panel.kindFilter && !panel.kindSelect.value,'Path shortcut retained an unrelated filter');
+    panel.review.rows.pop();
     assert(panel.query==='path:'+oldFile.path&&panel.visibleRows().length===1&&panel.inspector.classList.contains('cfs-detail-open'),
       'Old file did not open its move details');
     assert(panel.selected.size===16&&!panel.contentBackup&&panel.noCopyAcknowledged&&reads===beforeMove,'Path inspection changed consent, selections or reads');
@@ -279,6 +286,33 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await panel.load();
     assert(!panel.review.rows.some(row => row.group === 'Recovery' || row.group === 'Incoming' || row.group === 'Conflict' && row.id !== '1001'), 'Pure remote changes left recovery, import or content conflicts');
     assert(panel.review.rows.find(row => row.id === '1001').incoming?.status === 'Local changes', 'Download review hid the intentionally edited local document');
+    await panel.load(false);
+    const outgoing=panel.review.rows.find(row=>row.group==='Outgoing' && row.id==='1001');
+    panel.showGroup('Outgoing');
+    panel.selectVisibleButton.buttonEl.click();
+    assert(outgoing && panel.selected.has(outgoing.key),'Missing upload selection');
+    const note=app.vault.getFileByPath(outgoing.path), original=await app.vault.read(note);
+    const priorConfirm=confirmations;
+    await lib.applyLatestImportFromModal(panel);
+    assert(!panel.incomingOnly && panel.selected.has(outgoing.key) && panel.group==='Selected' &&
+      confirmations===priorConfirm && await app.vault.read(note)===original,'Empty download dropped an upload selection: '+panel.status);
+    const priorReview=panel.review, priorStatus=panel.status, remote=records.get('1002');
+    remote.body.storage.value='<p>Another remote update</p>'; remote.version.number++;
+    plugin.confirm=async()=>{confirmations++;return false;};
+    await lib.applyLatestImportFromModal(panel);
+    assert(confirmations===priorConfirm+1 && panel.review===priorReview && !panel.incomingOnly && !lib.syncReviewMode(plugin) &&
+      panel.group==='Selected' && panel.status===priorStatus && panel.selected.has(outgoing.key),'Declining a download changed the review mode or selection');
+    plugin.confirm=async()=>{confirmations++;return true;};
+    await lib.applyLatestImportFromModal(panel);
+    assert(confirmations===priorConfirm+2 && !panel.incomingOnly && panel.selected.has(outgoing.key) &&
+      (await app.vault.read(app.vault.getFileByPath(source+'/02. New 2.md'))).includes('Another remote update') &&
+      await app.vault.read(note)===original,'Approved download lost the verified upload selection: '+panel.status);
+    await app.vault.modify(note,original+'\nNewer local edit\n');
+    await lib.applyLatestImportFromModal(panel);
+    assert(panel.review && !panel.selected.size && !panel.incomingOnly && panel.group==='Changes' &&
+      panel.status.includes(panel.t('{count} selections could not be verified. Review changed items and select again.',{count:1})) &&
+      !panel.status.includes('0/1') && panel.visibleRows().some(row=>row.key===outgoing.key) &&
+      (await app.vault.read(note)).includes('Newer local edit'),'Changed local edit inherited stale selection: '+panel.status);
     // Large lists stay local to the existing review; only current-page rows mount.
     const actualReview = panel.review, readsBeforePaging = reads;
     panel.review = { rows: Array.from({length:101}, (_,i) => ({key:'page:paging-'+i,id:'paging-'+i,

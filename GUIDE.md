@@ -99,6 +99,8 @@ Two moves to paths that differ only in case or Unicode normalization are held fo
 
 A successful selected import or upload refreshes the review. Transferred pages get a body check. Other pages use the usual change checks. Selections for the opposite direction return only when the same connection, IDs, paths and comparison evidence still match. Confirm again to apply them. Review moves and reconnections separately.
 
+If you selected uploads before choosing **Get latest documents**, the plugin rechecks both directions even when there is nothing to download. If any selections could not be restored, review **Changed items** and select the documents you still want to upload. Cancelling at the download confirmation keeps your previous review and selections.
+
 If refresh fails, check the completed count before retrying. Recheck remaining changes or use **Review interrupted task** for a recorded interruption. Progress estimates cover only the current step and appear once enough items have completed. Estimates disappear during pauses and extended waits.
 
 ### Reading the counts after reopening

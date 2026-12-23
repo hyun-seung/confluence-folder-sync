@@ -8,7 +8,7 @@ function downloadReport(plugin,result,client) {
     const move=row.recovery, path=move?.from??row.path;
     const reason=row.failed?'Could not save this note. Other independent downloads continued.':
       move?.localEdits?'Local edits hold this move. Open the original note to review it.':
-      move?.reason??(row.incoming?.status==='Local changes'?'Local changes':row.reason||row.group);
+      move?.reason??(syncDisplayGroup(row)==='Kept'?'Local changes':row.reason||row.group);
     return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,
       category:row.failed || row.retryable?'retry':syncDisplayGroup(row),
       compare:typeof row.incoming?.original==='string' && typeof row.incoming?.remote==='string',
@@ -47,7 +47,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   let {review,locations,imported} = !hasChanges ? {review:plan.review,locations:0,imported:0} :
     track ? await plugin.recordOperation('Import latest reviewed changes',apply,downloadBookmark(plugin,plan)) : await apply();
   const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
-    (row.incoming?.status === 'Local changes' || row.blocker === 'both-changed')).map(row=>row.incoming);
+    (localEditOnly(row) || row.blocker === 'both-changed')).map(row=>row.incoming);
   if (!automatic && !retry && edits.length && await confirm?.(edits)) {
     await assertSyncIndexReady(app,config,check);
     for (const row of edits) {
@@ -177,7 +177,7 @@ function renderDownloadItem(modal,host,item) {
       if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
       body.empty();
       renderTextDiff(body,row.original,row.remote,t,{document:{plugin,path:row.path},view:modal,
-        direction:row.status==='Local changes'?'Kept':'Conflict'});
+        direction:item.category==='Kept' && row.status==='Local changes'?'Kept':'Conflict'});
     } catch(error) {body.textContent=localizedError(error,plugin.language);}
     finally {loading=false;}
   });

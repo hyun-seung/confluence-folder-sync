@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
-const lib = new Function('require','module',readFileSync('main.js','utf8')+'\nreturn {syncReviewPage,SyncChangesModal,syncReviewModeKey,syncSummaryCounts,syncDisplayGroup,remainingSelections,verifiedSelections,ReviewProgress,reviewDiffModel,contentDiffPlan};')(
+const lib = new Function('require','module',readFileSync('main.js','utf8')+'\nreturn {mergeSyncReviews,restrictToDownloads,downloadReport,syncReviewPage,SyncChangesModal,syncReviewModeKey,syncSummaryCounts,syncDisplayGroup,remainingSelections,verifiedSelections,ReviewProgress,reviewDiffModel,contentDiffPlan};')(
   () => ({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const review = count => ({rows:Array.from({length:count},(_,i)=>({key:'page:'+i,title:'Document '+i,path:'Docs/'+i+'.md',group:'Incoming'}))});
 test('review pages cover empty and boundary sizes without skipping or duplicating rows',()=>{
@@ -75,6 +75,25 @@ test('protected PC edits are distinct from conflicts and failed reads, never mad
   assert.ok(rows.every(row=>!lib.SyncChangesModal.prototype.eligible(row) && row.group==='Conflict'));
 });
 
+test('a PC edit cannot hide ambiguous links or a remote change during review',()=>{
+  const input={id:'1',path:'Docs/A.md',title:'A',version:5,parent:'10',status:'Local changes'};
+  for (const [patch,reason] of [[{id:'2'},/ambiguous/],[{path:'Docs/B.md'},/ambiguous/],
+    [{version:6},/changed during review/],[{parent:'11'},/changed during review/]]) {
+    const output={...input,status:'Changed',move:true,...patch};
+    const review=lib.mergeSyncReviews({rows:[input]},{rows:[output]});
+    const [row]=review.rows;
+    assert.equal(lib.syncDisplayGroup(row),'Conflict');
+    assert.match(row.reason,reason);
+    assert.equal(lib.syncSummaryCounts(review).Conflict,1);
+    assert.equal(lib.SyncChangesModal.prototype.eligible(row),false);
+    lib.restrictToDownloads(review);
+    const report=lib.downloadReport({data:{settings:{}}},{pending:review.rows},{pageUrl:()=>null});
+    assert.equal(report.items[0].category,'Conflict');
+    assert.match(report.items[0].reason,reason);
+    assert.equal(report.kept,0);
+  }
+});
+
 test('filtered moves and edits retain independent scope across paging',()=>{
   const data=review(104);
   data.rows.forEach((row,i)=>{if (i%2) Object.assign(row,{group:'Outgoing',outgoing:{renamedFrom:'Docs/old-'+i+'.md'}});});
@@ -91,6 +110,9 @@ test('only unchanged opposite-direction selections survive a completed transfer 
     {key:'unknown',group:'Outgoing',outgoing:{}},{key:'move',group:'Recovery',recovery:{selectable:true}}]};
   const selected=new Set(data.rows.map(row=>row.key));
   const saved=lib.remainingSelections(data,selected,'Incoming');
+  assert.deepEqual(lib.verifiedSelections(null,data),[]);
+  const duplicate={...data,rows:[...data.rows,{...data.rows[0],group:'Conflict'}]};
+  assert.deepEqual(lib.verifiedSelections(lib.remainingSelections(duplicate,selected,'Incoming'),data),[]);
   assert.deepEqual(lib.verifiedSelections(saved,structuredClone(data)),['out']);
   assert.deepEqual(lib.verifiedSelections(lib.remainingSelections(data,selected,'Outgoing'),data),['in']);
   for (const patch of [{target:'b'},{context:'two'},{settingsProof:'new'},{mode:'incoming'},{exclusionKey:'other'},

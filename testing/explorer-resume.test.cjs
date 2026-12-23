@@ -52,7 +52,9 @@ test('an explorer shortcut keeps the selection and ignores unrelated edits, but 
   assert.equal(lib.canReviewPath(plugin,{path:'Docs',children:[]}),true);
   lib.dirtyExplorer(plugin,{path:'Docs/Other/One.md'});
   assert.equal(lib.reviewActiveNote(plugin,true),true);
+  panel.kindFilter='Added';
   await lib.showPathReview(plugin,file,'changes');
+  assert.equal(panel.kindFilter,'');
   assert.equal(panel.group,'Changes');
   assert.equal(panel.query,'path:Docs/Team');
   assert.deepEqual([...panel.selected],['page:1']);
@@ -60,8 +62,10 @@ test('an explorer shortcut keeps the selection and ignores unrelated edits, but 
   lib.dirtyExplorer(plugin,note);
   assert.equal(lib.reviewActiveNote(plugin,true),false);
   panel.query='keep';
+  panel.kindFilter='Renamed';
   await lib.showPathReview(plugin,file);
   assert.equal(panel.query,'keep');
+  assert.equal(panel.kindFilter,'Renamed');
   plugin.data.settings.excludedPaths='Team/';
   assert.equal(lib.lastPathReview(plugin),null);
   assert.equal(lib.canReviewPath(plugin,file),false);

@@ -4,6 +4,8 @@
 
 ### Sync workspace
 
+- Keep the current review when cancelling a download. Recheck selected uploads even when nothing was downloaded and show how many selections need another review.
+- Show ambiguous connections and changes during review under Needs attention. Opening a path from the explorer clears unrelated type filters.
 - Separate preserved PC edits, edits on both sides and unavailable pages. Refresh after a selected transfer and restore unchanged opposite-direction selections for confirmation.
 - Read structured Markdown in Document view. Filter by change type, resize the list and collapse folders. Reopening a comparison reuses bounded text analysis within the review. Progress estimates refer to the current step.
 - Upload comparisons show the current Confluence page first. Additions from your PC appear in green across text, links and tables.
@@ -17,6 +19,8 @@
 
 ### 한국어
 
+- 가져오기를 취소하면 검토 화면과 선택을 유지합니다. 최신 문서를 받을 때 가져올 항목이 없어도 올리기 선택을 다시 확인하고 복원하지 못한 개수를 안내합니다.
+- 연결이 모호하거나 검토 도중 문서가 바뀌면 확인 필요로 표시합니다. 탐색기에서 문서를 직접 열면 변경 유형 필터를 해제합니다.
 - PC 수정 보존, 양쪽 수정, 조회 실패를 구분합니다. 선택 작업 후 목록을 다시 확인하고 변경되지 않은 반대 방향 선택을 복원합니다. 실행은 다시 승인합니다.
 - 문서 비교, 변경 유형 필터, 목록 너비 조절, 폴더 접기와 단계별 예상 시간을 추가했습니다. 같은 검토에서 다시 연 문서의 비교 계산을 재사용합니다.
 - 올리기 비교에서 현재 Confluence를 기준으로 PC에서 추가한 문장, 링크, 표의 값을 초록색으로 표시합니다.

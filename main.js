@@ -3030,6 +3030,7 @@ const KOREAN = {
   "Nothing was overwritten. Use Check changes to review an upload.": "PC에만 수정된 내용이 있어 그대로 두었습니다. 올리려면 변경사항 확인을 눌러 주세요.",
   "Rechecked · Remaining {count} · PC edits kept {kept}": "재확인 완료 · 남은 변경 {count}개 · PC 수정 보존 {kept}개",
   "Selections restored {restored}/{total} · Confirm again before applying": "다른 작업 선택 {restored}/{total}개 복원 · 적용 전 다시 승인해 주세요",
+  "{count} selections could not be verified. Review changed items and select again.": "선택한 항목 {count}개는 이전과 같은지 확인할 수 없어 선택을 해제했습니다. 변경된 항목을 검토한 뒤 다시 선택하세요.",
   "Imported {count} items": "가져오기 {count}개 완료",
   "Processed {count} upload selections": "올리기 {count}개 처리",
   "Refresh incomplete. Check remaining changes before retrying.": "목록 재확인 미완료 · 재시도 전에 남은 변경사항을 확인하세요.",
@@ -4707,6 +4708,8 @@ Object.assign(KOREAN, {
   "Read wait {read}s · Retry wait {retry}s · Other processing {other}s": "읽기 대기 {read}초 · 재시도 대기 {retry}초 · 기타 처리 {other}초",
   "The reviewed download changed. Completed locations are kept; review the remaining changes before continuing.": "검토한 가져오기 내용이 달라졌습니다. 완료한 위치 변경은 보존합니다. 남은 변경사항을 다시 검토하세요.",
   "No eligible downloads. Review the items needing attention.": "바로 가져올 항목이 없습니다. 확인이 필요한 항목을 검토하세요.",
+  "No documents to download.": "지금 가져올 문서가 없습니다.",
+  "Locations updated {locations} · Imported {imported}": "위치 반영 {locations}개 · 가져오기 {imported}개",
   "Locations {locations} · Download candidates {documents} · Need attention {attention}": "위치 변경 {locations}개 · 가져오기 후보 {documents}개 · 별도 확인 {attention}개",
   "Import reviewed remote content": "검토한 Confluence 본문으로 갱신",
   "Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.": "불명확한 연결과 로컬 수정은 별도 검토로 남깁니다. 원격 문서나 이전 폴더는 삭제하지 않습니다.",
@@ -18109,35 +18112,49 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
 async function applyLatestImportFromModal(modal,retry) {
   if (modal.busy || !modal.opened) return;
   const begin=Date.now(), counts={created:0,updated:0,matched:0,folders:0};
-  modal.latestResult=null;
+  const previousStatus=modal.status;
+  const uploads = modal.review && modal.selected.size ? modal.selectedRows('Outgoing') : [];
+  const saved = uploads.length ? remainingSelections(modal.review,modal.selected,'Incoming') : null;
   modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal);
   modal.pausable=Boolean(modal.taskOwned); modal.render();
-  let locations = 0, imported = 0, started = false;
+  let locations = 0, imported = 0, started = false, transfer = null;
   const options = { syncRecovery: true, readOnly: true, check: () => modal.guard(),
     onActivity: event => { modal.scanProgress?.network(event); updateReviewProgress(modal); } };
   const stage = event => { modal.scanProgress?.report(event); updateReviewProgress(modal); };
-  try {
-    activateRemoteConnection(modal.plugin, modal); modal.guard();
+  const finish = async (review,message,result) => {
+    // A download scan omits local publication proofs. Only recheck both
+    // directions when there are uploads to restore, including a no-op download.
+    if (saved) {
+      transfer = {saved,other:uploads.length,ids:new Set(uploads.map(row=>row.id).filter(Boolean)),
+        message:result ? modal.t('Locations updated {locations} · Imported {imported}',result) : modal.t('No documents to download.')};
+      return;
+    }
+    if (!retry) {
+      await rememberSyncCheck(modal.plugin,syncSummaryCounts(review),true,()=>modal.guard());
+      modal.guard();
+      reviewExplorer(modal.plugin,review.rows);
+    }
+    modal.review = review;
+    modal.status = message;
+    setSyncSummary(modal.plugin,message);
+    modal.selected.clear();
+    modal.group = initialSyncGroup(review);
+    modal.query = modal.kindFilter = '';
     modal.incomingOnly = true;
     (modal.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(modal.plugin), true);
+  };
+  try {
+    activateRemoteConnection(modal.plugin, modal); modal.guard();
     const policy = reviewedContentBackup(modal);
     const plan = await modal.plugin.withConnection(({ client, profile }) =>
       prepareLatestImport(modal.app, client, profile, () => syncReadBoundary(modal), stage,{retry}), options);
     await finishPausableRead(modal);
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
-      modal.review = plan.review;
-      if (!retry) {
-        reviewExplorer(modal.plugin,plan.review.rows);
-        await rememberSyncCheck(modal.plugin,syncSummaryCounts(plan.review),true,()=>modal.guard());
-        modal.guard();
-      }
-      modal.selected.clear();
-      modal.group = initialSyncGroup(plan.review);
+      modal.latestResult=null;
       const kept=syncDisplayCounts(plan.review.rows).Kept??0;
-      modal.status = modal.t(plan.attention>kept ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.')+
-        (kept?' · '+modal.t('PC edits kept ({count})',{count:kept}):'');
-      setSyncSummary(modal.plugin,modal.status);
+      await finish(plan.review,modal.t(plan.attention>kept ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.')+
+        (kept?' · '+modal.t('PC edits kept ({count})',{count:kept}):''));
       return;
     }
     const protectedCount=syncDisplayCounts(plan.review.rows).Kept??0;
@@ -18152,7 +18169,11 @@ async function applyLatestImportFromModal(modal,retry) {
         row.original === null ? 'New remote page' : row.original === row.remote ? 'Local text and comparison baselines are kept.' : 'Import reviewed remote content')),
       ...(plan.recovery?.rewrites ?? []).map(row => modal.t('Local link update') + ': ' + row.path),
       contentBackupConfirmation(modal, policy), modal.t('Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.')].join('\n\n');
-    if (!await confirmSyncTask(modal, modal.t('Bring this folder up to date?'), summary, modal.t('Apply reviewed download'))) return;
+    if (!await confirmSyncTask(modal, modal.t('Bring this folder up to date?'), summary, modal.t('Apply reviewed download'))) {
+      modal.guard();
+      modal.status = previousStatus;
+      return;
+    }
     modal.guard(); started = true;
     options.reviewBookmark=downloadBookmark(modal.plugin,plan);
     const result = await modal.plugin.operation('Import latest reviewed changes', async ({ client, profile, save }) => {
@@ -18166,27 +18187,25 @@ async function applyLatestImportFromModal(modal,retry) {
       if (!retry && !applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
       return applied;
     }, options);
-    modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
-    if (!retry) {
-      reviewExplorer(modal.plugin,result.review.rows);
-      await rememberSyncCheck(modal.plugin,syncSummaryCounts(result.review),true,()=>modal.guard());
-      modal.guard();
-    }
+    modal.guard();
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
       counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry),elapsed:Date.now()-begin};
     const kept=syncDisplayCounts(result.review.rows).Kept??0;
     modal.latestResult.kept=kept;
-    modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', {...result,remaining:result.remaining-kept})+
-      (kept?' · '+modal.t('PC edits kept ({count})',{count:kept}):'');
+    await finish(result.review,modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', {...result,remaining:result.remaining-kept})+
+      (kept?' · '+modal.t('PC edits kept ({count})',{count:kept}):''),result);
     modal.latestResult.status=modal.status;
-    setSyncSummary(modal.plugin,modal.status);
-    modal.group = initialSyncGroup(result.review);
   } catch (error) {
-    modal.review = null; modal.selected.clear();
+    if (started || error?.name !== 'AbortError') {
+      modal.review = null; modal.selected.clear(); modal.latestResult=null;
+    }
     modal.status = (started ? modal.t('Locations updated {locations} · Imported {imported}. Review remaining changes.', {locations, imported}) + ' ' : '') + localizedError(error, modal.plugin.language);
   } finally {
     stopReviewProgress(modal); modal.busy = false; resetContentBackupChoice(modal);
-    if (modal.opened) modal.render();
+    if (transfer && modal.opened && !modal.cancelled && !modal.plugin.unloaded) {
+      modal.query=modal.kindFilter='';
+      await modal.load(false,false,null,null,transfer);
+    } else if (modal.opened) modal.render();
   }
 }
 
@@ -18200,7 +18219,7 @@ function downloadReport(plugin,result,client) {
     const move=row.recovery, path=move?.from??row.path;
     const reason=row.failed?'Could not save this note. Other independent downloads continued.':
       move?.localEdits?'Local edits hold this move. Open the original note to review it.':
-      move?.reason??(row.incoming?.status==='Local changes'?'Local changes':row.reason||row.group);
+      move?.reason??(syncDisplayGroup(row)==='Kept'?'Local changes':row.reason||row.group);
     return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,
       category:row.failed || row.retryable?'retry':syncDisplayGroup(row),
       compare:typeof row.incoming?.original==='string' && typeof row.incoming?.remote==='string',
@@ -18239,7 +18258,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   let {review,locations,imported} = !hasChanges ? {review:plan.review,locations:0,imported:0} :
     track ? await plugin.recordOperation('Import latest reviewed changes',apply,downloadBookmark(plugin,plan)) : await apply();
   const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
-    (row.incoming?.status === 'Local changes' || row.blocker === 'both-changed')).map(row=>row.incoming);
+    (localEditOnly(row) || row.blocker === 'both-changed')).map(row=>row.incoming);
   if (!automatic && !retry && edits.length && await confirm?.(edits)) {
     await assertSyncIndexReady(app,config,check);
     for (const row of edits) {
@@ -18369,7 +18388,7 @@ function renderDownloadItem(modal,host,item) {
       if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
       body.empty();
       renderTextDiff(body,row.original,row.remote,t,{document:{plugin,path:row.path},view:modal,
-        direction:row.status==='Local changes'?'Kept':'Conflict'});
+        direction:item.category==='Kept' && row.status==='Local changes'?'Kept':'Conflict'});
     } catch(error) {body.textContent=localizedError(error,plugin.language);}
     finally {loading=false;}
   });
@@ -20589,7 +20608,8 @@ function renderChangeDetails(modal,host,row) {
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
   renderPathComparison(host,from,to,t);
   const kept=syncDisplayGroup(row)==='Kept';
-  const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):output?.move ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
+  const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):
+    output?.move && row.group==='Outgoing' ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
   host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
   if (row.kind==='folder') host.createEl('p',{cls:'cfs-field-hint',text:t('Folder')+
@@ -20599,6 +20619,7 @@ function renderChangeDetails(modal,host,row) {
       .onClick(()=>openPublicationPreview(modal,modal.review.publication,row.path)));
   if (row.group==='Conflict') {
     renderSyncConflictHelp(modal,host,row);
+    if (row.blocker==='ambiguous-links' || row.blocker==='review-changed') return;
     if (['Conflict','Remote changes','Formatting update'].includes(input?.status) && input.path && input.original!==undefined && input.body)
       new Setting(host).addButton(button=>button.setButtonText(t('Resolve text conflict')).setDisabled(modal.busy).onClick(()=>modal.resolve(row.id)));
   }
@@ -20670,6 +20691,7 @@ async function showPathReview(plugin,file,mode='last') {
       new Notice(plugin.t('Finish or refresh the current changes review before opening another selection.'));
       return;
     }
+    modal.kindFilter='';
     modal.query='path:'+path;
     modal.group='All'; modal.userGroupChosen=true;
     await modal.load(false);
@@ -20680,6 +20702,7 @@ async function showPathReview(plugin,file,mode='last') {
     new Notice(plugin.t('Check changes again to review this path. Your selection has been kept.'));
     return;
   }
+  modal.kindFilter='';
   modal.query=path===plugin.data.settings.source?'':'path:'+path;
   modal.searchInput?.setValue(modal.query);
   modal.inspectedKey=null; modal.inspectorClosed=false; modal.rowPage=0;
@@ -21187,8 +21210,10 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       group: "Conflict", incoming: input, outgoing: output, localInputState: localInputs.get(input?.path ?? output?.path) ?? "Unknown" };
     row.key = ids.size === 1 ? "page:" + [...ids][0] : paths.size === 1 ? "file:" + [...paths][0] : "conflict:" + index;
     if (ins.length > 1 || outs.length > 1 || ids.size > 1 || paths.size > 1) {
+      row.blocker = 'ambiguous-links';
       row.reason = "The document has ambiguous page links. Review its connection before syncing.";
     } else if (input && output && (output.version != null && input.version !== output.version || output.parent != null && input.parent !== output.parent)) {
+      row.blocker = 'review-changed';
       row.reason = "The page changed during review. Check changes again.";
     } else if (output?.recovery === "create" && output.status === "Changed" && input?.status === "Conflict" &&
         ["occupied-local-path", "both-changed"].includes(input.blocker) && input.path === output.path &&
@@ -21286,7 +21311,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }
     if (options.incomingOnly) {
       const titleOnly = usesCurrentFolderTitles(profile);
-      for (const row of merged.rows) if (row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
+      for (const row of merged.rows) if (!row.blocker && row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
         row.reason = titleOnly ? TITLE_ONLY_WARNING : client.config.downloadOnly ?
           'A local move is pending. This download-only connection cannot upload it.' :
           'A local move is pending. Use Check changes to review the upload.';
@@ -21296,12 +21321,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       attachSyncRecoveryRows(merged, localInputs);
     }
     if (options.incomingOnly) {
-      merged.mode = 'incoming';
-      // Never expose upload actions from the deliberately partial local tree.
-      for (const row of merged.rows) if (row.group === 'Outgoing' || row.incoming?.status === 'Local changes') {
-        row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
-      }
-      merged.pageOrder = { plans: [] };
+      restrictToDownloads(merged);
     } else if (options.recheckIds) {
       merged.pageOrder = {plans:[]};
     } else if (usesCurrentFolderTitles(profile)) {
@@ -21365,6 +21385,26 @@ function searchSyncRows(review,query) {
     (!exact && syncSearchText(row).includes(search)));
 }
 
+function localEditOnly(row) {
+  return row.incoming?.status==='Local changes' && !row.blocker && !row.incoming.blocker &&
+    !row.incoming.interrupted && !row.incoming.publishPending && !row.recovery &&
+    !row.outgoing?.blocker && row.outgoing?.status!=='Conflict';
+}
+
+// A partial local tree cannot authorize uploads. Keep more specific
+// connection and version errors even when the local note was edited.
+function restrictToDownloads(review) {
+  review.mode = 'incoming';
+  review.pageOrder = { plans: [] };
+  for (const row of review.rows) {
+    const outgoing = row.group === 'Outgoing';
+    if (!outgoing && row.incoming?.status !== 'Local changes') continue;
+    row.group = 'Conflict';
+    if (outgoing || localEditOnly(row))
+      row.reason = 'Local changes are kept. Use the full changes review to upload them.';
+  }
+}
+
 // UI categories never grant write access. Keep the original group for
 // execution, interruption journals and final revalidation.
 function syncDisplayGroup(row) {
@@ -21372,8 +21412,7 @@ function syncDisplayGroup(row) {
   const blocker=row.blocker??row.incoming?.blocker;
   if (blocker==='unavailable') return 'Unavailable';
   if (blocker==='both-changed') return 'Both';
-  if (row.incoming?.status==='Local changes' && !blocker && !row.incoming.interrupted &&
-      !row.incoming.publishPending && !row.recovery && !row.outgoing?.blocker && row.outgoing?.status!=='Conflict') return 'Kept';
+  if (localEditOnly(row)) return 'Kept';
   return 'Conflict';
 }
 function syncDisplayCounts(rows) {
@@ -21419,8 +21458,8 @@ function syncRowRevision(row) {
 function remainingSelections(review,selected,direction) {
   const wanted=direction==='Incoming'?'Outgoing':'Incoming';
   const proofs=new Map();
-  for (const [key,row] of uniqueSyncRows(review.rows)) {
-    if (row?.group!==wanted || !selected.has(key)) continue;
+  for (const [key,row] of uniqueSyncRows(review.rows.filter(row=>selected.has(row.key)))) {
+    if (row?.group!==wanted) continue;
     const proof=wanted==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
     if (typeof proof==='string' && proof) proofs.set(key,syncRowRevision(row));
   }
@@ -21431,7 +21470,7 @@ function verifiedSelections(saved,review) {
   if (!saved || !review?.target || saved.target!==review.target || saved.context!==review.context ||
       saved.settings!==review.settingsProof || saved.mode!==review.mode || saved.excluded!==review.exclusionKey ||
       !saved.proofs.size || review.pageOrder?.pending) return [];
-  const fresh=uniqueSyncRows(review.rows), keys=[];
+  const fresh=uniqueSyncRows(review.rows.filter(row=>saved.proofs.has(row.key))), keys=[];
   for (const [key,revision] of saved.proofs) {
     const row=fresh.get(key);
     if (row && revision===syncRowRevision(row)) keys.push(key);
@@ -22149,12 +22188,13 @@ class SyncChangesModal extends WorkingFolderModal {
       if (transfer) {
         const keys=verifiedSelections(transfer.saved,review);
         for (const key of keys) this.selected.add(key);
-        this.group=keys.length?'Selected':initialSyncGroup(review);
+        this.group=keys.length?'Selected':transfer.other && counts.Unchanged!==review.rows.length?'Changes':initialSyncGroup(review);
         this.initialGroupChosen=true; this.userGroupChosen=false;
         const kept=counts.Kept??0;
         const remaining=review.rows.length-counts.Unchanged-kept;
         this.status=[transfer.message,this.t('Rechecked · Remaining {count} · PC edits kept {kept}',{count:remaining,kept}),
-          transfer.other?this.t('Selections restored {restored}/{total} · Confirm again before applying',{restored:keys.length,total:transfer.other}):''].filter(Boolean).join(' · ');
+          keys.length?this.t('Selections restored {restored}/{total} · Confirm again before applying',{restored:keys.length,total:transfer.other}):'',
+          transfer.other>keys.length?this.t('{count} selections could not be verified. Review changed items and select again.',{count:transfer.other-keys.length}):''].filter(Boolean).join(' · ');
       }
       reviewTimes.set(review,new Date().toLocaleTimeString());
       if (recovered?.verified) reviewRecoveryReports.set(review,{
@@ -22227,7 +22267,7 @@ class SyncChangesModal extends WorkingFolderModal {
         reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
         onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
-      const saved=remainingSelections(review,this.selected,direction);
+      const saved=other ? remainingSelections(review,this.selected,direction) : null;
       this.review = null; this.selected.clear();
       this.status = this.t(incoming?'Imported {count} items':'Processed {count} upload selections',{count:incoming?count:rows.length});
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");

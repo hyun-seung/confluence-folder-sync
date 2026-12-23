@@ -115,8 +115,10 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       group: "Conflict", incoming: input, outgoing: output, localInputState: localInputs.get(input?.path ?? output?.path) ?? "Unknown" };
     row.key = ids.size === 1 ? "page:" + [...ids][0] : paths.size === 1 ? "file:" + [...paths][0] : "conflict:" + index;
     if (ins.length > 1 || outs.length > 1 || ids.size > 1 || paths.size > 1) {
+      row.blocker = 'ambiguous-links';
       row.reason = "The document has ambiguous page links. Review its connection before syncing.";
     } else if (input && output && (output.version != null && input.version !== output.version || output.parent != null && input.parent !== output.parent)) {
+      row.blocker = 'review-changed';
       row.reason = "The page changed during review. Check changes again.";
     } else if (output?.recovery === "create" && output.status === "Changed" && input?.status === "Conflict" &&
         ["occupied-local-path", "both-changed"].includes(input.blocker) && input.path === output.path &&
@@ -214,7 +216,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }
     if (options.incomingOnly) {
       const titleOnly = usesCurrentFolderTitles(profile);
-      for (const row of merged.rows) if (row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
+      for (const row of merged.rows) if (!row.blocker && row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
         row.reason = titleOnly ? TITLE_ONLY_WARNING : client.config.downloadOnly ?
           'A local move is pending. This download-only connection cannot upload it.' :
           'A local move is pending. Use Check changes to review the upload.';
@@ -224,12 +226,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       attachSyncRecoveryRows(merged, localInputs);
     }
     if (options.incomingOnly) {
-      merged.mode = 'incoming';
-      // Never expose upload actions from the deliberately partial local tree.
-      for (const row of merged.rows) if (row.group === 'Outgoing' || row.incoming?.status === 'Local changes') {
-        row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
-      }
-      merged.pageOrder = { plans: [] };
+      restrictToDownloads(merged);
     } else if (options.recheckIds) {
       merged.pageOrder = {plans:[]};
     } else if (usesCurrentFolderTitles(profile)) {
@@ -293,6 +290,26 @@ function searchSyncRows(review,query) {
     (!exact && syncSearchText(row).includes(search)));
 }
 
+function localEditOnly(row) {
+  return row.incoming?.status==='Local changes' && !row.blocker && !row.incoming.blocker &&
+    !row.incoming.interrupted && !row.incoming.publishPending && !row.recovery &&
+    !row.outgoing?.blocker && row.outgoing?.status!=='Conflict';
+}
+
+// A partial local tree cannot authorize uploads. Keep more specific
+// connection and version errors even when the local note was edited.
+function restrictToDownloads(review) {
+  review.mode = 'incoming';
+  review.pageOrder = { plans: [] };
+  for (const row of review.rows) {
+    const outgoing = row.group === 'Outgoing';
+    if (!outgoing && row.incoming?.status !== 'Local changes') continue;
+    row.group = 'Conflict';
+    if (outgoing || localEditOnly(row))
+      row.reason = 'Local changes are kept. Use the full changes review to upload them.';
+  }
+}
+
 // UI categories never grant write access. Keep the original group for
 // execution, interruption journals and final revalidation.
 function syncDisplayGroup(row) {
@@ -300,8 +317,7 @@ function syncDisplayGroup(row) {
   const blocker=row.blocker??row.incoming?.blocker;
   if (blocker==='unavailable') return 'Unavailable';
   if (blocker==='both-changed') return 'Both';
-  if (row.incoming?.status==='Local changes' && !blocker && !row.incoming.interrupted &&
-      !row.incoming.publishPending && !row.recovery && !row.outgoing?.blocker && row.outgoing?.status!=='Conflict') return 'Kept';
+  if (localEditOnly(row)) return 'Kept';
   return 'Conflict';
 }
 function syncDisplayCounts(rows) {
@@ -347,8 +363,8 @@ function syncRowRevision(row) {
 function remainingSelections(review,selected,direction) {
   const wanted=direction==='Incoming'?'Outgoing':'Incoming';
   const proofs=new Map();
-  for (const [key,row] of uniqueSyncRows(review.rows)) {
-    if (row?.group!==wanted || !selected.has(key)) continue;
+  for (const [key,row] of uniqueSyncRows(review.rows.filter(row=>selected.has(row.key)))) {
+    if (row?.group!==wanted) continue;
     const proof=wanted==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
     if (typeof proof==='string' && proof) proofs.set(key,syncRowRevision(row));
   }
@@ -359,7 +375,7 @@ function verifiedSelections(saved,review) {
   if (!saved || !review?.target || saved.target!==review.target || saved.context!==review.context ||
       saved.settings!==review.settingsProof || saved.mode!==review.mode || saved.excluded!==review.exclusionKey ||
       !saved.proofs.size || review.pageOrder?.pending) return [];
-  const fresh=uniqueSyncRows(review.rows), keys=[];
+  const fresh=uniqueSyncRows(review.rows.filter(row=>saved.proofs.has(row.key))), keys=[];
   for (const [key,revision] of saved.proofs) {
     const row=fresh.get(key);
     if (row && revision===syncRowRevision(row)) keys.push(key);
@@ -1077,12 +1093,13 @@ class SyncChangesModal extends WorkingFolderModal {
       if (transfer) {
         const keys=verifiedSelections(transfer.saved,review);
         for (const key of keys) this.selected.add(key);
-        this.group=keys.length?'Selected':initialSyncGroup(review);
+        this.group=keys.length?'Selected':transfer.other && counts.Unchanged!==review.rows.length?'Changes':initialSyncGroup(review);
         this.initialGroupChosen=true; this.userGroupChosen=false;
         const kept=counts.Kept??0;
         const remaining=review.rows.length-counts.Unchanged-kept;
         this.status=[transfer.message,this.t('Rechecked · Remaining {count} · PC edits kept {kept}',{count:remaining,kept}),
-          transfer.other?this.t('Selections restored {restored}/{total} · Confirm again before applying',{restored:keys.length,total:transfer.other}):''].filter(Boolean).join(' · ');
+          keys.length?this.t('Selections restored {restored}/{total} · Confirm again before applying',{restored:keys.length,total:transfer.other}):'',
+          transfer.other>keys.length?this.t('{count} selections could not be verified. Review changed items and select again.',{count:transfer.other-keys.length}):''].filter(Boolean).join(' · ');
       }
       reviewTimes.set(review,new Date().toLocaleTimeString());
       if (recovered?.verified) reviewRecoveryReports.set(review,{
@@ -1155,7 +1172,7 @@ class SyncChangesModal extends WorkingFolderModal {
         reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
         onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
-      const saved=remainingSelections(review,this.selected,direction);
+      const saved=other ? remainingSelections(review,this.selected,direction) : null;
       this.review = null; this.selected.clear();
       this.status = this.t(incoming?'Imported {count} items':'Processed {count} upload selections',{count:incoming?count:rows.length});
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
