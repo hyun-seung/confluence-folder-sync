@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.0
+
+### Sync workspace
+
+- Keep the current review when cancelling a download. Recheck selected uploads even when nothing was downloaded and show how many selections need another review.
+- Show ambiguous connections and changes during review under Needs attention. Opening a path from the explorer clears unrelated type filters.
+- Separate preserved PC edits, edits on both sides and unavailable pages. Refresh after a selected transfer and restore unchanged opposite-direction selections for confirmation.
+- Read structured Markdown in Document view. Filter by change type, resize the list and collapse folders. Reopening a comparison reuses bounded text analysis within the review. Progress estimates refer to the current step.
+- Upload comparisons show the current Confluence page first. Additions from your PC appear in green across text, links and tables.
+- Search reviewed paths, IDs or Confluence links locally. Check selection counts across pages, undo a cleared selection and confirm which items will be applied.
+- Review renamed or moved files with separate path labels and one retained ID. See the impact of a batch before applying it. Wide tables show changed columns first. Narrow panes stack the compared text.
+- Compare note content with long, equivalent link addresses folded. Inspect changes to destinations, text, images and simple table cells, or switch back to the Markdown source. Link checks reuse saved mappings without extra Confluence requests.
+- Open a connected workspace directly from the ribbon. Return to your selection without another remote read. Wide windows show filters, files and the comparison together.
+- Find account settings and local history in the header. **More sync tools** groups additional checks, recovery, snapshots and Confluence management. Download-only connections hide publishing tools.
+- Conflict drafts indicate which version they match. Check the draft before saving locally. Uploads still need separate approval.
+- Keep your existing connection, working folder and backups. No reset is required.
+
+### 한국어
+
+- 가져오기를 취소하면 검토 화면과 선택을 유지합니다. 최신 문서를 받을 때 가져올 항목이 없어도 올리기 선택을 다시 확인하고 복원하지 못한 개수를 안내합니다.
+- 연결이 모호하거나 검토 도중 문서가 바뀌면 확인 필요로 표시합니다. 탐색기에서 문서를 직접 열면 변경 유형 필터를 해제합니다.
+- PC 수정 보존, 양쪽 수정, 조회 실패를 구분합니다. 선택 작업 후 목록을 다시 확인하고 변경되지 않은 반대 방향 선택을 복원합니다. 실행은 다시 승인합니다.
+- 문서 비교, 변경 유형 필터, 목록 너비 조절, 폴더 접기와 단계별 예상 시간을 추가했습니다. 같은 검토에서 다시 연 문서의 비교 계산을 재사용합니다.
+- 올리기 비교에서 현재 Confluence를 기준으로 PC에서 추가한 문장, 링크, 표의 값을 초록색으로 표시합니다.
+- 추가 조회 없이 경로, ID, Confluence 주소로 문서를 찾습니다. 다른 페이지에서 선택한 항목과 이번에 적용할 범위를 확인하고, 실수로 해제한 전체 선택을 복원할 수 있습니다.
+- 이름 변경과 이동을 구분하고 이전 경로와 새 경로를 나누어 표시합니다. 여러 항목을 적용하기 전에 경로·ID 변경과 수정 보존 건수를 확인하세요. 넓은 표는 바뀐 열부터, 좁은 창에서는 두 본문을 위아래로 보여 줍니다.
+- **내용 보기**에서 같은 문서의 링크 주소 차이를 접고 본문과 링크 대상 변경, 이미지 경로, 단순한 표의 셀 변경을 확인할 수 있습니다. **원문 비교**로 전환할 수 있으며, 링크 판단에는 추가 원격 조회 없이 현재 연결 기록을 사용합니다.
+- 연결을 설정한 뒤 리본에서 동기화 탭을 바로 엽니다. 선택한 문서를 유지한 채 추가 원격 조회 없이 돌아올 수 있습니다. 넓은 창에서는 변경 유형, 파일 목록, 본문 비교를 함께 봅니다.
+- 상단에서 연결 설정과 작업 기록을 열고 **관리 도구**에서 추가 검사, 복구, 별도 사본, 원격 관리를 선택할 수 있습니다. 내려받기 전용에서는 게시 도구를 숨깁니다.
+- 충돌 초안이 현재 어느 쪽과 일치하는지 확인하고 PC에 저장하세요. 원격 게시는 별도로 승인합니다.
+- 기존 연결, 폴더, 백업을 유지할 수 있습니다. 초기화할 필요가 없습니다.
+
 ## 1.0.0
 
 ### First stable major release

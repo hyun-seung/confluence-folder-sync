@@ -63,11 +63,41 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await editorLeaf.setViewState({ type: 'markdown', state: { file: editorPath, mode: 'source' }, active: true });
     await workspace.revealLeaf(editorLeaf);
     const beforeOpen = reads;
+    const home=plugin.commandDefinitions.find(command=>command.id==='dashboard');
+    panel=await home.callback();
+    assert(panel?.workspaceView && panel.contentEl.querySelector('.cfs-start-actions'),'Home did not open the sync workspace');
+    assert(panel.contentEl.querySelector('.cfs-sync-context button')?.textContent==='Nonmodal fixture','Connection switch missing');
+    assert(await home.callback()===panel && reads===beforeOpen && confirmations===0,'Home read Confluence or opened another session');
+    await options.capture?.('home',panel,1280);
+    const tools=panel.contentEl.querySelector('.cfs-advanced-entry');
+    tools.open=true;
+    await options.capture?.('tools',panel,1280);
+    const versions=[...tools.querySelectorAll('button')].find(b=>b.textContent===panel.t('Page versions and snapshots'));
+    assert(versions,'Versions missing from tools');
+    assert(!versions.disabled && versions.isConnected && panel.opened && !panel.busy,'Version control is disabled or detached');
+    // Obsidian can place a modal in another window. Observe the real open
+    // call for this click and inspect its own document, not the editor's.
+    const proto=window.__cfsTestApi.Modal.prototype;
+    const originalOpen=proto.open;
+    let dialog;
+    try {
+      proto.open=function(...args){ dialog=this;return originalOpen.apply(this,args); };
+      versions.click();
+    } finally {proto.open=originalOpen;}
+    assert(dialog?.versionsOnly && dialog.modalEl.isConnected &&
+      !dialog.contentEl.querySelector('.cfs-advanced') && dialog.contentEl.textContent.includes(panel.t('Download snapshot')),
+      'Snapshot action did not open a dedicated versions dialog');
+    dialog.close();
+    tools.open=false;
+    panel.close();
+    await wait(()=>panel.backgrounded);
+    await workspace.revealLeaf(editorLeaf);
     panel = await lib.openSyncChanges(plugin); assert(panel?.workspaceView, 'A workspace review was not opened');
     const view = panel.workspaceView;
     assert(!panel.containerEl.isConnected, 'The native modal overlay was attached');
     assert(reads === beforeOpen, 'Opening an idle workspace view read Confluence');
     let release; gate = new Promise(resolve => { release = resolve; unblock.push(resolve); });
+    panel.advancedOpen=true;
     const pending = panel.load(); await wait(() => gateReached);
     assert(panel.busy, 'The synthetic read did not remain in progress');
     await workspace.openLinkText(editorPath, '', false);
@@ -98,6 +128,10 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     for (const row of rows) panel.selected.add(row.key); panel.updateActions();
     panel.contentBackup = false; panel.noCopyAcknowledged = true;
     const review = panel.review, beforeMove = reads;
+    const oldButton=panel.inspectButton;
+    assert(panel.contentEl.querySelector('.cfs-workbench .cfs-review-nav') && panel.checkStamp,'Missing workspace status or direction navigation');
+    assert(await home.callback()===panel && panel.review===review && panel.inspectButton===oldButton && panel.selected.size===16 && reads===beforeMove,
+      'Home did not preserve the existing review and selection');
     const uploadCommand=plugin.commandDefinitions.find(command=>command.id==='publish');
     assert(uploadCommand,'Existing upload shortcut was removed');
     await uploadCommand.callback();
@@ -119,7 +153,14 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     }},oldFile,'file-explorer');
     const cached=menu.find(item=>item.title===plugin.t('Show last Confluence review for this path'));
     assert(cached,'No cached path review in the menu');
+    // Filter the renamed file out before opening it from the explorer.
+    panel.review.rows.push({key:'page:8888',group:'Incoming',id:'8888',title:'Example',path:source+'/Example.md',incoming:{original:null,remote:'Example'}});
+    panel.showGroup('All');panel.render();
+    panel.kindSelect.value='Added';panel.kindSelect.dispatchEvent(new Event('change',{bubbles:true}));
+    assert(panel.visibleRows().length===1 && panel.visibleRows()[0].id==='8888','Fixture did not filter out the move');
     await cached.action();
+    assert(!panel.kindFilter && !panel.kindSelect.value,'Path shortcut retained an unrelated filter');
+    panel.review.rows.pop();
     assert(panel.query==='path:'+oldFile.path&&panel.visibleRows().length===1&&panel.inspector.classList.contains('cfs-detail-open'),
       'Old file did not open its move details');
     assert(panel.selected.size===16&&!panel.contentBackup&&panel.noCopyAcknowledged&&reads===beforeMove,'Path inspection changed consent, selections or reads');
@@ -158,6 +199,15 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(JSON.stringify(view.getState()) === '{}' && JSON.stringify(view.getEphemeralState()) === '{}', 'Private review state was serialized');
     await options.capture?.('popout', panel, options.width ?? 1280);
     panel.rowsEl.querySelector('.cfs-inspect-button').click();
+    const comparison=panel.inspector.querySelector('.cfs-path-comparison');
+    assert(!panel.contentEl.querySelector('.cfs-advanced-entry')?.open &&
+      comparison?.querySelector('.cfs-path-old bdi')?.textContent==='01. Old 1.md' &&
+      comparison.querySelector('.cfs-path-new bdi')?.textContent==='01. New 1.md' &&
+      comparison.querySelector('.cfs-path-parent')?.textContent===source+'/',
+      'Rename preview lost the old or new file or repeated the source path');
+    assert(panel.inspector.textContent.includes(panel.t('Same Confluence ID · {id}',{id:'1001'})) &&
+      !panel.inspector.textContent.includes('1001 → 1001') &&
+      !panel.inspector.textContent.includes(panel.t('Open previous connection')), 'Duplicate connection controls for a retained ID');
     await options.capture?.('detail', panel, options.width ?? 1280);
     const pick=panel.inspector.querySelector('.cfs-select-item');
     assert(pick?.getClientRects().length,'Popout cannot select the inspected item');
@@ -229,10 +279,40 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(confirmations === beforeLatestConfirm + 2, 'Integrated download required unexpected extra confirmations');
     assert((await app.vault.read(app.vault.getFileByPath(source + '/02. New 2.md'))).includes('New remote content after move'), 'Integrated download did not import at the reviewed new path: ' + panel.status);
     assert(panel.review && !panel.busy, 'Integrated download did not retain its final verification');
+    assert(panel.group==='Kept' && panel.tabButtons.get('Kept')?.textContent.includes('1') &&
+      panel.tabButtons.get('Conflict').textContent.includes('0') && !panel.reviewPage.rows.some(row=>panel.eligible(row)),
+      'Protected local changes appeared as unresolved conflicts or became selectable');
     await options.capture?.('downloads', panel, options.width ?? 1280);
     await panel.load();
     assert(!panel.review.rows.some(row => row.group === 'Recovery' || row.group === 'Incoming' || row.group === 'Conflict' && row.id !== '1001'), 'Pure remote changes left recovery, import or content conflicts');
     assert(panel.review.rows.find(row => row.id === '1001').incoming?.status === 'Local changes', 'Download review hid the intentionally edited local document');
+    await panel.load(false);
+    const outgoing=panel.review.rows.find(row=>row.group==='Outgoing' && row.id==='1001');
+    panel.showGroup('Outgoing');
+    panel.selectVisibleButton.buttonEl.click();
+    assert(outgoing && panel.selected.has(outgoing.key),'Missing upload selection');
+    const note=app.vault.getFileByPath(outgoing.path), original=await app.vault.read(note);
+    const priorConfirm=confirmations;
+    await lib.applyLatestImportFromModal(panel);
+    assert(!panel.incomingOnly && panel.selected.has(outgoing.key) && panel.group==='Selected' &&
+      confirmations===priorConfirm && await app.vault.read(note)===original,'Empty download dropped an upload selection: '+panel.status);
+    const priorReview=panel.review, priorStatus=panel.status, remote=records.get('1002');
+    remote.body.storage.value='<p>Another remote update</p>'; remote.version.number++;
+    plugin.confirm=async()=>{confirmations++;return false;};
+    await lib.applyLatestImportFromModal(panel);
+    assert(confirmations===priorConfirm+1 && panel.review===priorReview && !panel.incomingOnly && !lib.syncReviewMode(plugin) &&
+      panel.group==='Selected' && panel.status===priorStatus && panel.selected.has(outgoing.key),'Declining a download changed the review mode or selection');
+    plugin.confirm=async()=>{confirmations++;return true;};
+    await lib.applyLatestImportFromModal(panel);
+    assert(confirmations===priorConfirm+2 && !panel.incomingOnly && panel.selected.has(outgoing.key) &&
+      (await app.vault.read(app.vault.getFileByPath(source+'/02. New 2.md'))).includes('Another remote update') &&
+      await app.vault.read(note)===original,'Approved download lost the verified upload selection: '+panel.status);
+    await app.vault.modify(note,original+'\nNewer local edit\n');
+    await lib.applyLatestImportFromModal(panel);
+    assert(panel.review && !panel.selected.size && !panel.incomingOnly && panel.group==='Changes' &&
+      panel.status.includes(panel.t('{count} selections could not be verified. Review changed items and select again.',{count:1})) &&
+      !panel.status.includes('0/1') && panel.visibleRows().some(row=>row.key===outgoing.key) &&
+      (await app.vault.read(note)).includes('Newer local edit'),'Changed local edit inherited stale selection: '+panel.status);
     // Large lists stay local to the existing review; only current-page rows mount.
     const actualReview = panel.review, readsBeforePaging = reads;
     panel.review = { rows: Array.from({length:101}, (_,i) => ({key:'page:paging-'+i,id:'paging-'+i,
@@ -240,11 +320,14 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
       publication:{rows:[],destination:'synthetic'},pageOrder:{plans:[]} };
     panel.group = 'Incoming'; panel.query = ''; panel.selected.clear(); panel.render();
     const click = (text, values) => {
-      const label = panel.t(text, values), button = [...panel.contentEl.querySelectorAll('button')].find(b => b.textContent === label);
+      const label = panel.t(text, values), button = [...panel.contentEl.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label')===label);
       assert(button && !button.disabled, 'Missing paging action: '+label); button.click();
     };
     assert(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===50, 'Large review rendered more than one page');
-    click('Select visible changes'); assert(panel.selected.size===50, 'Page selection included hidden rows');
+    const firstRow=panel.rowsEl.querySelector('.cfs-sync-row');
+    click('Select this page');
+    assert(firstRow===panel.rowsEl.querySelector('.cfs-sync-row'),'Selecting a page rebuilt the list');
+    assert(panel.selected.size===50, 'Page selection included hidden rows');
     [...panel.rowsEl.querySelectorAll('.cfs-inspect-button')].at(-1).click();
     panel.inspector.querySelector('.cfs-next-item').click();
     assert(panel.rowPage===1&&panel.inspectedKey==='page:paging-50'&&panel.selected.size===50,'Detail navigation across pages failed');
@@ -253,20 +336,35 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     panel.inspector.querySelector('.cfs-item-nav button:last-child').click();
     click('Next page'); assert(panel.rowPage===1 && panel.selected.size===50, 'Paging lost selections');
     assert(panel.selectionEl.textContent.includes(panel.t('Selected: {count} · outside this page: {hidden}',{count:50,hidden:50})), 'Other-page selection count missing');
+    click('Select this page'); assert(panel.selected.size===100,'Second page replaced earlier selections');
+    click('Deselect this page');
+    assert(panel.selected.size===50 && panel.selected.has('page:paging-0') && !panel.selected.has('page:paging-50'),'Page toggle affected another page');
     click('Next page'); assert(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1, 'Last page boundary failed');
     click('Select all matching changes ({count})',{count:101}); assert(panel.selected.size===101, 'Whole-result selection lost items');
     const search = panel.contentEl.querySelector('input[aria-label="'+panel.t('Search documents')+'"]');
     search.value='Paging document 100'; search.dispatchEvent(new Event('input',{bubbles:true}));
     assert(panel.rowPage===0 && panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1, 'Search did not reset page or find the last document');
-    search.value=''; search.dispatchEvent(new Event('input',{bubbles:true})); click('Next page');
+    click('Deselect this page'); assert(panel.selected.size===100,'Filtered toggle affected other pages');
+    click('Clear all selections'); assert(!panel.selected.size,'Hidden selections survived clear');
+    click('Undo clear');
+    assert(panel.selected.size===100 && !panel.selected.has('page:paging-100'),'Undo restored different selections');
+    click('Select this page');
+    search.focus();
+    search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true,isComposing:true}));
+    assert(panel.query,'Escape cleared an unfinished composition');
+    search.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    assert(!panel.query && !search.value && panel.reviewPage.rows.length===50,'Escape did not clear the workspace search');
+    click('Next page');
     panel.close(); await lib.openSyncChanges(plugin);
     assert(panel.rowPage===1 && panel.selected.size===101, 'Reopening discarded the page or selections');
     panel.busy=true; panel.render();
-    assert([...panel.contentEl.querySelectorAll('button')].find(b=>b.textContent===panel.t('Next page'))?.disabled,'Busy task left page controls active');
+    assert([...panel.contentEl.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===panel.t('Next page'))?.disabled,'Busy task left page controls active');
     panel.busy=false; panel.render();
     await options.capture?.('pagination',panel,options.width??1280);
     assert(reads===readsBeforePaging,'Paging or searching repeated remote reads');
+    click('Clear all selections');
     panel.review=actualReview; panel.selected.clear(); panel.query=''; panel.render();
+    assert(!panel.clearedSelection,'Undo carried selections across different reviews');
     // Explicit cancellation still rejects late responses and stops progress.
     let cancelRelease; gateReached = false; gate = new Promise(resolve => { cancelRelease = resolve; unblock.push(resolve); });
     const cancelled = panel.load(); await wait(() => gateReached); panel.close();

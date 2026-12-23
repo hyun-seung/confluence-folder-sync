@@ -21,13 +21,24 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     check(modal.selected.size===0,'First review selected documents automatically');
     check(!modal.contentEl.querySelector('.cfs-upload-gate'),'Removed upload permission banner remains');
     const advanced=modal.contentEl.querySelector('.cfs-advanced-entry');
-    check(advanced && !advanced.open && button(modal,'Review reload')?.closest('details')===advanced,'Healthy recovery is not in advanced tools');
+    check(advanced && !advanced.open && advanced.contains(button(modal,'Review reload')) && !button(modal,'Review reload').closest('details').open,'Healthy recovery is not in advanced tools');
+    check(advanced.querySelectorAll('.cfs-tool-section').length===3 && !advanced.querySelector('.cfs-tool-section[open]'),
+      'Tool groups should start collapsed');
+    check(button(modal,'Review whole folder')?.closest('.cfs-tool-section')!==button(modal,'Review reload')?.closest('.cfs-tool-section'),
+      'Remote publication and local recovery share a tool group');
     check(modal.contentEl.querySelector('.cfs-sync-context')?.textContent.includes('Product guides'),'Active connection name missing');
+    check(modal.contentEl.querySelector('.cfs-review-main .cfs-change-split') &&
+      modal.contentEl.querySelector('.cfs-review-nav [role=tablist]'),'Workspace panes missing');
+    check(modal.incomingButton.buttonEl.hidden && modal.outgoingButton.buttonEl.hidden,'Irrelevant transfer button shown');
+    const tab = modal.tabButtons.get('Changes');
+    tab.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+    check(modal.group==='Selected','Vertical navigation did not follow tab order');
+    modal.showGroup(expected);
     check(modal.incomingButton.buttonEl.classList.contains('mod-cta')===(expected==='Incoming'),'Import emphasis does not match the review direction');
     check(modal.outgoingButton.buttonEl.classList.contains('mod-cta')===(expected==='Outgoing'),'Upload emphasis does not match the review direction');
     if(expected==='Changes' && groups.includes('Incoming') && groups.includes('Outgoing')){
       modal.selectVisibleButton.buttonEl.click();
-      check(modal.selected.size===2 && !modal.incomingButton.buttonEl.classList.contains('mod-cta') && !modal.outgoingButton.buttonEl.classList.contains('mod-cta'),'Mixed selection gives an arbitrary direction primary emphasis');
+      check(modal.selected.size===2 && !modal.incomingButton.buttonEl.hidden && !modal.outgoingButton.buttonEl.hidden && !modal.incomingButton.buttonEl.classList.contains('mod-cta') && !modal.outgoingButton.buttonEl.classList.contains('mod-cta'),'Mixed selection gives an arbitrary direction primary emphasis');
     }
     if(expected==='Outgoing'){
       check(modal.visibleRows().length===1 && modal.eligible(modal.review.rows[0]),'Legacy manual flags disable an outgoing row');
@@ -48,6 +59,10 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     entry.incoming={status:'Remote changes',version:2,original:'Original',remote:'Updated'};
   }
   const tree=new lib.SyncChangesModal(ui);tree.open();await tree.load();
+  tree.foldButton.click();
+  check(!tree.rowsEl.querySelector('.cfs-branch[open]') && !tree.selected.size,'Collapse all changed selection');
+  tree.foldButton.click();
+  check(!tree.rowsEl.querySelector('.cfs-branch:not([open])'),'Expand all missed a folder');
   const exclusions=tree.inspector.querySelector('.cfs-review-exclusions');
   const excludePath=exclusions.querySelector('select');
   check([...excludePath.options].map(option=>option.value).join('|')==='Reports/Group/0.md|Reports/Group/|Reports/','Wrong file or folder scope');

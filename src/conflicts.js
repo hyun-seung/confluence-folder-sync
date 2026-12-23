@@ -233,7 +233,7 @@ class ConflictModal extends ConnectionScopedModal {
     this.mergeButtons = [];
     if (this.mergeModel.supported && this.mergeModel.changes) this.renderMerge(middle);
     else {
-      renderTextDiff(middle, review.local, review.remote, t);
+      renderTextDiff(middle, review.local, review.remote, t, {document:{plugin:this.plugin,path:review.path}});
       if (!this.mergeModel.supported) middle.createEl("p", { cls: "cfs-field-hint", text: t("Section selection is unavailable for this document. Choose a whole version or edit the draft.") });
     }
     const baseline = middle.createEl("details", { cls: "cfs-conflict-baseline" });
@@ -251,11 +251,15 @@ class ConflictModal extends ConnectionScopedModal {
       }
     });
     this.manualHint = middle.createEl("p", { cls: "cfs-field-hint", text: t("You are editing the draft directly. Fill with a whole version to use section selection again.") });
-    new Setting(middle).setName(t("Resolution text"))
+    const choices = new Setting(middle).setName(t("Resolution text"))
       .addButton(button => button.setButtonText(t("Use local text")).setDisabled(this.busy)
         .onClick(() => this.chooseWhole("local")))
       .addButton(button => button.setButtonText(t("Use Confluence text")).setDisabled(this.busy)
         .onClick(() => this.chooseWhole("remote")));
+    choices.settingEl.addClass('cfs-draft-choices');
+    choices.setDesc(t('Save to apply the draft to this PC.'));
+    this.wholeChoices = choices.settingEl.querySelectorAll('button');
+    this.draftStatus = middle.createDiv({cls:'cfs-draft-status',attr:{role:'status'}});
     const editor = this.editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
     if (typeof review.draft === 'string' && this.mergeModel.supported) {
       const comparison=middle.createEl('details',{cls:'cfs-draft-preview'});
@@ -264,7 +268,7 @@ class ConflictModal extends ConnectionScopedModal {
         if (comparison.open && !comparison.querySelector('.cfs-text-diff'))
           renderTextDiff(comparison,review.local,review.draft,t,{rightLabel:'Suggested merge'});
       });
-      new Setting(middle).addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
+      choices.addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
         .onClick(()=>{
           if (this.busy || this.savedResult || this.manualDraft) return;
           this.text = editor.value = review.draft;
@@ -315,6 +319,14 @@ class ConflictModal extends ConnectionScopedModal {
       button.setAttribute("aria-pressed", String((this.mergeChoices.get(index) ?? "local") === side));
     }
     if (this.manualHint) this.manualHint.hidden = !this.manualDraft;
+    if (this.draftStatus) {
+      const local = this.text === this.review.local, remote = this.text === this.review.remote;
+      this.wholeChoices[0].setAttribute('aria-pressed',String(local));
+      this.wholeChoices[1].setAttribute('aria-pressed',String(remote));
+      const label = local ? 'Draft matches the PC note' : remote ? 'Draft matches Confluence' :
+        !this.manualDraft || this.text === this.review.draft ? 'Combined draft' : 'Custom draft';
+      this.draftStatus.textContent = this.t(label);
+    }
   }
 
   renderMerge(parent) {
@@ -328,6 +340,7 @@ class ConflictModal extends ConnectionScopedModal {
     const headers = root.createDiv({ cls: "cfs-diff-columns" });
     for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
     const regions = [], wordBudget = { cells: TEXT_DIFF_LIMITS.totalWordCells, parts: TEXT_DIFF_LIMITS.wordParts };
+    const document={plugin:this.plugin,path:this.review.path};
     for (const segment of this.mergeModel.segments) {
       if (segment.type === "context") { renderTextDiff(root, segment.local, segment.remote, t, { compact: true, wordBudget }); continue; }
       const region = root.createDiv({ cls: "cfs-merge-region", attr: { tabindex: "-1", role: "group", "data-merge-section": String(segment.index),
@@ -341,7 +354,7 @@ class ConflictModal extends ConnectionScopedModal {
         button.addEventListener("click", () => this.chooseSection(segment.index, side));
         this.mergeButtons.push({ button, index: segment.index, side });
       }
-      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget });
+      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget, document });
     }
     const navigate = (step, focus) => {
       this.mergeActive = Math.max(0, Math.min(regions.length - 1, (this.mergeActive ?? 0) + step));

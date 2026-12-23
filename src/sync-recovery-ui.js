@@ -42,12 +42,6 @@ function routineRemoteLocationRows(review,wanted=()=>true) {
   return candidates.filter(row=>!blocked.has(row.recovery.key));
 }
 
-function renderRoutineRemoteLocations(modal, toolbar) {
-  if (!modal.review) toolbar.setDesc(modal.t('Review downloads and verified moves together. Local edits are kept.'));
-  toolbar.addButton(button => button.setButtonText(modal.t('Review latest download')).setDisabled(modal.busy)
-      .onClick(() => applyLatestImportFromModal(modal)));
-}
-
 async function applyRoutineRemoteLocations(modal) {
   if (modal.busy || !modal.opened || !modal.review) return;
   try { modal.guard(); } catch (error) { modal.status = localizedError(error, modal.plugin.language); modal.render(); return; }
@@ -68,12 +62,36 @@ async function applyRoutineRemoteLocations(modal) {
   modal.render();
 }
 
-function syncRecoverySummary(t, row) {
-  const type = row.mode === 'replace-id' ? 'Replace document connection' : row.mode === 'local-move' ? 'Recover an external local move' :
-    row.mode === 'same-id' ? 'Follow the existing document ID' : 'The existing connection needs verification.';
-  return t(type) + '\n' + row.from + ' → ' + (row.to ?? row.from) + '\n' +
-    t('Connection {old} → {next}', { old: row.oldId ?? row.id, next: row.id ?? row.oldId }) + '\n' +
-    t(row.contentReviewRequired ? 'Local text kept; content needs a separate review.' : row.localEdits ? 'Unpublished local edits are kept.' : 'Local text and comparison baselines are kept.');
+function recoveryDisplay(t,row) {
+  const old=row.oldId??row.id, next=row.id??old;
+  const reason=row.mode==='replace-id' ? 'Replace document connection' : row.mode==='local-move' ? 'Recover an external local move' :
+    row.mode==='same-id' ? 'Follow the existing document ID' : 'The existing connection needs verification.';
+  const known=row.mode==='same-id' || row.mode==='local-move';
+  const identity=!old ? '' : String(old)!==String(next) ? t('Connection {old} → {next}',{old,next}) :
+    t(known ? 'Same Confluence ID · {id}' : 'Saved Confluence ID · {id}',{id:old});
+  const preservation=row.contentReviewRequired ? 'Local text kept; content needs a separate review.' :
+    row.localEdits ? 'Unpublished local edits are kept.' : 'Local text and comparison baselines are kept.';
+  return {reason:t(reason),identity,preservation:row.kind==='folder' ? '' : t(preservation)};
+}
+
+function syncRecoverySummary(t,row) {
+  const {reason,identity,preservation}=recoveryDisplay(t,row);
+  const paths=row.to && row.to!==row.from ?
+    [t('Previous path')+'  '+row.from,t('New path')+'  '+row.to] : [row.from];
+  return [reason,...paths,identity,preservation].filter(Boolean).join('\n');
+}
+
+function recoveryBatchSummary(t,rows) {
+  const items=rows.map(row=>syncRecoverySummary(t,row));
+  if (rows.length>1) {
+    const moves=rows.filter(row=>row.from && row.to && row.from!==row.to).length;
+    const links=rows.filter(row=>row.oldId && row.id && String(row.oldId)!==String(row.id)).length;
+    const edits=rows.filter(row=>row.localEdits).length;
+    const review=rows.filter(row=>row.contentReviewRequired).length;
+    items.unshift(t('Selected {total} · Path changes {moves} · ID changes {links}',{total:rows.length,moves,links})+
+      '\n'+t('Local edits kept {edits} · Separate content reviews {review}',{edits,review}));
+  }
+  return items.join('\n\n');
 }
 
 // One shared entry for exceptional recovery. Normal remote moves and imports
@@ -81,7 +99,7 @@ function syncRecoverySummary(t, row) {
 function renderSyncRecoveryTools(modal, host, options = {}) {
   const {plugin, t} = modal;
   const tools = host.createDiv({cls:'cfs-recovery-tools'});
-  tools.createEl('h3', {text:t('Recovery and new copies')});
+  if (!options.grouped) tools.createEl('h3', {text:t('Recovery and new copies')});
   tools.createEl('p', {cls:'cfs-field-hint', text:t('For ordinary remote edits or moves, use Get latest documents. Choose recovery only for a broken connection or a separate new copy.')});
   const open = callback => () => {
     try { modal.checkConnection(); modal.close(); callback(); }
@@ -91,7 +109,7 @@ function renderSyncRecoveryTools(modal, host, options = {}) {
     .addButton(button=>button.setButtonText(t('Review reload')).setDisabled(modal.busy||freshActive(plugin))
       .onClick(open(()=>new ReloadConfluenceModal(plugin).open())));
   if (!options.pendingFresh) renderFreshFolderEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
-  if (!options.pendingNames) renderFolderNameEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
+  if (!plugin.data.settings.downloadOnly && !options.pendingNames) renderFolderNameEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
   if (!options.pendingPaths) renderLocalPathEntries(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
   new Setting(tools).setName(t('Review saved document links'))
     .addButton(button=>button.setButtonText(t('Repair local folder links')).setDisabled(modal.busy||freshActive(plugin))
@@ -117,12 +135,24 @@ function renderSyncRecoveryPending(modal, host) {
 }
 function renderSyncRecoveryRow(modal, item, row) {
   const { t } = modal, change = row.recovery;
-  item.createEl('p', { text: syncRecoverySummary(t, change), cls: 'cfs-recovery-path' });
-  if (change.reason) item.createEl('p', { text: t(change.reason), cls: 'cfs-field-hint' });
-  if (change.evidence?.length) item.createEl('p', { text: change.evidence.map(value => t(typeof value === 'string' ? value : value.detail ?? value.kind ?? '')).join(' · '), cls: 'cfs-field-hint' });
-  const links = new Setting(item).setName(t('Document connections'));
-  if (change.oldUrl) links.addButton(button => button.setButtonText(t('Open previous connection')).setDisabled(modal.busy).onClick(() => window.open(change.oldUrl, '_blank', 'noopener')));
-  if (change.url) links.addButton(button => button.setButtonText(t('Open current connection')).setDisabled(modal.busy).onClick(() => window.open(change.url, '_blank', 'noopener')));
+  const {reason,identity,preservation}=recoveryDisplay(t,change);
+  if (!change.selectable && change.reason)
+    item.createEl('p',{cls:'cfs-path-warning',text:t(change.reason)});
+  if (change.mode!=='same-id') item.createEl('p',{cls:'cfs-field-hint',text:reason});
+  renderPathComparison(item,change.from,change.to,t);
+  if (preservation && (change.selectable || change.localEdits || change.contentReviewRequired))
+    item.createEl('p',{cls:'cfs-path-preserve',text:preservation});
+  if (change.selectable && change.reason) item.createEl('p',{cls:'cfs-field-hint',text:t(change.reason)});
+  const evidence=(change.evidence??[]).filter(value=>!identity || ![
+    'The existing Confluence page ID is unchanged.','The existing Confluence folder ID is unchanged.',
+    'The existing Confluence page ID is retained.'
+  ].includes(value));
+  if (evidence.length) item.createEl('p', { text: evidence.map(value => t(typeof value === 'string' ? value : value.detail ?? value.kind ?? '')).join(' · '), cls: 'cfs-field-hint' });
+  if (identity || change.oldUrl || change.url) {
+    const links=new Setting(item).setName(identity||t('Document connections'));
+    if (change.oldUrl && change.oldUrl!==change.url) links.addButton(button => button.setButtonText(t('Open previous connection')).setDisabled(modal.busy).onClick(() => window.open(change.oldUrl, '_blank', 'noopener')));
+    if (change.url) links.addButton(button => button.setButtonText(t('Open current connection')).setDisabled(modal.busy).onClick(() => window.open(change.url, '_blank', 'noopener')));
+  }
   if (change.candidates?.length) {
     const choice = modal.recoveryChoices[change.key] ?? {};
     new Setting(item).setName(t('Replacement document candidate')).addDropdown(dropdown => {
@@ -175,9 +205,21 @@ function renderSyncRecoveryRow(modal, item, row) {
       });
   }
   if (typeof change.localText === 'string' && typeof change.remoteText === 'string') {
-    const comparison = item.createEl('details'); comparison.createEl('summary', { text: t('Compare local and candidate text') });
-    let shown = false;
-    comparison.addEventListener('toggle', () => { if (comparison.open && !shown) { shown = true; renderTextDiff(comparison, change.localText, change.remoteText, t); } });
+    const same=change.mode==='same-id';
+    const local=same ? syncRecoveryComparable(change.localText) : change.localText;
+    const remote=same ? syncRecoveryComparable(change.remoteText) : change.remoteText;
+    if (same && local===remote) {
+      item.createEl('p',{cls:'cfs-field-hint',text:t('No text differences.')});
+      return;
+    }
+    const comparison=item.createEl('details');
+    comparison.createEl('summary',{text:t(same?'Compare PC and Confluence text':'Compare local and candidate text')});
+    let shown=false;
+    comparison.addEventListener('toggle',()=>{
+      if (!comparison.open || shown) return;
+      shown=true;
+      renderTextDiff(comparison,local,remote,t,{document:{plugin:modal.plugin,path:change.from}});
+    });
   }
 }
 
@@ -206,7 +248,7 @@ async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
       modal.guard();
       const rows = plan.rows.filter(row => keys.includes(row.key));
       const rewrites = plan.rewrites ?? plan.linkChanges ?? [];
-      const summary = rows.map(row => syncRecoverySummary(t, row)).join('\n\n') +
+      const summary = recoveryBatchSummary(t, rows) +
         (rewrites.length ? '\n\n' + t('Reviewed local link updates: {count}', { count: rewrites.length }) + '\n' + rewrites.map(row => row.path ?? row.from).join('\n') : '');
       if (!await confirmSyncTask(modal, t('Apply reviewed connection and location changes?'), summary, t('Apply reviewed changes'))) return;
       modal.guard();
@@ -220,6 +262,6 @@ async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
     });
   } catch (error) { modal.status = localizedError(error, plugin.language); }
   finally { stopReviewProgress(modal); modal.busy = false; if (modal.opened) modal.render(); }
-  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load();
+  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load(undefined,false,null,applied);
   return applied;
 }

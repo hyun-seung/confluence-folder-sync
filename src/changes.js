@@ -34,6 +34,20 @@ function renderSyncConflictHelp(modal, host, row) {
     blocker === 'local-assets' ? 'Local attachments or conversion settings changed. Keep them until reviewed.' :
     blocker === 'missing-baseline' ? 'The comparison baseline is missing. Review the existing connection before replacing text.' : null;
   if (label) host.createEl('p', {cls:'cfs-field-hint', text:modal.t(label)});
+  if (blocker==='unavailable') {
+    const note=host.createEl('p',{cls:'cfs-field-hint',text:modal.t('Check access and try again. An unavailable page may still exist.')});
+    if (row.id && /^\d+$/.test(row.id)) note.append(' · ID '+row.id);
+    new Setting(host).addButton(button=>button.setButtonText(modal.t('Recheck access')).setDisabled(modal.busy)
+      .onClick(async()=>{
+        if (modal.busy || !modal.opened || !host.contains(button.buttonEl)) return;
+        const prior=modal.review;
+        if (modal.selected.size && !await confirmSyncTask(modal,modal.t('Recheck access'),modal.t('Refresh and clear the current selection?'),modal.t('Recheck access'))) return;
+        if (modal.opened && !modal.busy && modal.review===prior && host.contains(button.buttonEl)) {
+          modal.query=modal.kindFilter='';modal.userGroupChosen=false;modal.initialGroupChosen=false;
+          await modal.load(modal.incomingOnly);
+        }
+      }));
+  }
   if (row.path && modal.app.vault.getFileByPath(row.path)) new Setting(host)
     .addButton(button => button.setButtonText(modal.t('Open local document')).setDisabled(modal.busy)
       .onClick(() => { if (modal.app.vault.getFileByPath(row.path)) void modal.app.workspace.openLinkText(row.path, '', true); }));
@@ -101,8 +115,10 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
       group: "Conflict", incoming: input, outgoing: output, localInputState: localInputs.get(input?.path ?? output?.path) ?? "Unknown" };
     row.key = ids.size === 1 ? "page:" + [...ids][0] : paths.size === 1 ? "file:" + [...paths][0] : "conflict:" + index;
     if (ins.length > 1 || outs.length > 1 || ids.size > 1 || paths.size > 1) {
+      row.blocker = 'ambiguous-links';
       row.reason = "The document has ambiguous page links. Review its connection before syncing.";
     } else if (input && output && (output.version != null && input.version !== output.version || output.parent != null && input.parent !== output.parent)) {
+      row.blocker = 'review-changed';
       row.reason = "The page changed during review. Check changes again.";
     } else if (output?.recovery === "create" && output.status === "Changed" && input?.status === "Conflict" &&
         ["occupied-local-path", "both-changed"].includes(input.blocker) && input.path === output.path &&
@@ -200,7 +216,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }
     if (options.incomingOnly) {
       const titleOnly = usesCurrentFolderTitles(profile);
-      for (const row of merged.rows) if (row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
+      for (const row of merged.rows) if (!row.blocker && row.incoming?.publishPending && profile.pages['file:' + row.path]?.renamedFrom)
         row.reason = titleOnly ? TITLE_ONLY_WARNING : client.config.downloadOnly ?
           'A local move is pending. This download-only connection cannot upload it.' :
           'A local move is pending. Use Check changes to review the upload.';
@@ -210,12 +226,7 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       attachSyncRecoveryRows(merged, localInputs);
     }
     if (options.incomingOnly) {
-      merged.mode = 'incoming';
-      // Never expose upload actions from the deliberately partial local tree.
-      for (const row of merged.rows) if (row.group === 'Outgoing' || row.incoming?.status === 'Local changes') {
-        row.group = 'Conflict'; row.reason = 'Local changes are kept. Use the full changes review to upload them.';
-      }
-      merged.pageOrder = { plans: [] };
+      restrictToDownloads(merged);
     } else if (options.recheckIds) {
       merged.pageOrder = {plans:[]};
     } else if (usesCurrentFolderTitles(profile)) {
@@ -228,26 +239,148 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
 }
 
-function visibleSyncRows(review, group, query, selected) {
-  const search = normalized(query ?? "").trim().toLowerCase();
-  const matches=row=>group==='All' || (group==='Selected' ? selected?.has(row.key) :
-    group==='Changes' ? row.group!=='Unchanged' : row.group===group);
-  if (search.startsWith('path:') && search.length > 5) {
-    const path = search.slice(5);
-    return review.rows.filter(row=>matches(row) &&
-      [row.path,row.outgoing?.renamedFrom,row.recovery?.from,row.recovery?.to].some(value=>
-        value && pathIn(normalized(value).toLowerCase(),path)));
+// Search only the loaded comparison. Cache normalized labels by row, never
+// document bodies, credentials, or search terms. A changed path invalidates it.
+const syncSearchLabels = new WeakMap();
+const reviewRecoveryReports = new WeakMap();
+function syncSearchText(row) {
+  const raw=[row.title,row.path,row.outgoing?.renamedFrom,row.recovery?.from,
+    row.recovery?.to,row.incoming?.proposedPath].join('\n');
+  let entry=syncSearchLabels.get(row);
+  if (entry?.raw!==raw) {
+    entry={raw,text:normalized(raw).toLowerCase()};
+    syncSearchLabels.set(row,entry);
   }
-  return review.rows.filter(row => matches(row) && (!search ||
-    normalized(row.title + "\n" + row.path + "\n" + (row.outgoing?.renamedFrom ?? row.recovery?.from ?? '')).toLowerCase().includes(search)));
+  return entry.text;
+}
+
+function reviewUrlId(review,search) {
+  try {
+    const url=new URL(search);
+    if (url.protocol!=='https:' || url.username || url.password || url.origin!==mappingProfileKey(review.target)?.[0]) return null;
+    const ids=url.searchParams.getAll('pageId');
+    if (url.pathname==='/wiki/pages/viewpage.action')
+      return ids.length===1 && /^\d+$/.test(ids[0]) ? ids[0] : null;
+    const id=/^\/wiki\/spaces\/[\w~-]+\/(?:pages|folder)\/(\d+)(?:\/[^/]*)?\/?$/.exec(url.pathname)?.[1];
+    return id && (!ids.length || ids.length===1 && ids[0]===id) ? id : null;
+  } catch { return null; }
+}
+
+function filterSyncRows(review,query,kind) {
+  const rows=searchSyncRows(review,query);
+  if (!kind) return rows;
+  return rows.filter(row=>changeKind(row)[1]===kind);
+}
+
+function searchSyncRows(review,query) {
+  const input=normalized(query??'').trim();
+  if (!input) return review.rows;
+  const search=input.toLowerCase();
+  if (search.startsWith('path:') && search.length>5) {
+    const path=search.slice(5);
+    return review.rows.filter(row=>[row.path,row.outgoing?.renamedFrom,row.recovery?.from,row.recovery?.to,row.incoming?.proposedPath].some(value=>
+      value && pathIn(normalized(value).toLowerCase(),path)));
+  }
+  const isUrl=/^https?:\/\//i.test(input);
+  const id=isUrl ? reviewUrlId(review,input) : /^(?:id:\s*)?(\d+)$/.exec(search)?.[1];
+  if (isUrl && !id) return [];
+  const exact=isUrl || (id && search.startsWith('id:'));
+  return review.rows.filter(row=>
+    (id && [row.id,row.recovery?.oldId,row.recovery?.id].some(value=>String(value)===id)) ||
+    (!exact && syncSearchText(row).includes(search)));
+}
+
+function localEditOnly(row) {
+  return row.incoming?.status==='Local changes' && !row.blocker && !row.incoming.blocker &&
+    !row.incoming.interrupted && !row.incoming.publishPending && !row.recovery &&
+    !row.outgoing?.blocker && row.outgoing?.status!=='Conflict';
+}
+
+// A partial local tree cannot authorize uploads. Keep more specific
+// connection and version errors even when the local note was edited.
+function restrictToDownloads(review) {
+  review.mode = 'incoming';
+  review.pageOrder = { plans: [] };
+  for (const row of review.rows) {
+    const outgoing = row.group === 'Outgoing';
+    if (!outgoing && row.incoming?.status !== 'Local changes') continue;
+    row.group = 'Conflict';
+    if (outgoing || localEditOnly(row))
+      row.reason = 'Local changes are kept. Use the full changes review to upload them.';
+  }
+}
+
+// UI categories never grant write access. Keep the original group for
+// execution, interruption journals and final revalidation.
+function syncDisplayGroup(row) {
+  if (row.group!=='Conflict') return row.group;
+  const blocker=row.blocker??row.incoming?.blocker;
+  if (blocker==='unavailable') return 'Unavailable';
+  if (blocker==='both-changed') return 'Both';
+  if (localEditOnly(row)) return 'Kept';
+  return 'Conflict';
+}
+function syncDisplayCounts(rows) {
+  const counts=syncReviewCounts({rows});
+  for (const row of rows) if (row.group==='Conflict') {
+    const key=syncDisplayGroup(row);
+    if (key!=='Conflict') {counts.Conflict--;counts[key]=(counts[key]??0)+1;}
+  }
+  return counts;
+}
+function syncSummaryCounts(review) {
+  const counts=syncDisplayCounts(review.rows);
+  counts.Conflict+=(counts.Both??0)+(counts.Unavailable??0);
+  return counts;
+}
+function syncRowsInGroup(rows,group,selected) {
+  return rows.filter(row=>group==='All' || (group==='Selected' ? selected?.has(row.key) :
+    group==='Changes' ? row.group!=='Unchanged' : syncDisplayGroup(row)===group));
+}
+
+function visibleSyncRows(review,group,query,selected) {
+  return syncRowsInGroup(searchSyncRows(review,query),group,selected);
 }
 
 const SYNC_REVIEW_PAGE_SIZE = 50;
-function syncReviewPage(review, group, query, page = 0, selected) {
-  const matching = visibleSyncRows(review, group, query, selected);
+function syncReviewPage(review, group, query, page = 0, selected, kind) {
+  const results=filterSyncRows(review,query,kind);
+  const matching=syncRowsInGroup(results,group,selected);
+  const counts=syncDisplayCounts(results);
+  counts.All=results.length;
+  counts.Changes=results.length-counts.Unchanged;
+  // Opening Selected always clears the search to expose the full transfer scope.
+  counts.Selected=selected?.size??0;
   const index = Math.max(0, Math.min(Number.isInteger(page) ? page : 0, Math.ceil(matching.length / SYNC_REVIEW_PAGE_SIZE) - 1));
   const start = index * SYNC_REVIEW_PAGE_SIZE;
-  return { matching, index, start, rows: matching.slice(start, start + SYNC_REVIEW_PAGE_SIZE) };
+  return { counts, matching, index, start, rows: matching.slice(start, start + SYNC_REVIEW_PAGE_SIZE) };
+}
+
+function syncRowRevision(row) {
+  return JSON.stringify([row.group,row.kind??'page',row.id,row.path,row.localInputState,
+    row.incoming?.fingerprint??null,row.outgoing?.fingerprint??null]);
+}
+function remainingSelections(review,selected,direction) {
+  const wanted=direction==='Incoming'?'Outgoing':'Incoming';
+  const proofs=new Map();
+  for (const [key,row] of uniqueSyncRows(review.rows.filter(row=>selected.has(row.key)))) {
+    if (row?.group!==wanted) continue;
+    const proof=wanted==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
+    if (typeof proof==='string' && proof) proofs.set(key,syncRowRevision(row));
+  }
+  return {proofs,target:review.target,context:review.context,mode:review.mode,
+    settings:review.settingsProof,excluded:review.exclusionKey};
+}
+function verifiedSelections(saved,review) {
+  if (!saved || !review?.target || saved.target!==review.target || saved.context!==review.context ||
+      saved.settings!==review.settingsProof || saved.mode!==review.mode || saved.excluded!==review.exclusionKey ||
+      !saved.proofs.size || review.pageOrder?.pending) return [];
+  const fresh=uniqueSyncRows(review.rows.filter(row=>saved.proofs.has(row.key))), keys=[];
+  for (const [key,revision] of saved.proofs) {
+    const row=fresh.get(key);
+    if (row && revision===syncRowRevision(row)) keys.push(key);
+  }
+  return keys;
 }
 
 function checkedSyncSelection(review, current, direction, keys) {
@@ -255,8 +388,7 @@ function checkedSyncSelection(review, current, direction, keys) {
   if (current.target !== review.target || current.context !== review.context || current.settingsProof!==review.settingsProof ||
       (current.exclusionKey ?? "") !== (review.exclusionKey ?? "")) throw new SyncError(CONNECTION_STALE);
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
-  const revision = row => JSON.stringify([row.group, row.kind??'page', row.id, row.path, row.localInputState,
-    row.incoming?.fingerprint ?? null, row.outgoing?.fingerprint ?? null]);
+  const revision = syncRowRevision;
   const priorRows = uniqueSyncRows(review.rows), currentRows = uniqueSyncRows(current.rows);
   return [...new Set(keys)].map(key => {
     const prior = priorRows.get(key), row = currentRows.get(key);
@@ -379,9 +511,10 @@ async function applySyncChanges(app, client, profile, save, review, direction, k
 
 function initialSyncGroup(review) {
   if (review.rows.some(row => row.group === 'Recovery')) return 'Recovery';
-  const groups = new Set(review.rows.map(row => row.group));
+  const groups = new Set(review.rows.map(syncDisplayGroup));
   if (groups.has("Incoming") !== groups.has("Outgoing")) return groups.has("Incoming") ? "Incoming" : "Outgoing";
-  if (!groups.has("Incoming") && !groups.has("Outgoing") && groups.has("Conflict")) return "Conflict";
+  if (!groups.has("Incoming") && !groups.has("Outgoing"))
+    for (const key of ['Both','Conflict','Unavailable','Kept']) if (groups.has(key)) return key;
   return "Changes";
 }
 
@@ -391,11 +524,15 @@ class SyncChangesModal extends WorkingFolderModal {
   onClose() {
     if (this.transferringToView) return;
     this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null;
-    this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
+    this.clearedSelection=null; this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
   }
   releaseTree() {
     this.canReviewUploads=false;
+    this.kindSelect=this.foldButton=null;
+    this.navObserver?.disconnect();
+    this.navObserver = this.checkStamp = null;
     this.inspector = this.inspectButton = this.rowsEl = null;
+    this.clearSelectionButton = this.reviewSelectionButton = this.allMatchingButton = this.matchingEligible = null;
     this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = this.clearPathButton = null;
     this.inspectButtons?.clear();
     this.rowToggles?.clear(); this.branchControls = [];
@@ -413,10 +550,13 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!syncTaskRender(this)) return;
     const { contentEl, t } = this;
     this.releaseTree();
+    if (this.clearedSelection?.review!==this.review) this.clearedSelection=null;
     contentEl.empty();
-    contentEl.createEl("h2", { text: t("Sync changes") });
+    const ready = !this.plugin.data.folderRebuild && (!this.workspaceView || connectionReadiness(this.plugin).ready);
+    if (ready) renderSyncHeader(this);
+    else contentEl.createEl("h2", { text: t("Sync changes") });
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
-      this.query = ""; this.inspectedKey = null;
+      this.query = ""; this.inspectedKey = null; this.recoveryResult=null; this.clearedSelection=null;
       this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
       this.keepFolderBackup = false; this.downloadRemaining = [];
@@ -424,13 +564,12 @@ class SyncChangesModal extends WorkingFolderModal {
       resetContentBackupChoice(this);
       this.status = t('The connection changed. Check changes again in this tab.');
     }
-    renderSyncTaskControls(this, contentEl);
+    renderSyncTaskControls(this, contentEl, !ready);
     if (this.plugin.data.folderRebuild) return renderDownloadControls(this);
-    if (this.workspaceView && !connectionReadiness(this.plugin).ready) {
+    if (!ready) {
       renderConnectFirst(contentEl, this.plugin, () => openConnectionSetup(this.plugin, () => { if (this.opened) this.render(); }));
       return;
     }
-    contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     const profile = activePathProfile(this.plugin);
     const titleOnly = usesCurrentFolderTitles(profile);
     if (titleOnly && !this.review?.aliasLinks) contentEl.createEl('p',{text:t(TITLE_ONLY_WARNING)});
@@ -453,72 +592,55 @@ class SyncChangesModal extends WorkingFolderModal {
       renderInterruptedReview(this,contentEl);
       void renderPreviousSyncChecks(this,contentEl);
     }
-    if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
-    const toolbar = new Setting(contentEl);
-    toolbar.settingEl.addClass('cfs-scan-tools');
-    toolbar.addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy).onClick(() => this.load(false)));
-    if (showDownloads && !pendingReload && !profile?.pageOrder) {
-      renderRoutineRemoteLocations(this,toolbar);
-      this.canReviewUploads=true;
-      toolbar.addButton(button=>button.setButtonText(t('Review uploads')).setDisabled(this.busy)
-        .onClick(()=>this.reviewUploads()));
+    if (profile?.localPathOperation) {
+      renderLocalPathEntries(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
+      if (showDownloads) renderDownloadControls(this,{resetOnly:true});
+      return;
     }
-    const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
-    advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
-    new Setting(advanced)
-      .addButton(button => button.setButtonText(t('Check all content')).setDisabled(this.busy).onClick(() => this.load(false,true)))
-      .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
-      .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => this.openExclusions()));
-    if (showDownloads) renderDownloadControls(this,{inline:true,resetHost:this.review ? advanced : contentEl});
-    new Setting(advanced).addButton(button=>button.setButtonText(t("Open history")).setDisabled(this.busy)
-      .onClick(()=>this.openHistory()));
-    const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
-    if (pendingReload) renderReload(contentEl);
-    advanced.open = Boolean(this.advancedOpen);
-    advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
-    renderRemoteItemsEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
-    renderSyncRecoveryTools(this,advanced,{pendingReload});
-    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy || titleOnly).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
-      .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) {
+      renderDownloadControls(this);
+      renderSyncTools(this,{showDownloads,pendingReload,titleOnly});
+      return;
+    }
+    renderSyncActions(this,showDownloads && !pendingReload && !profile?.pageOrder);
+    if (pendingReload) new Setting(contentEl).setName(t('Reload from Confluence'))
+      .addButton(button=>button.setButtonText(t('Continue folder reload')).setDisabled(this.busy).onClick(()=>{
+        try { activateRemoteConnection(this.plugin,this); this.close(); new ReloadConfluenceModal(this.plugin).open(); }
+        catch (error) { this.status=localizedError(error,this.plugin.language); this.render(); }
+      }));
+    renderSyncTools(this,{showDownloads,pendingReload,titleOnly});
     if (this.busy && !this.taskOwned) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
-    this.statusEl.hidden = !this.status;
-    if (!this.review && this.status && !this.busy) new Setting(contentEl)
+    this.statusEl.hidden = !this.status || Boolean(this.review) && this.latestResult?.review===this.review &&
+      this.latestResult.status===this.status;
+    if (!this.review && this.status && !this.busy && !interruptedReview(this.plugin)) new Setting(contentEl)
       .addButton(button => button.setButtonText(t('Review remaining changes')).onClick(() => this.load()));
     mountReviewProgress(this, contentEl);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
-    renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.aliasLinks) renderAliasLinks(this,contentEl,this.review.aliasLinks,t);
-    if (!titleOnly && !this.plugin.data.settings.downloadOnly &&
-        (this.recoveryResult || this.review.incoming?.folderRows?.some(row => row.previousFolder))) {
-      new Setting(advanced).setName(t('Previous items need a separate cleanup review.'))
-        .addButton(button => button.setButtonText(t('Review old empty folders')).setDisabled(this.busy).onClick(() => {
-          try { this.checkConnection(); const panel = new StructureModal(this.plugin); panel.open(); void panel.load(true); }
-          catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
-        }));
-    }
     if (this.review.publication?.nameIssue && !this.review.recovery?.rows.length) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
-    const labels = this.groupLabels = { Changes:"Changed items", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
-    const groups = ["Changes", "Selected", ...(this.review.rows.some(row => row.group === "Recovery") ? ["Recovery"] : []), "Incoming", "Outgoing", "Conflict", "All", "Unchanged"];
+    const labels = this.groupLabels = { Changes:"Changed items", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Kept:'PC edits kept', Both:'Both edited', Unavailable:'Could not check', Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    if (this.review!==this.pageReview) this.kindFilter='';
+    const display=syncDisplayCounts(this.review.rows);
+    const groups = ["Changes","Selected",...(display.Recovery?["Recovery"]:[]),"Incoming","Outgoing",
+      ...['Kept','Both','Unavailable'].filter(key=>display[key]),"Conflict","All","Unchanged"];
     if (!groups.includes(this.group)) this.group=initialSyncGroup(this.review);
-    const counts=syncReviewCounts(this.review);
     for (const group of groups) {
-      const count = group==='All' ? this.review.rows.length : group==='Changes' ? this.review.rows.length-counts.Unchanged :
-        group==='Selected' ? this.selected.size : counts[group];
       const tab = this.tabsEl.createEl("button", { cls: "cfs-sync-tab", attr: { type: "button", role: "tab", "data-group": group } });
       tab.createSpan({ text: t(labels[group]) });
-      tab.createSpan({ cls: "cfs-tab-count", text: String(count) });
+      tab.createSpan({ cls: "cfs-tab-count" });
       tab.disabled = Boolean(this.busy);
       tab.addEventListener("click", () => this.showGroup(group));
       tab.addEventListener("keydown", event => {
+        if (event.altKey || event.metaKey || event.ctrlKey) return;
         let index = groups.indexOf(group);
-        if (event.key === "ArrowRight") index = (index + 1) % groups.length;
-        else if (event.key === "ArrowLeft") index = (index + groups.length - 1) % groups.length;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") index = (index + 1) % groups.length;
+        else if (event.key === "ArrowLeft" || event.key === "ArrowUp") index = (index + groups.length - 1) % groups.length;
         else if (event.key === "Home") index = 0;
         else if (event.key === "End") index = groups.length - 1;
         else return;
@@ -532,39 +654,107 @@ class SyncChangesModal extends WorkingFolderModal {
     filters.addText(input => {
       this.searchInput=input;
       input.inputEl.setAttribute("aria-label", t("Search documents"));
-      input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
+      // Modal Escape belongs to Obsidian. Clear only in the workspace.
+      if (this.workspaceView) input.inputEl.addEventListener('keydown',event=>{
+        if (event.key!=='Escape' || event.isComposing || this.busy || (!this.query && !this.kindFilter) || this.searchInput!==input) return;
+        event.preventDefault(); event.stopPropagation(); this.clearReviewSearch();
+      });
+      input.setValue(this.query).setPlaceholder(t("Name, folder, ID or Confluence URL")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
     });
     filters.addButton(button=>{
       this.clearPathButton=button.buttonEl;
-      button.setButtonText(t('Show all changes')).setDisabled(this.busy).onClick(()=>{
-        if (this.busy) return;
-        this.query=''; this.searchInput.setValue('');
-        this.showGroup('Changes'); this.rowsEl.focus();
+      button.setDisabled(this.busy).onClick(()=>this.clearReviewSearch());
+    });
+    filters.addButton(button=>{
+      this.selectVisibleButton=button;
+      button.onClick(()=>{
+        if (this.busy || this.selectVisibleButton!==button || !this.reviewPage) return;
+        const rows=this.reviewPage.rows.filter(row=>this.eligible(row));
+        this.setReviewRows(rows,!rows.every(row=>this.selected.has(row.key)));
+      });
+    }).addButton(button=>{
+      this.clearSelectionButton=button;
+      button.onClick(()=>{
+        if (!this.busy && this.clearSelectionButton===button && this.review) this.toggleClearSelection();
       });
     });
-    filters.addButton(button => { this.selectVisibleButton = button; button.setButtonText(t("Select visible changes")).setDisabled(this.busy).onClick(() => {
-      for (const row of this.visibleRows()) if (this.eligible(row)) this.selected.add(row.key);
-      this.renderRows();
-    }); }).addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)
-      .onClick(() => { this.selected.clear(); this.renderRows(); }));
+    const controls=filters.settingEl.querySelector('.setting-item-control')??filters.settingEl;
+    const kinds=new Map();
+    for (const row of this.review.rows) {
+      const label=changeKind(row)[1];
+      kinds.set(label,(kinds.get(label)??0)+1);
+    }
+    if ([...kinds.keys()].filter(kind=>kind!=='Unchanged').length>1) {
+      const select=this.kindSelect=controls.createEl('select',{cls:'cfs-kind-filter',attr:{'aria-label':t('Change type')}});
+      select.createEl('option',{text:t('All types'),attr:{value:''}});
+      for (const [label,count] of kinds) select.createEl('option',{text:t(label)+' ('+count+')',attr:{value:label}});
+      select.disabled=Boolean(this.busy);
+      select.addEventListener('change',()=>{
+        if (this.busy || this.kindSelect!==select) return;
+        this.kindFilter=select.value;this.renderRows();
+      });
+      this.searchInput.inputEl.after(select);
+    }
+    const fold=this.foldButton=controls.createEl('button',{cls:'cfs-fold-all',attr:{type:'button'}});
+    fold.addEventListener('click',()=>{
+      if (this.busy || this.foldButton!==fold) return;
+      const branches=[...this.rowsEl.querySelectorAll('.cfs-branch')];
+      const open=!branches.some(branch=>branch.open);
+      for (const branch of branches) {
+        branch.open=open;
+        if (open) this.collapsedFolders.delete(branch.dataset.path);
+        else this.collapsedFolders.add(branch.dataset.path);
+      }
+      this.updateFoldButton();
+    });
     this.eligibilityEl = contentEl.createEl("p", { cls: "cfs-field-hint", attr: {role:"status", "aria-live":"polite"} });
     const top = contentEl.createDiv({cls:'cfs-review-top'});
     contentEl.insertBefore(top,this.tabsEl);
     while (contentEl.firstElementChild!==top) top.appendChild(contentEl.firstElementChild);
-    const tools=contentEl.createDiv({cls:'cfs-list-tools'});
+    const bench=contentEl.createDiv({cls:'cfs-workbench'});
+    const main=renderSyncNavigation(this,bench);
+    bench.addEventListener('keydown',event=>{
+      if (this.busy || event.isComposing || event.defaultPrevented || event.shiftKey ||
+          event.target.closest('input,textarea,select,[contenteditable=true]')) return;
+      if ((event.ctrlKey||event.metaKey) && !event.altKey && event.key.toLowerCase()==='f') {
+        event.preventDefault();event.stopPropagation();
+        this.inspector.classList.remove('cfs-detail-open');
+        this.searchInput.inputEl.focus();this.searchInput.inputEl.select();
+      } else if (event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowUp','ArrowDown'].includes(event.key)) {
+        if (!this.review || !this.tabButtons.has('Both')) return;
+        const both=this.review.rows.filter(row=>syncDisplayGroup(row)==='Both');
+        if (!both.length) return;
+        event.preventDefault();event.stopPropagation();
+        const index=both.findIndex(row=>row.key===this.inspectedKey);
+        const next=index<0?0:(index+(event.key==='ArrowUp'?-1:1)+both.length)%both.length;
+        this.restoreInspection=both[next].key;
+        this.kindFilter=this.query='';this.searchInput.setValue('');
+        this.showGroup('Both');
+        this.inspectButton?.scrollIntoView({block:'nearest'});this.inspector.focus({preventScroll:true});
+      }
+    });
+    const tools=main.createDiv({cls:'cfs-list-tools'});
     tools.appendChild(filters.settingEl);tools.appendChild(this.eligibilityEl);
-    const split = contentEl.createDiv({cls:'cfs-change-split'});
+    const split = main.createDiv({cls:'cfs-change-split'});
     this.rowsEl = split.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
+    renderReviewDivider(this,split);
     this.inspector = split.createDiv({cls:'cfs-inspector',attr:{role:'region',tabindex:'-1','aria-label':t('Version differences')}});
     this.inspector.hidden = true;
     const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
     renderContentBackupChoice(this, footer, this.review.rows.some(row => row.group === "Incoming" && row.kind !== "folder" && this.app.vault.getFileByPath(row.path)));
     const actions = new Setting(footer);
+    actions.settingEl.addClass("cfs-transfer-actions");
     actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
     actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
     if (this.review.rows.some(row => row.group === 'Recovery')) actions.addButton(button => { this.recoveryButton = button; button.onClick(() => this.applyRecovery()); });
     this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
+    this.reviewSelectionButton=actions.settingEl.createEl('button',{cls:'cfs-review-selected',text:t('Review selection'),attr:{type:'button'}});
+    this.reviewSelectionButton.addEventListener('click',()=>{
+      if (this.busy || !this.review) return;
+      this.showGroup('Selected'); this.tabButtons.get('Selected').focus();
+    });
+    actions.settingEl.prepend(this.selectionEl,this.reviewSelectionButton);
     renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
   }
@@ -618,21 +808,66 @@ class SyncChangesModal extends WorkingFolderModal {
     } catch (error) { this.status=localizedError(error,this.plugin.language); this.render(); }
   }
   eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" || row.group === 'Recovery' && row.recovery?.selectable === true; }
+  updateFoldButton() {
+    const button=this.foldButton;
+    if (!button || !this.rowsEl) return;
+    const branches=this.rowsEl.querySelectorAll('.cfs-branch');
+    button.hidden=!branches.length;
+    button.disabled=Boolean(this.busy);
+    if (branches.length) button.textContent=this.t(this.rowsEl.querySelector('.cfs-branch[open]')?'Collapse folders':'Expand folders');
+  }
+  clearReviewSearch() {
+    if (this.busy || !this.review || !this.searchInput) return;
+    const path=/^path:.+/i.test(this.query.trim());
+    this.kindFilter=this.query=''; this.searchInput.setValue('');
+    this.showGroup(path?'Changes':this.group);
+    this.searchInput.inputEl.focus();
+  }
+  setReviewRows(rows,select) {
+    if (this.busy || !this.review) return;
+    for (const row of rows) {
+      if (select) this.selected.add(row.key);
+      else this.selected.delete(row.key);
+    }
+    this.refreshReviewSelection();
+  }
+  refreshReviewSelection() {
+    // Selection alone should not rebuild the tree or reopen a folded comparison.
+    if (this.group==='Selected') return this.renderRows();
+    for (const [key,toggle] of this.rowToggles) toggle.checked=this.selected.has(key);
+    this.updateActions();
+  }
+  toggleClearSelection() {
+    if (this.selected.size) {
+      this.clearedSelection={review:this.review,context:connectionContext(this.plugin),keys:new Set(this.selected)};
+      this.selected.clear();
+      this.refreshReviewSelection();
+    } else {
+      const saved=this.clearedSelection;
+      this.clearedSelection=null;
+      if (saved?.review!==this.review || saved.context!==connectionContext(this.plugin)) return;
+      this.setReviewRows(this.review.rows.filter(row=>saved.keys.has(row.key) && this.eligible(row)),true);
+    }
+  }
   showGroup(group) {
     if (this.busy) return;
     if (group==='Selected') {
-      this.query='';
+      this.kindFilter=this.query='';
       this.searchInput?.setValue('');
     }
     this.userGroupChosen=true; this.group=group; this.renderRows();
   }
-  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected).rows; }
+  visibleRows() { return syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected,this.kindFilter).rows; }
   selectedRows(group) { return this.review.rows.filter(row => row.group === group && this.selected.has(row.key) && this.eligible(row)); }
   renderRows(edge) {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
-    const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query;
-    this.clearPathButton.hidden=!/^path:.+/i.test(this.query.trim());
+    const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query || this.pageKind!==this.kindFilter;
+    this.pageKind=this.kindFilter;
+    if (this.kindSelect) this.kindSelect.value=this.kindFilter||'';
+    this.clearPathButton.hidden=!this.query && !this.kindFilter;
+    this.clearPathButton.textContent=t(/^path:.+/i.test(this.query.trim())?'Show all changes':this.kindFilter?'Clear filters':'Clear search');
+    this.allMatchingButton=this.matchingEligible=null;
     if (changed) {
       this.rowPage=0; this.inspectorClosed=false; this.rowsEl.scrollTop=0;
       this.inspector.classList.remove('cfs-detail-open');
@@ -648,33 +883,30 @@ class SyncChangesModal extends WorkingFolderModal {
       }
       this.restoreInspection=null;
     }
-    const page = this.reviewPage = syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected);
+    const page = this.reviewPage = syncReviewPage(this.review, this.group, this.query, this.rowPage,this.selected,this.kindFilter);
     this.rowPage = page.index;
     this.rowsEl.empty();
     this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = this.inspectSelection = null;
     this.inspectButtons=new Map();
     const branch = changeTree(this,page);
-    if (this.group !== 'Recovery' && this.review.recovery?.rows.length) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: this.review.recovery.rows.length }))
+    if (this.group !== 'Recovery' && this.group!=='Selected' && page.counts.Recovery) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: page.counts.Recovery }))
       .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
-    if (this.recoveryResult) {
-      this.rowsEl.createEl('p', { cls: 'cfs-field-hint', text: t('Last recovery: {updated} updated · Need attention {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}', {
-        updated: this.recoveryResult.updated ?? 0, conflicts: this.review.rows.filter(row => row.group === 'Conflict').length,
-        uploads: this.review.rows.filter(row => row.group === 'Outgoing').length, imports: this.review.rows.filter(row => row.group === 'Incoming').length, connections: this.review.rows.filter(row => row.group === 'Recovery').length,
-      }), attr: { role: 'status' } });
+    const recovered=reviewRecoveryReports.get(this.review);
+    if (recovered) this.rowsEl.createEl('p',{cls:'cfs-field-hint',attr:{role:'status'},
+      text:t('Last recovery: {updated} updated · Need attention {conflicts} · Uploads {uploads} · Imports {imports} · Connections needing review {connections}',recovered)});
+    if (this.incomingOnly) {
+      const hint=this.rowsEl.createEl('details',{cls:'cfs-download-scope'});
+      hint.createEl('summary',{text:t('Download check · Local edits protected')});
+      hint.createEl('p',{text:t('Download review: local edits are protected. Upload preparation and page ordering are skipped for unrelated notes.')});
     }
-    if (this.incomingOnly) this.rowsEl.createEl('p', {cls:'cfs-field-hint', text:t('Download review: local edits are protected. Upload preparation and page ordering are skipped for unrelated notes.')});
     renderPageOrderReview(this, this.rowsEl);
     for (const [group, tab] of this.tabButtons ?? []) {
       tab.setAttribute("aria-selected", String(group === this.group));
       tab.tabIndex = group === this.group ? 0 : -1;
+      tab.querySelector('.cfs-tab-count').textContent=String(page.counts[group]??0);
     }
     this.rowsEl.setAttribute("aria-label", t(this.groupLabels[this.group]));
-    const tab=this.tabButtons.get(this.group);
-    if (this.tabsEl.scrollWidth>this.tabsEl.clientWidth) {
-      const activeTab=tab.getBoundingClientRect(),strip=this.tabsEl.getBoundingClientRect();
-      if (activeTab.left<strip.left) this.tabsEl.scrollLeft+=activeTab.left-strip.left;
-      else if (activeTab.right>strip.right) this.tabsEl.scrollLeft+=activeTab.right-strip.right;
-    }
+    revealSyncTab(this);
     const rows = page.rows;
     const displayed = new Set(rows);
     for (const move of folderMoveGroups(page.matching)) {
@@ -683,36 +915,46 @@ class SyncChangesModal extends WorkingFolderModal {
         {from:move.from,to:move.to,count:move.rows.length}))
         .addButton(button => button.setButtonText(t('Select these moves')).setDisabled(this.busy).onClick(() => {
           if (this.busy) return;
-          for (const row of move.rows) this.selected.add(row.key);
-          this.renderRows();
+          this.setReviewRows(move.rows,true);
         }));
     }
     if (page.matching.length > SYNC_REVIEW_PAGE_SIZE) {
       const pager = this.rowsEl.createDiv({ cls: 'cfs-sync-pagination', attr: { role: 'group', 'aria-label': t('Document pages') } });
-      new Setting(pager).setName(t('Showing {from}–{to} of {total}', { from: page.start + 1, to: page.start + rows.length, total: page.matching.length }))
-        .addButton(button => button.setButtonText(t('Previous page')).setDisabled(this.busy || page.index === 0).onClick(() => {
-          if (this.busy) return; this.rowPage--; this.renderRows(); this.rowsEl.scrollTop = 0; this.rowsEl.focus();
-        }))
-        .addButton(button => button.setButtonText(t('Next page')).setDisabled(this.busy || page.start + rows.length >= page.matching.length).onClick(() => {
-          if (this.busy) return; this.rowPage++; this.renderRows(); this.rowsEl.scrollTop = 0; this.rowsEl.focus();
-        }));
-      const eligible = page.matching.filter(row => this.eligible(row));
-      if (eligible.length) new Setting(pager).addButton(button => button
-        .setButtonText(t('Select all matching changes ({count})', { count: eligible.length })).setDisabled(this.busy).onClick(() => {
-          if (this.busy) return;
-          for (const row of eligible) this.selected.add(row.key);
-          this.renderRows();
-        }));
+      const nav=pager.createDiv({cls:'cfs-page-nav'});
+      const turn=(delta,label,disabled)=>{
+        const button=nav.createEl('button',{text:delta<0?'‹':'›',attr:{type:'button',title:t(label),'aria-label':t(label)}});
+        button.disabled=this.busy || disabled;
+        button.addEventListener('click',()=>{
+          if (this.busy || this.reviewPage!==page) return;
+          this.rowPage+=delta; this.renderRows(); this.rowsEl.scrollTop=0; this.rowsEl.focus();
+        });
+      };
+      turn(-1,'Previous page',!page.index);
+      nav.createSpan({text:t('Page {current} of {pages}',{current:page.index+1,pages:Math.ceil(page.matching.length/SYNC_REVIEW_PAGE_SIZE)})});
+      turn(1,'Next page',page.start+rows.length>=page.matching.length);
+      const eligible=page.matching.filter(row=>this.eligible(row));
+      if (eligible.length && this.group!=='Selected') {
+        this.matchingEligible=eligible;
+        const button=this.allMatchingButton=pager.createEl('button',{text:t('Select all matching changes ({count})',{count:eligible.length}),attr:{type:'button'}});
+        button.addEventListener('click',()=>{
+          if (!this.busy && this.reviewPage===page) this.setReviewRows(eligible,true);
+        });
+      }
     }
-    if (!rows.length) this.rowsEl.createEl("p", { cls:'cfs-list-empty',text:t(this.group==='Selected' && !this.query ?
+    if (!rows.length && (this.query || this.kindFilter) && page.counts.All) {
+      const other=this.rowsEl.createEl('button',{cls:'cfs-other-results',text:t('Show results in all groups ({count})',{count:page.counts.All}),attr:{type:'button'}});
+      other.disabled=this.busy;
+      other.addEventListener('click',()=>{this.showGroup('All');this.rowsEl.focus();});
+    } else if (!rows.length) this.rowsEl.createEl("p", { cls:'cfs-list-empty',text:t(this.group==='Selected' && !this.query && !this.kindFilter ?
       'No items selected. Select changes in the other tabs to review them here.' :
-      this.group==='Changes' && !this.query ? 'No changes to apply.' : "No documents match this view.") });
+      this.group==='Changes' && !this.query && !this.kindFilter ? 'No changes to apply.' : "No documents match this view.") });
     // Folder grouping can bring non-adjacent results together on the same page.
     const entries=new Map();
     for (const row of rows) {
       renderChangeEntry(this,branch(row),row);
       entries.set(this.inspectButtons.get(row.key),row);
     }
+    this.updateFoldButton();
     page.rows=Array.from(this.rowsEl.querySelectorAll('.cfs-inspect-button'),button=>entries.get(button));
     if (rows.length && !this.inspectorClosed) {
       const row=edge==='last'?page.rows.at(-1):page.rows.find(item=>item.key===this.inspectedKey)??page.rows[0];
@@ -772,32 +1014,59 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.taskOwned) updateSelectionStatus(this.plugin);
     updateInspectSelection(this);
     for (const update of this.branchControls ?? []) update();
-    const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
-    this.incomingButton.setButtonText(this.t(this.selectedRows("Incoming").some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
-    this.outgoingButton.setButtonText(this.t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
-    this.recoveryButton?.setButtonText(this.t('Review connection changes ({count})', { count: this.selectedRows('Recovery').length })).setDisabled(this.busy || !this.selectedRows('Recovery').length);
+    const {t,reviewPage:page}=this;
+    const total=this.selected.size;
+    if (total || this.clearedSelection?.review!==this.review) this.clearedSelection=null;
+    let incoming=0,outgoing=0,recovery=0,folders=false;
+    for (const row of this.review.rows) {
+      if (!this.selected.has(row.key) || !this.eligible(row)) continue;
+      if (row.group==='Incoming') { incoming++; folders ||= row.kind==='folder'; }
+      else if (row.group==='Outgoing') outgoing++;
+      else recovery++;
+    }
+    this.incomingButton.setButtonText(t(folders ? "Import selected items ({count})" : "Import selected ({count})", { count: incoming })).setDisabled(this.busy || !incoming);
+    this.outgoingButton.setButtonText(t("Upload selected ({count})", { count: outgoing })).setDisabled(this.busy || !outgoing);
+    this.recoveryButton?.setButtonText(t('Review connection changes ({count})',{count:recovery})).setDisabled(this.busy || !recovery);
     const primary = ["Incoming", "Outgoing"].includes(this.group) ? this.group :
       Boolean(incoming) !== Boolean(outgoing) ? incoming ? "Incoming" : "Outgoing" : null;
     this.incomingButton.buttonEl?.classList.toggle("mod-cta", primary === "Incoming");
     this.outgoingButton.buttonEl?.classList.toggle("mod-cta", primary === "Outgoing");
     if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = outgoing ? "" : this.t("Select documents in To upload first.");
-    const visibleRows = this.reviewPage.rows;
-    const available = visibleRows.filter(row => this.eligible(row)).length;
-    this.selectVisibleButton?.setDisabled(this.busy || !available);
-    if (this.eligibilityEl) {
-      const page = this.reviewPage;
-      this.eligibilityEl.textContent = this.t("Available in this list: {count}", {count:available}) +
-        (page.matching.length > SYNC_REVIEW_PAGE_SIZE ? ' · ' + this.t('Showing {from}–{to} of {total}', {from:page.start+1,to:page.start+page.rows.length,total:page.matching.length}) : '');
+    // A mixed selection must keep all its actions available across filters.
+    this.incomingButton.buttonEl.hidden = !incoming;
+    this.outgoingButton.buttonEl.hidden = !outgoing;
+    if (this.recoveryButton) this.recoveryButton.buttonEl.hidden=!recovery;
+    const eligible=page.rows.filter(row=>this.eligible(row));
+    const onPage=eligible.filter(row=>this.selected.has(row.key)).length;
+    const hidden=Math.max(0,total-onPage);
+    const complete=eligible.length>0 && onPage===eligible.length;
+    this.selectVisibleButton.setButtonText(t(complete?'Deselect this page':'Select this page'))
+      .setDisabled(this.busy || !eligible.length);
+    this.selectVisibleButton.buttonEl.hidden=!eligible.length;
+    this.selectVisibleButton.buttonEl.title=t('Includes eligible items in collapsed folders on this page.');
+    this.clearSelectionButton.setButtonText(t(this.clearedSelection?'Undo clear':'Clear all selections'))
+      .setDisabled(this.busy || (!total && !this.clearedSelection));
+    this.clearSelectionButton.buttonEl.hidden=!total && !this.clearedSelection;
+    if (this.allMatchingButton) {
+      const done=this.matchingEligible.every(row=>this.selected.has(row.key));
+      this.allMatchingButton.disabled=this.busy || done;
+      if (done) this.allMatchingButton.textContent=t('All results selected');
+      else this.allMatchingButton.textContent=t('Select all matching changes ({count})',{count:this.matchingEligible.length});
     }
-    const visible = new Set(visibleRows);
-    const selectedTab=this.tabButtons.get('Selected');
-    selectedTab.querySelector('.cfs-tab-count').textContent=String(this.selected.size);
+    this.eligibilityEl.textContent=page.matching.length>SYNC_REVIEW_PAGE_SIZE ?
+      t('Showing {from}–{to} of {total}',{from:page.start+1,to:page.start+page.rows.length,total:page.matching.length}) :
+      eligible.length ? t('Available in this list: {count}',{count:eligible.length}) : '';
+    this.tabButtons.get('Selected').querySelector('.cfs-tab-count').textContent=String(total);
     this.recoveryButton?.buttonEl?.classList.toggle('mod-cta',this.group==='Recovery' && !this.recoveryButton.buttonEl.disabled);
-    const hidden = this.review.rows.filter(row => this.selected.has(row.key) && !visible.has(row)).length;
-    this.selectionEl.textContent = this.t("Selected: {count} · outside this page: {hidden}", { count: this.selected.size, hidden });
+    this.selectionEl.textContent=hidden ? t('Selected: {count} · outside this page: {hidden}',{count:total,hidden}) :
+      t('Selected items ({count})',{count:total});
+    this.selectionEl.classList.toggle('has-other-selections',hidden>0);
+    this.reviewSelectionButton.hidden=!hidden || this.group==='Selected' && !this.query && !this.kindFilter;
+    this.reviewSelectionButton.disabled=Boolean(this.busy);
   }
-  async load(incomingOnly,fullContent=false,inspectAfterLoad=null) {
+  async load(incomingOnly,fullContent=false,inspectAfterLoad=null,recovered=null,transfer=null) {
     if (this.busy || !this.opened) return;
+    this.advancedOpen=false; this.clearedSelection=null;
     this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
     if(this.group==='Selected') { this.group='Changes'; this.userGroupChosen=false; this.initialGroupChosen=false; }
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
@@ -809,18 +1078,33 @@ class SyncChangesModal extends WorkingFolderModal {
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
     }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
-    startReviewProgress(this); this.pausable=Boolean(this.taskOwned); this.status = ""; this.render();
+    startReviewProgress(this); this.pausable=Boolean(this.taskOwned); this.status = transfer?transfer.message+' · '+this.t('Rechecking remaining changes…'):""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => syncReadBoundary(this),
-        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent }), {
+        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent, verifyIds:transfer?.ids }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       await syncReadBoundary(this);
-      const counts=syncReviewCounts(review);
+      const counts=syncSummaryCounts(review);
       if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
       this.guard(); this.review = review; this.status = "";
+      if (transfer) {
+        const keys=verifiedSelections(transfer.saved,review);
+        for (const key of keys) this.selected.add(key);
+        this.group=keys.length?'Selected':transfer.other && counts.Unchanged!==review.rows.length?'Changes':initialSyncGroup(review);
+        this.initialGroupChosen=true; this.userGroupChosen=false;
+        const kept=counts.Kept??0;
+        const remaining=review.rows.length-counts.Unchanged-kept;
+        this.status=[transfer.message,this.t('Rechecked · Remaining {count} · PC edits kept {kept}',{count:remaining,kept}),
+          keys.length?this.t('Selections restored {restored}/{total} · Confirm again before applying',{restored:keys.length,total:transfer.other}):'',
+          transfer.other>keys.length?this.t('{count} selections could not be verified. Review changed items and select again.',{count:transfer.other-keys.length}):''].filter(Boolean).join(' · ');
+      }
+      reviewTimes.set(review,new Date().toLocaleTimeString());
+      if (recovered?.verified) reviewRecoveryReports.set(review,{
+        updated:recovered.updated??0,conflicts:counts.Conflict,uploads:counts.Outgoing,imports:counts.Incoming,connections:counts.Recovery,
+      });
       if (inspectAfterLoad && review.rows.some(row=>row.group==='Recovery' && row.key===inspectAfterLoad))
         this.restoreInspection=inspectAfterLoad;
       reviewExplorer(this.plugin,review.rows);
@@ -834,10 +1118,12 @@ class SyncChangesModal extends WorkingFolderModal {
       }
       if (!this.initialGroupChosen && !this.userGroupChosen) { this.group = initialSyncGroup(review);
         this.initialGroupChosen = true; }
-      else if (!this.userGroupChosen && this.group !== 'All' && !this.query && !count(this.group) && folderMoveGroups(review.rows).length)
+      else if (!transfer && !this.userGroupChosen && this.group !== 'All' && !this.query && !count(this.group) && folderMoveGroups(review.rows).length)
         this.group = 'Outgoing';
-    } catch (error) { this.status = localizedError(error, this.plugin.language); }
-    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    } catch (error) {
+      const failure=localizedError(error,this.plugin.language);
+      this.status=transfer ? transfer.message+' · '+this.t('Refresh incomplete. Check remaining changes before retrying.')+' '+failure : failure;
+    } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
   applyRecovery() { return applySyncRecoveryFromModal(this); }
   resumeRecovery() { return applySyncRecoveryFromModal(this, true); }
@@ -846,8 +1132,11 @@ class SyncChangesModal extends WorkingFolderModal {
     const rows = this.selectedRows(direction);
     if (!rows.length) return;
     const review = this.review;
+    const pageKeys=new Set(this.reviewPage?.rows.map(row=>row.key)??[]);
+    const outside=rows.filter(row=>!pageKeys.has(row.key)).length;
+    const other=this.selected.size-rows.length;
     this.busy = true; this.cancelled = false; this.render();
-    let started = false, completed = 0, orderResult = null;
+    let started = false, completed = 0, orderResult = null, transfer=null;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming", policy = incoming ? reviewedContentBackup(this) : contentBackupPolicy();
@@ -857,7 +1146,11 @@ class SyncChangesModal extends WorkingFolderModal {
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (!incoming && this.orderAfterUpload !== false && review.pageOrder?.plans.some(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? "\n" + this.t("Reviewed numbered page orders for these uploads will also be applied.") : "") + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
-      const paths = rows.map(row=>changePath(row)||row.title);
+      const scope=[
+        outside ? this.t('Includes {count} selections outside this page.',{count:outside}) : '',
+        other ? this.t('{count} selections for other actions are excluded. Only unchanged import or upload selections can be restored.',{count:other}) : '',
+      ].filter(Boolean);
+      const paths = [...scope,...rows.map(row=>changePath(row)||row.title)];
       if (!await confirmSyncTask(this, title, confirmation + (incoming ? '' : folderMoveSummary(rows,this.t)) +
           '\n\n' + paths.join('\n'), this.t("Apply changes"))) return;
       this.guard();
@@ -879,14 +1172,19 @@ class SyncChangesModal extends WorkingFolderModal {
         reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
         onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
+      const saved=other ? remainingSelections(review,this.selected,direction) : null;
       this.review = null; this.selected.clear();
-      this.status = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Imported {count} items. Check changes again to refresh the list." : "Imported {count} documents. Check changes again to refresh the list." :
-        "Handled {count} upload selections. Check changes again to refresh the list.", { count: incoming ? count : rows.length });
+      this.status = this.t(incoming?'Imported {count} items':'Processed {count} upload selections',{count:incoming?count:rows.length});
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
       if (!incoming && folderMoveGroups(rows).length) this.status += ' ' + this.t('Previous folder kept in Confluence. Review cleanup separately after moving documents.');
+      transfer={saved,other,message:this.status,ids:new Set(rows.map(row=>row.id).filter(Boolean))};
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       this.review = null; this.selected.clear();
-    } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened) this.render(); }
+    } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened && !transfer) this.render(); }
+    if (transfer && this.opened && !this.cancelled && !this.plugin.unloaded) {
+      this.query='';this.kindFilter='';this.group='Changes';
+      await this.load(this.incomingOnly,false,null,null,transfer);
+    }
   }
 }

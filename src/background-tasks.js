@@ -76,6 +76,7 @@ async function syncCheckSlot(plugin,check) {
 
 function validSyncCheck(record) {
   return plainRecord(record) && record.version===1 && Number.isSafeInteger(record.time) &&
+    (record.Kept===undefined || Number.isSafeInteger(record.Kept) && record.Kept>=0 && record.Kept<=10_000_000) &&
     record.time>0 && record.time<=Date.now() && ['Incoming','Outgoing','Recovery','Conflict'].every(
       key=>Number.isSafeInteger(record[key]) && record[key]>=0 && record[key]<=10_000_000);
 }
@@ -84,7 +85,7 @@ async function rememberSyncCheck(plugin,counts,incomingOnly,check=()=>{}) {
   if (!plugin.app?.saveLocalStorage) return;
   const mode=incomingOnly?'download':'full';
   const record={version:1,time:Date.now(),Incoming:counts.Incoming,Outgoing:incomingOnly?0:counts.Outgoing,
-    Recovery:counts.Recovery,Conflict:counts.Conflict};
+    Recovery:counts.Recovery,Conflict:counts.Conflict,...(counts.Kept?{Kept:counts.Kept}:{})};
   if (!validSyncCheck(record)) return;
   const key=await syncCheckSlot(plugin,check);
   if (!key) return;
@@ -121,7 +122,8 @@ async function renderPreviousSyncChecks(modal,host) {
     parent.createEl('p',{cls:'cfs-field-hint',text:t(mode==='full' ?
       'Last full check · {time} · ↓ {incoming} · ↑ {outgoing} · Moves and links {recovery} · Review {conflicts}' :
       'Last download check · {time} · ↓ {incoming} · Moves and links {recovery} · Review {conflicts}',
-      {time,incoming:record.Incoming,outgoing:record.Outgoing,recovery:record.Recovery,conflicts:record.Conflict})});
+      {time,incoming:record.Incoming,outgoing:record.Outgoing,recovery:record.Recovery,conflicts:record.Conflict})+
+      (record.Kept?' · '+t('PC edits kept ({count})',{count:record.Kept}):'')});
   }
   parent.createEl('p',{cls:'cfs-field-hint',text:t('These counts are from this PC. Check again for current changes.')});
 }
@@ -234,8 +236,8 @@ async function confirmSyncTask(controller, title, summary, button) {
   });
 }
 
-function renderSyncTaskControls(controller, host) {
-  renderSyncChangesWindowAction(controller, host);
+function renderSyncTaskControls(controller, host, showWindow = true) {
+  if (showWindow) renderSyncChangesWindowAction(controller, host);
   if (!controller.taskOwned) return;
   if (controller.busy && controller.pausable && !controller.cancelled)
     new Setting(host).addButton(button=>button.setButtonText(controller.t(controller.syncPause?'Resume task':'Pause task'))

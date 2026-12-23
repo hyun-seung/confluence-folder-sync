@@ -46,9 +46,11 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
     'Merge preview changed the draft or mislabeled its source');
   combine.click();
   check(panel.text === review.draft && combine.disabled && saves === 0, 'Combining edits must create an unsaved draft');
+  check(panel.draftStatus.textContent===t('Combined draft'),'Suggested merge was not identified as a draft');
   panel.editor.value = 'Direct edit'; panel.editor.dispatchEvent(new Event('input', { bubbles:true }));
   combine.click();
   check(panel.text === 'Direct edit' && combine.disabled && saves === 0, 'Combining edits overwrote a manual draft');
+  check(panel.draftStatus.textContent===t('Custom draft'),'Direct edits kept a stale source label');
   button(panel, 'Use local text').click();
   check(!combine.disabled && panel.text === left, 'Restoring a version did not enable the draft');
   delete review.draft;
@@ -68,6 +70,9 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
   button(panel, 'Use local text').click();
   check(panel.text === left && !panel.manualDraft && !cloud(0).disabled, 'Whole-PC choice did not reset section mode exactly');
   button(panel, 'Use Confluence text').click();
+  check(panel.draftStatus.textContent===t('Draft matches Confluence') &&
+    button(panel,'Use Confluence text').getAttribute('aria-pressed')==='true' &&
+    button(panel,'Use local text').getAttribute('aria-pressed')==='false','Whole-version indicator is stale');
   check(panel.text === right && [...panel.contentEl.querySelectorAll('[data-merge-side=remote]')].every(node => node.getAttribute('aria-pressed') === 'true'), 'Whole-Confluence selection did not restore exact remote text');
   button(panel, 'Use local text').click(); cloud(1).click(); cloud(2).click();
   await options.onMerge?.(panel.contentEl);

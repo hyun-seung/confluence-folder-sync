@@ -85,9 +85,9 @@ config:{...config,source},check:async()=>{},catalog:async()=>{remoteReads++;if(r
     {key:'conflict',group:'Conflict',title:'Synthetic conflict',path:draft.path},
     {key:'same',group:'Unchanged',title:'Synthetic unchanged',path:source+'/Same.md'},
   ]};sync.group='Outgoing';sync.render();
-  const select=button(sync,'Select visible changes');
+  const select=button(sync,'Select this page');
   check(!select.disabled&&sync.eligibilityEl.textContent.includes(t('Available in this list: {count}',{count:1})),'Legacy manual flag blocked eligible bulk selection');
-  button(sync,'Select visible changes').click();check(!ui.data.settings.autoPublish,'Manual selection enabled automatic uploads');
+  button(sync,'Select this page').click();check(!ui.data.settings.autoPublish,'Manual selection enabled automatic uploads');
   check(sync.selected.size===1&&sync.selected.has('out'),'Eligible bulk selection picked conflicts or failed to include the upload candidate');
   const marker=sync.connectionContext;
   button(sync,'Sync exclusions').click();check(sync.exclusionsPanel?.opened,'Main sync exclusion entrypoint is missing');sync.exclusionsPanel.close();sync.close();

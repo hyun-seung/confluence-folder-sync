@@ -2,13 +2,51 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Review changes by folder in 1.0.0
+## Sync workspace in 1.1.0
 
-Keep your existing connection and working folder after upgrading. You can skip resetting and downloading the folder again. On a two-way connection, open **Import / upload → Check changes** and review any interrupted work first. To receive team changes, choose **Get latest documents**. Check the paths before approving a move.
+Once connected, use the two-arrow ribbon icon to open the sync tab or return to your existing review. Opening the tab does not read or transfer documents. Click the connection name to switch connections.
+
+| Goal | Action |
+| --- | --- |
+| Compare both sides | Choose **Check changes**, select a document and inspect the differences. |
+| Download team edits and moves | Choose **Get latest documents**. Download-only connections hide upload actions. |
+| Publish your edits | Choose **Review uploads**, select files or folders, then check **Selected items**. |
+| Restore a local backup | Open **History and backups** in the header. |
+| Check permissions or adjust exclusions | Open **More sync tools → Check scope and exclusions**. |
+| Repair a link or download into a new folder | Open **More sync tools → Recovery and new copies**. |
+| Compare earlier page versions or save separate copies | Open **More sync tools → Page versions and snapshots**. |
+| Replace the working folder after verifying a fresh copy | Choose **Reset and download again** on the start screen. During review, look under **More sync tools → Recovery and new copies**. |
+
+A wide view shows the change categories, file tree and comparison side by side. In a narrow pane, scroll the category strip horizontally or use the arrow keys. Conflict drafts indicate whether the text matches the PC or Confluence, combines edits or contains custom text. Choosing a draft, saving locally and uploading are separate actions.
+
+## Read text and link changes
+
+Select a note under **Check changes**. **Document view** formats supported headings, lists, quotes and emphasis. **Content view** focuses on text, links and table differences. Plain text can open directly. Code and unsupported syntax stay visible as source. Use **Compare source** to inspect the original Markdown paths and Confluence addresses. Switching views preserves selections and drafts.
+
+For **To upload**, compare the current Confluence page with the PC note to upload. A green **+** marks additions from your PC. A red **−** marks what the upload would remove. For **To import**, the PC note comes first and Confluence supplies the changes. Tables and links follow the same order.
+
+![Text edits and changed destinations above a collapsed group of equivalent links](assets/link-diff-en.png)
+
+- Expand folded links to inspect both addresses. Folding requires a unique saved page ID and file mapping in this connection and matching fragments. A matching label alone is insufficient. This check makes no additional server requests.
+- **Link destination changed** shows the previous and new files or page IDs. Unverified links show **Check link destination** or their original markup. Label edits and changes to surrounding text remain visible.
+- Simple tables highlight changed cells. Code blocks keep their literal text. For changed image references, compare filenames and expand **Preview PC image** for supported local images. The viewer never fetches external images.
+- Folding only changes the display. The original sync checks, conflict decisions and saved content still apply. Review the source for complex Markdown or uncertain mappings.
+
+### Read table and path changes
+
+- Tables keep the column names beside the values. Simple tables with 5–32 columns show changed fields first, with the first value above them when it stayed the same. Expand **Full row** for all columns. Complex tables or changes to the column structure fall back to source.
+- Whitespace comparisons use `·` for spaces and `⇥` for tabs. These are display marks only. Narrow panes stack the two versions with a label for each side.
+- Path comparisons show the common folder once above the old and new paths. A retained ID appears once. Check both IDs for a replacement. For a batch of connection changes, review the counts for paths, IDs, preserved edits and separate content reviews. One item can count toward multiple totals.
+
+![Two changed columns in a six-column table](assets/table-diff-en.png)
+
+## Review changes by folder
+
+Keep your existing connection and working folder after upgrading. You can skip resetting and downloading the folder again. On a two-way connection, open **Sync tab → Check changes** and review any interrupted work first. To receive team changes, choose **Get latest documents**. Check the paths before approving a move.
 
 When the counter restarts at **Reading page content** after the page details check, the plugin is checking changed content. If a batch is denied during a partial review, the counter advances as each page is checked. Unverified documents stay pending. Check their location and access permissions before retrying.
 
-The existing **Check documents to upload** shortcut opens the **To upload** tab in the same list. Opening the tab does not publish anything. Use **Add or manage connections** on the dashboard or in settings to add or switch connections. Expand **Confluence management and full publication** in settings to review remote items or publish the entire folder.
+The existing **Check documents to upload** shortcut opens the **To upload** tab in the same list. Opening the tab does not publish anything. Click the connection name in the header or use **Add or manage connections** in settings to add or switch connections. Expand **Confluence management and full publication** in settings to review remote items or publish the entire folder.
 
 | Goal | Action |
 | --- | --- |
@@ -19,11 +57,19 @@ The existing **Check documents to upload** shortcut opens the **To upload** tab 
 
 In **Changed items**, click a filename to see paths, connection details and available text differences. These appear on the right in a wide window. In a narrow window, choose **Back to list** to return. With a filename focused, press ↑ or ↓ to browse and Space to toggle selection.
 
+**PC edits kept** lists local-only edits that were preserved. **Both edited** identifies changes to both bodies. **Could not check** means the lookup failed. Check access, then use **Recheck access**. The app asks before clearing an existing selection.
+
+Use **All types** to filter additions, edits, moves or renames. **Collapse folders** and **Expand folders** affect this page. Drag the divider in a wide pane or focus it and use the arrow keys. Double-click or press Enter to reset it. The pane remembers the width and comparison mode during the session.
+
+From the list or comparison pane, use Ctrl+F (⌘F on Mac) to search. Alt+↓ or Alt+↑ (Option on Mac) moves between notes edited on both sides. This clears search and type filters while retaining selections.
+
+Search the loaded review by name, old or new path, page ID, or a Confluence page or folder URL from the connected site. Use `id:501` for an exact ID match. Search uses no extra server requests. Category counts follow the search while **Selected items** counts all checked items. If the current category has no matches, choose **Show results in all groups**.
+
 Open **Selected items** to clear the previous search and review checked items across folders and pages. Inspecting a file leaves its checkbox unchanged. You can also choose **Select item** in the detail pane. Review and apply imports, uploads and connection changes separately.
 
 A means added, M modified, R moved or reconnected, D missing locally, ! needs attention and ? unavailable. D and ? never authorize remote deletion.
 
-**Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear selection** first to work on just one folder. Apply each direction separately.
+**Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear all selections** first to work on just one folder. Use **Undo clear** in the same review before making another selection. Apply each direction separately.
 
 ### Merge edits on both sides
 
@@ -41,13 +87,21 @@ Choose **Compare backup** to see the current note beside the local backup. If yo
 
 Use checkboxes for a single operation. To exclude a path from future checks, choose **Exclude a file or folder from sync → Review exclusion** in the document details. Resolve pending moves or reconnections first. Choose **Preview exclusions** and check the affected descendants before selecting **Save exclusion rules**. Saving turns off automatic uploads and clears the review and selections. Existing files and links are kept.
 
-Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **Folder connections and advanced tools → Check all content** for a full comparison. **Open history** is available there too.
+Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **More sync tools → Check scope and exclusions → Check all content** for a full comparison. Open **History and backups** from the header.
 
 ### When items change after review
 
 Selected imports and uploads recheck the connection, destination, document ID and reviewed changes. Both selected imports and latest downloads check local attachments and conversion settings before replacing text. If an attachment changed during a download, inspect any applied edits and backups, then check changes again.
 
 Two moves to paths that differ only in case or Unicode normalization are held for review. Check their old and new paths and page IDs in the location review. Give the documents distinct paths in Confluence and refresh. Independent downloads can proceed separately.
+
+### After a transfer
+
+A successful selected import or upload refreshes the review. Transferred pages get a body check. Other pages use the usual change checks. Selections for the opposite direction return only when the same connection, IDs, paths and comparison evidence still match. Confirm again to apply them. Review moves and reconnections separately.
+
+If you selected uploads before choosing **Get latest documents**, the plugin rechecks both directions even when there is nothing to download. If any selections could not be restored, review **Changed items** and select the documents you still want to upload. Cancelling at the download confirmation keeps your previous review and selections.
+
+If refresh fails, check the completed count before retrying. Recheck remaining changes or use **Review interrupted task** for a recorded interruption. Progress estimates cover only the current step and appear once enough items have completed. Estimates disappear during pauses and extended waits.
 
 ### Reading the counts after reopening
 
@@ -83,7 +137,7 @@ These shortcuts reuse the current session without contacting Confluence or chang
 
 ## Get latest documents
 
-Choose **Import / upload → Get latest documents** to update notes and verified locations in the same folder. Use a reset when you want to replace the folder with a fresh copy.
+Choose **Sync tab → Get latest documents** to update notes and verified locations in the same folder. Use a reset when you want to replace the folder with a fresh copy.
 
 ### Download-only connections
 
@@ -98,7 +152,7 @@ Choose **Import / upload → Get latest documents** to update notes and verified
 
 ### Standard connections
 
-In **Import / upload → Get latest documents**, review eligible downloads and same-ID location changes with unchanged local inputs together. Confirmation lists old/new paths, page IDs and versions, content replacements, internal-link changes and the backup policy. This reviews all eligible changes in the connection, not just the current search or selection. Use the existing selected-item import for a smaller scope.
+In **Sync tab → Get latest documents**, review eligible downloads and same-ID location changes with unchanged local inputs together. Confirmation lists old/new paths, page IDs and versions, content replacements, internal-link changes and the backup policy. This reviews all eligible changes in the connection, not just the current search or selection. Use the existing selected-item import for a smaller scope.
 
 After approval, the existing recovery writer updates locations and links. A fresh comparison then imports only approved content. Changed remote bodies, attachments, local edits or connections stop the operation; completed moves remain. Use **Review remaining changes** for a new review. Two-sided edits, replacement IDs, inaccessible connections and occupied paths require separate attention. No remote pages or old folders are deleted. Restarting the app does not replay a content approval.
 
@@ -118,7 +172,7 @@ Fresh imports no longer scan all saved files at every network poll. Start, actua
 | New documents or updated text | **Sync documents → Check changes → To import** | Adds selected documents/folders or updates linked notes after review. Local edits and remote edits together need conflict review. |
 | Existing pages moved or renamed in Confluence | **Check changes → Connections and locations** | Review old/new paths together, then apply without replacing local text or its comparison baseline. |
 | Confluence was rebuilt with new page IDs | **Check changes → Connections and locations** | Compare replacement candidates and confirm document identity explicitly. Connection repair preserves local text; differing bodies require a separate content review. |
-| A fresh copy in the same folder | **Import / upload → Reset and download again** | Installs a verified copy at the configured path in either mode, creating the folder if missing. If there is interrupted work, reset archives it and disables automatic uploads. Full folder backup starts off. Local edits and personal files are kept separately. |
+| A fresh copy in the same folder | **Sync tab → Reset and download again** | Installs a verified copy at the configured path in either mode, creating the folder if missing. If there is interrupted work, reset archives it and disables automatic uploads. Full folder backup starts off. Local edits and personal files are kept separately. |
 | A fresh copy in another folder | **Download to a new folder** | Downloads into an empty new location and uses it as the working folder. Previous files remain. |
 
 **Reset and download again** can recover renamed or moved folders when the connection root, space and folder IDs still match, even on a PC with no previous links. A move that keeps the Confluence title also keeps the local alias. Review the folder count and sample paths before confirming. Recovery leaves Confluence content and metadata untouched and turns off automatic uploads.
@@ -163,11 +217,11 @@ You can edit documents during review; applying still revalidates current files a
 
 ## Download-focused review (0.33.0)
 
-Choose **Folder connections and advanced tools → Check downloads** in the changes tab when this PC mainly downloads. Remote structure/content and local edits are still checked, while upload conversion for unrelated local notes and page-order review are skipped. Existing import candidates and location-recovery notes retain publication-input validation. An empty local destination needs no upload conversion. Use **Check changes** for a full review before uploading.
+Choose **More sync tools → Check scope and exclusions → Check downloads** in the changes tab when this PC mainly downloads. Remote structure/content and local edits are still checked, while upload conversion for unrelated local notes and page-order review are skipped. Existing import candidates and location-recovery notes retain publication-input validation. An empty local destination needs no upload conversion. Use **Check changes** for a full review before uploading.
 
 When applying downloads, the final content and attachment review is limited to selected documents. Names, locations and folder dependencies still include unselected pages so destination collision checks remain in place.
 
-Large reviews display 50 items per page and retain selections across pages. **Select visible changes** selects eligible items on the current page; **Select all matching changes** includes every eligible item matching the current search and category. The footer counts selections outside the current page. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
+Large reviews display 50 items per page and retain selections across pages. **Select this page** and **Deselect this page** affect eligible items on the current page, including collapsed folders. **Select all matching changes** includes every eligible item matching the current search and category across pages. Choose **Review selection** in the footer to check selections outside this page. Import and upload confirmations count off-page items included in this action separately from selections for other actions. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
 
 Attachment inventories are read with at most four concurrent requests and reused within that review. Fresh checks before writes remain mandatory. This reduces serial waiting and conversion work; it does not promise fewer requests or a fixed completion time. Local edits, changed assets, occupied paths and uncertain connections remain protected.
 
@@ -193,7 +247,7 @@ Ordering observes items visible to the account. It cannot guarantee absolute pos
 
 ## Download again into a new folder
 
-Choose **Download to a new folder** on the dashboard. Enter a vault-relative empty or absent destination, or use **Choose or create a folder** to create a new subfolder. Select **Preview download**, then confirm **Download**. The current Confluence documents and hierarchy, including empty folders, become editable working copies with current comparison baselines. Existing local files are kept, even when the old folder is missing or a known local folder-change plan is stale. The existing account/token and read permissions are sufficient.
+Choose **More sync tools → Recovery and new copies → Download to a new folder**. Enter a vault-relative empty or absent destination, or use **Choose or create a folder** to create a new subfolder. Select **Preview download**, then confirm **Download**. The current Confluence documents and hierarchy, including empty folders, become editable working copies with current comparison baselines. Existing local files are kept, even when the old folder is missing or a known local folder-change plan is stale. The existing account/token and read permissions are sufficient.
 
 Hidden items such as `.space` count as existing content. An occupied-folder error shows the items found; keep those files and create a new subfolder.
 
@@ -204,18 +258,18 @@ Reopen the same entry to **Resume download**. Before source handoff you can **Ca
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-1.0.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/1.0.0/confluence-folder-sync-1.0.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download `confluence-folder-sync-<version>.zip`, then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection settings** from the plugin settings or dashboard. The command palette has the same setup command.
 3. Complete the four steps below, run the read-only check, then select **Save connection**.
-4. Open the **Confluence sync dashboard** from the arrow icon in the left ribbon or the command palette. Choose **Sync documents → Check changes → To import**, select documents, then **Import selected** to download editable notes. To upload local edits, choose **To upload**, select the documents and confirm **Upload selected**.
+4. Open the sync tab from the arrow icon in the left ribbon or choose **Open sync home** in the command palette. Choose **Check changes → To import**, select documents, then **Import selected** to download editable notes. To upload local edits, choose **To upload**, select the documents and confirm **Upload selected**.
 
 Use a new Confluence test folder on first setup. This plugin maintains its own ID map. Existing pages are reported as conflicts when titles match an unrelated page. Use **Check document links** to explicitly reconnect an exact matching page. Different formatter output still requires a separately verified baseline migration.
 
 ## Recover remote structure and change the PC folder
 
-Use **Folder and document connection recovery** in **Sync changes**, **Advanced tools → Repair and reload current folder** or the dashboard after an existing Confluence folder/page was renamed or reparented. Review the old/new PC paths and blockers, then apply. Existing IDs and all previous content/attachment comparison baselines are kept; local drafts stay byte for byte intact. Check document changes afterwards: independent local and remote edits remain a conflict. Existing old directories and unrelated files are kept. Links in all source notes are checked against the complete projected move graph; changed or unprovable targets block the move. Fix those links first; this feature does not rewrite note bodies.
+Use **Folder and document connection recovery** in **Sync changes**, **More sync tools → Recovery and new copies** or the dashboard after an existing Confluence folder/page was renamed or reparented. Review the old/new PC paths and blockers, then apply. Existing IDs and all previous content/attachment comparison baselines are kept; local drafts stay byte for byte intact. Check document changes afterwards: independent local and remote edits remain a conflict. Existing old directories and unrelated files are kept. Links in all source notes are checked against the complete projected move graph; changed or unprovable targets block the move. Fix those links first; this feature does not rewrite note bodies.
 
 Use **Move or reconnect PC folder** to change an owned source. The destination is a draft until reviewed apply. For **Move current folder**, choose an existing parent plus a new folder name, or enter an absent path. One Obsidian `Vault.rename` moves the complete source tree, including local edits, attachments and hidden files. **Reconnect already moved folder** accepts only provable exact baseline input; modified/unowned copies without identity proof are blocked. Restore those copies to the old path and use the move action. **Choose new path for missing source** changes the missing working-copy location before a later download. Shared or overlapping saved connections are listed and blocked; other connections, history and backup locations are retained. Automatic checking and uploads stay off after apply.
 
@@ -236,7 +290,7 @@ Open the ribbon dashboard and choose **Connect Confluence**, or open **Connectio
 
 After connecting, imports and manual uploads are available. Select documents and confirm the destination before each upload. Automatic uploads remain a separate opt-in.
 
-The first review opens on the clear import or upload direction; mixed changes keep both directions visible. Documents are never selected automatically. Your chosen tab stays selected on refresh. Healthy folder-repair tools are under **Advanced tools**; interrupted recovery remains visible.
+The first review opens on the clear import or upload direction; mixed changes keep both directions visible. Documents are never selected automatically. Your chosen tab stays selected on refresh. Healthy folder-repair tools are under **More sync tools**; interrupted recovery remains visible.
 
 <details>
 <summary>What connection checks and saving do</summary>
@@ -255,7 +309,7 @@ Failures show guidance for addresses, folders, secrets, authentication, permissi
 
 Choose the active connection at the top of the dashboard or settings. Add a connection for each Confluence target and local working folder; use the manager to rename or remove saved connections. Each connection keeps its own account and stored-secret reference. Only the selected connection runs.
 
-Choose **Add or manage connections** in the dashboard or plugin settings, or open **Saved connections and sharing** from the command palette. Save up to 32 named connections and select **Use this connection** to activate one. Each saves its Confluence folder, account/SecretStorage reference, source/import folders and publication preferences. Language stays global. Only the active connection runs. Switching, creating, importing, renaming or removing a connection turns background checks and automatic publication off; enable them again deliberately. Running commands and settings saves block switching, and older review windows must be reopened.
+Click the connection name in the header or choose **Add or manage connections** in plugin settings, or open **Saved connections and sharing** from the command palette. Save up to 32 named connections and select **Use this connection** to activate one. Each saves its Confluence folder, account/SecretStorage reference, source/import folders and publication preferences. Language stays global. Only the active connection runs. Switching, creating, importing, renaming or removing a connection turns background checks and automatic publication off; enable them again deliberately. Running commands and settings saves block switching, and older review windows must be reopened.
 
 Existing installations show the local working folder name for an unnamed default connection and retain custom connection names, preserving page IDs, comparison baselines, history and secrets. This in-memory upgrade does not immediately rewrite `data.json`. Older releases do not manage named connections; keep a private copy of `data.json` before downgrading. Templates are not synchronization-state backups. Connections using the same source folder and Confluence destination share their existing page links, even when the account changes. Import folders cannot overlap any saved connection's source folder. Removing an inactive saved connection removes its configuration only; its notes, Confluence pages, links, history, backups and stored secret remain. Switch away from it first. This feature does not coordinate distributed publisher ownership: continue to designate one publishing PC per Confluence folder.
 
@@ -297,7 +351,7 @@ Local release requires this installation's confirmed trash history and verified 
 
 With uploads enabled, rename the subfolder in Obsidian while the plugin is running. Open **Check changes → To upload**. Search by the original name or the new path. **Select these moves** selects matching documents with the same source and destination folders across the filtered results. Review the selection and any content updates before uploading. Check again for remaining moves after a partial upload.
 
-The plugin creates destination folders as needed and moves linked pages with their IDs and history intact. It leaves the previous folders in Confluence. After the moves, check changes again and use **Folder connections and advanced tools → Review old empty folders** to review cleanup separately. Documents added by other users remain in place.
+The plugin creates destination folders as needed and moves linked pages with their IDs and history intact. It leaves the previous folders in Confluence. After the moves, check changes again and use **More sync tools → Confluence management and full publication → Review old empty folders** to review cleanup separately. Documents added by other users remain in place.
 
 Returning an unpublished branch to its exact, unambiguous original path restores the links. After a partial upload, if both parent links can be verified, only pages already moved need to move back. Review edits to the remaining documents separately. Download-only connections block uploads. For alias warnings, review **Folder links** in **Check changes**. For empty folders, review **Apply folder structure only** in the whole-folder review.
 
@@ -305,7 +359,7 @@ On the other PC, open **Get latest documents**. Review verified moves with the s
 
 ### Review structure separately
 
-With the plugin enabled, move notes or subfolders **within the currently linked local source**. Open **Sync dashboard → Advanced tools → Apply local folder structure**. Settings and the command palette offer the same tool.
+With the plugin enabled, move notes or subfolders **within the currently linked local source**. Open **More sync tools → Confluence management and full publication → Review folder structure**. Settings and the command palette offer the same tool.
 
 1. **Review folder structure** shows needed folders, old → new note paths and content updates. Existing page IDs, URLs and history are preserved.
 2. Select notes, including required parent notes or unpublished link targets, then confirm **Back up and apply**.
@@ -329,7 +383,7 @@ Folder cover banners belong to Confluence. Its [public folder-creation API](http
 
 Duplicate titles are checked before publication. Confluence requires unique names within a space, including folders at different depths ([Atlassian explanation](https://community.atlassian.com/forums/discussion/2755263/beta-folders-in-confluence)). Duplicate folder names receive Confluence-only aliases; local folder names stay unchanged. Duplicate document titles need a short topic or module name to distinguish them. Visible destination content is checked too; a search cannot prove the absence of content hidden by permissions or not yet indexed.
 
-Open **Sync documents → Advanced → Publish entire folder from this PC**, or the same action in plugin settings. **Review whole folder** reads the configured source and current target. Check the full paths, new/replacement/unchanged/blocked counts and selected notes, then confirm **Back up and publish**. Blocked or unchecked notes are omitted; unpublished linked dependencies must be included. Existing IDs are preserved, including deliberately replacing remote edits on owned mapped pages. PC source notes are never saved or rewritten by this action. Normal sync and automation keep their conservative conflict rules.
+Open **More sync tools → Confluence management and full publication → Review whole folder**, or the same action in plugin settings. **Review whole folder** reads the configured source and current target. Check the full paths, new/replacement/unchanged/blocked counts and selected notes, then confirm **Back up and publish**. Blocked or unchecked notes are omitted; unpublished linked dependencies must be included. Existing IDs are preserved, including deliberately replacing remote edits on owned mapped pages. PC source notes are never saved or rewritten by this action. Normal sync and automation keep their conservative conflict rules.
 
 **Also clean up linked notes deleted on this PC** defaults off for every review. It separately lists missing local mappings in this source and target. Confirming moves only selected, verified owned items to Confluence trash using the V2 page/folder DELETE APIs; it never permanently purges content. Excluded, unknown, outside, ambiguous and structural-parent pages stay protected. Folders must already be empty; after page cleanup, review again to include newly empty missing folders. No automatic cleanup is added.
 
@@ -339,7 +393,7 @@ Changed inputs, versions, attachment inventories, exclusions, ownership or conne
 
 ## Connection and access
 
-Open **Connection and access** from plugin settings or **Sync documents → Advanced**. It shows the selected **Obsidian stored-secret name** and presence, current account/target, read verification, and each last actual successful/denied/failed operation separately. **Check read access** reads only the configured folder hierarchy and a known descendant page and attachment inventory. Empty targets leave page/attachment checks unverified. Diagnostics never create, update, upload or delete probe content.
+Open **Connection and access** from plugin settings or **More sync tools → Check scope and exclusions → Open access details**. It shows the selected **Obsidian stored-secret name** and presence, current account/target, read verification, and each last actual successful/denied/failed operation separately. **Check read access** reads only the configured folder hierarchy and a known descendant page and attachment inventory. Empty targets leave page/attachment checks unverified. Diagnostics never create, update, upload or delete probe content.
 
 Tokens are opaque. The plugin cannot list an issued token's actual scopes or expiry; check them manually in [Atlassian token management](https://id.atlassian.com/manage-profile/security/api-tokens). Account permissions are different from token scopes. Expand **Required scopes by operation** for read/publication/optional-trash groups. Trash additionally needs `delete:page:confluence` and/or `delete:folder:confluence`. HTTP 401/403 guidance names the actual operation and required scopes; it does not prove a missing scope. A successful page update/attachment upload remains a success when a separate trash request is rejected.
 
@@ -352,7 +406,7 @@ Whole-folder review defaults to changed documents. Confirmed server storage norm
 | Goal | Action | Destination |
 | --- | --- | --- |
 | Download editable notes | **Sync documents → Check changes** | **Sync folder** |
-| Keep a separate export | **Save all · with attachments / text only** | **Backup and copy folder / Snapshots** |
+| Keep a separate export | **Save copies with attachments / Save body and link copies** | **Backup and copy folder / Snapshots** |
 
 Check buttons show document lists. Choose documents before importing or uploading them. Set the sync folder on each PC and check the displayed destination. Changing it does not move existing copies or change their separate destination.
 
@@ -360,9 +414,9 @@ Open **Sync documents → Check changes** for counted **To import / To upload / 
 
 Documents use paths such as `Working folder/01. Overview/Procedure.md`. Edit that same file and upload it to keep its existing Confluence page ID. Connected users can review and import, or select and confirm manual uploads. Actual Confluence account and token permissions still apply. Local input comparison includes referenced attachments and diagrams. A missing comparison baseline is treated conservatively rather than assumed to be remote-only.
 
-If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible eligible items**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
+If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select this page**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
 
-The dashboard's connection controls are visible at the top. **Advanced tools** contains separate exports, page versions, history/backups and mapping recovery. Existing command-palette entries remain available.
+The sync tab's connection controls are visible at the top. Use **More sync tools** for snapshots, page versions and link recovery. Open **History and backups** from the header. Existing command-palette entries remain available.
 
 Working downloads convert the page body to Markdown and keep image/file references as ordinary source links. They read attachment metadata for a verified comparison baseline but do not request attachment binaries. An unchanged working note preserves the original Confluence storage. Editing and publishing converts Markdown, so review rich content and image links before uploading. Table/code conversion has the existing documented limits. A remote-only edit is explicitly reviewed; your restore-copy choice applies before updating the local note. When both sides changed, **Compare both versions** opens the existing comparison/resolution flow; it does not silently overwrite either side.
 
@@ -372,7 +426,7 @@ URL and email fields now wrap and grow to display their complete values. Other l
 
 ## Reload into the same working folder
 
-Deleting a local file does not remove its saved page link. Normal import restores missing notes when those Confluence page IDs still exist. If the Confluence hierarchy was rebuilt with new IDs, choose **Advanced tools → Repair and reload current folder** in the dashboard or working-folder review.
+Deleting a local file does not remove its saved page link. Normal import restores missing notes when those Confluence page IDs still exist. If the Confluence hierarchy was rebuilt with new IDs, choose **More sync tools → Recovery and new copies** in the dashboard or working-folder review.
 
 1. Check the active connection, target and existing sync folder.
 2. Review the current Confluence documents and the stale links to be archived. Reviewing changes nothing.
@@ -388,9 +442,9 @@ The **Sync folder** holds editable working notes. New connections use **Confluen
 
 ## Attachment download options
 
-Choose **Save all · text only** in the dashboard to save every page as Markdown, or select a page and use **Save this page · text only**. These explicit actions read page bodies without requesting attachment metadata or binary files. Attached images and file references become ordinary links to their source Confluence page; remote images remain ordinary links. Every note states that attachments were omitted. Tables and code blocks use the existing Markdown conversion, with the same rich-content limitations. The Confluence page API must still be accessible; this mode does not change network policy.
+Open **More sync tools → Page versions and snapshots → Save body and link copies** to save every page as Markdown, or select a page and use **Save this page · text only**. These explicit actions read page bodies without requesting attachment metadata or binary files. Attached images and file references become ordinary links to their source Confluence page; remote images remain ordinary links. Every note states that attachments were omitted. Tables and code blocks use the existing Markdown conversion, with the same rich-content limitations. The Confluence page API must still be accessible; this mode does not change network policy.
 
-Snapshot copies are saved in a new timestamped subfolder under the support folder's `Snapshots`, using the parent hierarchy and page title as the Markdown filename. Version numbers remain inside each copy rather than becoming its filename. Earlier snapshots are preserved. Existing notes, page links and import/version baselines are retained. This is a fresh export, so repeated downloads create additional copies. **Save all · with attachments**, **Save this page · with attachments** and **Save new-page copies** keep their existing attachment downloads; they do not silently fall back to text-only mode.
+Snapshot copies are saved in a new timestamped subfolder under the support folder's `Snapshots`, using the parent hierarchy and page title as the Markdown filename. Version numbers remain inside each copy rather than becoming its filename. Earlier snapshots are preserved. Existing notes, page links and import/version baselines are retained. This is a fresh export, so repeated downloads create additional copies. **Save copies with attachments**, **Save this page · with attachments** and **Save new-page copies** keep their existing attachment downloads; they do not silently fall back to text-only mode.
 
 ## Choosing folders and registering a token
 
@@ -408,9 +462,9 @@ While reviewing or applying changes, the dialog shows the current stage, documen
 
 | Goal | Recommended steps |
 | --- | --- |
-| Publish local edits | **Check changes → To upload → Select visible eligible items → Upload selected**. Check the count and destination before confirming. |
-| Bring in new remote pages | **Create change report → Save new-page copies**. Copies are saved in the separate import folder. |
-| Get a fresh current export | **Save all · with attachments**, or choose a page and **Save this page · with attachments**. Existing originals and prior copies remain available. |
+| Publish local edits | **Check changes → To upload → Select this page → Upload selected**. Check the count and destination before confirming. |
+| Bring in new remote pages | Use **Create Confluence change report** and **Save copies of new Confluence pages** in the command palette. Copies are saved in the separate import folder. |
+| Get a fresh current export | **Save copies with attachments**, or choose a page and **Save this page · with attachments**. Existing originals and prior copies remain available. |
 | Apply remote edits to a linked note | Load the page and use **Check changes to apply on this PC** for individual matching changes. Use **Compare both versions** when you need to choose the full resolution and accept a new remote baseline. |
 | Check or repair links | **Check document links → Show document links → choose action → Check document link changes → Change document links**. |
 | Recover a local change | **View history and backups → Open backup**. Use **Restore this backup** only when the current note still matches the recorded result. |
@@ -425,7 +479,7 @@ The same document scope applies to publication, imports, automatic checks and sn
 
 References to excluded local attachments block upload rather than silently dropping images. Existing page links to excluded notes remain usable; an excluded unlinked note blocks publication. Full copies download attachments of allowed pages without guessing original PC paths. Explicit local backup restoration remains available. Preview reads names only and falls back to a labelled PC-only list when Confluence cannot be reached. The source picker is bounded to 10,000 metadata entries.
 
-**Select visible eligible items** selects eligible rows in the current tab/search, including those below the scroll viewport. Conflicts and unchanged rows remain unselected. The screen shows the eligible count in the current list.
+**Select this page** selects eligible rows on this page, including those below the scroll viewport. Conflicts and unchanged rows remain unselected. The screen shows the eligible count in the current list.
 
 ## Language
 
@@ -437,21 +491,23 @@ Disable this plugin in Obsidian, replace the three release assets, and enable it
 
 Migrating from an external publisher requires verifying each page's ID, parent, title, and version and transferring the baseline locally. A migrated baseline can preserve unchanged page contents even when the publishers use different formatters. If a source note changes, subsequent publishing uses this plugin's documented conversion coverage. Test the connection, preview changes, then select and confirm the documents to upload.
 
-## Use the dashboard
+## Sync tab and command palette
 
-| Action | What it does |
+Open **More sync tools → Page versions and snapshots** to compare earlier versions or save separate copies. For everyday downloads into the working folder, use **Get latest documents**.
+
+| Menu or command | What it does |
 | --- | --- |
 | **Connection settings** | Edit a draft connection, check read access, save explicitly with automation off, or copy redacted diagnostics. |
-| **Create change report** | Compare remote page and attachment versions with the recorded versions. Flag edits on both sides and attachment additions, changes, and removals even when page versions match. |
-| **Save new-page copies** | Save previously unlinked pages as Markdown with binary attachments under `Imported pages`. Use this on the first run to record imported versions for later previews. |
-| **Save all · with attachments** | Save every current page in a fresh subfolder under `Snapshots`. Use this for a one-time export or a fresh copy even if pages are already tracked. |
-| **Show documents → Show previous versions → Show differences** | Pick a page and two available Confluence versions. Added and removed Markdown lines appear in the dashboard. |
+| Command palette → **Create Confluence change report** | Compare remote page and attachment versions with the recorded versions. Flag edits on both sides and attachment additions, changes, and removals even when page versions match. |
+| Command palette → **Save copies of new Confluence pages** | Save previously unlinked pages as Markdown with binary attachments under `Imported pages`. Use this on the first run to record imported versions for later previews. |
+| **Save copies with attachments** | Save every current page in a fresh subfolder under `Snapshots`. Use this for a one-time export or a fresh copy even if pages are already tracked. |
+| **Show documents → Show previous versions → Show differences** | Pick a page and two available Confluence versions. Added and removed Markdown lines appear in the comparison. |
 | **Check changes to apply on this PC** | Compare the linked page's last published version with its current Confluence version. Choose individual text changes with a unique matching location, then confirm local application. |
 | **Save this page · with attachments** | Save the selected page's current version under `Snapshots`, including when a copy already exists. |
-| **Check documents to upload** | Choose eligible notes in **To upload** and confirm your selection. Review conflicts in **Needs attention**. Unselected pages and folders are preserved. |
+| **Review uploads** | Choose eligible notes in **To upload** and confirm your selection. Review conflicts in **Needs attention**. Unselected pages and folders are preserved. |
 | **Compare both versions** | Compare the previous baseline, local note and Confluence text. Keep local text, use remote text or edit a resolution, then choose whether to keep a restore copy and save locally. Review and publish the resolution separately. |
 | **Check document links** | Inspect linked, unlinked, missing and interrupted items; preview verified reconnection, source-root migration or completed-operation recovery. |
-| **View history and backups** | View recent operations and recorded backups. Open a backup or restore it after checking that the note has not changed since that operation. |
+| **History and backups** | View recent operations and recorded backups. Open a backup or restore it after checking that the note has not changed since that operation. |
 
 Snapshots preserve local originals and previous copies and leave tracked versions unchanged. Downloads save files in an `Attachments` folder with versioned filenames. Previously tracked pages from older plugin versions first record the current attachment inventory when previewed.
 
@@ -469,7 +525,7 @@ Click **Preview conversion** beside a new or changed note in **To upload** or th
 
 ## Connections and recovery
 
-Open **Check document links** in the dashboard or **Repair document links (advanced)** from the command palette. **Show document links** reads the active source and destination without changing documents. Search the status list and choose one action:
+Open **More sync tools → Recovery and new copies → Check document links** or **Repair document links (advanced)** from the command palette. **Show document links** reads the active source and destination without changing documents. Search the status list and choose one action:
 
 - **Reconnect to an existing page**: select an unlinked note and an existing in-scope page. For a move made while the plugin was disabled, also select its previous missing link. A new connection requires the same title, folder hierarchy, exact generated body and matching referenced attachments; dependencies must already be linked. Offline moves require the previous local input and remote baseline to remain unchanged. A different formatter or edited note/page must be reconciled first. Existing or duplicate page ownership is refused.
 - **Move document links to another folder**: first set the new source in settings, then select the previous source profile for the same Confluence site and root folder. The current mapping must be empty. Every mapped note, referenced asset and remote baseline must match; unresolved moves, pending operations and retired folders block migration. The preview lists the transferred paths and IDs. The previous profile becomes a migration marker so it cannot publish; its previous metadata is retained in the backup. This transfers ownership to the new root and preserves IDs and remote contents.
@@ -572,7 +628,7 @@ Supported internal-page links import as Confluence URLs with page IDs, not vault
 
 Local folders can share names at different depths. Confluence Folder Sync automatically distinguishes new Confluence folder titles and stores the original basename with the official folder-properties API. Ordinary publication keeps existing linked Confluence titles stable; use the separate guided name cleanup below to change them. Note downloads and snapshots restore the original local folder names; duplicate page titles still need distinct note names. These metadata calls use the existing `read:folder:confluence` and `write:folder:confluence` scopes.
 
-Use **Publish entire folder from this PC → Apply folder structure only** to apply empty folders and name metadata without sending document bodies. Expand **Confluence folder names** to inspect local and remote names. To import remote-only empty folders, open **Import / upload → To import items**, select the folder items and choose **Import selected items**. Backup snapshots remain page-based.
+Use **Publish entire folder from this PC → Apply folder structure only** to apply empty folders and name metadata without sending document bodies. Expand **Confluence folder names** to inspect local and remote names. To import remote-only empty folders, open **Sync tab → To import items**, select the folder items and choose **Import selected items**. Backup snapshots remain page-based.
 
 After moving folders while the plugin was inactive, open **Repair local folder links** from the dashboard or whole-folder review. Preview the old and current paths; choose a current note explicitly if its filename changed. Apply the reviewed repair, then review publication again. A mapping backup is saved under your configured backup folder. IDs and comparison baselines are preserved, so later content changes still need review. Ambiguous paths and unfinished create operations remain blocked. A lost folder-create response cannot be recovered from its name alone.
 

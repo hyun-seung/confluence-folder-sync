@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, SecretComponent, Notice, Modal, ItemView, requestUrl, getLanguage, apiVersion, Platform, FileSystemAdapter } = require("obsidian");
+const { Plugin, PluginSettingTab, Setting, SecretComponent, Notice, Modal, ItemView, setIcon, requestUrl, getLanguage, apiVersion, Platform, FileSystemAdapter } = require("obsidian");
 
 const DESCENDANTS_DEPTH = 10;
 const API = "/wiki/api/v2";

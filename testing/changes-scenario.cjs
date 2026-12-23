@@ -42,7 +42,8 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection=async task=>task({client,config,profile,save});
   uiPlugin.operation=async(_action,task)=>task({client,config,profile,save});
-  uiPlugin.confirm=async()=>accept;uiPlugin.recordBackup=async()=>{};
+  let approval='';
+  uiPlugin.confirm=async(_title,message)=>{approval=message;return accept;};uiPlugin.recordBackup=async()=>{};
   const panel=new lib.SyncChangesModal(uiPlugin);panel.open();
   // Hold a synthetic connection response to observe the actual busy UI without real network access.
   const regularConnection=uiPlugin.withConnection, readsBeforeWait=remoteReads;
@@ -70,6 +71,97 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(panel.review?.rows.length===4,'Unified review did not merge page IDs into four rows: '+panel.status);
   check(panel.review.rows.filter(row=>row.group==='Incoming').length===2 && panel.review.rows.some(row=>row.group==='Outgoing') && panel.review.rows.some(row=>row.group==='Conflict'),'Mixed directions were misclassified');
   await options.onLoaded?.(panel.contentEl);
+  // Exercise the actual inspector using temporary display strings. Restore
+  // the original row before continuing the selected-transfer round trip.
+  {
+    const row=panel.review.rows.find(item=>item.id==='502');
+    const incoming=row.incoming, profiles=uiPlugin.data.profiles, oldKey=panel.inspectedKey;
+    const reads=remoteReads, selected=panel.selected.size;
+    const url=id=>'https://example.atlassian.net/wiki/pages/viewpage.action?pageId='+id;
+    const ref=(name,target)=>'['+name+'](<'+target+'>)';
+    const ko=plugin.language==='ko', name=ko?'서비스 개요':'Overview', label=ko?'운영 가이드':'Operations';
+    const target='./'+paths('501').split('/').pop();
+    const intro=ref(name,target), published=ref(name,url('501'));
+    const original=[intro,ref(label,target),intro+(ko?'를 매일 확인합니다.':' every day.'),ref(label,target)].join('\n');
+    const remote=[published,ref(label,url('501')),published+(ko?'를 매주 확인합니다.':' every week.'),ref(label,url('503'))].join('\n');
+    const key=JSON.stringify([new URL(config.folderUrl).origin,'100',source]);
+    uiPlugin.data.profiles={[key]:profile};
+    try {
+      row.incoming={...incoming,original,remote};
+      panel.inspectedKey=row.key;panel.renderRows();
+      const view=panel.inspector, fold=view.querySelector('.cfs-folded-diff');
+      check(fold && !fold.open && !view.textContent.includes('viewpage.action') &&
+        fold.textContent.includes(plugin.t('{count} links use different addresses for the same pages',{count:2})),
+        'Saved link owners did not fold in the inspector');
+      check(view.querySelector('.cfs-link-delta')?.textContent.includes(plugin.t('Link destination changed')) &&
+        view.querySelector('.cfs-diff-word-added')?.textContent.includes(ko?'매주':'week'),'Body or link edit disappeared');
+      await options.onLinks?.();
+      fold.open=true;fold.dispatchEvent(new Event('toggle'));
+      check(fold.textContent.includes(url('501')),'Folded source missing');
+      const buttons=view.querySelectorAll('.cfs-reading-modes button');
+      buttons[1].click();
+      check(view.textContent.includes(url('503')) && !view.querySelector('.cfs-folded-diff'),'Source comparison unavailable');
+      buttons[0].click();
+      check(!view.textContent.includes('viewpage.action') && row.incoming.remote===remote && row.incoming.original===original &&
+        panel.selected.size===selected && remoteReads===reads,'Switching comparison changed data or issued a remote read');
+      const headers=ko?'| 문서 | 담당 | 상태 | 간격 | 재시도 | 비고 |':'| Document | Owner | Status | Interval | Retries | Notes |';
+      const table=headers+'\n| --- | --- | --- | --- | --- | --- |\n';
+      const old=table+(ko?'| 작업 목록 | 운영팀 | 사용 | 30분 | 2 | 정기 |':'| Jobs | Ops | On | 30 min | 2 | Daily |');
+      row.incoming={...incoming,original:old,remote:old.replace('30','15').replace(' 2 ',' 4 ')};
+      panel.renderRows();
+      const fields=view.querySelector('.cfs-table-fields'), details=view.querySelector('.cfs-table-change details');
+      check(fields?.querySelectorAll('tbody tr').length===2 && fields.textContent.includes(ko?'재시도':'Retries') &&
+        !fields.textContent.includes(ko?'운영팀':'Ops') && !details?.open,'Wide table did not isolate changed columns');
+      check(view.querySelector('.cfs-table-key').textContent.includes(plugin.t('Line {number}',{number:3})) &&
+        view.querySelector('.cfs-table-key').textContent.indexOf('→')===-1,'Identical line numbers repeated');
+      await options.onTable?.();
+      details.open=true;details.dispatchEvent(new Event('toggle'));
+      check(details.querySelectorAll('td').length===12 && details.textContent.includes(ko?'담당':'Owner'),'Expanded table lost headers or cells');
+      check(fields.querySelector('thead th:nth-child(2)').textContent===plugin.t('PC note') &&
+        fields.querySelector('td.cfs-diff-added').textContent.includes('15'),'Import comparison reversed the reviewed values');
+      const tableInputs=row.incoming;
+      const docText=ko?'## 점검 일정\n\n- **담당** 운영팀\n\n> 매주 월요일에 확인합니다.':'## Review schedule\n\n- **Owner** Operations\n\n> Check every Monday.';
+      row.incoming={...incoming,original:docText,remote:docText.replace('점검','배포').replace('운영팀','개발팀').replace('월요일','수요일')
+        .replace('Review','Release').replace('Operations','Development').replace('Monday','Wednesday')};
+      panel.comparisonMode=undefined;panel.renderRows();
+      const mode=label=>[...view.querySelectorAll('.cfs-reading-modes button')].find(button=>button.textContent===plugin.t(label));
+      check(view.querySelector('.cfs-doc-heading') && view.querySelector('.cfs-doc-bullet') &&
+        view.querySelector('.cfs-doc-quote') && view.querySelector('.cfs-diff-text strong'),'Structured document view missing');
+      await options.onDocument?.();
+      mode('Compare source').click();
+      check(view.textContent.includes('## ') && view.textContent.includes('**') && !view.querySelector('.cfs-doc-heading'),'Source view lost syntax');
+      panel.renderRows();
+      check(mode('Compare source').getAttribute('aria-pressed')==='true','Comparison mode was lost');
+      mode('Content view').click();
+      row.incoming=tableInputs;
+      const upload=panel.review.rows.find(item=>item.id==='501'), prior=upload.incoming;
+      try {
+        panel.inspectedKey=upload.key;
+        upload.incoming={...prior,original:row.incoming.original,remote:row.incoming.remote};
+        panel.renderRows();
+        const reversed=view.querySelector('.cfs-table-fields');
+        check(reversed.querySelector('thead th:nth-child(2)').textContent===plugin.t('Current Confluence') &&
+          reversed.querySelector('thead th:last-child').textContent===plugin.t('PC note to upload') &&
+          reversed.querySelector('td.cfs-diff-removed').textContent.includes('15') &&
+          reversed.querySelector('td.cfs-diff-added').textContent.includes('30'),'Upload table points in the wrong direction');
+        upload.incoming={...prior,original,remote};
+        panel.renderRows();
+        check(view.querySelector('.cfs-link-delta .cfs-diff-added').textContent.includes('Local changes') &&
+          view.querySelector('.cfs-link-delta .cfs-diff-removed').textContent.includes('Both changed') &&
+          view.querySelector('.cfs-diff-word-added').textContent.includes(ko?'매일':'day'),'Upload link or text direction changed');
+        view.querySelectorAll('.cfs-reading-modes button')[1].click();
+        check(view.querySelector('.cfs-diff-removed .cfs-diff-text').textContent.includes(url('501')) &&
+          view.querySelector('.cfs-diff-added .cfs-diff-text').textContent.includes(target),'Upload source comparison reversed');
+        upload.incoming={...prior,original:'First line',remote:''};
+        panel.renderRows();
+        check(!view.querySelector('.cfs-diff-removed') && view.querySelector('.cfs-diff-added')?.textContent.includes('First line'),
+          'First upload showed a phantom deletion');
+      } finally { upload.incoming=prior; }
+      check(panel.selected.size===selected && remoteReads===reads,'Reading the table changed selection or issued a request');
+    } finally {
+      row.incoming=incoming;uiPlugin.data.profiles=profiles;panel.inspectedKey=oldKey;panel.renderRows();
+    }
+  }
   config.allowPublish=false;config.connectionMode='read-only';panel.render();
   check(!panel.contentEl.querySelector('.cfs-upload-gate'),'Manual permission banner remains');
   check(panel.contentEl.querySelector('.cfs-advanced-entry button'),'Recovery tools disappeared');
@@ -81,26 +173,67 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   panel.selected.add('page:504');
   const direction=panel.contentEl.querySelector('[role=tab][data-group=Outgoing]');
   check(direction && direction.textContent.includes('1'),'Directional tab/count missing');
+  const kind=panel.kindSelect;
+  kind.value='Added';kind.dispatchEvent(new Event('change',{bubbles:true}));
+  check(panel.reviewPage.rows.length===1 && panel.reviewPage.rows[0].id==='504' && panel.selected.size===2,'Kind filter changed the selection or showed unrelated rows');
+  panel.clearPathButton.click();
+  const divider=panel.contentEl.querySelector('.cfs-review-divider');
+  divider.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+  check(panel.listWidth===41,'Divider keyboard resize failed');
+  direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));
+  check(panel.group==='Both' && panel.inspectedKey==='page:503','Conflict shortcut did not isolate the conflicting page');
   direction.click();
   check(direction.getAttribute('aria-selected')==='true' && direction.tabIndex===0,'Selected tab state missing');
   direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
-  check(panel.group==='Conflict' && panel.visibleRows().every(row=>row.group==='Conflict'),'Keyboard direction navigation failed');
+  check(panel.group==='Both' && panel.visibleRows().length===1 && panel.visibleRows()[0].incoming?.blocker==='both-changed','Keyboard direction navigation failed');
   direction.click();
   check(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1 && panel.selectionEl.textContent.includes('1'),'Hidden selection or filter count missing');
   const search=panel.contentEl.querySelector('[aria-label="'+plugin.t('Search documents')+'"]');
+  const beforeSearch=remoteReads;
+  const query=value=>{search.value=value;search.dispatchEvent(new Event('input',{bubbles:true}));};
+  query(config.origin+'/wiki/pages/viewpage.action?pageId=502');
+  check(!panel.reviewPage.rows.length && panel.tabButtons.get('Incoming').querySelector('.cfs-tab-count').textContent==='1' &&
+    panel.tabButtons.get('Outgoing').querySelector('.cfs-tab-count').textContent==='0','URL search did not update tab counts');
+  panel.rowsEl.querySelector('.cfs-other-results').click();
+  check(panel.group==='All' && panel.reviewPage.rows[0].id==='502','Other-group result did not preserve search');
+  panel.clearPathButton.click();
+  check(!panel.query && !search.value && panel.reviewPage.rows.length>1,'Clear search did not restore the list');
+  direction.click();
+  query('📄');
+  panel.reviewSelectionButton.click();
+  check(panel.group==='Selected' && panel.selected.size===2 && !panel.query && panel.reviewPage.rows.length===2 &&
+    remoteReads===beforeSearch,'Selected did not reveal all selections locally');
+  direction.click();
   search.value='📄';search.dispatchEvent(new Event('input',{bubbles:true}));
   check(panel.visibleRows().length===1,'Emoji search failed');
+  const added=panel.inspector.querySelector('.cfs-diff-added');
+  check(added?.textContent.includes('Local edit') && added.getAttribute('aria-label').includes(plugin.t('PC note to upload')) &&
+    !panel.inspector.querySelector('.cfs-diff-toolbar'),'A local upload appeared as a deletion or had redundant navigation');
   await options.onFooter?.(panel.contentEl);
+  query('no matching item');
   accept=false;await panel.applyDirection('Outgoing');check(writes===0 && panel.review && panel.selected.size===2,'Declining confirmation changed documents or dropped the review');
+  check(approval.includes(plugin.t('Includes {count} selections outside this page.',{count:1})) &&
+    approval.includes(plugin.t('{count} selections for other actions are excluded. Only unchanged import or upload selections can be restored.',{count:1})),
+    'Confirmation omitted selections outside search or counted a different direction');
+  panel.searchInput.setValue('');panel.query='';panel.renderRows();
   accept=true;await app.vault.process(file('501'),text=>text+'\nLate local edit\n');
   await panel.applyDirection('Outgoing');
   check(writes===0 && !panel.review && panel.selected.size===0,'Stale outgoing review wrote or retained old selections');
   panel.group='All';panel.query='';await panel.load();
   panel.selected.add('page:501');panel.selected.add('page:504');
+  const appliedReview=panel.review;
   const local=await app.vault.read(file('501'));await panel.applyDirection('Incoming');
   check(writes===0 && profile.pages['file:'+source+'/04. New remote.md'] && await app.vault.read(file('501'))===local,'Incoming action applied the opposite direction');
-  check(!panel.review && !panel.selected.size,'Applied review was not invalidated');
-  await panel.load();panel.selected.add('page:501');await panel.applyDirection('Outgoing');
+  check(panel.review && panel.review!==appliedReview && panel.selected.size===1 && panel.selected.has('page:501') &&
+    panel.group==='Selected' && panel.review.rows.find(row=>row.id==='504')?.group==='Unchanged',
+    'Refresh lost verified upload or reused completed import '+panel.status);
+  const connected=uiPlugin.withConnection;
+  uiPlugin.withConnection=async()=>{throw new Error('Synthetic post-transfer read failure');};
+  await panel.applyDirection('Outgoing');
+  uiPlugin.withConnection=connected;
+  check(!panel.review && !panel.selected.size && panel.status.includes(plugin.t('Processed {count} upload selections',{count:1})) &&
+    panel.status.includes(plugin.t('Refresh incomplete. Check remaining changes before retrying.')),
+    'A refresh failure lost the completed transfer or left an actionable stale selection');
   check(writes===1 && records.get('501').body.storage.value.includes('Late local edit'),'Unified outgoing did not use the existing same-ID writer');
   await app.vault.createBinary(source+'/asset.png',new Uint8Array([1,2]).buffer);
   await app.vault.process(file('501'),text=>text+'\n![[asset.png]]\n');

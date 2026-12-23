@@ -62,7 +62,7 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
   check(panel.review.rows.find(row => row.id === '753')?.group === 'Outgoing', 'Existing local edit was not retained as outgoing');
   if (plugin.language === 'ko') check(!panel.contentEl.textContent.includes('Restore missing local note'), 'Recovery label was not translated');
   await options.onLoaded?.(panel.contentEl);
-  const select = [...panel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Select visible changes'));
+  const select = [...panel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Select this page'));
   check(select, 'Unified select-all control missing'); select.click();
   check(panel.selected.has('page:752') && panel.selected.has('page:753'), 'Select-all omitted the recoverable note');
   accepted = false; await panel.applyDirection('Incoming');
@@ -70,7 +70,7 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
   check(confirmation.includes(recoveryMessage) && !app.vault.getFileByPath(childPath) && saves === 0 && panel.review,
     'Declined recovery failed to state its count or changed a file');
   accepted = true; await panel.applyDirection('Incoming');
-  check(app.vault.getFileByPath(childPath) && !panel.review && !panel.selected.size, 'Confirmed recovery did not recreate the missing original path');
+  check(app.vault.getFileByPath(childPath) && panel.review && !panel.review.rows.some(row=>row.incoming?.restoreMissing && row.id==="752") && panel.selected.size===1 && panel.selected.has("page:753"), 'Confirmed recovery did not recreate the missing original path');
   const restored = await app.vault.read(app.vault.getFileByPath(childPath));
   check(restored.includes('Recreated · body') && restored.includes('https://example.com/reference'), 'Recovery did not use the current converted body and links');
   check(profile.pages['file:' + childPath].id === '752' && profile.pages['file:' + childPath].mermaidMode === 'image' &&
@@ -104,7 +104,7 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
     await save();
   } });
   await rootPanel.applyDirection('Incoming');
-  check(!rootPanel.review && ['751', '752', '753'].every(id => app.vault.getFileByPath(path(id))), 'Missing source root and ancestor were not recreated');
+  check(rootPanel.review && !rootPanel.review.rows.some(row=>row.incoming?.restoreMissing) && ['751', '752', '753'].every(id => app.vault.getFileByPath(path(id))), 'Missing source root and ancestor were not recreated');
   check(profile.folders['dir:' + source + '/01. Parent']?.remoteKind === 'page' && profile.pages['file:' + childPath].mermaidMode === 'image',
     'Missing-root recovery lost parent-page hierarchy or preference');
   rootPanel.close();

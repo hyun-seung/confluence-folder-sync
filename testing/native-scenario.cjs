@@ -195,7 +195,7 @@ module.exports = async function nativeScenario({ scope = 'all', reviewDiagnostic
     const unifiedFixture = { exports: {} };
     new Function("module", changesScenario)(unifiedFixture);
     await window.__cfsScenarioStage?.('changesScenario');
-    await unifiedFixture.exports(lib, plugin, { onProgress: async () => { await window.__cfsCaptureUI?.("progress-" + language); }, onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },
+    await unifiedFixture.exports(lib, plugin, { onDocument: async () => { await window.__cfsCaptureUI?.("document-diff-" + language); }, onTable: async () => { await window.__cfsCaptureUI?.("table-diff-" + language); }, onLinks: async () => { await window.__cfsCaptureUI?.("link-diff-" + language); }, onProgress: async () => { await window.__cfsCaptureUI?.("progress-" + language); }, onLoaded: async () => { await window.__cfsCaptureUI?.("unified-" + language); },
       onFooter: async element => {
         const button = [...element.querySelectorAll("button")].find(node => node.textContent === plugin.t("Import selected ({count})", { count: 1 }));
         check(button && !button.disabled, "Native footer target is not enabled");

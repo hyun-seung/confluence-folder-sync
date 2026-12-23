@@ -130,6 +130,10 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const action=key=>[...only.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t(key));
  const backupControl=()=>only.contentEl.querySelector('input[type=checkbox],.checkbox-container');
  check(action('Sync latest changes')&&action('Reset and download again'),'download actions missing');
+ check(!action('Review uploads')&&!action('Review whole folder')&&!action('Manage Confluence items')&&!action('Review folder names'),
+   'Download-only workspace offers publication or remote cleanup');
+ check(action('Page versions and snapshots') && action('Review reload') && action('Sync exclusions'),
+   'Download-only workspace lost safe backup, repair or exclusion tools');
  check(backupControl()&&!backupControl().checked&&!backupControl().classList.contains('is-enabled')&&!only.keepFolderBackup,'folder backup should default off');
  backupControl().click();check(only.keepFolderBackup,'backup switch ignored');
  backupControl().click();check(!only.keepFolderBackup,'backup switch did not turn off');
@@ -165,8 +169,8 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  ui.confirm=async()=>false;
  action('Sync latest changes').click();await waitIdle();
  check(!action('Retry remaining downloads'),'edited note incorrectly offered retry');
- const needsReview=[...only.contentEl.querySelectorAll('summary')].find(node=>node.textContent===ui.t('Needs your review · {count}',{count:1}));
- check(needsReview,'missing manual review group: '+only.status);
+ const needsReview=[...only.contentEl.querySelectorAll('summary')].find(node=>node.textContent===ui.t('PC edits kept ({count})',{count:1}));
+ check(needsReview,'missing protected edits group: '+only.status);
  needsReview.click();
  for(let i=0;i<100&&!action('Open local document');i++)await new Promise(r=>setTimeout(r,10));
  check(action('Open local document'),'missing local document action');
