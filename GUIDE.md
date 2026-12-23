@@ -21,7 +21,21 @@ A means added, M modified, R moved or reconnected, D missing locally, ! needs at
 
 **Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear selection** first to work on just one folder. Apply each direction separately.
 
-The combined draft requires a verified historical body, an exact local baseline and edits to separate Markdown blocks. Review attachments or uncertain baselines manually. Creating a draft leaves both copies untouched.
+### Merge edits on both sides
+
+When the historical Confluence body and local baseline can be verified, the plugin can suggest a draft combining separate Markdown edits. Identical changes to the same block appear once. A new paragraph needs unique, unchanged blocks on both sides of the insertion in the other version. Review overlapping edits, moves, deletions, attachments and uncertain baselines manually.
+
+Expand **Compare PC note with suggested merge** to inspect the proposal. Choose **Merge separate edits** to put the draft in the editor. Saving and uploading each require confirmation.
+
+### Compare and restore a note
+
+Choose **Note backups** in the document details to see local backups for the same path and connection, newest first. **View history and backups** searches filenames and paths across all retained records, including those beyond the first 30.
+
+Choose **Compare backup** to see the current note beside the local backup. If you edited the note after that replacement, open the backup and copy the parts you need. **Restore this backup** requires the note to match its state immediately after the replacement. A restore applies locally. Check changes again afterward.
+
+### Choose the sync scope
+
+Use checkboxes for a single operation. To exclude a path from future checks, choose **Exclude a file or folder from sync → Review exclusion** in the document details. Resolve pending moves or reconnections first. Choose **Preview exclusions** and check the affected descendants before selecting **Save exclusion rules**. Saving turns off automatic uploads and clears the review and selections. Existing files and links are kept.
 
 Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **Folder connections and advanced tools → Check all content** for a full comparison. **Open history** is available there too.
 

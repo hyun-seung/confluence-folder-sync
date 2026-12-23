@@ -255,3 +255,22 @@ test('overlaps, repeated fragments, moves and missing baselines keep manual revi
       [base,local,'Middle\n\nOmega\n'],['',local,remote],['A\n\nA\n\nB\n','C\n\nA\n\nB\n','A\n\nA\n\nD\n']])
     assert.equal(lib.mergeIndependentBlocks(before,left,right),null);
 });
+test('unique interior insertions keep both edits, line endings and Markdown blocks intact',()=>{
+  const original='First\r\n\r\nAnchor one\r\n\r\nAnchor two\r\n\r\nEnd\r\n';
+  const left=original.replace('First','Edited');
+  const right=original.replace('Anchor two','New paragraph\r\n\r\nAnchor two');
+  for (const [a,b] of [[left,right],[right,left]])
+    assert.equal(lib.mergeIndependentBlocks(original,a,b),right.replace('First','Edited'));
+  for (const other of [original.replace('Anchor one','Other'),original.replace('Anchor two','Other'),
+    original.replace('Anchor one','Edited Anchor one'),
+    original.replace('First','New paragraph'),original.replace('Anchor two','Alternative\r\n\r\nAnchor two')])
+    assert.equal(lib.mergeIndependentBlocks(original,other,right),null);
+  assert.equal(lib.mergeIndependentBlocks(original,left,right.replace('New paragraph','First')),null);
+});
+test('identical edits from both sides occur once in a combined draft',()=>{
+  const original='Shared\n\nOne\n\nTwo\n\nThree\n\nFour\n';
+  const common=original.replace('Shared','Changed');
+  const a=common.replace('Two','Left'),b=common.replace('Four','Right');
+  assert.equal(lib.mergeIndependentBlocks(original,a,b),a.replace('Four','Right'));
+  assert.equal(lib.mergeIndependentBlocks(original,a,b.replace('Changed','Different')),null);
+});

@@ -39,24 +39,47 @@ async function saveNoteBackup(app, config, path, original, after, record = async
   return receipt;
 }
 
-async function restoreNoteBackup(app, config, receipt, record, options = {}) {
-  const policy = contentBackupPolicy(options);
-  if (receipt.target !== publicationTarget(config) || vaultPath(receipt.path) !== receipt.path ||
+function checkNoteReceipt(config,receipt) {
+  if ((receipt.connectionId??'default')!==(config.connectionId??'default') ||
+      receipt.target !== publicationTarget(config) || vaultPath(receipt.path) !== receipt.path ||
       !receipt.path.startsWith(config.source + "/") || vaultPath(receipt.backup) !== receipt.backup ||
       !receipt.backup.startsWith(config.inbox + "/Backups/")) {
     throw new Error("This backup belongs to another source or destination.");
   }
+}
+
+async function compareNoteBackup(app,config,receipt,check=()=>{}) {
+  check(); checkNoteReceipt(config,receipt);
   const file = app.vault.getFileByPath(receipt.path);
   const backup = app.vault.getFileByPath(receipt.backup);
   if (!file || !backup || file.extension !== "md") throw new Error("The note or backup is unavailable.");
   const original = await app.vault.read(file);
+  check();
   const text = await app.vault.read(backup);
-  if (await digest(text) !== receipt.backupHash) throw new Error("The backup contents changed. Open it for manual review.");
-  if (await digest(original) !== receipt.afterHash || !editorMatches(app, file.path, original)) {
+  const [backupHash,afterHash]=await Promise.all([digest(text),digest(original)]);
+  check();
+  if (backup.path!==receipt.backup || backupHash!==receipt.backupHash || !editorMatches(app,receipt.backup,text))
+    throw new Error("The backup contents changed. Open it for manual review.");
+  if (file.path!==receipt.path || !editorMatches(app,receipt.path,original))
+    throw new Error("The note changed after this backup. Open the backup and review it manually.");
+  return {file,original,text,canRestore:afterHash===receipt.afterHash};
+}
+
+async function restoreNoteBackup(app, config, receipt, record, options = {}, check=()=>{}) {
+  const policy = contentBackupPolicy(options);
+  const {file,original,text,canRestore}=await compareNoteBackup(app,config,receipt,check);
+  if (!canRestore) {
     throw new Error("The note changed after this backup. Open the backup and review it manually.");
   }
+  check();
   const recovery = await saveNoteBackup(app, config, file.path, original, text, record, policy);
+  check();
+  const backup=app.vault.getFileByPath(receipt.backup);
+  if (!backup || await app.vault.read(backup)!==text || backup.path!==receipt.backup || !editorMatches(app,receipt.backup,text))
+    throw new Error("The backup contents changed. Open it for manual review.");
+  check();
   await app.vault.process(file, current => {
+    check();
     if (file.path !== receipt.path || current !== original || !editorMatches(app, receipt.path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
     }
@@ -156,9 +179,23 @@ function renderDownloadStorage(modal,host) {
   });
 }
 
+function connectionBackups(plugin,path) {
+  const id=plugin.data.activeConnectionId??'default';
+  return (plugin.data.backups??[]).filter(item=>(item.connectionId??'default')===id &&
+    (!path || item.path===path)).reverse();
+}
+
+function historyBackupConfig(plugin) {
+  const {source,inbox,folderUrl}=plugin.data.settings;
+  const config={...configuredFolders(source,inbox),...confluenceTarget(folderUrl),connectionId:plugin.data.activeConnectionId??'default'};
+  checkConnectionScopes(plugin.data,config);
+  return config;
+}
+
 class HistoryModal extends ConnectionScopedModal {
-  constructor(plugin) {
+  constructor(plugin,path=null,onRestored=null) {
     super(plugin);
+    this.path=path; this.onRestored=onRestored; this.query='';
     this.plugin = plugin; resetContentBackupChoice(this);
     this.t = (message, values) => plugin.t(message, values);
   }
@@ -172,9 +209,25 @@ class HistoryModal extends ConnectionScopedModal {
     const { contentEl, plugin, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Activity and backups") });
-    renderDownloadStorage(this,contentEl);
+    if (!this.path) renderDownloadStorage(this,contentEl);
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     mountReviewProgress(this, contentEl);
+    if (!this.path) this.renderActivity();
+    const receipts=connectionBackups(plugin,this.path);
+    contentEl.createEl("h3", { text: t("Local note backups") });
+    if (this.path) contentEl.createEl('p',{text:this.path,cls:'cfs-field-hint'});
+    if (!receipts.length) { contentEl.createEl('p',{text:t('No recorded backups yet.')}); return; }
+    renderContentBackupChoice(this,contentEl);
+    if (!this.path) new Setting(contentEl).setName(t('Find a backup by path')).addText(input=>{
+      input.inputEl.setAttribute('aria-label',t('Find a backup by path'));
+      input.setValue(this.query).setDisabled(this.busy).onChange(value=>{this.query=value; this.renderBackups(receipts);});
+    });
+    this.list=contentEl.createDiv({cls:'cfs-backup-list'});
+    this.renderBackups(receipts);
+  }
+
+  renderActivity() {
+    const {contentEl,plugin,t}=this;
     contentEl.createEl("h3", { text: t("Recent operations") });
     for (const item of plugin.data.history.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
       const result = item.status === "Running" && !plugin.running ? "Interrupted" : item.status;
@@ -190,39 +243,78 @@ class HistoryModal extends ConnectionScopedModal {
         for (const path of item.remoteBackupPaths) new Setting(details).setName(path).addButton(button => button.setButtonText(t("Open backup")).onClick(async () => { const file = this.app.vault.getFileByPath(path); if (file) await this.app.workspace.getLeaf("tab").openFile(file); }));
       }
     }
-    renderContentBackupChoice(this, contentEl, plugin.data.backups.some(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")));
-    contentEl.createEl("h3", { text: t("Local note backups") });
-    for (const receipt of plugin.data.backups.filter(item => (item.connectionId ?? "default") === (plugin.data.activeConnectionId ?? "default")).slice().reverse().slice(0, 30)) {
-      new Setting(contentEl).setName(receipt.path).setDesc(receipt.time)
+  }
+
+  renderBackups(receipts,limit=30) {
+    const {list,plugin,t}=this;
+    list.empty();
+    const query=syncPathFold(this.query.trim());
+    const matches=receipts.filter(item=>!query || syncPathFold(item.path).includes(query));
+    if (!matches.length) list.createEl('p',{text:t('No documents match this view.')});
+    for (const receipt of matches.slice(0,limit)) {
+      const item=list.createDiv();
+      let restore;
+      new Setting(item).setName(this.path?receipt.time:receipt.path).setDesc(this.path?'':receipt.time)
+        .addButton(button=>button.setButtonText(t('Compare backup')).setDisabled(this.busy)
+          .onClick(()=>this.compare(receipt,item,restore)))
         .addButton(button => button.setButtonText(t("Open backup")).onClick(async () => {
+          try { this.checkConnection();checkNoteReceipt(historyBackupConfig(plugin),receipt); }
+          catch(error){ this.status=localizedError(error,plugin.language);this.render();return; }
           const file = this.app.vault.getFileByPath(receipt.backup);
           if (file) await this.app.workspace.getLeaf("tab").openFile(file);
           this.close();
         }))
-        .addButton(button => button.setButtonText(t("Restore backup")).setDisabled(this.busy || plugin.running)
+        .addButton(button => (restore=button).setButtonText(t("Restore backup")).setDisabled(this.busy || plugin.running)
           .onClick(() => this.restore(receipt)));
     }
-    if (!plugin.data.backups.length) contentEl.createEl("p", { text: t("No recorded backups yet.") });
+    if (limit<matches.length) new Setting(list).addButton(button=>button.setButtonText(t('More backups ({count})',{count:matches.length-limit}))
+      .onClick(()=>this.renderBackups(receipts,limit+30)));
+  }
+
+  async compare(receipt,item,restore) {
+    if (this.busy || !this.opened) return;
+    this.list.querySelector('.cfs-backup-preview')?.remove();
+    const host=item.createDiv({cls:'cfs-backup-preview',attr:{role:'region','aria-label':this.t('Compare backup')}});
+    const check=()=>{
+      this.checkConnection();
+      if (!this.opened || !this.contentEl.contains(host)) throw new Error(CONNECTION_STALE);
+    };
+    try {
+      check();
+      const config=historyBackupConfig(this.plugin);
+      const {original,text,canRestore}=await compareNoteBackup(this.app,config,receipt,check);
+      check();
+      restore.setDisabled(!canRestore || this.plugin.running);
+      if (!canRestore) host.createEl('p',{text:this.t('This note has newer edits. Compare or open the backup to copy the parts you need.')});
+      renderTextDiff(host,original,text,this.t,{rightLabel:'Local backup'});
+    } catch(error) {
+      if (!this.opened || !this.contentEl.contains(host)) return;
+      restore.setDisabled(true);
+      host.createEl('p',{text:localizedError(error,this.plugin.language),attr:{role:'alert'}});
+    }
   }
 
   async restore(receipt) {
     if (this.busy || this.opened === false) return;
+    receipt={...receipt};
     this.busy = true;
     this.render();
     try {
       this.checkConnection();
       const policy = reviewedContentBackup(this);
       if (!await this.plugin.confirm(this.t("Restore backup"),
-        this.t("Restore {path}?", { path: receipt.path }) + "\n" + contentBackupConfirmation(this, policy),
+        this.t("Restore {path}?", { path: receipt.path }) + (receipt.time?'\n'+receipt.time:'') + "\n" + contentBackupConfirmation(this, policy),
         this.t("Restore backup"))) return;
+      if (this.opened===false) return;
       this.checkConnection(); startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "backups" }); this.render();
       await this.plugin.exclusive(() => this.plugin.recordOperation("Restore backup", () => {
         const config = validatedConfig(this.plugin.data.settings);
         config.connectionId = this.plugin.data.activeConnectionId ?? "default";
         checkConnectionScopes(this.plugin.data, config);
         guardMappedPath(this.plugin.data.profiles[publicationTarget(config)] ?? {}, receipt.path);
-        return restoreNoteBackup(this.app, config, receipt, item => this.plugin.recordBackup(item), policy);
+        return restoreNoteBackup(this.app, config, receipt, item => this.plugin.recordBackup(item), policy,()=>this.checkConnection());
       }));
+      this.onRestored?.();
       this.status = this.t("Backup restored locally.");
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);

@@ -3,7 +3,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
   const assert = (value, message) => { if (!value) throw Error(message); };
   const wait = async predicate => { for (let n = 0; n < 150; n++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 20)); } throw Error('View lifecycle wait expired'); };
   const app = plugin.app, workspace = app.workspace, suffix = Date.now() + '-' + Math.random().toString(16).slice(2, 6);
-  const source = 'Nonmodal docs ' + suffix, inbox = 'Nonmodal backups ' + suffix, editorPath = 'Nonmodal editor ' + suffix + '.md', secret = 'cfs-nonmodal-' + suffix;
+  const source = '00 Nonmodal docs ' + suffix, inbox = 'Nonmodal backups ' + suffix, editorPath = 'Nonmodal editor ' + suffix + '.md', secret = 'cfs-nonmodal-' + suffix;
   const saved = { data: plugin.data, epoch: plugin.connectionEpoch, withConnection: plugin.withConnection, operation: plugin.operation, confirm: plugin.confirm, testSetup: plugin.testSetup, rememberSyncReviewMode: plugin.rememberSyncReviewMode };
   let panel, setup, editorLeaf, gate, gateReached = false, reads = 0, confirmations = 0, summary = '';
   const unblock = [];
@@ -122,6 +122,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     panel.clearPathButton.click();
     assert(panel.group==='Changes'&&panel.query===''&&panel.selected.size===16,'Scope reset lost selection');
     const currentFolder=rootBadge().closest('.nav-folder');
+    rootBadge().scrollIntoView({block:'center'});
     if(currentFolder?.classList.contains('is-collapsed'))rootBadge().parentElement.click();
     const noteBadge=()=>[...explorer.querySelectorAll('.nav-file-title[data-path]')].find(node=>node.dataset.path===oldFile.path)?.querySelector('.cfs-explorer-mark');
     await wait(()=>noteBadge()?.getAttribute('role')==='button');

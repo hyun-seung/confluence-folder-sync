@@ -48,6 +48,15 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     entry.incoming={status:'Remote changes',version:2,original:'Original',remote:'Updated'};
   }
   const tree=new lib.SyncChangesModal(ui);tree.open();await tree.load();
+  const exclusions=tree.inspector.querySelector('.cfs-review-exclusions');
+  const excludePath=exclusions.querySelector('select');
+  check([...excludePath.options].map(option=>option.value).join('|')==='Reports/Group/0.md|Reports/Group/|Reports/','Wrong file or folder scope');
+  excludePath.value='Reports/Group/';excludePath.dispatchEvent(new Event('change',{bubbles:true}));
+  const priorRules=settings.excludedPaths,priorReview=tree.review;
+  exclusions.querySelector('button').click();
+  check(tree.exclusionsPanel.draft.has('Reports/Group/')&&tree.exclusionsPanel.saveButton.buttonEl.disabled,'Review scope was not draft only');
+  tree.exclusionsPanel.close();
+  check(tree.review===priorReview&&settings.excludedPaths===priorRules,'Cancelled exclusion invalidated the review');
   const selectBranch=tree.rowsEl.querySelector('.cfs-branch-select');
   check(selectBranch,'missing folder action');selectBranch.click();
   check(tree.selected.size===51 && tree.selectedRows('Incoming').length===51,'folder staging omitted off-page descendants');

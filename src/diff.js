@@ -113,6 +113,7 @@ function textDiffModel(left, right, wordBudget) {
 
 function renderTextDiff(parent, left, right, t, options = {}) {
   const compact = Boolean(options.compact);
+  const rightLabel=options.rightLabel ?? 'Confluence';
   const model = textDiffModel(left, right, options.wordBudget);
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
   let previous, position, next;
@@ -122,7 +123,7 @@ function renderTextDiff(parent, left, right, t, options = {}) {
     position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
     next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
     const headers = root.createDiv({ cls: "cfs-diff-columns" });
-    for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+    for (const label of ["PC note", rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
   }
   const regions = root.createDiv({ cls: "cfs-diff-regions" });
   if (model.limited) {
@@ -130,7 +131,7 @@ function renderTextDiff(parent, left, right, t, options = {}) {
     if (!compact) { position.textContent = t("Detailed comparison unavailable"); previous.disabled = true; next.disabled = true; }
     regions.createEl("p", { cls: "cfs-field-hint", text: t("Detailed highlighting is limited. Compare complete versions in the conflict editor or original documents.") });
     const columns = regions.createDiv({ cls: "cfs-diff-columns cfs-diff-fallback" });
-    for (const [label, text] of [["PC note", model.leftPreview], ["Confluence", model.rightPreview]]) {
+    for (const [label, text] of [["PC note", model.leftPreview], [rightLabel, model.rightPreview]]) {
       columns.createEl("pre", { cls: "cfs-diff-preview", text, attr: { tabindex: "0", "aria-label": t(label) } });
     }
     return { element: root, model };
@@ -143,7 +144,7 @@ function renderTextDiff(parent, left, right, t, options = {}) {
     const column = row.createDiv({ cls: "cfs-diff-cell cfs-diff-cell-" + side + (line ? kind ? " cfs-diff-" + kind : "" : " cfs-diff-empty") });
     if (!line) { column.setAttribute("aria-hidden", "true"); return; }
     column.setAttribute("role", "group");
-    column.setAttribute("aria-label", t("{side}, line {number}", { side: t(side === "left" ? "PC note" : "Confluence"), number: line.number }) +
+    column.setAttribute("aria-label", t("{side}, line {number}", { side: t(side === "left" ? "PC note" : rightLabel), number: line.number }) +
       (kind ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });
     column.createEl("span", { cls: "cfs-diff-marker", text: kind === "removed" ? "−" : kind === "added" ? "+" : " ", attr: { "aria-hidden": "true" } });

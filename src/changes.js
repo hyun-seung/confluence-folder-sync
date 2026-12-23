@@ -483,22 +483,10 @@ class SyncChangesModal extends WorkingFolderModal {
     new Setting(advanced)
       .addButton(button => button.setButtonText(t('Check all content')).setDisabled(this.busy).onClick(() => this.load(false,true)))
       .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
-      .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => {
-        try {
-          this.checkConnection();
-          this.exclusionsPanel = new SyncExclusionsModal(this.plugin, () => {
-            this.connectionContext = connectionContext(this.plugin); this.review = null; this.selected.clear(); this.mermaidDrafts.clear();
-            this.status = t("Exclusion rules saved. Check changes again."); this.render();
-          });
-          this.exclusionsPanel.open();
-        } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
-      }));
+      .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => this.openExclusions()));
     if (showDownloads) renderDownloadControls(this,{inline:true,resetHost:this.review ? advanced : contentEl});
     new Setting(advanced).addButton(button=>button.setButtonText(t("Open history")).setDisabled(this.busy)
-      .onClick(()=>{
-        try { this.checkConnection(); new HistoryModal(this.plugin).open(); }
-        catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
-      }));
+      .onClick(()=>this.openHistory()));
     const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
     if (pendingReload) renderReload(contentEl);
     advanced.open = Boolean(this.advancedOpen);
@@ -594,6 +582,36 @@ class SyncChangesModal extends WorkingFolderModal {
     this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
     renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
+  }
+  invalidateReview(message) {
+    this.review=null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
+    this.recoveryChoices={}; this.localRecoveryChoices={}; this.restoreInspection=null;
+    resetContentBackupChoice(this);
+    this.status=this.t(message);
+    if (this.opened) this.render();
+  }
+  openHistory(path) {
+    if (!this.opened || this.busy) return;
+    try {
+      this.checkConnection();
+      new HistoryModal(this.plugin,path,()=>{
+        if (this.opened && !this.busy && this.connectionContext===connectionContext(this.plugin))
+          this.invalidateReview('Backup restored locally. Check changes again.');
+      }).open();
+    } catch (error) { this.status=localizedError(error,this.plugin.language); this.render(); }
+  }
+  openExclusions(rule) {
+    if (!this.opened || this.busy) return;
+    try {
+      this.checkConnection();
+      this.exclusionsPanel=new SyncExclusionsModal(this.plugin,()=>{
+        this.connectionContext=connectionContext(this.plugin);
+        this.invalidateReview('Exclusion rules saved. Check changes again.');
+      });
+      if (rule) this.exclusionsPanel.draft.add(rule);
+      this.exclusionsPanel.rulesText();
+      this.exclusionsPanel.open();
+    } catch (error) { this.status=localizedError(error,this.plugin.language); this.render(); }
   }
   eligible(row) { return row.group === "Incoming" || row.group === "Outgoing" || row.group === 'Recovery' && row.recovery?.selectable === true; }
   showGroup(group) {

@@ -185,8 +185,40 @@ function inspectChange(modal,row,explicit=false) {
   host.createEl('h3',{cls:'cfs-item-title',text:changePath(row).split('/').at(-1)||row.title});
   if (row.group==='Recovery') renderSyncRecoveryRow(modal,host,row);
   else renderChangeDetails(modal,host,row);
+  renderPathOptions(modal,host,row);
   host.scrollTop=0;
   if (explicit && button.getClientRects().length===0) host.focus();
+}
+
+function reviewExclusionRules(source,row) {
+  const path=row.path;
+  if (!source || !visibleSourcePath(path,source) || row.group==='Recovery' || row.outgoing?.renamedFrom ||
+      row.outgoing?.move || row.incoming?.proposedPath && row.incoming.proposedPath!==path) return [];
+  const paths=[path,...ancestors(path,source).reverse()];
+  return paths.flatMap(item=>{
+    const rule=item.slice(source.length+1)+(item===path && row.kind!=='folder'?'':'/');
+    try { return !/[\r\n]/.test(rule) && canonicalSyncExclusions(rule)===normalized(rule)?[normalized(rule)]:[]; }
+    catch { return []; }
+  });
+}
+
+function renderPathOptions(modal,host,row) {
+  const path=row.recovery?.from || row.path,t=modal.t;
+  const count=path && row.kind!=='folder' ? connectionBackups(modal.plugin,path).length : 0;
+  if (count) new Setting(host).addButton(button=>button.setButtonText(t('Note backups ({count})',{count}))
+    .setDisabled(modal.busy).onClick(()=>modal.openHistory(path)));
+  const rules=reviewExclusionRules(modal.plugin.data.settings.source,row);
+  if (!rules.length) return;
+  const options=host.createEl('details',{cls:'cfs-review-exclusions'});
+  options.createEl('summary',{text:t('Exclude a file or folder from sync')});
+  options.createEl('p',{cls:'cfs-field-hint',text:t('Choose a path to preview. Folder rules include all children.')});
+  let chosen=rules[0];
+  new Setting(options).addDropdown(input=>{
+    input.selectEl.setAttribute('aria-label',t('Path to exclude'));
+    for (const rule of rules) input.addOption(rule,rule);
+    input.setValue(chosen).setDisabled(modal.busy).onChange(value=>{chosen=value;});
+  }).addButton(button=>button.setButtonText(t('Review exclusion')).setDisabled(modal.busy)
+    .onClick(()=>{if (rules.includes(chosen)) modal.openExclusions(chosen);}));
 }
 
 function updateInspectSelection(modal) {

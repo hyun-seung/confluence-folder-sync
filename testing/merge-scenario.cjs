@@ -39,6 +39,11 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
   review.draft = left.replace('A-->B', 'A-->C');
   let panel = open();
   const combine = button(panel,'Merge separate edits');
+  const preview=panel.contentEl.querySelector('.cfs-draft-preview');
+  check(preview&&!preview.querySelector('.cfs-text-diff'),'Merge preview opened eagerly');
+  preview.open=true;preview.dispatchEvent(new Event('toggle'));
+  check(preview.querySelector('.cfs-diff-header:last-child')?.textContent===t('Suggested merge')&&panel.text===left&&saves===0,
+    'Merge preview changed the draft or mislabeled its source');
   combine.click();
   check(panel.text === review.draft && combine.disabled && saves === 0, 'Combining edits must create an unsaved draft');
   panel.editor.value = 'Direct edit'; panel.editor.dispatchEvent(new Event('input', { bubbles:true }));

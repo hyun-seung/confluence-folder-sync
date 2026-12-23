@@ -14,6 +14,8 @@ The second development build adds File Explorer badges, pause and resume, and fr
 
 Open the last review for a note or folder from File Explorer and return to selected changes from the status bar. In a synthetic review of 16 moved documents, switching between explorer badges, the context menu, the active note command and the status bar made no additional remote reads.
 
+Document details now link to backup comparisons and exclusion review for that path. Suggested merges can also handle identical edits on both sides and insertions between unique, unchanged blocks when the baseline is verified. Saving and uploading require separate confirmation.
+
 ### Existing commands and redesign scope
 
 | Purpose | Command IDs | Direction |

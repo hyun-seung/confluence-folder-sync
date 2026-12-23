@@ -258,6 +258,12 @@ class ConflictModal extends ConnectionScopedModal {
         .onClick(() => this.chooseWhole("remote")));
     const editor = this.editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
     if (typeof review.draft === 'string' && this.mergeModel.supported) {
+      const comparison=middle.createEl('details',{cls:'cfs-draft-preview'});
+      comparison.createEl('summary',{text:t('Compare PC note with suggested merge')});
+      comparison.addEventListener('toggle',()=>{
+        if (comparison.open && !comparison.querySelector('.cfs-text-diff'))
+          renderTextDiff(comparison,review.local,review.draft,t,{rightLabel:'Suggested merge'});
+      });
       new Setting(middle).addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
         .onClick(()=>{
           if (this.busy || this.savedResult || this.manualDraft) return;

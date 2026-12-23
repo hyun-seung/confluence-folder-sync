@@ -162,6 +162,11 @@ module.exports = async function nativeScenario({ scope = 'all', reviewDiagnostic
     check(await app.vault.read(app.vault.getFileByPath(receipt.backup)) === original, "Native backup contents mismatch");
     const history = new lib.HistoryModal(plugin);
     history.open();
+    const backupItem=history.list.firstElementChild;
+    const restoreControl={setDisabled(value){this.disabled=value;}};
+    await history.compare(receipt,backupItem,restoreControl);
+    check(!restoreControl.disabled&&backupItem.querySelector('.cfs-backup-preview .cfs-text-diff')&&
+      await app.vault.read(sourceFile)===original.replace("old A","new A"),'Native backup comparison changed a note or failed to render');
     plugin.confirm = async () => true; // Explicit acceptance is synthetic; the restoration path is production code.
     await history.restore(receipt);
     check(await app.vault.read(sourceFile) === original, "Native backup restoration failed: " + history.status);

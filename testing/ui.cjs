@@ -584,9 +584,30 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
       if (publisherPlugin.data.backups.length !== 1 || !entry.requiresReview) throw new Error("Conflict backup or manual publication guard missing");
       const history = new lib.HistoryModal(publisherPlugin);
       history.open();
+      const earlier=publisherPlugin.data.backups.at(-1);
+      const recent=Array.from({length:32},(_,i)=>({...earlier,path:'Docs/Recent '+i+'.md'}));
+      publisherPlugin.data.backups.push(...recent);
+      history.render();
+      const search=history.contentEl.querySelector('input[aria-label="'+publisherPlugin.t('Find a backup by path')+'"]');
+      if(history.list.querySelectorAll('.setting-item').length!==31)throw Error('First backup page must be bounded');
+      search.value='one.md';search.dispatchEvent(new Event('input',{bubbles:true}));
+      if(!history.list.textContent.includes(earlier.path)||history.list.textContent.includes('Recent 0.md'))throw Error('Backup search skipped older notes');
+      publisherPlugin.data.backups.splice(1);
+      localFiles.set(earlier.path,'Newer local edits');
+      await perform(history,"Compare backup");
+      if(!control(history,"Restore backup").disabled||!history.list.querySelector('.cfs-text-diff'))throw Error('Later edits should allow comparison only');
+      localFiles.set(earlier.path,'# One\nMerged text\n');
+      await perform(history, "Compare backup");
+      if(history.contentEl.querySelector('.cfs-backup-preview .cfs-diff-header:last-child')?.textContent!==publisherPlugin.t('Local backup') ||
+        localFiles.get(earlier.path)!=="# One\nMerged text\n" || publisherPlugin.data.backups.length!==1) throw Error('Local backup preview wrote or used the wrong label');
       await perform(history, "Restore backup");
       if (localFiles.get("Docs/One.md") !== "# One" || publisherPlugin.data.backups.length !== 2) throw new Error("Guarded backup restoration failed");
       history.close();
+      const scopedHistory=new lib.HistoryModal(publisherPlugin,earlier.path);
+      scopedHistory.open();
+      if(scopedHistory.list.children.length!==2||scopedHistory.contentEl.querySelector('[aria-label="'+publisherPlugin.t('Find a backup by path')+'"]'))
+        throw Error('Note history must show the restored version and the safety copy for this path');
+      scopedHistory.close();
 
       // Mapping actions use a separate synthetic vault and never touch native documents.
       const managed = loadFixtures().selectionFixture(lib);

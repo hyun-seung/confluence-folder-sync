@@ -28,6 +28,24 @@ function isSyncExcluded(config, fullVaultPath) {
   const relative = path.slice(source.length + 1);
   return syncExclusionRules(config).map(syncPathFold).some(rule => rule.endsWith("/") ? relative === rule.slice(0, -1) || relative.startsWith(rule) : !folder && relative === rule);
 }
+
+// A picker can list thousands of entries. Compile its immutable rule draft
+// once per render, never cache it across edits or reuse it for a write guard.
+function exclusionPreviewMatcher(source,rules) {
+  const prefix=syncPathFold(source)+'/';
+  const folders=[],files=new Set();
+  for (const rule of syncExclusionRules({excludedPaths:rules}).map(syncPathFold)) {
+    if (rule.endsWith('/')) folders.push(rule);
+    else files.add(rule);
+  }
+  return path=>{
+    const folded=syncPathFold(path);
+    if (!folded.startsWith(prefix)) return false;
+    const relative=folded.slice(prefix.length).replace(/\/$/,'');
+    return !path.endsWith('/') && files.has(relative) ||
+      folders.some(folder=>relative===folder.slice(0,-1) || relative.startsWith(folder));
+  };
+}
 function assertSyncIncluded(config, path) {
   if (isSyncExcluded(config, path)) throw new SyncError("This path is excluded from sync: {path}", { path });
 }

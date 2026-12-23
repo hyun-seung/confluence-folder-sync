@@ -24,11 +24,11 @@ function exclusionSourceEntries(app, source) {
 
 function localSyncExclusionPreview(plugin, text) {
   const rules = canonicalSyncExclusions(text), source = vaultPath(plugin.data.settings.source);
-  const config = { source, excludedPaths: rules };
-  const entries = exclusionSourceEntries(plugin.app, source).filter(entry => isSyncExcluded(config, entry.path));
+  const matches=exclusionPreviewMatcher(source,rules);
+  const entries = exclusionSourceEntries(plugin.app, source).filter(entry => matches(entry.path));
   let profile;
   try { profile = plugin.data.profiles[publicationTarget(validatedConfig(plugin.data.settings))]; } catch { /* Local configuration can be reviewed before connecting. */ }
-  const mapped = Object.entries(profile?.pages ?? {}).filter(([key]) => key.startsWith("file:" + source + "/") && isSyncExcluded(config, key.slice(5)))
+  const mapped = Object.entries(profile?.pages ?? {}).filter(([key]) => key.startsWith("file:" + source + "/") && matches(key.slice(5)))
     .map(([key, entry]) => [key.slice(5), entry.id ?? null]).sort(([a], [b]) => a.localeCompare(b));
   return { rules, source, baseRules: canonicalSyncExclusions(plugin.data.settings.excludedPaths ?? ""), entries, mapped,
     localSignature: JSON.stringify([source, rules, entries.map(entry => [entry.path, entry.directory]), mapped]) };
@@ -143,7 +143,8 @@ class SyncExclusionsModal extends ConnectionScopedModal {
     if (!this.choicesEl) return;
     const { t } = this; this.choicesEl.empty();
     const query = normalized(this.query).toLowerCase().trim();
-    const options = this.candidates.filter(item => item.selectable && normalized(item.rule).toLowerCase().includes(query) && !isSyncExcluded({source:this.source,excludedPaths:this.rulesText()}, item.path + (item.directory ? "/" : "")));
+    const excluded=exclusionPreviewMatcher(this.source,this.rulesText());
+    const options = this.candidates.filter(item => item.selectable && normalized(item.rule).toLowerCase().includes(query) && !excluded(item.path + (item.directory ? "/" : "")));
     let chosen = options[0]?.rule ?? "", chosenLabel;
     new Setting(this.choicesEl).setName(t("Source files and folders")).addDropdown(dropdown => {
       dropdown.selectEl.setAttribute("aria-label", t("Source files and folders"));

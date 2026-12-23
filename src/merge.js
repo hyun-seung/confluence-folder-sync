@@ -126,7 +126,30 @@ function composeMarkdownMerge(model, choices = new Map()) {
 function mergeIndependentBlocks(base, local, remote) {
   if (![base,local,remote].every(text=>typeof text==='string' && text.length<=MARKDOWN_MERGE_LIMITS.characters) ||
       !base.trim() || !local.trim() || !remote.trim() || local===base || remote===base || local===remote) return null;
-  const changes = text => {
+  let anchors;
+  const peers=new Map();
+  function safeInsertion(offset,added,other) {
+    // A new paragraph must sit between two uniquely identifiable, untouched
+    // blocks. At either edge or beside another edit there is no such pair.
+    if (!anchors) {
+      anchors=new Map();
+      const blocks=markdownMergeBlocks(base).blocks;
+      let start=0;
+      for (let i=1;i<blocks.length;i++) {
+        start+=blocks[i-1].length;
+        anchors.set(start,[blocks[i-1],blocks[i]]);
+      }
+    }
+    const pair=anchors.get(offset);
+    if (!pair) return false;
+    if (!peers.has(other)) peers.set(other,markdownMergeBlocks(other).blocks);
+    const blocks=peers.get(other),index=blocks.indexOf(pair[0]);
+    if (index<0 || blocks[index+1]!==pair[1]) return false;
+    const unique=(text,block)=>text.indexOf(block)===text.lastIndexOf(block);
+    return pair.every(block=>unique(base,block) && unique(other,block)) &&
+      markdownMergeBlocks(added).blocks.every(block=>block.trim() && !base.includes(block.trim()) && !other.includes(block.trim()));
+  }
+  const changes = (text,other) => {
     const model = markdownMergeModel(base,text);
     if (!model.supported || !model.changes) return null;
     const edits = [];
@@ -135,26 +158,29 @@ function mergeIndependentBlocks(base, local, remote) {
       const start = offset;
       offset += block.local.length;
       if (block.type === 'change') {
-        // An insertion/deletion may be a move. Repeated fragments can create
-        // several equally valid alignments. Leave both cases for manual review.
-        if (!block.local.trim() || !block.remote.trim() ||
-            base.indexOf(block.local)!==base.lastIndexOf(block.local) ||
-            base.includes(block.remote)) return null;
+        if (!block.remote.trim() || base.includes(block.remote)) return null;
+        if (!block.local) {
+          if (!safeInsertion(start,block.remote,other)) return null;
+        } else if (!block.local.trim() || base.indexOf(block.local)!==base.lastIndexOf(block.local)) return null;
         edits.push({start,end:offset,text:block.remote});
       }
     }
     return edits;
   };
-  const left = changes(local), right = changes(remote);
+  let left,right;
+  try { left=changes(local,remote); right=changes(remote,local); } catch { return null; }
   if (!left || !right) return null;
   const edits = [...left,...right].sort((a,b)=>a.start-b.start);
-  let result = '', offset = 0;
+  let result = '', offset = 0, previous;
   for (const edit of edits) {
+    if (edit.start===previous?.start && edit.end===previous.end && edit.text===previous.text) continue;
+    if (edit.start===previous?.start) return null;
     if (edit.start < offset) return null;
     result += base.slice(offset,edit.start) + edit.text;
-    offset = edit.end;
+    offset = edit.end; previous=edit;
   }
-  return result + base.slice(offset);
+  result+=base.slice(offset);
+  return result===local || result===remote || result.length>MARKDOWN_MERGE_LIMITS.characters ? null : result;
 }
 
 async function verifiedMergeDraft(entry, prior, base, original, remote, inventory) {
