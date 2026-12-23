@@ -4,6 +4,8 @@ function changePath(row) {
   return row.path || row.recovery?.to || row.recovery?.from || '';
 }
 function changeKind(row) {
+  const missing=missingItem(row.recovery);
+  if (missing) return [missing.confirmed?'D':'?',missingLabel(missing)];
   if (syncDisplayGroup(row)==='Kept') return ['✓','PC edits kept'];
   if (syncDisplayGroup(row)==='Both') return ['!','Both edited'];
   if (syncDisplayGroup(row)==='Unavailable') return ['?', 'Unable to verify'];
@@ -116,8 +118,7 @@ function renderChangeEntry(modal,parent,row) {
   name.createSpan({text:title});
   if (from && from!==path) name.createSpan({cls:'cfs-entry-from',text:t('From {path}',{path:from.replace(modal.plugin.data.settings.source+'/','')})});
   if (row.recovery?.localEdits) name.createSpan({cls:'cfs-entry-local',text:t('Unpublished local edits are kept.')});
-  const status=row.group==='Recovery' && !row.recovery?.selectable ? t('Needs attention') :
-    (row.group==='Incoming'?'↓ ':row.group==='Outgoing'?'↑ ':'')+t(label);
+  const status=(row.group==='Incoming'?'↓ ':row.group==='Outgoing'?'↑ ':'')+t(label);
   button.createSpan({cls:'cfs-entry-kind',text:status});
   button.addEventListener('click',()=>inspectChange(modal,row,true));
   button.addEventListener('keydown',event=>{

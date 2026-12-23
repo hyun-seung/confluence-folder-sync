@@ -28,7 +28,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     catalog: async () => { reads++; if (gate) { gateReached = true; await gate; } return new Map([...records].map(([id, item]) => [id, clone(item)])); },
     get: async path => { reads++; return path.endsWith('/100') ? { id: '100', type: 'folder', status: 'current', spaceId: '300', title: 'Root' } : clone(records.get(path.split('/').at(-1))); },
     page: async id => { reads++; return clone(records.get(id)); },
-    currentPages: async ids => { reads++; return new Map(ids.map(id => [id, clone(records.get(id))])); },
+    currentPages: async ids => { reads++; return new Map(ids.filter(id=>records.has(id)).map(id => [id, clone(records.get(id))])); },
     attachments: async () => { reads++; return []; }, folderNameProperty: async () => null,
     contentTitles: async titles => [...records.values()].filter(item => titles.includes(item.title)).map(clone),
     pageTitles: async title => [...records.values()].filter(item => item.title === title).map(clone),
@@ -71,6 +71,19 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await options.capture?.('home',panel,1280);
     const tools=panel.contentEl.querySelector('.cfs-advanced-entry');
     tools.open=true;
+    await wait(()=>tools.querySelector('.cfs-clock input'));
+    const clock=tools.querySelector('.cfs-clock'),field=clock.querySelector('input[type=text], input:not([type])');
+    const scheduleButton=key=>[...clock.querySelectorAll('button')].find(b=>b.textContent===panel.t(key));
+    const enterTimes=times=>{
+      field.value=times;field.dispatchEvent(new Event('input',{bubbles:true}));
+      scheduleButton('Save schedule').click();
+    };
+    enterTimes('25:00');
+    assert(clock.querySelector('[role=status]').textContent.includes('09:00'),'Invalid time accepted');
+    enterTimes('18:00, 09:00, 09:00');
+    assert(clock.querySelector('[role=status]').textContent.includes('09:00, 18:00'),'Scheduled times not saved');
+    scheduleButton('Turn off schedule').click();
+    assert(!field.value && clock.querySelector('[role=status]').textContent===panel.t('Off') && reads===beforeOpen,'Schedule disable failed or caused a remote read');
     await options.capture?.('tools',panel,1280);
     const versions=[...tools.querySelectorAll('button')].find(b=>b.textContent===panel.t('Page versions and snapshots'));
     assert(versions,'Versions missing from tools');
@@ -365,6 +378,34 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     click('Clear all selections');
     panel.review=actualReview; panel.selected.clear(); panel.query=''; panel.render();
     assert(!panel.clearedSelection,'Undo carried selections across different reviews');
+    // The disposable Vault uses real Obsidian trash. The cloud is synthetic.
+    const removed=source+'/02. New 2.md';
+    const held=Object.entries(profile.pages).find(([,entry])=>entry.id==='1003')[0].slice(5);
+    const openLeaf=workspace.getLeaf('tab');
+    await openLeaf.openFile(app.vault.getFileByPath(held),{active:false});
+    records.delete('1003');records.delete('1002');
+    client.trashStatus=async(type,id)=>({type,id,status:'trashed',spaceId:'300'});
+    client.readOnly=true;
+    Object.defineProperty(settings,'checkLocalPathWrite',{value:()=>{}});
+    await panel.load();
+    const cleanup=panel.contentEl.querySelector('.cfs-pc-cleanup');
+    assert(cleanup?.textContent.includes(removed),'Missing PC cleanup review: '+panel.status);
+    assert(cleanup.textContent.includes(panel.t('Open note kept. Save and close it, then check changes again.')),'Open note must be excluded before bulk approval');
+    cleanup.open=true;
+    assert(app.vault.getFileByPath(removed),'Review touched a file');
+    click('Select confirmed removals');
+    plugin.confirm=async(_title,text)=>{summary=text;return false;};
+    click('Review PC cleanup ({count})',{count:1});
+    await wait(()=>!panel.busy);
+    assert(summary.includes(removed) && app.vault.getFileByPath(removed),'Declined cleanup changed the PC copy');
+    plugin.confirm=async()=>true;
+    click('Select confirmed removals');
+    click('Review PC cleanup ({count})',{count:1});
+    await wait(()=>!panel.busy);
+    assert(!app.vault.getFileByPath(removed) && !profile.pages['file:'+removed] && app.vault.getFileByPath(note.path),
+      'Failed approved PC-only cleanup: '+panel.status);
+    assert(app.vault.getFileByPath(held) && profile.pages['file:'+held],'Open document lost its PC link');
+    openLeaf.detach();
     // Explicit cancellation still rejects late responses and stops progress.
     let cancelRelease; gateReached = false; gate = new Promise(resolve => { cancelRelease = resolve; unblock.push(resolve); });
     const cancelled = panel.load(); await wait(() => gateReached); panel.close();
@@ -389,7 +430,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await restored.setViewState({ type: lib.SYNC_CHANGES_VIEW, active: true, state: { review: 'untrusted persisted review' } });
     assert(restored.view.controller.review == null && restored.view.contentEl.textContent.includes(plugin.t('Connect Confluence first')), 'Restored view did not remain idle');
     lib.endSyncTask(restored.view.controller); restored.detach();
-    return { nonmodalEditorKeyboard: true, editorNavigationKeepsReview: true, sixteenSelectionsPreserved: true, nativePopout: true, noReadOnMove: true, localEditRevalidated: true, staleConnectionRejected: true, closedWindowContinues: true, reopenedSameProgress: true, hiddenConfirmationWaits: true, hiddenApprovedMove: true, explicitCancelStops: true, setupVerificationContinues: true, routineRemoteLocations: true, contentImportedAtNewPath: true, integratedLatestDownload: true, pagedReview:true, noReadsWhilePaging:true, noPrivateWorkspaceState: true, restoredIdle: true };
+    return { clockSettings:true, approvedPCTrash:true, nonmodalEditorKeyboard: true, editorNavigationKeepsReview: true, sixteenSelectionsPreserved: true, nativePopout: true, noReadOnMove: true, localEditRevalidated: true, staleConnectionRejected: true, closedWindowContinues: true, reopenedSameProgress: true, hiddenConfirmationWaits: true, hiddenApprovedMove: true, explicitCancelStops: true, setupVerificationContinues: true, routineRemoteLocations: true, contentImportedAtNewPath: true, integratedLatestDownload: true, pagedReview:true, noReadsWhilePaging:true, noPrivateWorkspaceState: true, restoredIdle: true };
   } finally {
     for (const resolve of unblock) resolve(); gate = null;
     if (panel?.opened) { panel.close(); lib.endSyncTask(panel); }

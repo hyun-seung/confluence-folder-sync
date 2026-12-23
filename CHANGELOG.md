@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+### Scheduled checks and PC cleanup
+
+- Choose up to 12 local times in **More sync tools → Scheduled checks on this PC**. Optionally limit checks to weekdays. See the next slot and last result. With Obsidian open, a check reports changes to the active connection without transferring or removing files.
+- Review same-ID moves before cleaning up old folders. Missing pages, access failures and confirmed remote removals have separate guidance.
+- PC copies stay in place by default. Select confirmed removals, review the paths and approve a backup and move to Obsidian trash. Open or edited notes are protected. A missing file can release its obsolete link after review. Confluence stays unchanged.
+- Existing connections and working folders carry over. Scheduling starts off and is independent of interval downloads and automatic uploads.
+
+### 한국어
+
+- **관리 도구 → 이 PC에서 예약 확인**에서 하루 최대 12개 시각과 평일 여부를 설정하고 다음 예약과 지난 결과를 확인하세요. Obsidian 실행 중 활성 연결의 변경 건수를 알려줍니다.
+- 이전 폴더를 정리하기 전에 같은 ID로 이동한 문서를 먼저 검토할 수 있습니다. 조회 실패와 원격 삭제를 구분하고 다음 조치를 안내합니다.
+- PC 사본은 기본적으로 유지됩니다. 삭제가 확인된 문서를 선택하고 경로를 승인하면 백업 후 Obsidian 휴지통으로 옮깁니다. 열려 있거나 수정된 문서는 보호합니다. 이미 없는 파일은 검토 후 이전 연결만 해제할 수 있습니다. Confluence는 변경하지 않습니다.
+- 기존 연결과 폴더를 그대로 사용하세요. 예약 확인은 기본으로 꺼져 있고 자동 올리기·내려받기와 별도로 동작합니다.
+
 ## 1.1.0
 
 ### Sync workspace

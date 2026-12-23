@@ -24,6 +24,9 @@ class LocalFolderCleanupModal extends ConnectionScopedModal {
       new Setting(footer).addButton(button => button.setButtonText(t("Reconcile removed folders")).setDisabled(this.busy).onClick(() => this.run("resume")))
         .addButton(button => button.setButtonText(t("End this review")).setDisabled(this.busy).onClick(() => this.run("end")));
     } else {
+      const confirmed=this.review?.rows.filter(row=>row.eligible && row.origin==='confirmed-remote-removal')??[];
+      if (confirmed.length>1) new Setting(body).addButton(button=>button.setButtonText(t('Select confirmed removals'))
+        .setDisabled(this.busy).onClick(()=>{for (const row of confirmed) this.selected.add(row.key);this.render();}));
       for (const row of this.review?.rows ?? []) {
         const region = body.createDiv({ cls: "cfs-cleanup-row" });
         region.createEl("p", { cls: "cfs-cleanup-path", text: row.path });
@@ -45,7 +48,7 @@ class LocalFolderCleanupModal extends ConnectionScopedModal {
     this.busy = true; this.cancelled = false; this.status = ""; if(action!=="apply")startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
-      const options = modalProgressOptions(this, { fresh: true, localCleanup: true, check: () => this.guard() });
+      const options = modalProgressOptions(this, { fresh: true, localCleanup: true, readOnly:true, check: () => this.guard() });
       if (action === "review") {
         this.selected.clear(); this.attestations.clear();
         this.review = await this.plugin.withConnection(modalProgressTask(this, ({ client, profile }) => prepareLocalFolderCleanup(this.app, client, profile)), options);

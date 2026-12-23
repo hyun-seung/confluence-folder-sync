@@ -5,12 +5,12 @@ function cleanupRelativePath(value) {
   if (value.split("/").some(part => !part || part.startsWith(".") || /[. ]$/.test(part) || workingComponent(part) !== part)) throw new Error("Unsafe folder path");
   return value;
 }
-function cleanupIdentity(stat) {
-  if (!stat || !stat.isDirectory() || stat.isSymbolicLink() || !(typeof stat.dev === "bigint" ? stat.dev >= 0n : Number.isSafeInteger(stat.dev) && stat.dev >= 0) || !(typeof stat.ino === "bigint" ? stat.ino > 0n : Number.isSafeInteger(stat.ino) && stat.ino > 0)) throw new Error("Folder identity cannot be verified");
+function cleanupIdentity(stat, note = false) {
+  if (!stat || (note ? !stat.isFile() || Number(stat.nlink)!==1 : !stat.isDirectory()) || stat.isSymbolicLink() || !(typeof stat.dev === "bigint" ? stat.dev >= 0n : Number.isSafeInteger(stat.dev) && stat.dev >= 0) || !(typeof stat.ino === "bigint" ? stat.ino > 0n : Number.isSafeInteger(stat.ino) && stat.ino > 0)) throw new Error("Folder identity cannot be verified");
   return { dev: String(stat.dev), ino: String(stat.ino) };
 }
 function cleanupSameIdentity(a, b) { return a?.dev === b?.dev && a?.ino === b?.ino; }
-async function cleanupNativeInspect(app, config, path, expected) {
+async function cleanupNativeInspect(app, config, path, expected, note = false) {
   if (Platform.isDesktopApp !== true || !(app.vault.adapter instanceof FileSystemAdapter)) throw new Error("Empty-folder cleanup requires a desktop filesystem vault");
   const source = cleanupRelativePath(config.source), relative = cleanupRelativePath(path);
   if (relative === source || !relative.startsWith(source + "/")) throw new Error("Folder is outside the connection folder");
@@ -37,7 +37,7 @@ async function cleanupNativeInspect(app, config, path, expected) {
       missing = true; break;
     }
     if (stat.isSymbolicLink() || await fs.realpath(current) !== current) throw new Error("Linked folder paths are not supported");
-    identities.push({ path: part, ...cleanupIdentity(stat) });
+    identities.push({ path: part, ...cleanupIdentity(stat, note && index===parts.length-1) });
   }
   if (expected) {
     const previous = expected.identities;
@@ -49,6 +49,10 @@ async function cleanupNativeInspect(app, config, path, expected) {
     // observations admit releasing a record; a file is never absence.
     if (adapterStat !== null) throw new Error("Folder state differs between filesystem and vault");
     return { path: relative, identities, absent: true, entries: [] };
+  }
+  if (note) {
+    if (adapterStat?.type!=='file') throw new SyncError(PC_NOTE_STALE);
+    return {path:relative,identities,absent:false};
   }
   if (!adapterStat || adapterStat.type !== "folder") throw new Error("Folder state differs between filesystem and vault");
   const entries = await fs.readdir(absolute), listed = await adapter.list(relative);
