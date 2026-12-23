@@ -7,6 +7,35 @@ async function setup(){const f=fixture();await own(f,'Docs/Old.md','201');f.prof
 const prepare=f=>lib.prepareLatestImport(f.app,f.client,f.profile);
 const apply=(f,p,control={})=>lib.applyLatestImport(f.app,f.client,f.profile,f.save,p,()=>{}, {backupOptions:{contentBackup:false},...control});
 const noWrites=f=>assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+async function movedFolder(){
+ const f=fixture(['Docs','Docs/Old','Docs/Old/Empty']);
+ f.config.verifySyncRecoveryPersistence=async expected=>assert.deepEqual(f.disk.profiles[lib.publicationTarget(f.config)],expected);
+ for(const [id,path,title,parent] of [['301','Old','Old','100'],['302','Old/Empty','Empty','301']]){
+   remote(f,id,'folder',title,parent);
+   f.profile.folders['dir:Docs/'+path]={id,title,parent,remoteKind:'folder'};
+ }
+ await own(f,'Docs/Old/One.md','201','Base\n','301');
+ f.profile.pages['file:Docs/Old/One.md'].importFormatRevision=lib.IMPORT_FORMAT_REVISION;
+ remote(f,'303','folder','Shared');
+ Object.assign(f.client.records.get('301'),{title:'Module',parentId:'303'});
+ const page=f.client.records.get('201');page.version.number++;page.body.storage.value='<p>Updated</p>';
+ return f;
+}
+test('latest download follows nested folders, an empty child and an edited page in one approval',async()=>{
+ const f=await movedFolder(),plan=await prepare(f);
+ assert.equal(plan.keys.length,3);
+ const result=await apply(f,plan);
+ assert.equal(f.bodies.get('Docs/Shared/Module/One.md'),'Updated\n');
+ assert.equal(f.profile.pages['file:Docs/Shared/Module/One.md'].id,'201');
+ assert.equal(f.profile.folders['dir:Docs/Shared/Module/Empty'].id,'302');
+ assert.equal(result.remaining,0);assert.equal((await prepare(f)).keys.length,0);noWrites(f);
+});
+test('latest download holds empty descendants when an unsent edit blocks the moved parent',async()=>{
+ const f=await movedFolder();f.bodies.set('Docs/Old/One.md','PC edits\n');
+ const plan=await prepare(f);
+ assert.deepEqual(plan.keys,[]);
+ assert.equal(f.bodies.get('Docs/Old/One.md'),'PC edits\n');assert.equal(f.events.length,0);noWrites(f);
+});
 test('one reviewed download moves the same ID, imports its new body and verifies no remaining changes',async()=>{
  const f=await setup(),p=await prepare(f);assert.deepEqual(p.keys,['file:Docs/Old.md']);
  const r=await apply(f,p);assert.equal(r.locations,1);assert.equal(r.imported,1);assert.equal(r.remaining,0);

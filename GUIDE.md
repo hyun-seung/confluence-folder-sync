@@ -299,6 +299,8 @@ The plugin creates destination folders as needed and moves linked pages with the
 
 Returning an unpublished branch to its exact, unambiguous original path restores the links. After a partial upload, if both parent links can be verified, only pages already moved need to move back. Review edits to the remaining documents separately. Download-only connections block uploads. For alias warnings, review **Folder links** in **Check changes**. For empty folders, review **Apply folder structure only** in the whole-folder review.
 
+On the other PC, open **Get latest documents**. Review verified moves with the same page IDs and incoming edits together. If local edits hold a parent move, its dependent empty folders wait too. Review the related paths together in **Check changes → Connections and locations**. Compare any edits made on both PCs separately. Old local folders and unrelated files stay in place.
+
 ### Review structure separately
 
 With the plugin enabled, move notes or subfolders **within the currently linked local source**. Open **Sync dashboard → Advanced tools → Apply local folder structure**. Settings and the command palette offer the same tool.

@@ -1,7 +1,7 @@
 // Compare a built plugin with an earlier main.js using the same in-memory Vault and cloud.
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
-const {fixture, own} = require('./local-paths-fixture.cjs');
+const {fixture, own, remote} = require('./local-paths-fixture.cjs');
 
 async function measure() {
   const runtime = readFileSync(process.argv[2] ?? 'main.js', 'utf8');
@@ -10,14 +10,23 @@ async function measure() {
     '\nfromStorage = convert;\nreturn {prepareSyncRecovery,applySyncRecovery,publicationTarget};')(
     () => ({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),
     {exports:{}}, body => { conversions++; return body.replace(/<[^>]+>/g, '') + '\n'; });
-  const f = fixture(), count = 16, delayMs = 5;
+  const folder = process.argv[3] === 'folder';
+  const f = fixture(folder ? ['Docs','Docs/Old'] : ['Docs']), count = 16, delayMs = 5;
+  const from = folder ? 'Docs/Old/Note ' : 'Docs/Old ';
+  const to = folder ? 'Docs/Shared/New/Note ' : 'Docs/New ';
+  if (folder) {
+    f.profile.folders['dir:Docs/Old'] = {id:'301',title:'Old',parent:'100',remoteKind:'folder'};
+    remote(f,'302','folder','Shared');
+    remote(f,'301','folder','New','302');
+  }
   f.config.verifySyncRecoveryPersistence = async expected => {
     assert.deepEqual(f.disk.profiles[lib.publicationTarget(f.config)], expected);
     return true;
   };
   for (let i=0; i<count; i++) {
     const id = String(201+i);
-    await own(f, 'Docs/Old '+i+'.md', id);
+    await own(f, from+i+'.md', id, 'Base\n', folder ? '301' : '100');
+    if (folder) continue; // The child page itself has an unchanged version, parent and title.
     const page = f.client.records.get(id);
     page.title = 'New '+i;
     page.version.number++;
@@ -40,10 +49,15 @@ async function measure() {
   assert.equal(result.moved, count);
   assert.deepEqual(f.client.stats, {creates:0, updates:0, uploads:0});
   for (let i=0; i<count; i++) {
-    assert.equal(f.profile.pages['file:Docs/New '+i+'.md'].id, String(201+i));
-    assert.equal(f.bodies.get('Docs/New '+i+'.md'), 'Base\n');
-    assert.equal(f.bodies.has('Docs/Old '+i+'.md'), false);
+    assert.equal(f.profile.pages['file:'+to+i+'.md'].id, String(201+i));
+    assert.equal(f.bodies.get(to+i+'.md'), 'Base\n');
+    assert.equal(f.bodies.has(from+i+'.md'), false);
   }
-  console.log(JSON.stringify({count, delayMs, calls, peak, conversions, elapsedMs}));
+  if (folder) {
+    assert.equal(f.profile.folders['dir:Docs/Shared/New'].id,'301');
+    assert.equal(f.profile.folders['dir:Docs/Shared'].id,'302');
+    assert.ok(f.dirs.has('Docs/Old'));
+  }
+  console.log(JSON.stringify({folder, count, delayMs, calls, peak, conversions, elapsedMs}));
 }
 measure().catch(error => { console.error(error); process.exitCode = 1; });

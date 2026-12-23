@@ -37,9 +37,15 @@ For one selected edit among 100 linked synthetic notes, attachment inventory cal
 
 With versions absent from a synthetic hierarchy listing and 51 remote edits among 100 notes, four metadata calls were followed by three body batches in place of 51 individual body reads. Attachment inventory calls remained at 100. These are simulated client counts. Run `node --test testing/incremental-review.test.cjs` to reproduce the check.
 
-After building, run `node testing/benchmark-moves.cjs` with an optional path to an earlier `main.js`. The fixture applies 16 remote renames locally with 5 ms per attachment inventory and no conversion cache. From review to final verification, the inventory count stays at 592 with up to four concurrent checks. Write guards recheck body hashes and attachments while skipping preview generation, reducing conversions from 592 to 32.
+### Folder moves and interrupted recovery
 
-Across three alternating runs per build, median elapsed time was 4.77 s for the second development build and 1.78 s for this change. Live server latency and rate limits require separate measurements. Obsidian 1.14.5 on macOS passed a disposable-vault scenario with two simulated PC profiles, moves, internal links and interrupted recovery. Actual moves between Windows and macOS remain unverified.
+After building, run `node testing/benchmark-moves.cjs` with an optional path to an earlier `main.js`. The fixture applies 16 remote renames locally with 5 ms per attachment inventory and no preview conversion cache. Compared with stage 8, inventory reads fell from 592 to 336 and conversions remained at 32. The plugin avoids a redundant check before recording intent and still checks all selected body hashes and inventories before each write and at completion.
+
+`node testing/benchmark-moves.cjs main.js folder` moves and renames a folder while its 16 child pages retain their titles, versions and direct parent IDs. Attachment inventory reads fell from 656 to 368. Page IDs and local text stayed intact and the original local folder remained in place.
+
+`node testing/benchmark.cjs main.js 3000` ran an automatic check of 3,000 unchanged notes and 110 folders. The synthetic client made 3,372 requests including 3,000 attachment inventory reads and no remote writes. Attachments can change independently of the page version. Live server latency and rate limits require separate measurements.
+
+In a disposable vault on macOS Obsidian 1.14.5, one simulated PC published a subfolder rename and parent change. The second preserved page IDs, local edits, comparison baselines and internal links. Synthetic tests also covered creating the parents of an empty folder and resuming after a lost save response. Actual moves between Windows and macOS remain unverified.
 
 ## Earlier versions
 

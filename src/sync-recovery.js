@@ -238,12 +238,19 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
     }catch(error){if(error.name==='AbortError')throw error;folderRows.set(key,{key,kind:'folder',mode:'unavailable',from:key.slice(4),to:key.slice(4),oldId:entry.id,id:entry.id,selectable:false,dependencies:[],candidates:[],evidence:[],reason:localizedError(error,config.language)});}
   }
   const reviewedPages=new Set(rows.map(row=>row.key));
+  const movedParents=uniqueSyncRows([...folderRows.values()],row=>row.to);
   for(const row of folderRows.values()) {
     try{syncRecoveryOwner(config,foldersById,row.key,profile.folders[row.key],'folder');
       if(syncPathFold(row.to)===syncPathFold(row.from)&&row.to!==row.from)throw new SyncError('A case or Unicode-equivalent path change needs an explicit intermediate rename before recovery.');
       for(const path of [...ancestors(row.to,config.source),row.to])checkDestination(path,'folder');
       row.dependencies=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&reviewedPages.has(key));
       row.dependencies.push(...Object.keys(profile.folders).filter(key=>key!==row.key&&pathIn(key.slice(4),row.from)&&folderRows.has(key)));
+      // An empty descendant has no page dependency to hold it back when its
+      // new parent cannot move (for example, it contains a local draft).
+      for(const path of ancestors(row.to,config.source)){
+        const parent=movedParents.get(path);
+        if(parent&&!row.dependencies.includes(parent.key))row.dependencies.push(parent.key);
+      }
       if(profile.folders[row.key].remoteKind==='page')row.dependencies.push(...Object.keys(profile.pages).filter(key=>profile.pages[key].id===row.id));
       const absent=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&!reviewedPages.has(key));
       if(absent.length)throw new SyncError('Select all linked descendants before changing their parent folder connection.');
@@ -292,7 +299,8 @@ async function syncRecoveryPlan(app,client,profile,review,keys,guard) {
   if(rewrites.length){const tree=await preparedNotes(app,client.config,guard,new Set(rewrites.map(item=>item.path)),profile);
     for(const rewrite of rewrites){const old=profile.pages['file:'+rewrite.path],note=tree.notes.find(note=>note.path===rewrite.path);
       if(old&&old.sourceHash===rewrite.beforeHash&&note&&!note.problem&&note.inputHash===(old.migratedInputHash??old.inputHash))cleanInputs.push(rewrite.path);}}
-  const scaffolds=[...new Set(rows.flatMap(row=>row.kind==='folder'?[row.to]:ancestors(row.to,client.config.source)))].sort((a,b)=>a.split('/').length-b.split('/').length);
+  // An empty folder has no page row to supply its missing parent directories.
+  const scaffolds=[...new Set(rows.flatMap(row=>row.kind==='folder'?[...ancestors(row.to,client.config.source),row.to]:ancestors(row.to,client.config.source)))].sort((a,b)=>a.split('/').length-b.split('/').length);
   return {...syncRecoveryScope(client.config),beforeHash:review.beforeHash,rows:structuredClone(rows),choices:review.choices,localChoices:review.localChoices,selected:[...keys],
     manifest:review.manifest,moves,rewrites,cleanInputs,scaffolds,next};
 }
@@ -317,7 +325,11 @@ async function syncRecoveryPhysical(app,client,job,guard) {
   if(typeof assertSyncIndexReady==='function')await assertSyncIndexReady(app,client.config,guard);
   const manifest=await localPathManifest(app,client.config.source,guard);if(!manifest)throw new SyncError(SYNC_RECOVERY_STALE);
   const checkDestination=syncRecoveryDestinations(client.config.source,manifest);
-  for(const path of job.plan.scaffolds)checkDestination(path,'folder');
+  // Older v1 backups record only the leaf for empty folders. Validate the
+  // implied parents without changing the signed-off plan or its backup.
+  const scaffolds=new Set(job.plan.scaffolds);
+  for(const path of job.plan.scaffolds)for(const parent of ancestors(path,client.config.source))scaffolds.add(parent);
+  for(const path of scaffolds)checkDestination(path,'folder');
   for(const move of job.plan.moves)checkDestination(move.to,'file');
   const actual=new Map(manifest.filter(item=>item.kind==='file').map(item=>[client.config.source+item.path,item.hash])),expected=new Map(),located=new Map();
   for(const item of job.plan.manifest.filter(item=>item.kind==='file')) {
@@ -329,7 +341,7 @@ async function syncRecoveryPhysical(app,client,job,guard) {
     expected.set(current,hash);
   }
   if(actual.size!==expected.size||[...actual].some(([path,hash])=>expected.get(path)!==hash))throw new SyncError(SYNC_RECOVERY_STALE);
-  const allowed=new Set([...job.plan.manifest.filter(item=>item.kind==='folder').map(item=>client.config.source+item.path),...job.plan.scaffolds]);
+  const allowed=new Set([...job.plan.manifest.filter(item=>item.kind==='folder').map(item=>client.config.source+item.path),...scaffolds]);
   if(manifest.some(item=>item.kind==='folder'&&!allowed.has(client.config.source+item.path)))throw new SyncError(SYNC_RECOVERY_STALE);
   const folders=new Set(manifest.filter(item=>item.kind==='folder').map(item=>client.config.source+item.path));
   if(job.plan.manifest.some(item=>item.kind==='folder'&&!folders.has(client.config.source+item.path)))throw new SyncError(SYNC_RECOVERY_STALE);
@@ -399,13 +411,17 @@ async function resumeSyncRecovery(app,client,profile,save,control={}) {
   await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);
   job.phase='files';await syncRecoveryPersist(raw,profile,save);
   for(const folder of job.plan.scaffolds){
-    await guard();await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);
+    await guard();await syncRecoveryPhysical(app,raw,job,guard);
     action('folder',folder,'started');await syncRecoveryPersist(raw,profile,save);
-    await makeVaultFolders(app.vault,folder,raw.config.source,guard,()=>{raw.config.checkLocalPathWrite?.();},async()=>{await syncRecoveryRemote(raw,profile,job);});
+    await makeVaultFolders(app.vault,folder,raw.config.source,guard,()=>{raw.config.checkLocalPathWrite?.();},async()=>{
+      await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);await guard();
+    });
     action('folder',folder,'done');if(!job.doneFolders.includes(folder))job.doneFolders.push(folder);await syncRecoveryPersist(raw,profile,save);
   }
   for(const move of job.plan.moves){
-    await guard();await syncRecoveryRemote(raw,profile,job);const physical=await syncRecoveryPhysical(app,raw,job,guard);
+    // Only local evidence is needed to locate a previously completed move.
+    // Recheck the whole remote plan after saving intent, before each write.
+    await guard();const physical=await syncRecoveryPhysical(app,raw,job,guard);
     if(physical.located.get(move.from)===move.from){
       // A background move owns the working tree and its recovery record.
       // Typing in another tab outside those paths must not invalidate it.
@@ -419,7 +435,7 @@ async function resumeSyncRecovery(app,client,profile,save,control={}) {
     await syncRecoveryPhysical(app,raw,job,guard);action('move',move.from,'done');if(!job.doneMoves.includes(move.from))job.doneMoves.push(move.from);await syncRecoveryPersist(raw,profile,save);
   }
   for(const rewrite of job.plan.rewrites){
-    await guard();await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);
+    await guard();await syncRecoveryPhysical(app,raw,job,guard);
     const file=app.vault.getFileByPath(rewrite.to),text=file&&await app.vault.read(file);if(text!==rewrite.before&&text!==rewrite.after)throw new SyncError(SYNC_RECOVERY_STALE);
     if(text!==rewrite.after){action('links',rewrite.path,'started');await syncRecoveryPersist(raw,profile,save);await guard();await syncRecoveryRemote(raw,profile,job);await syncRecoveryPhysical(app,raw,job,guard);
       await app.vault.process(file,current=>{raw.config.checkLocalPathWrite?.();if(current!==rewrite.before||file.path!==rewrite.to||!editorMatches(app,file.path,current))throw new SyncError(SYNC_RECOVERY_STALE);return rewrite.after;});}

@@ -9,7 +9,7 @@ const {fixtureConfig}=require('./fixtures.cjs');
 function build(path){
   return new Function('require','module',readFileSync(path,'utf8')+`
     return {loadPluginData,connectionSettings,changeConnection,connectionContext,ConfluenceFolderSync,
-      publicationTarget,validatedConfig,freshDataProof};`)(()=>({
+      publicationTarget,validatedConfig,freshDataProof,prepareSyncRecovery,applySyncRecovery,resumeSyncRecovery};`)(()=>({
     Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{},
   }),{exports:{}});
 }
@@ -18,6 +18,28 @@ const previous=process.env.CFS_UPGRADE_BASELINE?build(process.env.CFS_UPGRADE_BA
 const peer='12345678-1234-1234-1234-123456789012';
 const target=lib.publicationTarget(lib.validatedConfig(fixtureConfig));
 const copy=value=>JSON.parse(JSON.stringify(value));
+
+test('resume a previous writer’s interrupted empty folder relocation with implicit parents',async()=>{
+  const {fixture,remote}=require('./local-paths-fixture.cjs');
+  const f=fixture(['Docs','Docs/Old']);
+  f.config.verifySyncRecoveryPersistence=async expected=>assert.deepEqual(f.disk.profiles[lib.publicationTarget(f.config)],expected);
+  f.profile.folders['dir:Docs/Old']={id:'301',title:'Old',parent:'100',remoteKind:'folder'};
+  remote(f,'302','folder','Parent');remote(f,'301','folder','New','302');
+  const r=await previous.prepareSyncRecovery(f.app,f.client,f.profile);
+  await assert.rejects(previous.applySyncRecovery(f.app,f.client,f.profile,async()=>{
+    await f.save();
+    if(f.dirs.has('Docs/Parent/New'))throw Error('interrupted after mkdir');
+  },r,['dir:Docs/Old']),/interrupted after mkdir/);
+  const saved=f.disk.profiles[lib.publicationTarget(f.config)];
+  Object.assign(f.profile,copy(saved));
+  f.vault.createFolder=async()=>{throw Error('repeated folder creation');};
+  const result=await lib.resumeSyncRecovery(f.app,f.client,f.profile,f.save);
+  assert.equal(result.verified,true);
+  assert.equal(f.profile.folders['dir:Docs/Parent/New'].id,'301');
+  assert.equal(f.profile.folders['dir:Docs/Parent'].id,'302');
+  assert.ok(f.dirs.has('Docs/Old'));
+  assert.equal(f.profile.syncRecovery,undefined);
+});
 
 function records(){
   return {

@@ -34,7 +34,7 @@ test('bulk moves bound parallel proof checks and convert only during the two rev
  };
  const result=await apply(f,await review(f));
  assert.equal(result.verified,true);assert.equal(result.moved,6);assert.equal(calls.size,6);
- assert.ok([...calls.values()].every(n=>n>=6+2));assert.ok(peak>1&&peak<=4);assert.equal(conversions,12);noRemoteWrites(f);
+ assert.ok([...calls.values()].every(n=>n>=6+2&&n<=6+5));assert.ok(peak>1&&peak<=4);assert.equal(conversions,12);noRemoteWrites(f);
 });
 
 for(const change of ['body','mapping'])test('a late '+change+' change invalidates the entire bulk move before the first rename',async()=>{
@@ -131,6 +131,72 @@ test('mapped parent rename requires batch descendants and retains unrelated old 
  const f=setup(['Docs','Docs/Old'],{'Docs/Old/Unrelated.txt':'Keep me'});remote(f,'301','folder','Old');f.profile.folders['dir:Docs/Old']={id:'301',title:'Old',parent:'100',remoteKind:'folder'};await own(f,'Docs/Old/One.md','201','Base\n','301');changed(f,'301',{title:'New'});
  const r=await review(f);assert.equal(r.rows.length,2);await assert.rejects(apply(f,r,['file:Docs/Old/One.md']),/related parent/);await apply(f,r);
  assert.equal(f.bodies.get('Docs/New/One.md'),'Base\n');assert.equal(f.profile.folders['dir:Docs/New'].id,'301');assert.equal(f.profile.folders['dir:Docs/Old'],undefined);assert.equal(f.bodies.get('Docs/Old/Unrelated.txt'),'Keep me');assert.ok(f.dirs.has('Docs/Old'));noRemoteWrites(f);
+});
+
+for(const kind of ['folder','move','links'])test('remote change after '+kind+' intent blocks the next local write',async()=>{
+ const f=setup(['Docs'],{'Docs/Index.md':'[[Old|link]]\n'});
+ await own(f,'Docs/Old.md','201');
+ remote(f,'301','folder','New');changed(f,'201',{parent:'301',title:'Renamed'});
+ const r=await review(f);assert.equal(r.rewrites.length,1);let changedRemote=false;
+ await assert.rejects(apply(f,r,undefined,async()=>{
+   await f.save();
+   if(!changedRemote&&f.profile.syncRecovery?.actions.some(action=>action.kind===kind&&action.state==='started')){
+     changedRemote=true;changed(f,'301',{title:'Changed again'});
+   }
+ }),/changed/i);
+ assert.ok(changedRemote);
+ if(kind==='folder')assert.ok(!f.dirs.has('Docs/New'));
+ assert.equal(f.events.length,kind==='links'?1:0);
+ assert.equal(f.bodies.get('Docs/Index.md'),'[[Old|link]]\n');
+ assert.ok(f.profile.syncRecovery);noRemoteWrites(f);
+});
+
+test('empty folder moved under two new parents survives restart after a lost create response',async()=>{
+ const f=setup(['Docs','Docs/Old']);
+ remote(f,'301','folder','Old');f.profile.folders['dir:Docs/Old']={id:'301',title:'Old',parent:'100',remoteKind:'folder'};
+ remote(f,'302','folder','공통');remote(f,'303','folder','Topic','302');
+ changed(f,'301',{parent:'303',title:'01. Empty'});
+ const r=await review(f),created=[],create=f.vault.createFolder;
+ f.vault.createFolder=async path=>{await create(path);if(path.startsWith('Docs/'))created.push(path);};
+ let lost=false;
+ await assert.rejects(apply(f,r,undefined,async()=>{
+   await f.save();
+   if(!lost&&created.length){lost=true;throw Error('lost response');}
+ }),/lost response/);
+ const disk=f.disk.profiles[lib.publicationTarget(f.config)];
+ Object.assign(f.profile,structuredClone(disk));
+ const result=await lib.resumeSyncRecovery(f.app,f.client,f.profile,f.save);
+ assert.equal(result.verified,true);
+ assert.deepEqual(created,['Docs/공통','Docs/공통/Topic','Docs/공통/Topic/01. Empty']);
+ for(const [path,id] of [['공통','302'],['공통/Topic','303'],['공통/Topic/01. Empty','301']]){
+   assert.equal(f.profile.folders['dir:Docs/'+path].id,id);
+ }
+ assert.ok(f.dirs.has('Docs/Old'));assert.equal((await review(f)).rows.length,0);noRemoteWrites(f);
+});
+
+test('nested parent move and rename preserve sibling IDs, unrelated files, local edits and inbound links',async()=>{
+ const old='Docs/01. Module',sub=old+'/02. Topic',next='Docs/Shared/Module/02. Topic';
+ const f=setup(['Docs',old,sub],{[old+'/keep.txt']:'unrelated','Docs/Index.md':'[[01. Module/02. Topic/One|link]]\n'});
+ for(const [path,id,title,parent] of [[old,'301','01. Module','100'],[sub,'302','02. Topic','301']]){
+   remote(f,id,'folder',title,parent);f.profile.folders['dir:'+path]={id,title,parent,remoteKind:'folder'};
+ }
+ await own(f,sub+'/One.md','201','Base\n','302');await own(f,sub+'/Two.md','202','Base\n','302');
+ f.bodies.set(sub+'/Two.md','Base\nUnpublished edit\n');
+ remote(f,'303','folder','Shared');changed(f,'301',{parent:'303',title:'Module'});
+ const r=await review(f);
+ assert.equal(r.rows.length,4);assert.ok(r.rows.every(row=>row.selectable));
+ await assert.rejects(apply(f,r,['dir:'+old]),/related parent/);
+ const result=await apply(f,r);
+ assert.equal(result.verified,true);assert.equal(result.moved,2);
+ assert.equal(f.profile.folders['dir:'+next].id,'302');
+ assert.equal(f.profile.folders['dir:Docs/Shared/Module'].id,'301');
+ assert.equal(f.profile.folders['dir:Docs/Shared'].id,'303');
+ assert.equal(f.bodies.get(next+'/Two.md'),'Base\nUnpublished edit\n');
+ assert.equal(f.bodies.get(old+'/keep.txt'),'unrelated');
+ assert.equal(f.bodies.get('Docs/Index.md'),'[['+next+'/One.md|link]]\n');
+ assert.deepEqual(Object.keys(f.profile.pages).sort(),['file:'+next+'/One.md','file:'+next+'/Two.md']);
+ assert.equal(f.profile.pages['file:'+next+'/One.md'].id,'201');assert.equal(f.profile.pages['file:'+next+'/Two.md'].id,'202');
+ assert.equal((await review(f)).rows.length,0);noRemoteWrites(f);
 });
 
 test('empty mapped folder location recovery creates reviewed scaffold and keeps original directory',async()=>{
