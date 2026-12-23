@@ -234,8 +234,8 @@ async function confirmSyncTask(controller, title, summary, button) {
   });
 }
 
-function renderSyncTaskControls(controller, host) {
-  renderSyncChangesWindowAction(controller, host);
+function renderSyncTaskControls(controller, host, showWindow = true) {
+  if (showWindow) renderSyncChangesWindowAction(controller, host);
   if (!controller.taskOwned) return;
   if (controller.busy && controller.pausable && !controller.cancelled)
     new Setting(host).addButton(button=>button.setButtonText(controller.t(controller.syncPause?'Resume task':'Pause task'))

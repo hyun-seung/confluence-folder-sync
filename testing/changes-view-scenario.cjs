@@ -63,6 +63,35 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await editorLeaf.setViewState({ type: 'markdown', state: { file: editorPath, mode: 'source' }, active: true });
     await workspace.revealLeaf(editorLeaf);
     const beforeOpen = reads;
+    const home=plugin.commandDefinitions.find(command=>command.id==='dashboard');
+    panel=await home.callback();
+    assert(panel?.workspaceView && panel.contentEl.querySelector('.cfs-start-actions'),'Home did not open the sync workspace');
+    assert(panel.contentEl.querySelector('.cfs-sync-context button')?.textContent==='Nonmodal fixture','Connection switch missing');
+    assert(await home.callback()===panel && reads===beforeOpen && confirmations===0,'Home read Confluence or opened another session');
+    await options.capture?.('home',panel,1280);
+    const tools=panel.contentEl.querySelector('.cfs-advanced-entry');
+    tools.open=true;
+    await options.capture?.('tools',panel,1280);
+    const versions=[...tools.querySelectorAll('button')].find(b=>b.textContent===panel.t('Page versions and snapshots'));
+    assert(versions,'Versions missing from tools');
+    assert(!versions.disabled && versions.isConnected && panel.opened && !panel.busy,'Version control is disabled or detached');
+    // Obsidian can place a modal in another window. Observe the real open
+    // call for this click and inspect its own document, not the editor's.
+    const proto=window.__cfsTestApi.Modal.prototype;
+    const originalOpen=proto.open;
+    let dialog;
+    try {
+      proto.open=function(...args){ dialog=this;return originalOpen.apply(this,args); };
+      versions.click();
+    } finally {proto.open=originalOpen;}
+    assert(dialog?.versionsOnly && dialog.modalEl.isConnected &&
+      !dialog.contentEl.querySelector('.cfs-advanced') && dialog.contentEl.textContent.includes(panel.t('Download snapshot')),
+      'Snapshot action did not open a dedicated versions dialog');
+    dialog.close();
+    tools.open=false;
+    panel.close();
+    await wait(()=>panel.backgrounded);
+    await workspace.revealLeaf(editorLeaf);
     panel = await lib.openSyncChanges(plugin); assert(panel?.workspaceView, 'A workspace review was not opened');
     const view = panel.workspaceView;
     assert(!panel.containerEl.isConnected, 'The native modal overlay was attached');
@@ -98,6 +127,10 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     for (const row of rows) panel.selected.add(row.key); panel.updateActions();
     panel.contentBackup = false; panel.noCopyAcknowledged = true;
     const review = panel.review, beforeMove = reads;
+    const oldButton=panel.inspectButton;
+    assert(panel.contentEl.querySelector('.cfs-workbench .cfs-review-nav') && panel.checkStamp,'Missing workspace status or direction navigation');
+    assert(await home.callback()===panel && panel.review===review && panel.inspectButton===oldButton && panel.selected.size===16 && reads===beforeMove,
+      'Home did not preserve the existing review and selection');
     const uploadCommand=plugin.commandDefinitions.find(command=>command.id==='publish');
     assert(uploadCommand,'Existing upload shortcut was removed');
     await uploadCommand.callback();

@@ -262,6 +262,8 @@ function noteLocalActivity(plugin, file, oldPath) {
   if (![file?.path,oldPath].some(path=>visibleSourcePath(path,settings.source) && !isSyncExcluded(settings,path))) return;
   if (plugin.syncSummary.context !== connectionContext(plugin) || plugin.syncSummary.dirty) return;
   plugin.syncSummary.dirty = true;
+  const review = plugin.syncTaskSessions?.get('changes');
+  if (review?.checkStamp) updateCheckStamp(review);
   plugin.syncSummary.text = plugin.t('Local changes detected · Refresh');
   updateSyncTaskStatus(plugin);
 }

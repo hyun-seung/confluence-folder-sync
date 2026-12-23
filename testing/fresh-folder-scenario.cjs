@@ -130,6 +130,10 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const action=key=>[...only.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t(key));
  const backupControl=()=>only.contentEl.querySelector('input[type=checkbox],.checkbox-container');
  check(action('Sync latest changes')&&action('Reset and download again'),'download actions missing');
+ check(!action('Review uploads')&&!action('Review whole folder')&&!action('Manage Confluence items')&&!action('Review folder names'),
+   'Download-only workspace offers publication or remote cleanup');
+ check(action('Page versions and snapshots') && action('Review reload') && action('Sync exclusions'),
+   'Download-only workspace lost safe backup, repair or exclusion tools');
  check(backupControl()&&!backupControl().checked&&!backupControl().classList.contains('is-enabled')&&!only.keepFolderBackup,'folder backup should default off');
  backupControl().click();check(only.keepFolderBackup,'backup switch ignored');
  backupControl().click();check(!only.keepFolderBackup,'backup switch did not turn off');

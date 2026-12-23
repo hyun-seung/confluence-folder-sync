@@ -200,8 +200,13 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   };
   if (inline) {
     // The standard review owns its progress, status and change selections.
-    const row = new Setting(resetHost).setName(t('Keep a backup of the previous folder'))
-      .addToggle(backup).addButton(button('Reset and download again','reset'));
+    const row = new Setting(resetHost).setName(t('Rebuild in the same folder'))
+      .setDesc(t('Download and verify a new copy before replacing this folder.'))
+      .addToggle(toggle=>{
+        backup(toggle);
+        const label=toggle.toggleEl.parentElement.createSpan({cls:'cfs-backup-label',text:t('Keep a backup of the previous folder')});
+        toggle.toggleEl.before(label);
+      }).addButton(button('Reset and download again','reset'));
     row.settingEl.addClass('cfs-reset-controls');
     renderDownloadSummary(modal,host);
     return;
@@ -216,9 +221,13 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
       .addButton(button('Reset and download again','restart'));
     new Setting(host).setName(t('Keep a backup of the previous folder')).addToggle(backup);
   } else {
-    if (!recovery && !resetOnly) new Setting(host).setName(t('Download only'))
+    if (!recovery && !resetOnly) {
+      const primary = new Setting(host).setName(t('Download only'))
       .setDesc(t('Get changes and verified moves. Local edits require confirmation. Nothing is uploaded.'))
       .addButton(button('Sync latest changes','latest',true));
+      primary.settingEl.addClass('cfs-download-primary');
+      syncIcon(primary.settingEl.querySelector('button'),'arrow-down-to-line');
+    }
     new Setting(host).setName(t(recovery ? 'Start over from Confluence' : 'Rebuild in the same folder'))
       .setDesc(t(recovery ? 'Skip the remaining moves. The interrupted task is retired only after the new copy is verified.' :
         'Download and verify a new copy before replacing this folder.'))

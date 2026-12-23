@@ -168,6 +168,13 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     await setMermaid('code');check(mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.'))&&!mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.')),'Source-only Mermaid hint promises image rendering');
     await setMermaid('image');check(mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.'))&&!mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.')),'Image+source Mermaid hint is inaccurate');
     await setMermaid(originalMode);
+    const previousDownloadOnly=plugin.data.settings.downloadOnly;
+    plugin.data.settings.downloadOnly=true;
+    settings.display();
+    check(!mermaid()&&!settings.containerEl.querySelector('.cfs-settings-tools'),'Download-only settings show publishing options');
+    plugin.data.settings.downloadOnly=previousDownloadOnly;
+    settings.display();
+    check(mermaid() && plugin.data.settings.mermaidMode===originalMode,'Mode switch lost Mermaid preference');
     check(!settings.containerEl.querySelector('select[aria-label="Manual sync access"]'),'Removed manual access dropdown remains');
     const settingsButtons=label=>[...settings.containerEl.querySelectorAll('button')].filter(b=>b.textContent===t(label));
     check(settingsButtons('Add or manage connections').length===1&&!settingsButtons('Manage saved connections').length,

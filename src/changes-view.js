@@ -91,7 +91,8 @@ async function acquireSyncChangesView(plugin, target, options = {}) {
   const open = async () => {
     let created;
     try {
-      created = workspace.getLeaf(target === 'window' ? 'window' : 'split', target === 'window' ? undefined : 'vertical');
+      created = target === 'tab' ? workspace.getLeaf('tab') :
+        workspace.getLeaf(target === 'window' ? 'window' : 'split', target === 'window' ? undefined : 'vertical');
       await created.setViewState({ type, active: true });
       check(created.view);
       await workspace.revealLeaf(created); check(created.view);

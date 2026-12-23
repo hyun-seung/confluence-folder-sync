@@ -395,6 +395,8 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   releaseTree() {
     this.canReviewUploads=false;
+    this.navObserver?.disconnect();
+    this.navObserver = this.checkStamp = null;
     this.inspector = this.inspectButton = this.rowsEl = null;
     this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = this.clearPathButton = null;
     this.inspectButtons?.clear();
@@ -414,7 +416,9 @@ class SyncChangesModal extends WorkingFolderModal {
     const { contentEl, t } = this;
     this.releaseTree();
     contentEl.empty();
-    contentEl.createEl("h2", { text: t("Sync changes") });
+    const ready = !this.plugin.data.folderRebuild && (!this.workspaceView || connectionReadiness(this.plugin).ready);
+    if (ready) renderSyncHeader(this);
+    else contentEl.createEl("h2", { text: t("Sync changes") });
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
       this.query = ""; this.inspectedKey = null;
       this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
@@ -424,13 +428,12 @@ class SyncChangesModal extends WorkingFolderModal {
       resetContentBackupChoice(this);
       this.status = t('The connection changed. Check changes again in this tab.');
     }
-    renderSyncTaskControls(this, contentEl);
+    renderSyncTaskControls(this, contentEl, !ready);
     if (this.plugin.data.folderRebuild) return renderDownloadControls(this);
-    if (this.workspaceView && !connectionReadiness(this.plugin).ready) {
+    if (!ready) {
       renderConnectFirst(contentEl, this.plugin, () => openConnectionSetup(this.plugin, () => { if (this.opened) this.render(); }));
       return;
     }
-    contentEl.createEl("p", { cls: "cfs-field-hint cfs-sync-context", text: t("Active connection: {name}", { name: activeConnectionName(this.plugin) }) + " · " + t("PC: {path}", { path: this.plugin.data.settings.source }) });
     const profile = activePathProfile(this.plugin);
     const titleOnly = usesCurrentFolderTitles(profile);
     if (titleOnly && !this.review?.aliasLinks) contentEl.createEl('p',{text:t(TITLE_ONLY_WARNING)});
@@ -453,33 +456,23 @@ class SyncChangesModal extends WorkingFolderModal {
       renderInterruptedReview(this,contentEl);
       void renderPreviousSyncChecks(this,contentEl);
     }
-    if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
-    const toolbar = new Setting(contentEl);
-    toolbar.settingEl.addClass('cfs-scan-tools');
-    toolbar.addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy).onClick(() => this.load(false)));
-    if (showDownloads && !pendingReload && !profile?.pageOrder) {
-      renderRoutineRemoteLocations(this,toolbar);
-      this.canReviewUploads=true;
-      toolbar.addButton(button=>button.setButtonText(t('Review uploads')).setDisabled(this.busy)
-        .onClick(()=>this.reviewUploads()));
+    if (profile?.localPathOperation) {
+      renderLocalPathEntries(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
+      if (showDownloads) renderDownloadControls(this,{resetOnly:true});
+      return;
     }
-    const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
-    advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
-    new Setting(advanced)
-      .addButton(button => button.setButtonText(t('Check all content')).setDisabled(this.busy).onClick(() => this.load(false,true)))
-      .addButton(button => button.setButtonText(t('Check downloads')).setDisabled(this.busy).onClick(() => this.load(true)))
-      .addButton(button => button.setButtonText(t("Sync exclusions")).setDisabled(this.busy).onClick(() => this.openExclusions()));
-    if (showDownloads) renderDownloadControls(this,{inline:true,resetHost:this.review ? advanced : contentEl});
-    new Setting(advanced).addButton(button=>button.setButtonText(t("Open history")).setDisabled(this.busy)
-      .onClick(()=>this.openHistory()));
-    const renderReload = host => new Setting(host).setName(t("Reload from Confluence")).setDesc(t("Use after deleting local copies or when the remote folder was rebuilt.")).addButton(button => button.setButtonText(t(pendingReload ? "Continue folder reload" : "Review reload")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); this.close(); new ReloadConfluenceModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
-    if (pendingReload) renderReload(contentEl);
-    advanced.open = Boolean(this.advancedOpen);
-    advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
-    renderRemoteItemsEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
-    renderSyncRecoveryTools(this,advanced,{pendingReload});
-    new Setting(advanced).addButton(button => button.setButtonText(t("Publish entire folder from this PC")).setDisabled(this.busy || titleOnly).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AuthoritativeModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }))
-      .addButton(button => button.setButtonText(t("Connection and access")).setDisabled(this.busy).onClick(() => { try { activateRemoteConnection(this.plugin, this); new AccessModal(this.plugin).open(); } catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); } }));
+    if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) {
+      renderDownloadControls(this);
+      renderSyncTools(this,{showDownloads,pendingReload,titleOnly});
+      return;
+    }
+    renderSyncActions(this,showDownloads && !pendingReload && !profile?.pageOrder);
+    if (pendingReload) new Setting(contentEl).setName(t('Reload from Confluence'))
+      .addButton(button=>button.setButtonText(t('Continue folder reload')).setDisabled(this.busy).onClick(()=>{
+        try { activateRemoteConnection(this.plugin,this); this.close(); new ReloadConfluenceModal(this.plugin).open(); }
+        catch (error) { this.status=localizedError(error,this.plugin.language); this.render(); }
+      }));
+    renderSyncTools(this,{showDownloads,pendingReload,titleOnly});
     if (this.busy && !this.taskOwned) new Setting(contentEl).addButton(button => button.setButtonText(t("Cancel"))
       .onClick(() => { this.cancelled = true; this.status = t("Stopping reads; waiting for any active write…"); this.render(); }));
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
@@ -489,17 +482,8 @@ class SyncChangesModal extends WorkingFolderModal {
     mountReviewProgress(this, contentEl);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
-    renderLocalFolderCleanupEntry(advanced, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.aliasLinks) renderAliasLinks(this,contentEl,this.review.aliasLinks,t);
-    if (!titleOnly && !this.plugin.data.settings.downloadOnly &&
-        (this.recoveryResult || this.review.incoming?.folderRows?.some(row => row.previousFolder))) {
-      new Setting(advanced).setName(t('Previous items need a separate cleanup review.'))
-        .addButton(button => button.setButtonText(t('Review old empty folders')).setDisabled(this.busy).onClick(() => {
-          try { this.checkConnection(); const panel = new StructureModal(this.plugin); panel.open(); void panel.load(true); }
-          catch (error) { this.status = localizedError(error, this.plugin.language); this.render(); }
-        }));
-    }
     if (this.review.publication?.nameIssue && !this.review.recovery?.rows.length) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
@@ -517,8 +501,8 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.addEventListener("click", () => this.showGroup(group));
       tab.addEventListener("keydown", event => {
         let index = groups.indexOf(group);
-        if (event.key === "ArrowRight") index = (index + 1) % groups.length;
-        else if (event.key === "ArrowLeft") index = (index + groups.length - 1) % groups.length;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") index = (index + 1) % groups.length;
+        else if (event.key === "ArrowLeft" || event.key === "ArrowUp") index = (index + groups.length - 1) % groups.length;
         else if (event.key === "Home") index = 0;
         else if (event.key === "End") index = groups.length - 1;
         else return;
@@ -552,19 +536,23 @@ class SyncChangesModal extends WorkingFolderModal {
     const top = contentEl.createDiv({cls:'cfs-review-top'});
     contentEl.insertBefore(top,this.tabsEl);
     while (contentEl.firstElementChild!==top) top.appendChild(contentEl.firstElementChild);
-    const tools=contentEl.createDiv({cls:'cfs-list-tools'});
+    const bench=contentEl.createDiv({cls:'cfs-workbench'});
+    const main=renderSyncNavigation(this,bench);
+    const tools=main.createDiv({cls:'cfs-list-tools'});
     tools.appendChild(filters.settingEl);tools.appendChild(this.eligibilityEl);
-    const split = contentEl.createDiv({cls:'cfs-change-split'});
+    const split = main.createDiv({cls:'cfs-change-split'});
     this.rowsEl = split.createDiv({ cls: "cfs-sync-rows", attr: { role: "tabpanel", tabindex: "0", "aria-label": t(labels[this.group]) } });
     this.inspector = split.createDiv({cls:'cfs-inspector',attr:{role:'region',tabindex:'-1','aria-label':t('Version differences')}});
     this.inspector.hidden = true;
     const footer = contentEl.createDiv({ cls: "cfs-sync-actions" });
     renderContentBackupChoice(this, footer, this.review.rows.some(row => row.group === "Incoming" && row.kind !== "folder" && this.app.vault.getFileByPath(row.path)));
     const actions = new Setting(footer);
+    actions.settingEl.addClass("cfs-transfer-actions");
     actions.addButton(button => { this.incomingButton = button; button.setCta().onClick(() => this.applyDirection("Incoming")); });
     actions.addButton(button => { this.outgoingButton = button; button.onClick(() => this.applyDirection("Outgoing")); });
     if (this.review.rows.some(row => row.group === 'Recovery')) actions.addButton(button => { this.recoveryButton = button; button.onClick(() => this.applyRecovery()); });
     this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
+    actions.settingEl.prepend(this.selectionEl);
     renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
   }
@@ -669,12 +657,7 @@ class SyncChangesModal extends WorkingFolderModal {
       tab.tabIndex = group === this.group ? 0 : -1;
     }
     this.rowsEl.setAttribute("aria-label", t(this.groupLabels[this.group]));
-    const tab=this.tabButtons.get(this.group);
-    if (this.tabsEl.scrollWidth>this.tabsEl.clientWidth) {
-      const activeTab=tab.getBoundingClientRect(),strip=this.tabsEl.getBoundingClientRect();
-      if (activeTab.left<strip.left) this.tabsEl.scrollLeft+=activeTab.left-strip.left;
-      else if (activeTab.right>strip.right) this.tabsEl.scrollLeft+=activeTab.right-strip.right;
-    }
+    revealSyncTab(this);
     const rows = page.rows;
     const displayed = new Set(rows);
     for (const move of folderMoveGroups(page.matching)) {
@@ -781,6 +764,9 @@ class SyncChangesModal extends WorkingFolderModal {
     this.incomingButton.buttonEl?.classList.toggle("mod-cta", primary === "Incoming");
     this.outgoingButton.buttonEl?.classList.toggle("mod-cta", primary === "Outgoing");
     if (this.outgoingButton.buttonEl) this.outgoingButton.buttonEl.title = outgoing ? "" : this.t("Select documents in To upload first.");
+    // A mixed selection must keep all its actions available across filters.
+    this.incomingButton.buttonEl.hidden = !incoming && !this.review.rows.some(row=>row.group==='Incoming');
+    this.outgoingButton.buttonEl.hidden = !outgoing && !this.review.rows.some(row=>row.group==='Outgoing');
     const visibleRows = this.reviewPage.rows;
     const available = visibleRows.filter(row => this.eligible(row)).length;
     this.selectVisibleButton?.setDisabled(this.busy || !available);
@@ -821,6 +807,7 @@ class SyncChangesModal extends WorkingFolderModal {
       const counts=syncReviewCounts(review);
       if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
       this.guard(); this.review = review; this.status = "";
+      reviewTimes.set(review,new Date().toLocaleTimeString());
       if (inspectAfterLoad && review.rows.some(row=>row.group==='Recovery' && row.key===inspectAfterLoad))
         this.restoreInspection=inspectAfterLoad;
       reviewExplorer(this.plugin,review.rows);

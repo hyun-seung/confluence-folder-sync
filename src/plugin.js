@@ -118,7 +118,7 @@ class SyncSettings extends PluginSettingTab {
     new Setting(containerEl).setName(t("Sync exclusions"))
       .setDesc(t("Excluded rules: {count}", {count: syncExclusionRules(settings).length}))
       .addButton(button => button.setButtonText(t("Choose exclusions")).onClick(action(() => new SyncExclusionsModal(plugin, () => this.display()).open())));
-    new Setting(containerEl).setName(t("Mermaid publication"))
+    if (!settings.downloadOnly) new Setting(containerEl).setName(t("Mermaid publication"))
       .setDesc(t(settings.mermaidMode === "image" ? "Render PNG locally with source retained. Image mode needs manual review." :
         "Publish Mermaid source code without rendering images."))
       .addDropdown(dropdown => dropdown.addOption("code", t("Source code"))
@@ -196,7 +196,7 @@ class ConfluenceFolderSync extends Plugin {
         new Notice(localizedError(error, this.language), 12000));
     }));
     this.addSettingTab(new SyncSettings(this));
-    const openDashboard = () => new SyncDashboard(this).open();
+    const openDashboard = () => openSyncHome(this);
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     registerSyncChangesWorkspace(this);
     registerPathReview(this);

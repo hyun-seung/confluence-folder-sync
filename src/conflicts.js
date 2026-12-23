@@ -251,11 +251,15 @@ class ConflictModal extends ConnectionScopedModal {
       }
     });
     this.manualHint = middle.createEl("p", { cls: "cfs-field-hint", text: t("You are editing the draft directly. Fill with a whole version to use section selection again.") });
-    new Setting(middle).setName(t("Resolution text"))
+    const choices = new Setting(middle).setName(t("Resolution text"))
       .addButton(button => button.setButtonText(t("Use local text")).setDisabled(this.busy)
         .onClick(() => this.chooseWhole("local")))
       .addButton(button => button.setButtonText(t("Use Confluence text")).setDisabled(this.busy)
         .onClick(() => this.chooseWhole("remote")));
+    choices.settingEl.addClass('cfs-draft-choices');
+    choices.setDesc(t('Save to apply the draft to this PC.'));
+    this.wholeChoices = choices.settingEl.querySelectorAll('button');
+    this.draftStatus = middle.createDiv({cls:'cfs-draft-status',attr:{role:'status'}});
     const editor = this.editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
     if (typeof review.draft === 'string' && this.mergeModel.supported) {
       const comparison=middle.createEl('details',{cls:'cfs-draft-preview'});
@@ -264,7 +268,7 @@ class ConflictModal extends ConnectionScopedModal {
         if (comparison.open && !comparison.querySelector('.cfs-text-diff'))
           renderTextDiff(comparison,review.local,review.draft,t,{rightLabel:'Suggested merge'});
       });
-      new Setting(middle).addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
+      choices.addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
         .onClick(()=>{
           if (this.busy || this.savedResult || this.manualDraft) return;
           this.text = editor.value = review.draft;
@@ -315,6 +319,14 @@ class ConflictModal extends ConnectionScopedModal {
       button.setAttribute("aria-pressed", String((this.mergeChoices.get(index) ?? "local") === side));
     }
     if (this.manualHint) this.manualHint.hidden = !this.manualDraft;
+    if (this.draftStatus) {
+      const local = this.text === this.review.local, remote = this.text === this.review.remote;
+      this.wholeChoices[0].setAttribute('aria-pressed',String(local));
+      this.wholeChoices[1].setAttribute('aria-pressed',String(remote));
+      const label = local ? 'Draft matches the PC note' : remote ? 'Draft matches Confluence' :
+        !this.manualDraft || this.text === this.review.draft ? 'Combined draft' : 'Custom draft';
+      this.draftStatus.textContent = this.t(label);
+    }
   }
 
   renderMerge(parent) {

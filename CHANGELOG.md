@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+### Sync workspace
+
+- Open a connected workspace directly from the ribbon. Return to your selection without another remote read. Wide windows show filters, files and the comparison together.
+- Find account settings and local history in the header. **More sync tools** groups additional checks, recovery, snapshots and Confluence management. Download-only connections hide publishing tools.
+- Conflict drafts indicate which version they match. Check the draft before saving locally. Uploads still need separate approval.
+- Keep your existing connection, working folder and backups. No reset is required.
+
+### 한국어
+
+- 연결을 설정한 뒤 리본에서 동기화 탭을 바로 엽니다. 선택한 문서를 유지한 채 추가 원격 조회 없이 돌아올 수 있습니다. 넓은 창에서는 변경 유형, 파일 목록, 본문 비교를 함께 봅니다.
+- 상단에서 연결 설정과 작업 기록을 열고 **관리 도구**에서 추가 검사, 복구, 별도 사본, 원격 관리를 선택할 수 있습니다. 내려받기 전용에서는 게시 도구를 숨깁니다.
+- 충돌 초안이 현재 어느 쪽과 일치하는지 확인하고 PC에 저장하세요. 원격 게시는 별도로 승인합니다.
+- 기존 연결, 폴더, 백업을 유지할 수 있습니다. 초기화할 필요가 없습니다.
+
 ## 1.0.0
 
 ### First stable major release

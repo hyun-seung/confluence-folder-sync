@@ -42,12 +42,6 @@ function routineRemoteLocationRows(review,wanted=()=>true) {
   return candidates.filter(row=>!blocked.has(row.recovery.key));
 }
 
-function renderRoutineRemoteLocations(modal, toolbar) {
-  if (!modal.review) toolbar.setDesc(modal.t('Review downloads and verified moves together. Local edits are kept.'));
-  toolbar.addButton(button => button.setButtonText(modal.t('Review latest download')).setDisabled(modal.busy)
-      .onClick(() => applyLatestImportFromModal(modal)));
-}
-
 async function applyRoutineRemoteLocations(modal) {
   if (modal.busy || !modal.opened || !modal.review) return;
   try { modal.guard(); } catch (error) { modal.status = localizedError(error, modal.plugin.language); modal.render(); return; }
@@ -81,7 +75,7 @@ function syncRecoverySummary(t, row) {
 function renderSyncRecoveryTools(modal, host, options = {}) {
   const {plugin, t} = modal;
   const tools = host.createDiv({cls:'cfs-recovery-tools'});
-  tools.createEl('h3', {text:t('Recovery and new copies')});
+  if (!options.grouped) tools.createEl('h3', {text:t('Recovery and new copies')});
   tools.createEl('p', {cls:'cfs-field-hint', text:t('For ordinary remote edits or moves, use Get latest documents. Choose recovery only for a broken connection or a separate new copy.')});
   const open = callback => () => {
     try { modal.checkConnection(); modal.close(); callback(); }
@@ -91,7 +85,7 @@ function renderSyncRecoveryTools(modal, host, options = {}) {
     .addButton(button=>button.setButtonText(t('Review reload')).setDisabled(modal.busy||freshActive(plugin))
       .onClick(open(()=>new ReloadConfluenceModal(plugin).open())));
   if (!options.pendingFresh) renderFreshFolderEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
-  if (!options.pendingNames) renderFolderNameEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
+  if (!plugin.data.settings.downloadOnly && !options.pendingNames) renderFolderNameEntry(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
   if (!options.pendingPaths) renderLocalPathEntries(tools,plugin,modal.busy,()=>{modal.checkConnection();modal.close();});
   new Setting(tools).setName(t('Review saved document links'))
     .addButton(button=>button.setButtonText(t('Repair local folder links')).setDisabled(modal.busy||freshActive(plugin))

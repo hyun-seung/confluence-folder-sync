@@ -1,5 +1,20 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  "More sync tools": "관리 도구",
+  "Check scope and exclusions": "검사 범위·동기화 제외·권한",
+  "Additional checks": "다른 방식으로 확인",
+  "Check downloads to skip upload preparation. Check all content if a normal review missed an edit.": "내려받을 때는 가져올 변경만 확인하세요. 변경이 누락된 경우에만 전체 본문을 확인하세요.",
+  "Inspect or release saved page links on this PC.": "이 PC에 저장된 페이지 연결을 확인하거나 해제합니다.",
+  "Page versions and snapshots": "페이지 버전·별도 사본",
+  "Compare this folder with Confluence.": "내 폴더와 Confluence 비교",
+  "Review team edits and moves.": "팀원의 수정과 이동 확인",
+  "Choose local changes to publish.": "게시할 로컬 변경 선택",
+  "Last check · {time}": "마지막 확인 · {time}",
+  "Draft matches the PC note": "초안이 PC 문서와 같습니다",
+  "Draft matches Confluence": "초안이 Confluence와 같습니다",
+  "Custom draft": "직접 수정한 초안",
+  "Combined draft": "병합한 초안",
+  "Save to apply the draft to this PC.": "저장해야 이 PC의 문서에 반영됩니다.",
   "The review mode changed. Check changes again.": "검토 방식이 바뀌었습니다. 변경사항을 다시 확인하세요.",
   "Check downloads": "가져올 변경만 확인",
   "Download review: local edits are protected. Upload preparation and page ordering are skipped for unrelated notes.": "가져오기 검토 중입니다. 로컬 수정은 보호하며 관련 없는 문서의 업로드 준비와 순서 검토를 생략합니다.",
@@ -1447,7 +1462,6 @@ Object.assign(KOREAN, { 'Documents: {notes} · Folders: {folders}': '문서 {not
 
 Object.assign(KOREAN, { 'Also select parent document: {path}': '상위 문서도 선택하세요: {path}' });
 
-Object.assign(KOREAN, { 'Folder connections and advanced tools': '폴더 연결·고급 도구' });
 
 Object.assign(KOREAN, { 'Another connection owns this local path: {path}. Choose a separate folder or resolve its saved links.': '다른 연결이 이 PC 경로를 사용합니다: {path}. 별도 폴더를 고르거나 저장된 연결을 먼저 정리하세요.' });
 
@@ -1673,7 +1687,6 @@ Object.assign(KOREAN, {
   'Check connection and remaining tasks':'연결과 남은 작업을 확인하세요.',
   '↓ {incoming} · ↑ {outgoing} · Review {attention}':'↓ {incoming} · ↑ {outgoing} · 확인 필요 {attention}',
   'Downloads {imports} · Uploads {uploads} · Moves {moves} · Review {attention}':'가져오기 {imports} · 올리기 {uploads} · 이동 {moves} · 확인 필요 {attention}',
-  'Review downloads and verified moves together. Local edits are kept.':'내려받을 문서와 확인된 이동을 함께 검토합니다. 로컬 수정은 보존합니다.',
   'Working folder missing. Stop to keep all copies, or put it back before resuming.':'작업 폴더가 없습니다. 사본을 유지하고 초기화를 중단하거나, 폴더를 제자리에 놓고 계속하세요.',
   'Verified documents · {count}':'문서 {count}개 검증 완료',
   'Previous folders and temporary files':'이전 폴더 및 임시 파일',
