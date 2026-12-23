@@ -3613,6 +3613,8 @@ const KOREAN = {
   "Difference {index} of {count}": "차이 {index} / {count}",
   "No differences": "차이 없음",
   "PC note": "PC 문서",
+  "Current Confluence": "현재 Confluence",
+  "PC note to upload": "올릴 PC 문서",
   "Added": "추가",
   "Removed": "삭제",
   "Confluence": "Confluence",
@@ -9802,7 +9804,7 @@ function diffSpaces(value) {
   return value.replace(/ /g,'·').replace(/\t/g,'⇥');
 }
 
-function renderDiffTable(region,before,after,row,t) {
+function renderDiffTable(region,before,after,row,t,labels) {
   const changed=row.left.map((value,i)=>value!==row.right[i]);
   const wide=row.left.length>4;
   const main=region.createDiv({cls:'cfs-table-change'});
@@ -9811,7 +9813,7 @@ function renderDiffTable(region,before,after,row,t) {
     const spaces=changed[i] && row.left[i].trim()===row.right[i].trim();
     tr.createEl('td',{text:spaces?diffSpaces(value):value,cls:changed[i]?'cfs-diff-'+side:''});
   };
-  const sides=[['removed',row.left,before,t('PC note')],['added',row.right,after,t('Confluence')]];
+  const sides=[['removed',row.left,before,labels.left],['added',row.right,after,labels.right]];
   const full=host=>{
     const wrap=host.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
     const table=wrap.createEl('table');
@@ -9834,7 +9836,7 @@ function renderDiffTable(region,before,after,row,t) {
   main.createDiv({cls:'cfs-table-key',text:identifier ? title(0)+' · '+identifier+'  ('+context+')' : context});
   const delta=main.createEl('table',{cls:'cfs-table-fields'});
   const head=delta.createEl('thead').createEl('tr');
-  for (const label of [t('Changed column'),t('PC note'),t('Confluence')])
+  for (const label of [t('Changed column'),labels.left,labels.right])
     head.createEl('th',{text:label,attr:{scope:'col'}});
   const body=delta.createEl('tbody');
   changed.forEach((different,i)=>{
@@ -9850,8 +9852,8 @@ function renderDiffTable(region,before,after,row,t) {
   });
 }
 
-function renderContentRow(region,before,after,row,t,lineRow,doc) {
-  if (row.kind==='table') return renderDiffTable(region,before,after,row,t);
+function renderContentRow(region,before,after,row,t,lineRow,doc,labels) {
+  if (row.kind==='table') return renderDiffTable(region,before,after,row,t,labels);
   if (row.kind==='spacing') {
     region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed · space (·), tab (⇥)')});
     const visible=line=>({...line,text:diffSpaces(line.text),
@@ -9867,9 +9869,9 @@ function renderContentRow(region,before,after,row,t,lineRow,doc) {
       const file=value=>value.split(/[?#]/)[0].split('/').pop()||value;
       const names=image && file(target.from)!==file(target.to);
       for (const [side,value] of [['removed',target.from],['added',target.to]]) {
-        card.createDiv({cls:'cfs-diff-'+side,text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
+        card.createDiv({cls:'cfs-diff-'+side,attr:{'data-side':side==='removed'?labels.left:labels.right},text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
       }
-      if (image) diffImagePreview(card,doc,target.from,t);
+      if (image) diffImagePreview(card,doc,labels.upload?target.to:target.from,t);
     }
     if (row.left.text===row.right.text) {
       if (row.targets.length!==1 || row.left.text!=='['+row.targets[0].name+']')
@@ -10019,7 +10021,9 @@ function textDiffModel(left, right, wordBudget) {
   budget.parts = Math.min(budget.parts, TEXT_DIFF_LIMITS.wordParts);
   const limited = reason => ({ limited: true, reason, leftPreview: textDiffPreview(left), rightPreview: textDiffPreview(right), blocks: [] });
   if (left.length > TEXT_DIFF_LIMITS.characters || right.length > TEXT_DIFF_LIMITS.characters) return limited("characters");
-  const a = left.split(/\r\n|\n|\r/), b = right.split(/\r\n|\n|\r/);
+  // An empty side represents zero lines. Splitting it would show a phantom
+  // removal when creating a note, or a phantom addition when clearing it.
+  const a = left ? left.split(/\r\n|\n|\r/) : [], b = right ? right.split(/\r\n|\n|\r/) : [];
   if (a.length > TEXT_DIFF_LIMITS.lines || b.length > TEXT_DIFF_LIMITS.lines) return limited("lines");
   let start = 0, end = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
@@ -10057,6 +10061,9 @@ function textDiffModel(left, right, wordBudget) {
 }
 
 function renderTextDiff(parent, left, right, t, options = {}) {
+  // Compare the destination with its proposed replacement. Only an upload
+  // reverses the usual PC/Confluence order. Keep the reviewed inputs intact.
+  if (options.direction==='Outgoing') [left,right]=[right,left];
   const compact = Boolean(options.compact);
   const model = textDiffModel(left, right, options.wordBudget);
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
@@ -10075,7 +10082,10 @@ function renderTextDiff(parent, left, right, t, options = {}) {
 }
 
 function renderDiffBody(root,model,t,options,plan) {
-  const compact=Boolean(options.compact), rightLabel=options.rightLabel ?? 'Confluence';
+  const compact=Boolean(options.compact), upload=options.direction==='Outgoing';
+  const leftLabel=upload?'Current Confluence':'PC note';
+  const rightLabel=upload?'PC note to upload':options.rightLabel ?? 'Confluence';
+  const sides={left:t(leftLabel),right:t(rightLabel),upload};
   let previous, position, next, toolbar, headers;
   if (!compact) {
     toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
@@ -10083,7 +10093,7 @@ function renderDiffBody(root,model,t,options,plan) {
     position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
     next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
     headers = root.createDiv({ cls: "cfs-diff-columns" });
-    for (const label of ["PC note", rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+    for (const label of [leftLabel, rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
   }
   const regions = root.createDiv({ cls: "cfs-diff-regions" });
   if (model.limited) {
@@ -10091,7 +10101,7 @@ function renderDiffBody(root,model,t,options,plan) {
     if (!compact) { position.textContent = t("Detailed comparison unavailable"); previous.disabled = true; next.disabled = true; }
     regions.createEl("p", { cls: "cfs-field-hint", text: t("Detailed highlighting is limited. Compare complete versions in the conflict editor or original documents.") });
     const columns = regions.createDiv({ cls: "cfs-diff-columns cfs-diff-fallback" });
-    for (const [label, text] of [["PC note", model.leftPreview], [rightLabel, model.rightPreview]]) {
+    for (const [label, text] of [[leftLabel, model.leftPreview], [rightLabel, model.rightPreview]]) {
       columns.createEl("pre", { cls: "cfs-diff-preview", text, attr: { tabindex: "0", "aria-label": t(label) } });
     }
     return { element: root, model };
@@ -10104,8 +10114,8 @@ function renderDiffBody(root,model,t,options,plan) {
     const column = row.createDiv({ cls: "cfs-diff-cell cfs-diff-cell-" + side + (line ? kind ? " cfs-diff-" + kind : "" : " cfs-diff-empty") });
     if (!line) { column.setAttribute("aria-hidden", "true"); return; }
     column.setAttribute("role", "group");
-    column.setAttribute("data-side",t(side==="left" ? "PC note" : rightLabel));
-    column.setAttribute("aria-label", t("{side}, line {number}", { side: t(side === "left" ? "PC note" : rightLabel), number: line.number }) +
+    column.setAttribute("data-side",sides[side]);
+    column.setAttribute("aria-label", t("{side}, line {number}", { side: sides[side], number: line.number }) +
       (kind ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });
     column.createEl("span", { cls: "cfs-diff-marker", text: kind === "removed" ? "−" : kind === "added" ? "+" : " ", attr: { "aria-hidden": "true" } });
@@ -10121,7 +10131,7 @@ function renderDiffBody(root,model,t,options,plan) {
   };
   const visible = block => block.left.some(line=>!foldedDiffRow(plan?.rows.get(line))) || block.right.length>block.left.length;
   const count = plan ? model.blocks.filter(block=>block.type==='change' && visible(block)).length : model.changes;
-  if (!compact && plan && count<=1) {
+  if (!compact && (plan || upload || options.direction==='Incoming') && count<=1) {
     toolbar.remove();
     if (!count) headers.remove();
   }
@@ -10135,7 +10145,7 @@ function renderDiffBody(root,model,t,options,plan) {
       for (let index=0;index<Math.max(block.left.length,block.right.length);index++) {
         const before=block.left[index], after=block.right[index], row=plan?.rows.get(before??after);
         if (foldedDiffRow(row)) folded.push({before,after,row});
-        else if (row) renderContentRow(region,before,after,row,t,lineRow,options.document);
+        else if (row) renderContentRow(region,before,after,row,t,lineRow,options.document,sides);
         else lineRow(region,before,after,true);
       }
       if (folded.length) renderFoldedDiff(regions,folded,t,lineRow);
@@ -20444,8 +20454,11 @@ function renderChangeDetails(modal,host,row) {
     .setDisabled(modal.busy).onClick(()=>modal.recover(row.id)));
   modal.renderMermaidOptions(host,row);
   const local=input?.original??modal.review.newLocalText?.get(row.path);
+  if (row.group==='Outgoing' && typeof local!=='string') return;
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
-    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{document:{plugin:modal.plugin,path:input?.path??row.path}});
+    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{
+      direction:row.group,document:{plugin:modal.plugin,path:input?.path??row.path}
+    });
 }
 
 // Vault events are hints only. They must never advance a comparison baseline

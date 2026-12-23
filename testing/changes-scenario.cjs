@@ -117,6 +117,31 @@ config,spaceId:'300',catalog:async()=>new Map(records),
       await options.onTable?.();
       details.open=true;details.dispatchEvent(new Event('toggle'));
       check(details.querySelectorAll('td').length===12 && details.textContent.includes(ko?'담당':'Owner'),'Expanded table lost headers or cells');
+      check(fields.querySelector('thead th:nth-child(2)').textContent===plugin.t('PC note') &&
+        fields.querySelector('td.cfs-diff-added').textContent.includes('15'),'Import comparison reversed the reviewed values');
+      const upload=panel.review.rows.find(item=>item.id==='501'), prior=upload.incoming;
+      try {
+        panel.inspectedKey=upload.key;
+        upload.incoming={...prior,original:row.incoming.original,remote:row.incoming.remote};
+        panel.renderRows();
+        const reversed=view.querySelector('.cfs-table-fields');
+        check(reversed.querySelector('thead th:nth-child(2)').textContent===plugin.t('Current Confluence') &&
+          reversed.querySelector('thead th:last-child').textContent===plugin.t('PC note to upload') &&
+          reversed.querySelector('td.cfs-diff-removed').textContent.includes('15') &&
+          reversed.querySelector('td.cfs-diff-added').textContent.includes('30'),'Upload table points in the wrong direction');
+        upload.incoming={...prior,original,remote};
+        panel.renderRows();
+        check(view.querySelector('.cfs-link-delta .cfs-diff-added').textContent.includes('Local changes') &&
+          view.querySelector('.cfs-link-delta .cfs-diff-removed').textContent.includes('Both changed') &&
+          view.querySelector('.cfs-diff-word-added').textContent.includes(ko?'매일':'day'),'Upload link or text direction changed');
+        view.querySelectorAll('.cfs-reading-modes button')[1].click();
+        check(view.querySelector('.cfs-diff-removed .cfs-diff-text').textContent.includes(url('501')) &&
+          view.querySelector('.cfs-diff-added .cfs-diff-text').textContent.includes(target),'Upload source comparison reversed');
+        upload.incoming={...prior,original:'First line',remote:''};
+        panel.renderRows();
+        check(!view.querySelector('.cfs-diff-removed') && view.querySelector('.cfs-diff-added')?.textContent.includes('First line'),
+          'First upload showed a phantom deletion');
+      } finally { upload.incoming=prior; }
       check(panel.selected.size===selected && remoteReads===reads,'Reading the table changed selection or issued a request');
     } finally {
       row.incoming=incoming;uiPlugin.data.profiles=profiles;panel.inspectedKey=oldKey;panel.renderRows();
@@ -157,6 +182,9 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   direction.click();
   search.value='📄';search.dispatchEvent(new Event('input',{bubbles:true}));
   check(panel.visibleRows().length===1,'Emoji search failed');
+  const added=panel.inspector.querySelector('.cfs-diff-added');
+  check(added?.textContent.includes('Local edit') && added.getAttribute('aria-label').includes(plugin.t('PC note to upload')) &&
+    !panel.inspector.querySelector('.cfs-diff-toolbar'),'A local upload appeared as a deletion or had redundant navigation');
   await options.onFooter?.(panel.contentEl);
   query('no matching item');
   accept=false;await panel.applyDirection('Outgoing');check(writes===0 && panel.review && panel.selected.size===2,'Declining confirmation changed documents or dropped the review');

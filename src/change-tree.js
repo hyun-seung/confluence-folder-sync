@@ -264,8 +264,11 @@ function renderChangeDetails(modal,host,row) {
     .setDisabled(modal.busy).onClick(()=>modal.recover(row.id)));
   modal.renderMermaidOptions(host,row);
   const local=input?.original??modal.review.newLocalText?.get(row.path);
+  if (row.group==='Outgoing' && typeof local!=='string') return;
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
-    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{document:{plugin:modal.plugin,path:input?.path??row.path}});
+    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{
+      direction:row.group,document:{plugin:modal.plugin,path:input?.path??row.path}
+    });
 }
 
 // Vault events are hints only. They must never advance a comparison baseline

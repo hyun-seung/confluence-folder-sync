@@ -735,7 +735,8 @@
 @container cfs-diff (max-width: 445px) {
   .cfs-diff-row, .cfs-diff-fallback { grid-template-columns: minmax(0,1fr); }
   .cfs-diff-cell { flex-wrap: wrap; gap: 2px 5px; padding: 4px 6px; }
-  .cfs-diff-cell::before { content: attr(data-side); font-size: var(--font-ui-smaller); color: var(--text-muted); font-family: var(--font-interface); }
+  .cfs-link-delta [data-side]::before { display: block; }
+  .cfs-link-delta [data-side]::before, .cfs-diff-cell::before { content: attr(data-side); font-size: var(--font-ui-smaller); color: var(--text-muted); font-family: var(--font-interface); }
   .cfs-diff-cell .cfs-diff-text { flex-basis: 100%; }
   .cfs-diff-row .cfs-diff-empty, .cfs-diff-columns:has(> .cfs-diff-header) { display: none; }
   .cfs-diff-preview::before { content: attr(aria-label); display: block; font-weight: var(--font-semibold); }

@@ -74,7 +74,9 @@ function textDiffModel(left, right, wordBudget) {
   budget.parts = Math.min(budget.parts, TEXT_DIFF_LIMITS.wordParts);
   const limited = reason => ({ limited: true, reason, leftPreview: textDiffPreview(left), rightPreview: textDiffPreview(right), blocks: [] });
   if (left.length > TEXT_DIFF_LIMITS.characters || right.length > TEXT_DIFF_LIMITS.characters) return limited("characters");
-  const a = left.split(/\r\n|\n|\r/), b = right.split(/\r\n|\n|\r/);
+  // An empty side represents zero lines. Splitting it would show a phantom
+  // removal when creating a note, or a phantom addition when clearing it.
+  const a = left ? left.split(/\r\n|\n|\r/) : [], b = right ? right.split(/\r\n|\n|\r/) : [];
   if (a.length > TEXT_DIFF_LIMITS.lines || b.length > TEXT_DIFF_LIMITS.lines) return limited("lines");
   let start = 0, end = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
@@ -112,6 +114,9 @@ function textDiffModel(left, right, wordBudget) {
 }
 
 function renderTextDiff(parent, left, right, t, options = {}) {
+  // Compare the destination with its proposed replacement. Only an upload
+  // reverses the usual PC/Confluence order. Keep the reviewed inputs intact.
+  if (options.direction==='Outgoing') [left,right]=[right,left];
   const compact = Boolean(options.compact);
   const model = textDiffModel(left, right, options.wordBudget);
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
@@ -130,7 +135,10 @@ function renderTextDiff(parent, left, right, t, options = {}) {
 }
 
 function renderDiffBody(root,model,t,options,plan) {
-  const compact=Boolean(options.compact), rightLabel=options.rightLabel ?? 'Confluence';
+  const compact=Boolean(options.compact), upload=options.direction==='Outgoing';
+  const leftLabel=upload?'Current Confluence':'PC note';
+  const rightLabel=upload?'PC note to upload':options.rightLabel ?? 'Confluence';
+  const sides={left:t(leftLabel),right:t(rightLabel),upload};
   let previous, position, next, toolbar, headers;
   if (!compact) {
     toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
@@ -138,7 +146,7 @@ function renderDiffBody(root,model,t,options,plan) {
     position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
     next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
     headers = root.createDiv({ cls: "cfs-diff-columns" });
-    for (const label of ["PC note", rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+    for (const label of [leftLabel, rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
   }
   const regions = root.createDiv({ cls: "cfs-diff-regions" });
   if (model.limited) {
@@ -146,7 +154,7 @@ function renderDiffBody(root,model,t,options,plan) {
     if (!compact) { position.textContent = t("Detailed comparison unavailable"); previous.disabled = true; next.disabled = true; }
     regions.createEl("p", { cls: "cfs-field-hint", text: t("Detailed highlighting is limited. Compare complete versions in the conflict editor or original documents.") });
     const columns = regions.createDiv({ cls: "cfs-diff-columns cfs-diff-fallback" });
-    for (const [label, text] of [["PC note", model.leftPreview], [rightLabel, model.rightPreview]]) {
+    for (const [label, text] of [[leftLabel, model.leftPreview], [rightLabel, model.rightPreview]]) {
       columns.createEl("pre", { cls: "cfs-diff-preview", text, attr: { tabindex: "0", "aria-label": t(label) } });
     }
     return { element: root, model };
@@ -159,8 +167,8 @@ function renderDiffBody(root,model,t,options,plan) {
     const column = row.createDiv({ cls: "cfs-diff-cell cfs-diff-cell-" + side + (line ? kind ? " cfs-diff-" + kind : "" : " cfs-diff-empty") });
     if (!line) { column.setAttribute("aria-hidden", "true"); return; }
     column.setAttribute("role", "group");
-    column.setAttribute("data-side",t(side==="left" ? "PC note" : rightLabel));
-    column.setAttribute("aria-label", t("{side}, line {number}", { side: t(side === "left" ? "PC note" : rightLabel), number: line.number }) +
+    column.setAttribute("data-side",sides[side]);
+    column.setAttribute("aria-label", t("{side}, line {number}", { side: sides[side], number: line.number }) +
       (kind ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });
     column.createEl("span", { cls: "cfs-diff-marker", text: kind === "removed" ? "−" : kind === "added" ? "+" : " ", attr: { "aria-hidden": "true" } });
@@ -176,7 +184,7 @@ function renderDiffBody(root,model,t,options,plan) {
   };
   const visible = block => block.left.some(line=>!foldedDiffRow(plan?.rows.get(line))) || block.right.length>block.left.length;
   const count = plan ? model.blocks.filter(block=>block.type==='change' && visible(block)).length : model.changes;
-  if (!compact && plan && count<=1) {
+  if (!compact && (plan || upload || options.direction==='Incoming') && count<=1) {
     toolbar.remove();
     if (!count) headers.remove();
   }
@@ -190,7 +198,7 @@ function renderDiffBody(root,model,t,options,plan) {
       for (let index=0;index<Math.max(block.left.length,block.right.length);index++) {
         const before=block.left[index], after=block.right[index], row=plan?.rows.get(before??after);
         if (foldedDiffRow(row)) folded.push({before,after,row});
-        else if (row) renderContentRow(region,before,after,row,t,lineRow,options.document);
+        else if (row) renderContentRow(region,before,after,row,t,lineRow,options.document,sides);
         else lineRow(region,before,after,true);
       }
       if (folded.length) renderFoldedDiff(regions,folded,t,lineRow);

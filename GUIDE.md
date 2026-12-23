@@ -23,6 +23,8 @@ A wide view shows the change categories, file tree and comparison side by side. 
 
 Select a note under **Check changes**. When the comparison can simplify differences, it opens in **Content view**. Use **Compare source** to inspect the original Markdown paths and Confluence addresses. Switching views preserves selections and drafts.
 
+For **To upload**, compare the current Confluence page with the PC note to upload. A green **+** marks additions from your PC. A red **−** marks what the upload would remove. For **To import**, the PC note comes first and Confluence supplies the changes. Tables and links follow the same order.
+
 ![Text edits and changed destinations above a collapsed group of equivalent links](assets/link-diff-en.png)
 
 - Expand folded links to inspect both addresses. Folding requires a unique saved page ID and file mapping in this connection and matching fragments. A matching label alone is insufficient. This check makes no additional server requests.

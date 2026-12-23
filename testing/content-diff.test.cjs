@@ -121,3 +121,14 @@ test('batch confirmation separates overlapping counts and retains both identitie
   assert.match(summary,/42 → 45/);
   for (const r of rows) assert.ok(summary.includes(r.from) && summary.includes(r.to));
 });
+
+test('a missing body contributes no phantom line in either direction and real blank lines survive',()=>{
+  assert.deepEqual(lib.textDiffModel('','').blocks,[]);
+  for(const body of ['한 줄','First\r\nSecond','First\n','\n']) {
+    const lines=body.split(/\r?\n/).map((text,i)=>({text,number:i+1}));
+    const add=lib.textDiffModel('',body), remove=lib.textDiffModel(body,'');
+    assert.equal(add.changes,1); assert.equal(remove.changes,1);
+    assert.deepEqual(add.blocks[0].left,[]); assert.deepEqual(remove.blocks[0].right,[]);
+    assert.deepEqual(add.blocks[0].right,lines); assert.deepEqual(remove.blocks[0].left,lines);
+  }
+});

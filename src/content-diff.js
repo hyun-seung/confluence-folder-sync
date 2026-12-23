@@ -231,7 +231,7 @@ function diffSpaces(value) {
   return value.replace(/ /g,'·').replace(/\t/g,'⇥');
 }
 
-function renderDiffTable(region,before,after,row,t) {
+function renderDiffTable(region,before,after,row,t,labels) {
   const changed=row.left.map((value,i)=>value!==row.right[i]);
   const wide=row.left.length>4;
   const main=region.createDiv({cls:'cfs-table-change'});
@@ -240,7 +240,7 @@ function renderDiffTable(region,before,after,row,t) {
     const spaces=changed[i] && row.left[i].trim()===row.right[i].trim();
     tr.createEl('td',{text:spaces?diffSpaces(value):value,cls:changed[i]?'cfs-diff-'+side:''});
   };
-  const sides=[['removed',row.left,before,t('PC note')],['added',row.right,after,t('Confluence')]];
+  const sides=[['removed',row.left,before,labels.left],['added',row.right,after,labels.right]];
   const full=host=>{
     const wrap=host.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
     const table=wrap.createEl('table');
@@ -263,7 +263,7 @@ function renderDiffTable(region,before,after,row,t) {
   main.createDiv({cls:'cfs-table-key',text:identifier ? title(0)+' · '+identifier+'  ('+context+')' : context});
   const delta=main.createEl('table',{cls:'cfs-table-fields'});
   const head=delta.createEl('thead').createEl('tr');
-  for (const label of [t('Changed column'),t('PC note'),t('Confluence')])
+  for (const label of [t('Changed column'),labels.left,labels.right])
     head.createEl('th',{text:label,attr:{scope:'col'}});
   const body=delta.createEl('tbody');
   changed.forEach((different,i)=>{
@@ -279,8 +279,8 @@ function renderDiffTable(region,before,after,row,t) {
   });
 }
 
-function renderContentRow(region,before,after,row,t,lineRow,doc) {
-  if (row.kind==='table') return renderDiffTable(region,before,after,row,t);
+function renderContentRow(region,before,after,row,t,lineRow,doc,labels) {
+  if (row.kind==='table') return renderDiffTable(region,before,after,row,t,labels);
   if (row.kind==='spacing') {
     region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed · space (·), tab (⇥)')});
     const visible=line=>({...line,text:diffSpaces(line.text),
@@ -296,9 +296,9 @@ function renderContentRow(region,before,after,row,t,lineRow,doc) {
       const file=value=>value.split(/[?#]/)[0].split('/').pop()||value;
       const names=image && file(target.from)!==file(target.to);
       for (const [side,value] of [['removed',target.from],['added',target.to]]) {
-        card.createDiv({cls:'cfs-diff-'+side,text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
+        card.createDiv({cls:'cfs-diff-'+side,attr:{'data-side':side==='removed'?labels.left:labels.right},text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
       }
-      if (image) diffImagePreview(card,doc,target.from,t);
+      if (image) diffImagePreview(card,doc,labels.upload?target.to:target.from,t);
     }
     if (row.left.text===row.right.text) {
       if (row.targets.length!==1 || row.left.text!=='['+row.targets[0].name+']')

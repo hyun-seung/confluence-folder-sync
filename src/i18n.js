@@ -601,6 +601,8 @@ const KOREAN = {
   "Difference {index} of {count}": "차이 {index} / {count}",
   "No differences": "차이 없음",
   "PC note": "PC 문서",
+  "Current Confluence": "현재 Confluence",
+  "PC note to upload": "올릴 PC 문서",
   "Added": "추가",
   "Removed": "삭제",
   "Confluence": "Confluence",
