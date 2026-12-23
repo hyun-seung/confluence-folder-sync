@@ -80,10 +80,29 @@ class AutomaticSync {
     this.timers = timers;
   }
 
+  clearClock() {
+    if (this.clock?.timer!=null) this.timers.clearInterval(this.clock.timer);
+    this.clock=null;
+  }
+
+  async configureClock() {
+    this.clearClock();
+    const plugin=this.plugin;
+    if (this.disposed || !plugin.app?.loadLocalStorage || !plugin.app.saveLocalStorage) return;
+    const clock=this.clock={context:connectionContext(plugin),identity:clockIdentity(plugin)};
+    try {
+      clock.key=await clockStorageKey(plugin);
+      if (clock!==this.clock || !plugin.app.loadLocalStorage(clock.key)?.times?.length) return;
+      clock.timer=this.timers.setInterval(()=>void runClockCheck(this,clock),30_000);
+      await runClockCheck(this,clock);
+    } catch { /* Optional per-PC scheduling is unavailable without local storage. */ }
+  }
+
   configure() {
-    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || (freshPending(this.plugin.data) || cleanupPending(this.plugin.data))) { this.clearTimers(); return; }
     if (this.disposed) return;
     this.clearTimers();
+    void this.configureClock();
+    if (this.plugin.persistenceHold || automaticSettingsSaving(this.plugin) || freshPending(this.plugin.data) || cleanupPending(this.plugin.data)) return;
     const download=downloadInterval(this.plugin);
     if (!download && !this.plugin.data.settings.autoCheck) return;
     const minutes = download || ([5, 15, 60].includes(this.plugin.data.settings.autoMinutes) ? this.plugin.data.settings.autoMinutes : 5);
@@ -200,6 +219,7 @@ class AutomaticSync {
   }
 
   clearTimers() {
+    this.clearClock();
     if (this.timer) this.timers.clearTimeout(this.timer);
     if (this.interval) this.timers.clearInterval(this.interval);
     this.timer = null;

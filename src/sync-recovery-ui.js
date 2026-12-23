@@ -136,9 +136,11 @@ function renderSyncRecoveryPending(modal, host) {
 function renderSyncRecoveryRow(modal, item, row) {
   const { t } = modal, change = row.recovery;
   const {reason,identity,preservation}=recoveryDisplay(t,change);
-  if (!change.selectable && change.reason)
+  const missing=missingItem(change);
+  if (missing) renderMissingAdvice(modal,item,missing);
+  if ((!missing || missing.kind==='page' && !change.oldRemoteProof) && !change.selectable && change.reason)
     item.createEl('p',{cls:'cfs-path-warning',text:t(change.reason)});
-  if (change.mode!=='same-id') item.createEl('p',{cls:'cfs-field-hint',text:reason});
+  if (!missing && change.mode!=='same-id') item.createEl('p',{cls:'cfs-field-hint',text:reason});
   renderPathComparison(item,change.from,change.to,t);
   if (preservation && (change.selectable || change.localEdits || change.contentReviewRequired))
     item.createEl('p',{cls:'cfs-path-preserve',text:preservation});

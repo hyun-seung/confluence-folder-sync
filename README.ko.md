@@ -8,7 +8,9 @@
 
 ![변경사항 확인 화면에서 문서 목록 옆에 로컬 본문과 Confluence 본문을 비교한 모습](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-ko.png)
 
-**1.1.0 동기화 탭** — 연결을 설정한 뒤 리본의 화살표를 누르세요. 기존 폴더와 연결을 그대로 사용하세요. **최신 문서 받기**에서 팀원의 변경을 받거나, **폴더 선택** 후 **선택 항목**에서 올릴 문서를 검토하세요. [폴더별 변경 검토 안내](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
+**1.2.0 예약 확인과 PC 정리** — **관리 도구 → 이 PC에서 예약 확인**에서 평일과 확인 시각을 설정하세요. 이전 폴더는 문서 이동을 먼저 검토한 뒤 **이전 항목 정리**에서 확인하세요. PC 사본은 승인 전까지 유지됩니다.
+
+**동기화 탭** — 연결을 설정한 뒤 리본의 화살표를 누르세요. 기존 폴더와 연결을 그대로 사용하세요. **최신 문서 받기**에서 팀원의 변경을 받거나, **폴더 선택** 후 **선택 항목**에서 올릴 문서를 검토하세요. [폴더별 변경 검토 안내](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
 ## 익숙한 문서 작업을 그대로
 

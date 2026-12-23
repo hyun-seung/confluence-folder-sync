@@ -23,11 +23,15 @@ function syncRecoveryAttachmentEqual(before,after) {
 function syncRecoveryComparable(text) { return String(text).replace(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/,'').replace(/\r\n/g,'\n'); }
 function syncRecoveryDeferred(entry){return entry.renamedFrom||entry.structureMove||mappingInterrupted(entry)||entry.pending||entry.creating||entry.syncContentReview||!entry.sourceHash||!entry.bodyHash||!(entry.migratedInputHash??entry.inputHash);}
 async function syncRecoveryOldProof(reads,id){
-  // Batch absence deliberately has a generic error. Inspect this exact ID once
-  // through the review cache to distinguish a real 404 from a failed batch.
-  try{const old=await reads.read('page',[id,undefined,false]);
+  // Look up current and trashed status together. Catalog absence alone is ambiguous.
+  try{const client=syncRecoveryRaw(reads);
+    const old=typeof client.trashStatus==='function' ? await client.trashStatus('page',id) : await reads.read('page',[id,undefined,false]);
+    if(old?.type && old.type!=='page' || old?.spaceId!=null && String(old.spaceId)!==String(client.spaceId))
+      throw new SyncError(SYNC_RECOVERY_STALE);
     if(!old||String(old.id)!==String(id)||typeof old.status!=='string')throw new SyncError('The previous page connection could not be verified. Check its URL and permissions again.');
     if(old.status==='current')throw new SyncError('The old page is still current outside this folder. Review its move instead of replacing its connection.');
+    if(['trashed','deleted'].includes(old.status) && (!client.spaceId || String(old.spaceId)!==String(client.spaceId)))
+      throw new SyncError(SYNC_RECOVERY_STALE);
     return {kind:'non-current',id:String(id),status:old.status,title:old.title??null,parent:old.parentId??null,version:old.version?.number??null};
   }catch(error){if(error instanceof ApiError&&error.status===404)return {kind:'unavailable',status:404};throw error;}
 }
@@ -121,6 +125,7 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
   if(!aliasChanges.size&&!syncRecoveryDrift(profile,catalog,app,config)){result.fingerprint=await digest(JSON.stringify(result));return result;}
   const manifest=await localPathManifest(app,config.source,guard);result.manifest=manifest;
   if(!manifest){if(syncRecoveryStructureDrift(profile,catalog,config))for(const [key,entry] of Object.entries(profile.pages??{}))if(!syncRecoveryDeferred(entry))rows.push({key,kind:'page',mode:'unavailable',from:key.slice(5),to:key.slice(5),oldId:entry.id,id:entry.id,selectable:false,dependencies:[],candidates:[],evidence:[],reason:'The current PC folder is unavailable. Restore its folder before applying connection changes.'});result.fingerprint=await digest(JSON.stringify(result));return result;}
+  let removalCatalog;
   const locals=[];
   for(const item of manifest.filter(item=>item.kind==='file'&&/\.md$/i.test(item.path))) {
     const path=config.source+item.path;if(isSyncExcluded(config,path))continue;
@@ -172,16 +177,22 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
         row.mode='same-id';row.evidence=['The existing Confluence page ID is unchanged.'];
       } else {
         // A 404 is unavailability, not proof that the old page was deleted.
+        row.missingPage=true;
         row.oldRemoteProof=await syncRecoveryOldProof(reads,entry.id);
+        let incomplete=false;
         const picked=choices[key],pickedId=typeof picked==='string'?picked:picked?.id;
         for(const candidate of catalog.values())if(candidate.type==='page'&&(!mappedIds.has(String(candidate.id))||String(candidate.id)===String(pickedId))) {
           const id=String(candidate.id);if((config.workingOwners?.(id)??[]).length)continue;
-          let inspected;try{inspected=await target(id);}catch{continue;}
+          let inspected;try{inspected=await target(id);}catch(error){if(error.name==='AbortError')throw error;incomplete=true;continue;}
           const bodyMatch=Boolean(entry.bodyHash&&entry.bodyHash===inspected.bodyHash),attachmentMatch=syncRecoveryAttachmentEqual(entry.remoteAttachments,inspected.inventory);
           if(!bodyMatch&&normalized(candidate.title)!==normalized(entry.title)&&inspected.path!==from&&id!==String(pickedId))continue;
           row.candidates.push({id,title:inspected.title,path:inspected.path,url:reads.pageUrl(id),selectable:true,bodyMatch,attachmentMatch,
             evidence:[bodyMatch?'The stored baseline body hash matches.':'The stored baseline body differs.',attachmentMatch?'Attachment metadata is consistent; this does not prove attachment byte identity.':'Attachment metadata differs.'],
             reason:'Content or path consistency is candidate evidence, not proof of document identity. Confirm the old and new URLs.'});
+        }
+        if (!incomplete && !row.candidates.length && ['trashed','deleted'].includes(row.oldRemoteProof.status)) {
+          row.removalCatalog=removalCatalog??=await pcCatalogHash(catalog);
+          row.removalProof=await digest(JSON.stringify(entry));
         }
         const chosen=row.candidates.find(candidate=>candidate.id===String(pickedId));
         // Show body/evidence before identity confirmation, so the decision can
@@ -254,7 +265,11 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
       if(profile.folders[row.key].remoteKind==='page')row.dependencies.push(...Object.keys(profile.pages).filter(key=>profile.pages[key].id===row.id));
       const absent=Object.keys(profile.pages).filter(key=>pathIn(key.slice(5),row.from)&&!reviewedPages.has(key));
       if(absent.length)throw new SyncError('Select all linked descendants before changing their parent folder connection.');
-    }catch(error){row.selectable=false;row.reason=localizedError(error,config.language);}rows.push(row);
+    }catch(error){if(error.name==='AbortError')throw error;row.selectable=false;row.reason=localizedError(error,config.language);}
+    if (!catalog.has(String(row.id)) && profile.folders[row.key]?.remoteKind==='folder') {
+      row.missingFolder=true;
+    }
+    rows.push(row);
   }
   // Two remote moves can claim the same empty destination on another PC.
   // Do not allow selection order to decide which ID owns it.
@@ -264,6 +279,8 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
       row.selectable=false;
       row.reason=localizedError(new SyncError('Multiple moves have the same destination on this PC. Check the page IDs and give each item a distinct path in Confluence.'),config.language);
     }
+    if (row.missingFolder) row.movingNotes=rows.filter(note=>note.kind==='page' && note.selectable && note.mode==='same-id' &&
+      pathIn(note.from,row.from) && !pathIn(note.to,row.from)).length;
     row.fingerprint=await digest(JSON.stringify(row));
   }
   const linkRows=options.selectedKeys?syncRecoverySelect(result,options.selectedKeys):rows;

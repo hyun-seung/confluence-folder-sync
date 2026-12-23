@@ -22,7 +22,9 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     check(!modal.contentEl.querySelector('.cfs-upload-gate'),'Removed upload permission banner remains');
     const advanced=modal.contentEl.querySelector('.cfs-advanced-entry');
     check(advanced && !advanced.open && advanced.contains(button(modal,'Review reload')) && !button(modal,'Review reload').closest('details').open,'Healthy recovery is not in advanced tools');
-    check(advanced.querySelectorAll('.cfs-tool-section').length===3 && !advanced.querySelector('.cfs-tool-section[open]'),
+    const clockAvailable=Boolean(ui.app.loadLocalStorage && ui.app.saveLocalStorage);
+    check(Boolean(advanced.querySelector('.cfs-clock'))===clockAvailable,'Scheduled check settings availability mismatch');
+    check(advanced.querySelectorAll('.cfs-tool-section').length===(clockAvailable?4:3) && !advanced.querySelector('.cfs-tool-section[open]'),
       'Tool groups should start collapsed');
     check(button(modal,'Review whole folder')?.closest('.cfs-tool-section')!==button(modal,'Review reload')?.closest('.cfs-tool-section'),
       'Remote publication and local recovery share a tool group');

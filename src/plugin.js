@@ -126,6 +126,7 @@ class SyncSettings extends PluginSettingTab {
         .onChange(async value => { await configure("mermaidMode", value); this.display(); }));
     new Setting(containerEl).setName(t("Connection")).addButton(button => button.setButtonText(t("Test connection"))
       .onClick(action(() => plugin.run("connect"))));
+    if (ready) void renderCheckSchedule(containerEl,plugin);
     if (settings.downloadOnly) {
       if (ready) new Setting(containerEl).setName(t('Automatic downloads'))
         .setDesc(t('Check on startup and at this interval. Keep local edits for review.'))

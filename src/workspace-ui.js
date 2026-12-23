@@ -103,6 +103,8 @@ function renderSyncTools(modal,{showDownloads,pendingReload,titleOnly}) {
     button.setButtonText(t(label)).setDisabled(busy || disabled).onClick(callback);
 
   const scope = group('Check scope and exclusions');
+  if (plugin.app?.loadLocalStorage && plugin.app.saveLocalStorage)
+    void renderCheckSchedule(group('Scheduled checks on this PC'),plugin,busy);
   if (!downloadOnly) new Setting(scope).setName(t('Additional checks'))
     .setDesc(t('Check downloads to skip upload preparation. Check all content if a normal review missed an edit.'))
     .addButton(action('Check downloads',()=>modal.load(true)))

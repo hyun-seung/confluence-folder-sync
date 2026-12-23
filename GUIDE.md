@@ -541,6 +541,10 @@ Restoration checks the source/destination, backup hash, current note and open ed
 
 ## Optional automatic operation
 
+Open **More sync tools → Scheduled checks on this PC** or plugin settings. Enter up to 12 local times in 24-hour format, such as `09:00, 13:30, 18:00`. Choose **Weekdays only** if needed, then **Save schedule**. Scheduling starts off. Configure it separately for each PC, vault and connection configuration.
+
+Obsidian checks the active connection while open. After sleep or another operation, only the latest missed slot today runs. Scheduled checks report counts and leave files and Confluence unchanged. Separately enabled interval downloads and automatic uploads still run. After a failure, verify access and use **Check changes** to retry. Each time slot runs once.
+
 **Automatic checks** is off by default. When enabled, changes under the source folder trigger a debounced check; periodic checks run every 5, 15 or 60 minutes while Obsidian is open. Checks compare page and tracked attachment versions and show notifications/history without creating report files, importing pages or deleting anything. Repeated source changes are throttled to at least one minute between checks.
 
 **Automatically upload edited documents** is a separate setting. It requires **Automatic checks** and a separate explicit destination confirmation. It uploads local edits only to established linked pages with a known baseline. New pages, moves, pending publishes, unresolved conflicts and conflict resolutions awaiting manual publication stay in the review workflow. Disabling automatic checks or changing the account, secret, source or folder URL disables unattended uploads. The local installation starts with automatic options off.
@@ -662,6 +666,10 @@ Completed fresh downloads preserve historical mapping archives. Ordinary Import/
 Mermaid PNG conversion in 0.28.1 is reproducible on the same rendering host after a new renderer or cache eviction. Renderer-internal non-security randomness and per-shape geometry are seeded inside the opaque sandbox; cryptographic randomness and network restrictions stay unchanged. Existing Mermaid notes can show a one-time reviewed output change after this renderer revision. Select only the notes you intend to upload; the update does not force publication of other notes. Different browser, OS or fonts can still produce different PNGs. Original Mermaid source remains alongside each image, and source-only mode is unchanged.
 
 ## Empty PC folders and restore copies
+
+If a previous folder is missing from the remote list, use **Review related moves** in **Check changes**. Apply verified same-ID moves first. Check again and open **Review previous PC items → Review empty folders** for remaining folders.
+
+PC copies are kept by default. For a confirmed remote removal, save and close the note. Select unchanged notes in **Review previous PC items**, then choose **Review PC cleanup → Apply PC cleanup** to back them up and move them to Obsidian trash. An absent file only releases its old link. Edits, possible replacement pages, access failures and 404 responses block note removal. If interrupted, check changes again to review the remaining items. Confluence stays unchanged.
 
 Ordinary **Import** restores or updates documents and creates folders; it does not erase an old PC directory structure. After **Check changes**, use **Empty PC folders → Review empty folders** to review linked folders no longer visible in Confluence. A 404 does not prove deletion or distinguish access changes. Unproven rows require your own Confluence check and acknowledgement, then individual selection. Confirm the exact paths before cleanup. Nothing is selected automatically.
 

@@ -8,7 +8,7 @@ class SyntheticAdapter {
   async list(relative) { const entries=await fsp.readdir(path.join(this.base,relative),{withFileTypes:true});return {files:entries.filter(e=>!e.isDirectory()).map(e=>relative+'/'+e.name),folders:entries.filter(e=>e.isDirectory()).map(e=>relative+'/'+e.name)}; }
 }
 const api = {Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{},Platform:{isDesktopApp:true},FileSystemAdapter:SyntheticAdapter};
-const lib = new Function('require','module',fs.readFileSync('main.js','utf8')+';return {ApiError,prepareLocalFolderCleanup,applyLocalFolderCleanup,resumeLocalFolderCleanup,endLocalFolderCleanup,cleanupValidateJournal,cleanupNativeInspect,cleanupNativeRemoveEmpty,freshUnknown,assertNoLocalPathJob,assertFreshConnectionWrite,ConfluenceFolderSync,loadPluginData};')(name=>name==='obsidian'?api:require(name),{exports:{}});
+const lib = new Function('require','module',fs.readFileSync('main.js','utf8')+';return {ApiError,prepareLocalFolderCleanup,applyLocalFolderCleanup,resumeLocalFolderCleanup,endLocalFolderCleanup,cleanupValidateJournal,cleanupNativeInspect,inspectPCNote,cleanupNativeRemoveEmpty,freshUnknown,assertNoLocalPathJob,assertFreshConnectionWrite,ConfluenceFolderSync,loadPluginData};')(name=>name==='obsidian'?api:require(name),{exports:{}});
 async function fixture(t, relatives=['Old']) {
   const f=freshFixture(['Docs',...relatives.map(p=>'Docs/'+p)]), base=await fsp.mkdtemp(path.join(os.tmpdir(),'cfs-cleanup-'));
   t.after(()=>fsp.rm(base,{recursive:true,force:true}));
@@ -96,4 +96,16 @@ test('stale index after physical removal keeps mapping plus intent until a later
 });
 test('token/context/mapping/exclusion changes during final guards invalidate original review; recreated empty node is preserved',async t=>{
  for(const mode of ['mapping','exclusions','token','recreated']){const f=await fixture(t),review=await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile);if(mode==='mapping')f.profile.folders['dir:Docs/Old'].title='Changed';if(mode==='exclusions')f.config.excludedPaths='Old/';if(mode==='token')f.config.checkLocalPathWrite=()=>{throw Error('token changed');};if(mode==='recreated'){await fsp.rename(path.join(f.base,'Docs/Old'),path.join(f.base,'Docs/Original'));await fsp.mkdir(path.join(f.base,'Docs/Old'));}await assert.rejects(apply(f,review));assert.ok(fs.existsSync(path.join(f.base,'Docs/Old')));assert.ok(f.profile.folders['dir:Docs/Old']);}
+});
+test('PC note inspection rejects changed native identity, hard links and directories',async t=>{
+  const f=await fixture(t),relative='Docs/Old/One.md',file=path.join(f.base,relative);
+  await fsp.writeFile(file,'same');
+  const proof=await lib.inspectPCNote(f.app,f.config,relative);
+  assert.equal(proof.absent,false);
+  await fsp.rename(file,file+'.old');
+  await fsp.writeFile(file,'same');
+  await assert.rejects(lib.inspectPCNote(f.app,f.config,relative,proof));
+  await fsp.link(file,file+'.linked');
+  await assert.rejects(lib.inspectPCNote(f.app,f.config,relative));
+  await assert.rejects(lib.inspectPCNote(f.app,f.config,'Docs/Old'));
 });

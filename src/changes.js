@@ -619,6 +619,7 @@ class SyncChangesModal extends WorkingFolderModal {
     mountReviewProgress(this, contentEl);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
+    if (this.review.recovery) renderPCCleanup(this,contentEl,this.review.rows.map(row=>missingItem(row.recovery)).filter(Boolean),this.review.recovery);
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.aliasLinks) renderAliasLinks(this,contentEl,this.review.aliasLinks,t);
     if (this.review.publication?.nameIssue && !this.review.recovery?.rows.length) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });

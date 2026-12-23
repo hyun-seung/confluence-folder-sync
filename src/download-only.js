@@ -9,12 +9,12 @@ function downloadReport(plugin,result,client) {
     const reason=row.failed?'Could not save this note. Other independent downloads continued.':
       move?.localEdits?'Local edits hold this move. Open the original note to review it.':
       move?.reason??(syncDisplayGroup(row)==='Kept'?'Local changes':row.reason||row.group);
-    return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,
+    return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,missing:missingItem(move),
       category:row.failed || row.retryable?'retry':syncDisplayGroup(row),
       compare:typeof row.incoming?.original==='string' && typeof row.incoming?.remote==='string',
       url:row.kind!=='folder' && /^\d+$/.test(row.id)?client.pageUrl(row.id):null};
   });
-  return {scope:downloadScheduleScope(plugin),context:connectionContext(plugin),time:Date.now(),
+  return {scope:downloadScheduleScope(plugin),context:connectionContext(plugin),time:Date.now(),cleanupScope:client.config && items.some(item=>item.missing)?syncRecoveryScope(client.config):null,
     items,kept:items.filter(item=>item.category==='Kept').length,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
 }
 
@@ -71,7 +71,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     const failed=row.kind!=='folder' && failures.has(row.id);
     const retryable=(!retry || retry.has(row.key)) && (failed || row.group==='Incoming' && row.incoming?.status!=='Restore missing local note' ||
       row.incoming?.blocker==='unavailable' && !row.incoming?.deferredStatus ||
-      row.recovery?.mode==='unavailable' && !row.recovery.localEdits);
+      row.recovery?.mode==='unavailable' && !row.recovery.localEdits && !row.recovery.removalProof && !row.recovery.missingFolder);
     return {...row,failed,retryable};
   });
   // An unavailable child also prevents its parent moving. Retry the reviewed
@@ -149,7 +149,8 @@ function renderDownloadItem(modal,host,item) {
   const {plugin,t}=modal, context=connectionContext(plugin);
   const path=item.path||item.title;
   const setting=new Setting(host).setName(item.to && item.to!==path ? path+' → '+item.to : path)
-    .setDesc(t(item.reason));
+    .setDesc(t(item.missing?missingLabel(item.missing):item.reason));
+  if (item.missing) renderMissingAdvice(modal,host,item.missing);
   if (item.path && plugin.app.vault.getFileByPath(item.path)) setting.addButton(button=>button
     .setButtonText(t('Open local document')).onClick(()=>{
       if (context===connectionContext(plugin) && plugin.app.vault.getFileByPath(item.path))
@@ -246,6 +247,7 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   const report=!job && !resetOnly && renderDownloadSummary(modal,host);
   if (!job && !resetOnly) renderDownloadPause(host,plugin,context,()=>{if(modal.opened)modal.render();},busy);
   if (report) {
+    if (report.cleanupScope) renderPCCleanup(modal,host,report.items.map(item=>item.missing).filter(Boolean),report.cleanupScope);
     modal.downloadRemaining=report.items;
     modal.retryKeys=new Set(report.items.filter(item=>item.retryable).map(item=>item.key));
   }

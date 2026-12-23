@@ -778,3 +778,19 @@
 }
 .cfs-doc-mode .cfs-document-gap { height: 6px; }
 .cfs-explorer-mark[data-kind="✓"] { color: var(--color-green); }
+
+.cfs-pc-cleanup {
+  max-height: 38vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+  padding: var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+.cfs-pc-cleanup summary { cursor: pointer; font-weight: var(--font-medium); }
+.cfs-clock .setting-item, .cfs-clock .setting-item-control, .cfs-pc-cleanup .setting-item-control {
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+}
+.cfs-clock input { max-width: 100%; }
