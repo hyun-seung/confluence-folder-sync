@@ -62,7 +62,7 @@ module.exports = async function missingLocalScenario(lib, plugin, options = {}) 
   check(panel.review.rows.find(row => row.id === '753')?.group === 'Outgoing', 'Existing local edit was not retained as outgoing');
   if (plugin.language === 'ko') check(!panel.contentEl.textContent.includes('Restore missing local note'), 'Recovery label was not translated');
   await options.onLoaded?.(panel.contentEl);
-  const select = [...panel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Select visible changes'));
+  const select = [...panel.contentEl.querySelectorAll('button')].find(button => button.textContent === plugin.t('Select this page'));
   check(select, 'Unified select-all control missing'); select.click();
   check(panel.selected.has('page:752') && panel.selected.has('page:753'), 'Select-all omitted the recoverable note');
   accepted = false; await panel.applyDirection('Incoming');

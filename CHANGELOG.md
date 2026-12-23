@@ -4,6 +4,7 @@
 
 ### Sync workspace
 
+- Search reviewed paths, IDs or Confluence links locally. Check selection counts across pages, undo a cleared selection and confirm which items will be applied.
 - Review renamed or moved files with separate path labels and one retained ID. See the impact of a batch before applying it. Wide tables show changed columns first. Narrow panes stack the compared text.
 - Compare note content with long, equivalent link addresses folded. Inspect changes to destinations, text, images and simple table cells, or switch back to the Markdown source. Link checks reuse saved mappings without extra Confluence requests.
 - Open a connected workspace directly from the ribbon. Return to your selection without another remote read. Wide windows show filters, files and the comparison together.
@@ -13,6 +14,7 @@
 
 ### 한국어
 
+- 추가 조회 없이 경로, ID, Confluence 주소로 문서를 찾습니다. 다른 페이지에서 선택한 항목과 이번에 적용할 범위를 확인하고, 실수로 해제한 전체 선택을 복원할 수 있습니다.
 - 이름 변경과 이동을 구분하고 이전 경로와 새 경로를 나누어 표시합니다. 여러 항목을 적용하기 전에 경로·ID 변경과 수정 보존 건수를 확인하세요. 넓은 표는 바뀐 열부터, 좁은 창에서는 두 본문을 위아래로 보여 줍니다.
 - **내용 보기**에서 같은 문서의 링크 주소 차이를 접고 본문과 링크 대상 변경, 이미지 경로, 단순한 표의 셀 변경을 확인할 수 있습니다. **원문 비교**로 전환할 수 있으며, 링크 판단에는 추가 원격 조회 없이 현재 연결 기록을 사용합니다.
 - 연결을 설정한 뒤 리본에서 동기화 탭을 바로 엽니다. 선택한 문서를 유지한 채 추가 원격 조회 없이 돌아올 수 있습니다. 넓은 창에서는 변경 유형, 파일 목록, 본문 비교를 함께 봅니다.

@@ -66,18 +66,7 @@ function changeTree(modal, page) {
       button.addEventListener('click',event=>{
         event.preventDefault(); event.stopPropagation();
         if (modal.busy) return;
-        const clear = selected();
-        for (const row of eligible) {
-          if (clear) modal.selected.delete(row.key);
-          else modal.selected.add(row.key);
-        }
-        // Preserve collapsed branches, scroll position and keyboard focus.
-        if (modal.group==='Selected') { modal.renderRows(); return; }
-        for (const row of eligible) {
-          const toggle=modal.rowToggles.get(row.key);
-          if (toggle) toggle.checked=!clear;
-        }
-        modal.updateActions();
+        if (modal.rowsEl?.contains(button)) modal.setReviewRows(eligible,!selected());
       });
     }
     const body = branch.createDiv({cls:'cfs-branch-body'});

@@ -262,6 +262,6 @@ async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
     });
   } catch (error) { modal.status = localizedError(error, plugin.language); }
   finally { stopReviewProgress(modal); modal.busy = false; if (modal.opened) modal.render(); }
-  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load();
+  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load(undefined,false,null,applied);
   return applied;
 }

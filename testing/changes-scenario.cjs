@@ -42,7 +42,8 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection=async task=>task({client,config,profile,save});
   uiPlugin.operation=async(_action,task)=>task({client,config,profile,save});
-  uiPlugin.confirm=async()=>accept;uiPlugin.recordBackup=async()=>{};
+  let approval='';
+  uiPlugin.confirm=async(_title,message)=>{approval=message;return accept;};uiPlugin.recordBackup=async()=>{};
   const panel=new lib.SyncChangesModal(uiPlugin);panel.open();
   // Hold a synthetic connection response to observe the actual busy UI without real network access.
   const regularConnection=uiPlugin.withConnection, readsBeforeWait=remoteReads;
@@ -139,10 +140,30 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   direction.click();
   check(panel.rowsEl.querySelectorAll('.cfs-sync-row').length===1 && panel.selectionEl.textContent.includes('1'),'Hidden selection or filter count missing');
   const search=panel.contentEl.querySelector('[aria-label="'+plugin.t('Search documents')+'"]');
+  const beforeSearch=remoteReads;
+  const query=value=>{search.value=value;search.dispatchEvent(new Event('input',{bubbles:true}));};
+  query(config.origin+'/wiki/pages/viewpage.action?pageId=502');
+  check(!panel.reviewPage.rows.length && panel.tabButtons.get('Incoming').querySelector('.cfs-tab-count').textContent==='1' &&
+    panel.tabButtons.get('Outgoing').querySelector('.cfs-tab-count').textContent==='0','URL search did not update tab counts');
+  panel.rowsEl.querySelector('.cfs-other-results').click();
+  check(panel.group==='All' && panel.reviewPage.rows[0].id==='502','Other-group result did not preserve search');
+  panel.clearPathButton.click();
+  check(!panel.query && !search.value && panel.reviewPage.rows.length>1,'Clear search did not restore the list');
+  direction.click();
+  query('📄');
+  panel.reviewSelectionButton.click();
+  check(panel.group==='Selected' && panel.selected.size===2 && !panel.query && panel.reviewPage.rows.length===2 &&
+    remoteReads===beforeSearch,'Selected did not reveal all selections locally');
+  direction.click();
   search.value='📄';search.dispatchEvent(new Event('input',{bubbles:true}));
   check(panel.visibleRows().length===1,'Emoji search failed');
   await options.onFooter?.(panel.contentEl);
+  query('no matching item');
   accept=false;await panel.applyDirection('Outgoing');check(writes===0 && panel.review && panel.selected.size===2,'Declining confirmation changed documents or dropped the review');
+  check(approval.includes(plugin.t('Includes {count} selections outside this page.',{count:1})) &&
+    approval.includes(plugin.t('{count} selections for other actions will not be applied. Select them again after refreshing.',{count:1})),
+    'Confirmation omitted selections outside search or counted a different direction');
+  panel.searchInput.setValue('');panel.query='';panel.renderRows();
   accept=true;await app.vault.process(file('501'),text=>text+'\nLate local edit\n');
   await panel.applyDirection('Outgoing');
   check(writes===0 && !panel.review && panel.selected.size===0,'Stale outgoing review wrote or retained old selections');

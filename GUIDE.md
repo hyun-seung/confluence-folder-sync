@@ -55,11 +55,13 @@ The existing **Check documents to upload** shortcut opens the **To upload** tab 
 
 In **Changed items**, click a filename to see paths, connection details and available text differences. These appear on the right in a wide window. In a narrow window, choose **Back to list** to return. With a filename focused, press ↑ or ↓ to browse and Space to toggle selection.
 
+Search the loaded review by name, old or new path, page ID, or a Confluence page or folder URL from the connected site. Use `id:501` for an exact ID match. Search uses no extra server requests. Category counts follow the search while **Selected items** counts all checked items. If the current category has no matches, choose **Show results in all groups**.
+
 Open **Selected items** to clear the previous search and review checked items across folders and pages. Inspecting a file leaves its checkbox unchanged. You can also choose **Select item** in the detail pane. Review and apply imports, uploads and connection changes separately.
 
 A means added, M modified, R moved or reconnected, D missing locally, ! needs attention and ? unavailable. D and ? never authorize remote deletion.
 
-**Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear selection** first to work on just one folder. Apply each direction separately.
+**Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear all selections** first to work on just one folder. Use **Undo clear** in the same review before making another selection. Apply each direction separately.
 
 ### Merge edits on both sides
 
@@ -203,7 +205,7 @@ Choose **More sync tools → Check scope and exclusions → Check downloads** in
 
 When applying downloads, the final content and attachment review is limited to selected documents. Names, locations and folder dependencies still include unselected pages so destination collision checks remain in place.
 
-Large reviews display 50 items per page and retain selections across pages. **Select visible changes** selects eligible items on the current page; **Select all matching changes** includes every eligible item matching the current search and category. The footer counts selections outside the current page. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
+Large reviews display 50 items per page and retain selections across pages. **Select this page** and **Deselect this page** affect eligible items on the current page, including collapsed folders. **Select all matching changes** includes every eligible item matching the current search and category across pages. Choose **Review selection** in the footer to check selections outside this page. Import and upload confirmations count off-page items included in this action separately from selections for other actions. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
 
 Attachment inventories are read with at most four concurrent requests and reused within that review. Fresh checks before writes remain mandatory. This reduces serial waiting and conversion work; it does not promise fewer requests or a fixed completion time. Local edits, changed assets, occupied paths and uncertain connections remain protected.
 
@@ -396,7 +398,7 @@ Open **Sync documents → Check changes** for counted **To import / To upload / 
 
 Documents use paths such as `Working folder/01. Overview/Procedure.md`. Edit that same file and upload it to keep its existing Confluence page ID. Connected users can review and import, or select and confirm manual uploads. Actual Confluence account and token permissions still apply. Local input comparison includes referenced attachments and diagrams. A missing comparison baseline is treated conservatively rather than assumed to be remote-only.
 
-If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select visible eligible items**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
+If linked notes or the sync folder were deleted on this PC, **Check changes** lists the missing notes under **Incoming**. Select the notes (or **Select this page**) and choose **Import selected documents**. The confirmation states how many missing notes will be recreated from the latest Confluence content at their recorded paths. Previewing or cancelling does not create folders. Existing page IDs and per-note Mermaid preferences are retained; occupied paths and unfinished publication records still require review. Unpublished edits that were only in a deleted local file cannot be recovered from Confluence. Restored notes retain source links for attachments and require manual review before publishing.
 
 The sync tab's connection controls are visible at the top. Use **More sync tools** for snapshots, page versions and link recovery. Open **History and backups** from the header. Existing command-palette entries remain available.
 
@@ -444,7 +446,7 @@ While reviewing or applying changes, the dialog shows the current stage, documen
 
 | Goal | Recommended steps |
 | --- | --- |
-| Publish local edits | **Check changes → To upload → Select visible eligible items → Upload selected**. Check the count and destination before confirming. |
+| Publish local edits | **Check changes → To upload → Select this page → Upload selected**. Check the count and destination before confirming. |
 | Bring in new remote pages | Use **Create Confluence change report** and **Save copies of new Confluence pages** in the command palette. Copies are saved in the separate import folder. |
 | Get a fresh current export | **Save copies with attachments**, or choose a page and **Save this page · with attachments**. Existing originals and prior copies remain available. |
 | Apply remote edits to a linked note | Load the page and use **Check changes to apply on this PC** for individual matching changes. Use **Compare both versions** when you need to choose the full resolution and accept a new remote baseline. |
@@ -461,7 +463,7 @@ The same document scope applies to publication, imports, automatic checks and sn
 
 References to excluded local attachments block upload rather than silently dropping images. Existing page links to excluded notes remain usable; an excluded unlinked note blocks publication. Full copies download attachments of allowed pages without guessing original PC paths. Explicit local backup restoration remains available. Preview reads names only and falls back to a labelled PC-only list when Confluence cannot be reached. The source picker is bounded to 10,000 metadata entries.
 
-**Select visible eligible items** selects eligible rows in the current tab/search, including those below the scroll viewport. Conflicts and unchanged rows remain unselected. The screen shows the eligible count in the current list.
+**Select this page** selects eligible rows on this page, including those below the scroll viewport. Conflicts and unchanged rows remain unselected. The screen shows the eligible count in the current list.
 
 ## Language
 
