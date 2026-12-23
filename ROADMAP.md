@@ -12,11 +12,13 @@ In a synthetic two-way connection, one remote edit among 100 notes was downloade
 
 The second development build adds File Explorer badges, pause and resume, and fresh review of interrupted selections. A separate synthetic test of importing one selected page out of 100 measured 105 attachment inventory calls from review through apply, down from 204 in the first development build. A full check still reads all eligible inventories because attachments can change independently of the page version.
 
+Open the last review for a note or folder from File Explorer and return to selected changes from the status bar. In a synthetic review of 16 moved documents, switching between explorer badges, the context menu, the active note command and the status bar made no additional remote reads.
+
 ### Existing commands and redesign scope
 
 | Purpose | Command IDs | Direction |
 | --- | --- | --- |
-| Entry and review | `dashboard`, `workspace`, `workspace-window` | Share one change list across tabs and windows |
+| Entry and review | `dashboard`, `workspace`, `workspace-window`, `review-active-note` | Share one change list across tabs and windows |
 | Setup and diagnostics | `setup`, `saved-connections` | Retain per-connection settings and templates |
 | Structure and full publication | `structure`, `publish` | Share preflight checks with selected changes and retain separate full-scope approval |
 | Incoming reports and new pages | `preview`, `import` | Compare destinations and behavior with working-folder downloads before consolidation |

@@ -3,6 +3,8 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+`
 return {reviewExplorer,explorerMarks,dirtyExplorer,syncReadBoundary,syncDocumentBoundary,cancelSyncTask,
+  reviewActiveNote,lastPathReview,showPathReview,canReviewPath,connectionContext,showStatusSelection,statusSelection,
+  setOpener:opener=>{openSyncChanges=opener;},
   toggleSyncPause,stopReviewProgress,reviewBookmark,bookmarkScope,interruptedReview,restoreReviewSelection,
   loadPluginData,ConfluenceFolderSync};
 `)(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
@@ -32,6 +34,69 @@ test('explorer only knows last reviewed directions, excludes private branches an
   plugin.connectionEpoch=2;
   lib.dirtyExplorer(plugin,{path:'Docs/New.md'});
   assert.deepEqual([...state.entries],[['Docs/New.md','·']]);
+});
+function reviewedFolder(){
+  const plugin=instance(),file={path:'Docs/Team',children:[]},note={path:'Docs/Team/One.md',extension:'md'};
+  const review={rows:[{path:note.path,key:'page:1',group:'Incoming'}]};
+  const panel={opened:true,review,connectionContext:lib.connectionContext(plugin),selected:new Set(['page:1']),
+    collapsedFolders:new Set([file.path]),rowsEl:{focus(){}},showGroup(group){this.group=group;},
+    load(){throw Error('An explorer shortcut must not reload the connection');}};
+  plugin.syncTaskSessions=new Map([['changes',panel]]);
+  plugin.app={workspace:{getActiveFile:()=>note},vault:{getAbstractFileByPath:path=>path===file.path?file:note}};
+  lib.reviewExplorer(plugin,review.rows);
+  return {plugin,file,panel,note};
+}
+test('an explorer shortcut keeps the selection and ignores unrelated edits, but rejects a stale subtree',async()=>{
+  const {plugin,file,panel,note}=reviewedFolder();
+  lib.setOpener(async()=>panel);
+  assert.equal(lib.canReviewPath(plugin,{path:'Docs',children:[]}),true);
+  lib.dirtyExplorer(plugin,{path:'Docs/Other/One.md'});
+  assert.equal(lib.reviewActiveNote(plugin,true),true);
+  await lib.showPathReview(plugin,file,'changes');
+  assert.equal(panel.group,'Changes');
+  assert.equal(panel.query,'path:Docs/Team');
+  assert.deepEqual([...panel.selected],['page:1']);
+  assert.equal(panel.collapsedFolders.size,0);
+  lib.dirtyExplorer(plugin,note);
+  assert.equal(lib.reviewActiveNote(plugin,true),false);
+  panel.query='keep';
+  await lib.showPathReview(plugin,file);
+  assert.equal(panel.query,'keep');
+  plugin.data.settings.excludedPaths='Team/';
+  assert.equal(lib.lastPathReview(plugin),null);
+  assert.equal(lib.canReviewPath(plugin,file),false);
+});
+test('file replacement, new review, move and connection switches during reveal invalidate a shortcut',async()=>{
+  for(const change of [
+    ({plugin})=>plugin.connectionEpoch=2,
+    ({file})=>file.path='Docs/Else',
+    ({plugin})=>plugin.app.vault.getAbstractFileByPath=()=>({path:'Docs/Team',children:[]}),
+    ({panel})=>panel.review=structuredClone(panel.review),
+    ({panel})=>panel.busy=true,
+    ({plugin})=>plugin.unloaded=true,
+    ({plugin})=>plugin.data.settings.excludedPaths='Team/',
+  ]){
+    const fixture=reviewedFolder(),{plugin,file,panel}=fixture;
+    lib.setOpener(async()=>{change(fixture);return panel;});
+    await lib.showPathReview(plugin,file);
+    assert.equal(panel.query,undefined);
+    assert.equal(panel.group,undefined);
+  }
+});
+test('selection status respects pending tasks, background confirmation and the exact review',async()=>{
+  const {plugin,panel}=reviewedFolder();
+  lib.setOpener(async()=>panel);
+  await lib.showStatusSelection(plugin);
+  assert.equal(panel.group,'Selected');
+  panel.group='Incoming';
+  plugin.syncTaskSessions.set('setup',{pendingTaskConfirmation:{}});
+  assert.equal(lib.statusSelection(plugin),null);
+  plugin.syncTaskSessions.delete('setup');
+  lib.setOpener(async()=>{panel.review=structuredClone(panel.review);return panel;});
+  await lib.showStatusSelection(plugin);
+  assert.equal(panel.group,'Incoming');
+  panel.selected.clear();
+  assert.equal(lib.statusSelection(plugin),null);
 });
 function task(){
   return {opened:true,busy:true,taskOwned:true,plugin:instance(),render(){},t:key=>key,

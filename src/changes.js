@@ -395,7 +395,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   releaseTree() {
     this.inspector = this.inspectButton = this.rowsEl = null;
-    this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = null;
+    this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = this.clearPathButton = null;
     this.inspectButtons?.clear();
     this.rowToggles?.clear(); this.branchControls = [];
   }
@@ -562,6 +562,14 @@ class SyncChangesModal extends WorkingFolderModal {
       input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
     });
+    filters.addButton(button=>{
+      this.clearPathButton=button.buttonEl;
+      button.setButtonText(t('Show all changes')).setDisabled(this.busy).onClick(()=>{
+        if (this.busy) return;
+        this.query=''; this.searchInput.setValue('');
+        this.showGroup('Changes'); this.rowsEl.focus();
+      });
+    });
     filters.addButton(button => { this.selectVisibleButton = button; button.setButtonText(t("Select visible changes")).setDisabled(this.busy).onClick(() => {
       for (const row of this.visibleRows()) if (this.eligible(row)) this.selected.add(row.key);
       this.renderRows();
@@ -602,6 +610,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
     const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query;
+    this.clearPathButton.hidden=!/^path:.+/i.test(this.query.trim());
     if (changed) {
       this.rowPage=0; this.inspectorClosed=false; this.rowsEl.scrollTop=0;
       this.inspector.classList.remove('cfs-detail-open');
@@ -738,6 +747,7 @@ class SyncChangesModal extends WorkingFolderModal {
     } finally { this.busy = false; if (this.opened) this.render(); }
   }
   updateActions() {
+    if (this.taskOwned) updateSelectionStatus(this.plugin);
     updateInspectSelection(this);
     for (const update of this.branchControls ?? []) update();
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;

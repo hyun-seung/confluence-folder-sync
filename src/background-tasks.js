@@ -130,6 +130,37 @@ function setSyncSummary(plugin,text) {
   plugin.syncSummary={context:connectionContext(plugin),text,time:new Date().toLocaleTimeString()};
   updateSyncTaskStatus(plugin);
 }
+
+function statusSelection(plugin) {
+  const sessions=plugin.syncTaskSessions, modal=sessions?.get('changes');
+  if (plugin.unloaded || !modal?.opened || !modal.review || !modal.selected?.size ||
+      modal.connectionContext!==connectionContext(plugin) || modal.review.pageOrder?.pending ||
+      plugin.data.settings.downloadOnly || [...sessions.values()].some(task=>task.busy || task.pendingTaskConfirmation)) return null;
+  return modal;
+}
+
+function updateSelectionStatus(plugin) {
+  const element=plugin.syncSelectionStatusEl;
+  if (!element) return;
+  const modal=statusSelection(plugin);
+  element.hidden=!modal;
+  if (!modal) return;
+  const text=plugin.t('Selected: {count}',{count:modal.selected.size});
+  element.textContent=text;
+  element.title=plugin.t('Show selected changes');
+  element.setAttribute('aria-label',element.title+' · '+text);
+}
+
+async function showStatusSelection(plugin) {
+  const current=statusSelection(plugin);
+  if (!current) return;
+  const review=current.review,modal=await openSyncChanges(plugin,{revealReview:review});
+  if (modal!==current || statusSelection(plugin)!==current || current.review!==review || !modal.rowsEl) return;
+  modal.inspector?.classList.remove('cfs-detail-open');
+  modal.showGroup('Selected');
+  modal.rowsEl.focus();
+}
+
 function initializeSyncTaskStatus(plugin) {
   if (typeof plugin.addStatusBarItem !== 'function') return;
   const element = plugin.addStatusBarItem(); plugin.syncTaskStatusEl = element;
@@ -143,6 +174,15 @@ function initializeSyncTaskStatus(plugin) {
   };
   element.addEventListener('click', activate);
   element.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); } });
+  const selection=plugin.syncSelectionStatusEl=plugin.addStatusBarItem();
+  selection.addClass('cfs-background-status'); selection.hidden=true;
+  selection.setAttribute('role','button'); selection.tabIndex=0;
+  selection.addEventListener('click',()=>void showStatusSelection(plugin));
+  selection.addEventListener('keydown',event=>{
+    if (event.key!=='Enter' && event.key!==' ') return;
+    event.preventDefault();
+    if (!event.repeat) void showStatusSelection(plugin);
+  });
 }
 
 function updateSyncTaskStatus(plugin) {
@@ -154,15 +194,18 @@ function updateSyncTaskStatus(plugin) {
       if (task.backgrounded && !plugin.unloaded) new Notice(plugin.t('The Confluence task finished. Open its status to review the result.'));
     }
   }
+  updateSelectionStatus(plugin);
   const element = plugin.syncTaskStatusEl; if (!element) return;
   const current = sessions.find(task => task.pendingTaskConfirmation) ?? sessions.find(task => task.busy) ?? sessions.find(task => task.taskCompleted);
   const summary=plugin.syncSummary;
   const valid=summary && summary.context===connectionContext(plugin);
   element.hidden = !current && !valid;
-  if (!current) {
+  if (!current || (valid && current.taskKind==='changes' && !current.busy && !current.backgrounded &&
+      !current.pendingTaskConfirmation && current.review && !current.status)) {
     if (valid) {
       element.textContent='Confluence · '+summary.text;
       element.setAttribute('aria-label',element.textContent+' · '+summary.time);
+      element.title=element.textContent+' · '+summary.time;
     }
     return;
   }
@@ -171,6 +214,7 @@ function updateSyncTaskStatus(plugin) {
   element.textContent = plugin.t(state)+(current.busy && !current.cancelled && !current.pendingTaskConfirmation && counts?.total>0 ?
     ' · '+counts.done+'/'+counts.total : '');
   element.setAttribute('aria-label', element.textContent);
+  element.title=element.textContent;
   plugin.lastSyncTaskKind = current.taskKind;
 }
 

@@ -4779,6 +4779,13 @@ Object.assign(KOREAN, {
   'Unable to verify': '조회 불가',
   'Local copy missing': '로컬 파일 없음',
   'Review in Confluence Sync': 'Confluence 동기화에서 변경 확인',
+  'Show last Confluence review for this path': '이 경로의 마지막 Confluence 검토 보기',
+  'Show last Confluence review for active note': '현재 문서의 마지막 Confluence 검토 보기',
+  'Open changes for this path': '이 경로의 변경사항 열기',
+  'Check changes again to review this path. Your selection has been kept.': '이 경로는 변경사항을 다시 확인해 주세요. 기존 선택은 유지했습니다.',
+  'Selected: {count}': '선택 {count}개',
+  'Show selected changes': '선택한 변경 항목 보기',
+  'Show all changes': '전체 변경 보기',
   'Local changes detected · Refresh': '로컬 변경 감지 · 새로고침',
   'Merge separate edits': '겹치지 않는 수정 병합',
   'Combined draft ready. Review it before saving.': '양쪽 수정으로 초안을 만들었습니다. 저장 전에 검토하세요.',
@@ -19635,27 +19642,89 @@ function noteLocalActivity(plugin, file, oldPath) {
   updateSyncTaskStatus(plugin);
 }
 
+function canReviewPath(plugin,file) {
+  const path=file?.path,settings=plugin.data.settings,folder=Array.isArray(file?.children);
+  return Boolean(!plugin.unloaded && !settings.downloadOnly && settings.source &&
+    (folder || file?.extension?.toLowerCase()==='md') &&
+    (folder && path===settings.source || visibleSourcePath(path,settings.source)) &&
+    !isSyncExcluded(settings,path+(folder?'/':'')));
+}
+
+function currentPathTarget(plugin,file,path,scope) {
+  return canReviewPath(plugin,file) && file.path===path && explorerScope(plugin)===scope &&
+    (!plugin.app.vault?.getAbstractFileByPath || plugin.app.vault.getAbstractFileByPath(path)===file);
+}
+
+// A shortcut may navigate the last check, never turn an explorer hint into a
+// transfer or silently replace the user's selections with a new scan.
+function lastPathReview(plugin) {
+  const state=plugin.explorerHints,modal=plugin.syncTaskSessions?.get('changes');
+  if (state?.owner!==plugin || state.scope!==explorerScope(plugin) || !modal?.opened ||
+      modal.connectionContext!==connectionContext(plugin) || modal.busy || modal.requestedImportIds ||
+      modal.review?.pageOrder?.pending || !state.reviewed?.has(modal.review?.rows)) return null;
+  return modal.review;
+}
+
+function staleReviewPath(plugin,path) {
+  const state=plugin.explorerHints;
+  if (!state?.dirty) return false;
+  for (const [changed,mark] of state.entries)
+    if (mark==='·' && (pathIn(changed,path) || pathIn(path,changed))) return true;
+  return false;
+}
+
+async function showPathReview(plugin,file,mode='last') {
+  if (!canReviewPath(plugin,file)) return;
+  const path=file.path,scope=explorerScope(plugin),review=lastPathReview(plugin);
+  const modal=await openSyncChanges(plugin,{revealReview:review});
+  if (!modal || !currentPathTarget(plugin,file,path,scope) || modal.busy || modal.requestedImportIds) return;
+  const folder=Array.isArray(file.children);
+  if (mode==='refresh') {
+    if (modal.selected.size || modal.review?.pageOrder?.pending || modal.orderSelection?.size || modal.mermaidDrafts?.size) {
+      new Notice(plugin.t('Finish or refresh the current changes review before opening another selection.'));
+      return;
+    }
+    modal.query='path:'+path;
+    modal.group='All'; modal.userGroupChosen=true;
+    await modal.load(false);
+    return;
+  }
+  if (!review || review!==lastPathReview(plugin) || modal.review!==review || !modal.rowsEl ||
+      staleReviewPath(plugin,path)) {
+    new Notice(plugin.t('Check changes again to review this path. Your selection has been kept.'));
+    return;
+  }
+  modal.query=path===plugin.data.settings.source?'':'path:'+path;
+  modal.searchInput?.setValue(modal.query);
+  modal.inspectedKey=null; modal.inspectorClosed=false; modal.rowPage=0;
+  modal.inspector?.classList.remove('cfs-detail-open');
+  for (const parent of [...ancestors(path,plugin.data.settings.source),path]) modal.collapsedFolders.delete(parent);
+  modal.showGroup(mode==='changes' && folder?'Changes':'All');
+  modal.rowsEl.scrollTop=0;
+  if (!folder && modal.reviewPage.matching.length===1) {
+    // showGroup already rendered the sole comparison, including its diff.
+    modal.inspector.addClass('cfs-detail-open');
+    modal.inspector.focus();
+  } else modal.rowsEl.focus();
+}
+
+function reviewActiveNote(plugin,checking) {
+  const file=plugin.app.workspace.getActiveFile?.();
+  if (!canReviewPath(plugin,file) || !lastPathReview(plugin) || staleReviewPath(plugin,file.path)) return false;
+  if (!checking) void showPathReview(plugin,file);
+  return true;
+}
+
 function registerPathReview(plugin) {
   if (!plugin.app.workspace?.on) return;
   plugin.registerEvent(plugin.app.workspace.on('file-menu',(menu,file)=>{
-    const path = file?.path, settings = plugin.data.settings;
-    if (settings.downloadOnly || !settings.source || !visibleSourcePath(path,settings.source) ||
-        !(file.extension?.toLowerCase()==='md' || Array.isArray(file.children)) ||
-        isSyncExcluded(settings,path+(Array.isArray(file.children)?'/':''))) return;
-    const context = connectionContext(plugin);
-    menu.addItem(item=>item.setTitle(plugin.t('Review in Confluence Sync')).setIcon('arrow-right-left')
-      .onClick(async()=>{
-        if (plugin.unloaded || context!==connectionContext(plugin) || file.path!==path) return;
-        const modal = await openSyncChanges(plugin);
-        if (!modal || context!==connectionContext(plugin)) return;
-        if (modal.busy || modal.selected.size || modal.requestedImportIds) {
-          new Notice(plugin.t('Finish or refresh the current changes review before opening another selection.'));
-          return;
-        }
-        modal.query = 'path:' + path;
-        modal.group = 'All'; modal.userGroupChosen = true;
-        await modal.load(false);
-      }));
+    if (!canReviewPath(plugin,file)) return;
+    const path=file.path,scope=explorerScope(plugin);
+    const add=(title,icon,mode)=>menu.addItem(item=>item.setTitle(plugin.t(title)).setIcon(icon)
+      .onClick(()=>currentPathTarget(plugin,file,path,scope) && showPathReview(plugin,file,mode)));
+    if (lastPathReview(plugin) && !staleReviewPath(plugin,path))
+      add('Show last Confluence review for this path','list-tree','last');
+    add('Review in Confluence Sync','arrow-right-left','refresh');
   }));
 }
 
@@ -19694,7 +19763,8 @@ function reviewExplorer(plugin,rows) {
       row.group==='Recovery' ? 'R' : row.group==='Incoming' ? '↓' : '↑';
     entries.set(path,entries.has(path) && entries.get(path)!==mark ? '!' : mark);
   }
-  state.scope=explorerScope(plugin); state.entries=entries; state.schedule(true);
+  state.scope=explorerScope(plugin); state.entries=entries; state.reviewed=new WeakSet([rows]);
+  state.dirty=false; state.schedule(true);
 }
 
 function dirtyExplorer(plugin,file,oldPath) {
@@ -19709,35 +19779,58 @@ function dirtyExplorer(plugin,file,oldPath) {
     if (path===oldPath || Array.isArray(file?.children)) {
       for (const key of state.entries.keys()) if (pathIn(key,path)) state.entries.delete(key);
     }
-    state.entries.set(path,'·'); changed=true;
+    if (state.entries.get(path)!=='·') { state.entries.set(path,'·'); changed=true; }
   }
-  if (changed) state.schedule(true);
+  if (changed) { state.dirty=true; state.schedule(true); }
 }
 
-function paintExplorer(root,marks,t) {
+function bindExplorerMark(plugin,badge,row,path,scope) {
+  badge.setAttribute('role','button');
+  badge.tabIndex=0;
+  const activate=event=>{
+    if (event.type==='keydown' && !['Enter',' '].includes(event.key)) return;
+    event.stopPropagation(); event.preventDefault();
+    if (event.repeat || plugin.unloaded || !badge.isConnected || badge.parentElement!==row ||
+        row.getAttribute('data-path')!==path || explorerScope(plugin)!==scope) return;
+    const file=plugin.app.vault.getAbstractFileByPath(path);
+    if (canReviewPath(plugin,file)) void showPathReview(plugin,file,'changes');
+  };
+  badge.addEventListener('mousedown',event=>event.stopPropagation());
+  badge.addEventListener('click',activate);
+  badge.addEventListener('keydown',activate);
+}
+
+function paintExplorer(root,marks,plugin,bindings) {
+  const scope=explorerScope(plugin), t=key=>plugin.t(key);
   const labels={'↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
     '·':'Local changes detected · Refresh','•':'Changed items'};
   for (const row of root.querySelectorAll('.nav-file-title[data-path], .nav-folder-title[data-path]')) {
-    const mark=marks.get(row.getAttribute('data-path'));
+    const path=row.getAttribute('data-path'),mark=marks.get(path);
     let badge=row.querySelector(':scope > .cfs-explorer-mark');
     if (!mark) { badge?.remove(); continue; }
+    const old=bindings.get(badge);
+    if (badge && (old?.path!==path || old.scope!==scope)) { badge.remove(); badge=null; }
     if (!badge) {
       badge=row.ownerDocument.createElement('span');
       badge.className='cfs-explorer-mark';
+      bindings.set(badge,{path,scope});
+      if (!plugin.data.settings.downloadOnly && (row.classList.contains('nav-folder-title') || /\.md$/i.test(path)))
+        bindExplorerMark(plugin,badge,row,path,scope);
       row.appendChild(badge);
     }
     const text=mark.mark+(mark.count>1 ? ' '+mark.count : '');
     if (badge.textContent!==text) badge.textContent=text;
-    badge.dataset.kind=mark.mark;
-    badge.title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')';
-    badge.setAttribute('aria-label',badge.title);
+    if (badge.dataset.kind!==mark.mark) badge.dataset.kind=mark.mark;
+    const title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')'+
+      (badge.tabIndex===0?' · '+t('Open changes for this path'):'');
+    if (badge.title!==title) { badge.title=title; badge.setAttribute('aria-label',title); }
   }
 }
 
 function registerExplorerHints(plugin) {
   const workspace=plugin.app.workspace;
   if (!workspace?.getLeavesOfType || typeof MutationObserver!=='function') return;
-  const observers=new Map();
+  const observers=new Map(),bindings=new WeakMap();
   let timer,disposed=false,marks=new Map(),dirty=false;
   const state=plugin.explorerHints={owner:plugin,scope:explorerScope(plugin),entries:new Map(),schedule};
   const remove=root=>{
@@ -19748,7 +19841,10 @@ function registerExplorerHints(plugin) {
     timer=null;
     if (disposed || plugin.unloaded) return;
     const scope=explorerScope(plugin);
-    if (state.scope!==scope) { state.scope=scope; state.entries.clear(); dirty=true; }
+    if (state.scope!==scope) {
+      state.scope=scope; state.entries.clear(); state.reviewed=null; dirty=true;
+      updateSyncTaskStatus(plugin);
+    }
     if (dirty) { marks=explorerMarks(state.entries,plugin.data.settings.source); dirty=false; }
     const roots=new Set(marks.size ? workspace.getLeavesOfType('file-explorer').map(leaf=>leaf.view?.containerEl).filter(Boolean) : []);
     for (const root of observers.keys()) if (!roots.has(root)) remove(root);
@@ -19759,7 +19855,7 @@ function registerExplorerHints(plugin) {
       }
       const observer=observers.get(root);
       observer.disconnect();
-      paintExplorer(root,marks,message=>plugin.t(message));
+      paintExplorer(root,marks,plugin,bindings);
       observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-path']});
     }
   }
@@ -20170,7 +20266,7 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   releaseTree() {
     this.inspector = this.inspectButton = this.rowsEl = null;
-    this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = null;
+    this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = this.clearPathButton = null;
     this.inspectButtons?.clear();
     this.rowToggles?.clear(); this.branchControls = [];
   }
@@ -20337,6 +20433,14 @@ class SyncChangesModal extends WorkingFolderModal {
       input.setValue(this.query).setPlaceholder(t("Title or folder")).setDisabled(this.busy)
         .onChange(value => { this.query = value; this.renderRows(); });
     });
+    filters.addButton(button=>{
+      this.clearPathButton=button.buttonEl;
+      button.setButtonText(t('Show all changes')).setDisabled(this.busy).onClick(()=>{
+        if (this.busy) return;
+        this.query=''; this.searchInput.setValue('');
+        this.showGroup('Changes'); this.rowsEl.focus();
+      });
+    });
     filters.addButton(button => { this.selectVisibleButton = button; button.setButtonText(t("Select visible changes")).setDisabled(this.busy).onClick(() => {
       for (const row of this.visibleRows()) if (this.eligible(row)) this.selected.add(row.key);
       this.renderRows();
@@ -20377,6 +20481,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
     const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query;
+    this.clearPathButton.hidden=!/^path:.+/i.test(this.query.trim());
     if (changed) {
       this.rowPage=0; this.inspectorClosed=false; this.rowsEl.scrollTop=0;
       this.inspector.classList.remove('cfs-detail-open');
@@ -20513,6 +20618,7 @@ class SyncChangesModal extends WorkingFolderModal {
     } finally { this.busy = false; if (this.opened) this.render(); }
   }
   updateActions() {
+    if (this.taskOwned) updateSelectionStatus(this.plugin);
     updateInspectSelection(this);
     for (const update of this.branchControls ?? []) update();
     const incoming = this.selectedRows("Incoming").length, outgoing = this.selectedRows("Outgoing").length;
@@ -20766,6 +20872,37 @@ function setSyncSummary(plugin,text) {
   plugin.syncSummary={context:connectionContext(plugin),text,time:new Date().toLocaleTimeString()};
   updateSyncTaskStatus(plugin);
 }
+
+function statusSelection(plugin) {
+  const sessions=plugin.syncTaskSessions, modal=sessions?.get('changes');
+  if (plugin.unloaded || !modal?.opened || !modal.review || !modal.selected?.size ||
+      modal.connectionContext!==connectionContext(plugin) || modal.review.pageOrder?.pending ||
+      plugin.data.settings.downloadOnly || [...sessions.values()].some(task=>task.busy || task.pendingTaskConfirmation)) return null;
+  return modal;
+}
+
+function updateSelectionStatus(plugin) {
+  const element=plugin.syncSelectionStatusEl;
+  if (!element) return;
+  const modal=statusSelection(plugin);
+  element.hidden=!modal;
+  if (!modal) return;
+  const text=plugin.t('Selected: {count}',{count:modal.selected.size});
+  element.textContent=text;
+  element.title=plugin.t('Show selected changes');
+  element.setAttribute('aria-label',element.title+' · '+text);
+}
+
+async function showStatusSelection(plugin) {
+  const current=statusSelection(plugin);
+  if (!current) return;
+  const review=current.review,modal=await openSyncChanges(plugin,{revealReview:review});
+  if (modal!==current || statusSelection(plugin)!==current || current.review!==review || !modal.rowsEl) return;
+  modal.inspector?.classList.remove('cfs-detail-open');
+  modal.showGroup('Selected');
+  modal.rowsEl.focus();
+}
+
 function initializeSyncTaskStatus(plugin) {
   if (typeof plugin.addStatusBarItem !== 'function') return;
   const element = plugin.addStatusBarItem(); plugin.syncTaskStatusEl = element;
@@ -20779,6 +20916,15 @@ function initializeSyncTaskStatus(plugin) {
   };
   element.addEventListener('click', activate);
   element.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate(); } });
+  const selection=plugin.syncSelectionStatusEl=plugin.addStatusBarItem();
+  selection.addClass('cfs-background-status'); selection.hidden=true;
+  selection.setAttribute('role','button'); selection.tabIndex=0;
+  selection.addEventListener('click',()=>void showStatusSelection(plugin));
+  selection.addEventListener('keydown',event=>{
+    if (event.key!=='Enter' && event.key!==' ') return;
+    event.preventDefault();
+    if (!event.repeat) void showStatusSelection(plugin);
+  });
 }
 
 function updateSyncTaskStatus(plugin) {
@@ -20790,15 +20936,18 @@ function updateSyncTaskStatus(plugin) {
       if (task.backgrounded && !plugin.unloaded) new Notice(plugin.t('The Confluence task finished. Open its status to review the result.'));
     }
   }
+  updateSelectionStatus(plugin);
   const element = plugin.syncTaskStatusEl; if (!element) return;
   const current = sessions.find(task => task.pendingTaskConfirmation) ?? sessions.find(task => task.busy) ?? sessions.find(task => task.taskCompleted);
   const summary=plugin.syncSummary;
   const valid=summary && summary.context===connectionContext(plugin);
   element.hidden = !current && !valid;
-  if (!current) {
+  if (!current || (valid && current.taskKind==='changes' && !current.busy && !current.backgrounded &&
+      !current.pendingTaskConfirmation && current.review && !current.status)) {
     if (valid) {
       element.textContent='Confluence · '+summary.text;
       element.setAttribute('aria-label',element.textContent+' · '+summary.time);
+      element.title=element.textContent+' · '+summary.time;
     }
     return;
   }
@@ -20807,6 +20956,7 @@ function updateSyncTaskStatus(plugin) {
   element.textContent = plugin.t(state)+(current.busy && !current.cancelled && !current.pendingTaskConfirmation && counts?.total>0 ?
     ' · '+counts.done+'/'+counts.total : '');
   element.setAttribute('aria-label', element.textContent);
+  element.title=element.textContent;
   plugin.lastSyncTaskKind = current.taskKind;
 }
 
@@ -21032,6 +21182,7 @@ function disposeSyncChangesWorkspace(plugin) {
   for (const controller of [...plugin.syncTaskSessions.values()]) endSyncTask(controller);
   for (const view of [...plugin.syncChangesViews]) view.leaf.detach();
   if (plugin.syncTaskStatusEl) plugin.syncTaskStatusEl.hidden = true;
+  if (plugin.syncSelectionStatusEl) plugin.syncSelectionStatusEl.hidden = true;
 }
 
 async function acquireSyncChangesView(plugin, target, options = {}) {
@@ -21085,7 +21236,8 @@ async function openSyncChanges(plugin, options = {}) {
     }
     const view = await acquireSyncChangesView(plugin, options.target);
     const controller = view.controller;
-    controller.render();
+    if (!options.revealReview || controller.review!==options.revealReview || !controller.rowsEl?.isConnected ||
+        controller.connectionContext!==connectionContext(plugin)) controller.render();
     if (options.importIds) {
       if (controller.busy || controller.review || controller.selected.size) throw new SyncError('Finish or refresh the current changes review before opening another selection.');
       controller.connectionContext = connectionContext(plugin);
@@ -22108,6 +22260,7 @@ class ConfluenceFolderSync extends Plugin {
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
       { id: "workspace", name: "Working folder sync", callback: () => openSyncChanges(this) },
+      { id: "review-active-note", name: "Show last Confluence review for active note", checkCallback: checking => reviewActiveNote(this,checking) },
       { id: "workspace-window", name: "Open sync changes in separate window", callback: () => openSyncChanges(this, { target: 'window' }) },
       { id: "remote-items", name: "Manage Confluence items", callback: () => { if (requireConnectionEntry(this)) new RemoteItemsModal(this).open(); } },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },

@@ -62,6 +62,7 @@ function disposeSyncChangesWorkspace(plugin) {
   for (const controller of [...plugin.syncTaskSessions.values()]) endSyncTask(controller);
   for (const view of [...plugin.syncChangesViews]) view.leaf.detach();
   if (plugin.syncTaskStatusEl) plugin.syncTaskStatusEl.hidden = true;
+  if (plugin.syncSelectionStatusEl) plugin.syncSelectionStatusEl.hidden = true;
 }
 
 async function acquireSyncChangesView(plugin, target, options = {}) {
@@ -115,7 +116,8 @@ async function openSyncChanges(plugin, options = {}) {
     }
     const view = await acquireSyncChangesView(plugin, options.target);
     const controller = view.controller;
-    controller.render();
+    if (!options.revealReview || controller.review!==options.revealReview || !controller.rowsEl?.isConnected ||
+        controller.connectionContext!==connectionContext(plugin)) controller.render();
     if (options.importIds) {
       if (controller.busy || controller.review || controller.selected.size) throw new SyncError('Finish or refresh the current changes review before opening another selection.');
       controller.connectionContext = connectionContext(plugin);

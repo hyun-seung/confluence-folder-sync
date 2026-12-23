@@ -431,6 +431,7 @@
 .cfs-scan-tools .setting-item-info:empty, .cfs-change-filter .setting-item-info:empty,
 .cfs-scan-tools > span:empty, .cfs-change-filter > span:empty { display: none; }
 .cfs-change-filter input { min-width: 80px; flex: 1 1 9em; }
+.cfs-change-filter button[hidden], .cfs-background-status[hidden] { display: none; }
 .cfs-changes .cfs-change-split {
   display: flex; flex: 1 1 auto; min-height: 182px; min-width: 0;
   border-top: 1px solid var(--background-modifier-border);
@@ -514,6 +515,9 @@
   font-weight: var(--font-semibold, 600); font-variant-numeric: tabular-nums;
 }
 .cfs-explorer-mark[data-kind="↓"] { color: var(--color-green); }
+.cfs-explorer-mark[role=button] { cursor: pointer; border-radius: 4px; min-width: 20px; text-align: center; }
+.cfs-explorer-mark[role=button]:hover { background: var(--background-modifier-hover); }
+.cfs-explorer-mark[role=button]:focus-visible { outline: 2px solid var(--interactive-accent); }
 .cfs-explorer-mark[data-kind="↑"] { color: var(--color-blue); }
 .cfs-explorer-mark[data-kind="!"] { color: var(--text-warning); }
 .cfs-explorer-mark[data-kind="R"] { color: var(--color-purple); }

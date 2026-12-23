@@ -48,7 +48,13 @@ After a review, Obsidian's File Explorer shows the last known state of the activ
 | • | Several kinds of changes in a folder |
 | · | Local activity detected. Refresh the review. |
 
-Remote changes require a fresh check. Notes that do not yet exist on this PC contribute to their parent folder's count. Badges never alter files or connection records.
+Notes that do not yet exist on this PC contribute to their parent folder's count. For connections using the two-way review screen, you can return to a review in several ways.
+
+- Click a **note badge** for its details or a **folder badge** for changes under that folder. Choose **Back to list** and then **Show all changes** to clear the path filter.
+- Right-click a note or folder and choose **Show last Confluence review for this path**. For the open note, use **Show last Confluence review for active note** in the command palette.
+- Click the **selected count** in the status bar to clear the search and see selections across folders. During a task or pending confirmation, click the task status to return to it.
+
+These shortcuts reuse the current session without contacting Confluence or changing documents. Run **Check changes** for the latest remote state, after local activity on the path or when no review is available. The **Review in Confluence Sync** context menu action runs a fresh connection check. Apply or clear outstanding selections first. Badges on download-only connections are informational.
 
 ### Pause and resume
 

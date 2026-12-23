@@ -196,6 +196,7 @@ class ConfluenceFolderSync extends Plugin {
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
       { id: "workspace", name: "Working folder sync", callback: () => openSyncChanges(this) },
+      { id: "review-active-note", name: "Show last Confluence review for active note", checkCallback: checking => reviewActiveNote(this,checking) },
       { id: "workspace-window", name: "Open sync changes in separate window", callback: () => openSyncChanges(this, { target: 'window' }) },
       { id: "remote-items", name: "Manage Confluence items", callback: () => { if (requireConnectionEntry(this)) new RemoteItemsModal(this).open(); } },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },

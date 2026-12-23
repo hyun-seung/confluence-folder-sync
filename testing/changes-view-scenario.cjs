@@ -7,6 +7,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
   const saved = { data: plugin.data, epoch: plugin.connectionEpoch, withConnection: plugin.withConnection, operation: plugin.operation, confirm: plugin.confirm, testSetup: plugin.testSetup, rememberSyncReviewMode: plugin.rememberSyncReviewMode };
   let panel, setup, editorLeaf, gate, gateReached = false, reads = 0, confirmations = 0, summary = '';
   const unblock = [];
+  let noteLeaf;
   const records = new Map(), profile = { pages: {}, folders: {}, imports: {} };
   const settings = { ...plugin.data.settings, source, inbox, folderUrl: 'https://example.atlassian.net/wiki/spaces/DOC/folder/100',
     origin: 'https://example.atlassian.net', folderId: '100', email: 'fixture@example.com', secretId: secret,
@@ -85,6 +86,10 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await pending;
     const rows = panel.review?.rows.filter(row => row.group === 'Recovery' && row.recovery.selectable) ?? [];
     assert(rows.length === 16, 'Expected sixteen recoverable documents: ' + panel.status);
+    const oldFile=app.vault.getFileByPath(source+'/01. Old 1.md');
+    // Reveal the current fixture in the virtualized explorer without replacing the editor under test.
+    noteLeaf=workspace.getLeaf('tab');
+    await noteLeaf.openFile(oldFile); await workspace.revealLeaf(noteLeaf);
     const explorer=workspace.getLeavesOfType('file-explorer')[0]?.view?.containerEl;
     const rootBadge=()=>[...explorer.querySelectorAll('.nav-folder-title[data-path]')].find(node=>node.dataset.path===source)?.querySelector('.cfs-explorer-mark');
     assert(explorer,'Real file explorer unavailable');
@@ -93,6 +98,50 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     for (const row of rows) panel.selected.add(row.key); panel.updateActions();
     panel.contentBackup = false; panel.noCopyAcknowledged = true;
     const review = panel.review, beforeMove = reads;
+    assert(rootBadge().getAttribute('role')==='button','Source badge does not support keyboard navigation');
+    rootBadge().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    await wait(()=>panel.group==='Changes');
+    assert(panel.review===review&&panel.selected.size===16&&panel.visibleRows().length===16,'Explorer lost the current review');
+    const selectedStatus=plugin.syncSelectionStatusEl;
+    assert(!selectedStatus.hidden&&selectedStatus.textContent.includes('16'),'Status does not show the selection');
+    selectedStatus.click();
+    await wait(()=>panel.group==='Selected');
+    assert(panel.query===''&&panel.visibleRows().length===16&&reads===beforeMove,'Status navigation reloaded or hid selected items');
+    const menu=[];
+    workspace.trigger('file-menu',{addItem(fn){
+      const item={setIcon(){return this;},setTitle(title){this.title=title;return this;},onClick(action){this.action=action;return this;}};
+      fn(item);menu.push(item);return this;
+    }},oldFile,'file-explorer');
+    const cached=menu.find(item=>item.title===plugin.t('Show last Confluence review for this path'));
+    assert(cached,'No cached path review in the menu');
+    await cached.action();
+    assert(panel.query==='path:'+oldFile.path&&panel.visibleRows().length===1&&panel.inspector.classList.contains('cfs-detail-open'),
+      'Old file did not open its move details');
+    assert(panel.selected.size===16&&!panel.contentBackup&&panel.noCopyAcknowledged&&reads===beforeMove,'Path inspection changed consent, selections or reads');
+    assert(!panel.clearPathButton.hidden,'No route back from a scoped review');
+    panel.clearPathButton.click();
+    assert(panel.group==='Changes'&&panel.query===''&&panel.selected.size===16,'Scope reset lost selection');
+    const currentFolder=rootBadge().closest('.nav-folder');
+    if(currentFolder?.classList.contains('is-collapsed'))rootBadge().parentElement.click();
+    const noteBadge=()=>[...explorer.querySelectorAll('.nav-file-title[data-path]')].find(node=>node.dataset.path===oldFile.path)?.querySelector('.cfs-explorer-mark');
+    await wait(()=>noteBadge()?.getAttribute('role')==='button');
+    noteBadge().click();
+    await wait(()=>panel.query==='path:'+oldFile.path);
+    assert(panel.inspector.classList.contains('cfs-detail-open')&&panel.selected.size===16,'Note badge did not open the reviewed move');
+    selectedStatus.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+    await wait(()=>panel.group==='Selected');
+    assert(!panel.inspector.classList.contains('cfs-detail-open'),'Status shortcut trapped the list behind the detail');
+    const command=plugin.commandDefinitions.find(command=>command.id==='review-active-note');
+    await workspace.revealLeaf(noteLeaf);
+    assert(command.checkCallback(true)&&command.checkCallback(false),'Active note command unavailable');
+    await wait(()=>panel.query==='path:'+oldFile.path);
+    rootBadge().click();
+    await wait(()=>panel.group==='Changes'&&panel.query==='');
+    assert(reads===beforeMove&&!panel.busy&&panel.selected.size===16,'Opening the active note read or changed selections');
+    noteLeaf.detach();noteLeaf=null;
+    const folder=rootBadge()?.closest('.nav-folder');
+    if (folder&&!folder.classList.contains('is-collapsed')) rootBadge().parentElement.click();
+    panel.showGroup('Recovery');
     await options.capture?.('split', panel, 1280);
     await lib.moveSyncChangesToWindow(panel);
     assert(panel.workspaceView === view && view.controller === panel, 'Moving a view recreated its controller');
@@ -115,8 +164,11 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(confirmations === 1 && summary.includes(plugin.t('Unpublished local edits are kept.')), 'Apply did not review the latest local edit');
     assert(app.vault.getFileByPath(oldPath) && !app.vault.getFileByPath(source + '/01. New 1.md'), 'Declined confirmation moved a local document');
     const beforeContextChange = reads; plugin.connectionEpoch++;
+    await cached.action();
+    assert(reads===beforeContextChange&&!command.checkCallback(true),'Stale menu action retained its target');
     assert((() => { try { panel.guard(); return false; } catch { return true; } })(), 'A stale connection retained apply capability');
     panel.render(); assert(panel.review === null && panel.selected.size === 0 && panel.contentBackup === true && !panel.noCopyAcknowledged, 'Stale review or consent survived a connection change');
+    assert(plugin.syncSelectionStatusEl.hidden,'Selection status outlived a connection switch');
     assert(reads === beforeContextChange, 'Connection invalidation started network activity');
     await panel.load(); assert(panel.review, 'Explicit recheck could not refresh the view context: ' + panel.status);
     let closeRelease; gateReached = false; gate = new Promise(resolve => { closeRelease = resolve; unblock.push(resolve); });
@@ -238,7 +290,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     for (const resolve of unblock) resolve(); gate = null;
     if (panel?.opened) { panel.close(); lib.endSyncTask(panel); }
     if (setup?.opened) { setup.close(); lib.endSyncTask(setup); }
-    editorLeaf?.detach();
+    noteLeaf?.detach();editorLeaf?.detach();
     plugin.data = saved.data; plugin.connectionEpoch++; plugin.withConnection = saved.withConnection; plugin.operation = saved.operation; plugin.confirm = saved.confirm; plugin.testSetup = saved.testSetup; plugin.rememberSyncReviewMode = saved.rememberSyncReviewMode;
     await app.secretStorage.setSecret(secret, '');
   }

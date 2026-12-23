@@ -234,27 +234,89 @@ function noteLocalActivity(plugin, file, oldPath) {
   updateSyncTaskStatus(plugin);
 }
 
+function canReviewPath(plugin,file) {
+  const path=file?.path,settings=plugin.data.settings,folder=Array.isArray(file?.children);
+  return Boolean(!plugin.unloaded && !settings.downloadOnly && settings.source &&
+    (folder || file?.extension?.toLowerCase()==='md') &&
+    (folder && path===settings.source || visibleSourcePath(path,settings.source)) &&
+    !isSyncExcluded(settings,path+(folder?'/':'')));
+}
+
+function currentPathTarget(plugin,file,path,scope) {
+  return canReviewPath(plugin,file) && file.path===path && explorerScope(plugin)===scope &&
+    (!plugin.app.vault?.getAbstractFileByPath || plugin.app.vault.getAbstractFileByPath(path)===file);
+}
+
+// A shortcut may navigate the last check, never turn an explorer hint into a
+// transfer or silently replace the user's selections with a new scan.
+function lastPathReview(plugin) {
+  const state=plugin.explorerHints,modal=plugin.syncTaskSessions?.get('changes');
+  if (state?.owner!==plugin || state.scope!==explorerScope(plugin) || !modal?.opened ||
+      modal.connectionContext!==connectionContext(plugin) || modal.busy || modal.requestedImportIds ||
+      modal.review?.pageOrder?.pending || !state.reviewed?.has(modal.review?.rows)) return null;
+  return modal.review;
+}
+
+function staleReviewPath(plugin,path) {
+  const state=plugin.explorerHints;
+  if (!state?.dirty) return false;
+  for (const [changed,mark] of state.entries)
+    if (mark==='·' && (pathIn(changed,path) || pathIn(path,changed))) return true;
+  return false;
+}
+
+async function showPathReview(plugin,file,mode='last') {
+  if (!canReviewPath(plugin,file)) return;
+  const path=file.path,scope=explorerScope(plugin),review=lastPathReview(plugin);
+  const modal=await openSyncChanges(plugin,{revealReview:review});
+  if (!modal || !currentPathTarget(plugin,file,path,scope) || modal.busy || modal.requestedImportIds) return;
+  const folder=Array.isArray(file.children);
+  if (mode==='refresh') {
+    if (modal.selected.size || modal.review?.pageOrder?.pending || modal.orderSelection?.size || modal.mermaidDrafts?.size) {
+      new Notice(plugin.t('Finish or refresh the current changes review before opening another selection.'));
+      return;
+    }
+    modal.query='path:'+path;
+    modal.group='All'; modal.userGroupChosen=true;
+    await modal.load(false);
+    return;
+  }
+  if (!review || review!==lastPathReview(plugin) || modal.review!==review || !modal.rowsEl ||
+      staleReviewPath(plugin,path)) {
+    new Notice(plugin.t('Check changes again to review this path. Your selection has been kept.'));
+    return;
+  }
+  modal.query=path===plugin.data.settings.source?'':'path:'+path;
+  modal.searchInput?.setValue(modal.query);
+  modal.inspectedKey=null; modal.inspectorClosed=false; modal.rowPage=0;
+  modal.inspector?.classList.remove('cfs-detail-open');
+  for (const parent of [...ancestors(path,plugin.data.settings.source),path]) modal.collapsedFolders.delete(parent);
+  modal.showGroup(mode==='changes' && folder?'Changes':'All');
+  modal.rowsEl.scrollTop=0;
+  if (!folder && modal.reviewPage.matching.length===1) {
+    // showGroup already rendered the sole comparison, including its diff.
+    modal.inspector.addClass('cfs-detail-open');
+    modal.inspector.focus();
+  } else modal.rowsEl.focus();
+}
+
+function reviewActiveNote(plugin,checking) {
+  const file=plugin.app.workspace.getActiveFile?.();
+  if (!canReviewPath(plugin,file) || !lastPathReview(plugin) || staleReviewPath(plugin,file.path)) return false;
+  if (!checking) void showPathReview(plugin,file);
+  return true;
+}
+
 function registerPathReview(plugin) {
   if (!plugin.app.workspace?.on) return;
   plugin.registerEvent(plugin.app.workspace.on('file-menu',(menu,file)=>{
-    const path = file?.path, settings = plugin.data.settings;
-    if (settings.downloadOnly || !settings.source || !visibleSourcePath(path,settings.source) ||
-        !(file.extension?.toLowerCase()==='md' || Array.isArray(file.children)) ||
-        isSyncExcluded(settings,path+(Array.isArray(file.children)?'/':''))) return;
-    const context = connectionContext(plugin);
-    menu.addItem(item=>item.setTitle(plugin.t('Review in Confluence Sync')).setIcon('arrow-right-left')
-      .onClick(async()=>{
-        if (plugin.unloaded || context!==connectionContext(plugin) || file.path!==path) return;
-        const modal = await openSyncChanges(plugin);
-        if (!modal || context!==connectionContext(plugin)) return;
-        if (modal.busy || modal.selected.size || modal.requestedImportIds) {
-          new Notice(plugin.t('Finish or refresh the current changes review before opening another selection.'));
-          return;
-        }
-        modal.query = 'path:' + path;
-        modal.group = 'All'; modal.userGroupChosen = true;
-        await modal.load(false);
-      }));
+    if (!canReviewPath(plugin,file)) return;
+    const path=file.path,scope=explorerScope(plugin);
+    const add=(title,icon,mode)=>menu.addItem(item=>item.setTitle(plugin.t(title)).setIcon(icon)
+      .onClick(()=>currentPathTarget(plugin,file,path,scope) && showPathReview(plugin,file,mode)));
+    if (lastPathReview(plugin) && !staleReviewPath(plugin,path))
+      add('Show last Confluence review for this path','list-tree','last');
+    add('Review in Confluence Sync','arrow-right-left','refresh');
   }));
 }
 
@@ -293,7 +355,8 @@ function reviewExplorer(plugin,rows) {
       row.group==='Recovery' ? 'R' : row.group==='Incoming' ? '↓' : '↑';
     entries.set(path,entries.has(path) && entries.get(path)!==mark ? '!' : mark);
   }
-  state.scope=explorerScope(plugin); state.entries=entries; state.schedule(true);
+  state.scope=explorerScope(plugin); state.entries=entries; state.reviewed=new WeakSet([rows]);
+  state.dirty=false; state.schedule(true);
 }
 
 function dirtyExplorer(plugin,file,oldPath) {
@@ -308,35 +371,58 @@ function dirtyExplorer(plugin,file,oldPath) {
     if (path===oldPath || Array.isArray(file?.children)) {
       for (const key of state.entries.keys()) if (pathIn(key,path)) state.entries.delete(key);
     }
-    state.entries.set(path,'·'); changed=true;
+    if (state.entries.get(path)!=='·') { state.entries.set(path,'·'); changed=true; }
   }
-  if (changed) state.schedule(true);
+  if (changed) { state.dirty=true; state.schedule(true); }
 }
 
-function paintExplorer(root,marks,t) {
+function bindExplorerMark(plugin,badge,row,path,scope) {
+  badge.setAttribute('role','button');
+  badge.tabIndex=0;
+  const activate=event=>{
+    if (event.type==='keydown' && !['Enter',' '].includes(event.key)) return;
+    event.stopPropagation(); event.preventDefault();
+    if (event.repeat || plugin.unloaded || !badge.isConnected || badge.parentElement!==row ||
+        row.getAttribute('data-path')!==path || explorerScope(plugin)!==scope) return;
+    const file=plugin.app.vault.getAbstractFileByPath(path);
+    if (canReviewPath(plugin,file)) void showPathReview(plugin,file,'changes');
+  };
+  badge.addEventListener('mousedown',event=>event.stopPropagation());
+  badge.addEventListener('click',activate);
+  badge.addEventListener('keydown',activate);
+}
+
+function paintExplorer(root,marks,plugin,bindings) {
+  const scope=explorerScope(plugin), t=key=>plugin.t(key);
   const labels={'↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
     '·':'Local changes detected · Refresh','•':'Changed items'};
   for (const row of root.querySelectorAll('.nav-file-title[data-path], .nav-folder-title[data-path]')) {
-    const mark=marks.get(row.getAttribute('data-path'));
+    const path=row.getAttribute('data-path'),mark=marks.get(path);
     let badge=row.querySelector(':scope > .cfs-explorer-mark');
     if (!mark) { badge?.remove(); continue; }
+    const old=bindings.get(badge);
+    if (badge && (old?.path!==path || old.scope!==scope)) { badge.remove(); badge=null; }
     if (!badge) {
       badge=row.ownerDocument.createElement('span');
       badge.className='cfs-explorer-mark';
+      bindings.set(badge,{path,scope});
+      if (!plugin.data.settings.downloadOnly && (row.classList.contains('nav-folder-title') || /\.md$/i.test(path)))
+        bindExplorerMark(plugin,badge,row,path,scope);
       row.appendChild(badge);
     }
     const text=mark.mark+(mark.count>1 ? ' '+mark.count : '');
     if (badge.textContent!==text) badge.textContent=text;
-    badge.dataset.kind=mark.mark;
-    badge.title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')';
-    badge.setAttribute('aria-label',badge.title);
+    if (badge.dataset.kind!==mark.mark) badge.dataset.kind=mark.mark;
+    const title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')'+
+      (badge.tabIndex===0?' · '+t('Open changes for this path'):'');
+    if (badge.title!==title) { badge.title=title; badge.setAttribute('aria-label',title); }
   }
 }
 
 function registerExplorerHints(plugin) {
   const workspace=plugin.app.workspace;
   if (!workspace?.getLeavesOfType || typeof MutationObserver!=='function') return;
-  const observers=new Map();
+  const observers=new Map(),bindings=new WeakMap();
   let timer,disposed=false,marks=new Map(),dirty=false;
   const state=plugin.explorerHints={owner:plugin,scope:explorerScope(plugin),entries:new Map(),schedule};
   const remove=root=>{
@@ -347,7 +433,10 @@ function registerExplorerHints(plugin) {
     timer=null;
     if (disposed || plugin.unloaded) return;
     const scope=explorerScope(plugin);
-    if (state.scope!==scope) { state.scope=scope; state.entries.clear(); dirty=true; }
+    if (state.scope!==scope) {
+      state.scope=scope; state.entries.clear(); state.reviewed=null; dirty=true;
+      updateSyncTaskStatus(plugin);
+    }
     if (dirty) { marks=explorerMarks(state.entries,plugin.data.settings.source); dirty=false; }
     const roots=new Set(marks.size ? workspace.getLeavesOfType('file-explorer').map(leaf=>leaf.view?.containerEl).filter(Boolean) : []);
     for (const root of observers.keys()) if (!roots.has(root)) remove(root);
@@ -358,7 +447,7 @@ function registerExplorerHints(plugin) {
       }
       const observer=observers.get(root);
       observer.disconnect();
-      paintExplorer(root,marks,message=>plugin.t(message));
+      paintExplorer(root,marks,plugin,bindings);
       observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-path']});
     }
   }
