@@ -162,7 +162,8 @@ test('integrated one-document import does not repeat inventories for every unsel
   await lib.applySyncChanges(f.app, f.client, f.profile, f.save, review, 'Incoming', ['page:201'], async () => {});
   assert.equal(f.bodies.get('Docs/Note 0.md'), 'Updated\n');
   for (let i = 1; i < 60; i++) assert.equal(f.bodies.get(`Docs/Note ${i}.md`), 'Base\n');
-  assert.equal(counts.attachments.filter(id => id !== '201').length, 59);
+  assert.equal(counts.attachments.filter(id => id !== '201').length, 0);
+  assert.equal(new Set(counts.metadata).size, 60, 'all page locations must still be checked');
   assert.ok(counts.attachments.filter(id => id === '201').length >= 3, 'selected content still receives fresh writer guards');
   assert.deepEqual(f.client.stats, { creates: 0, updates: 0, uploads: 0 });
 });

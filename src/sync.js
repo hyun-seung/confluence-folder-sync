@@ -1,3 +1,26 @@
+// Index one snapshot of saved connections. Keep duplicate owners visible to
+// both the incoming review and move recovery. Rebuild after each write.
+function syncMappingsById(mappings) {
+  const index = new Map();
+  for (const pair of Object.entries(mappings ?? {})) {
+    const id = String(pair[1].id);
+    if (!index.has(id)) index.set(id, []);
+    index.get(id).push(pair);
+  }
+  return index;
+}
+
+// Preserve ambiguity. A repeated ID or key must never pick whichever row
+// happened to arrive first or last.
+function uniqueSyncRows(rows, identify = row=>row.key) {
+  const index=new Map();
+  for (const row of rows) {
+    const key=identify(row);
+    index.set(key,index.has(key)?null:row);
+  }
+  return index;
+}
+
 function parentPath(path) {
   const lastSlash = path.lastIndexOf("/");
   return lastSlash === -1 ? "" : path.slice(0, lastSlash);
@@ -887,15 +910,19 @@ async function remotePages(client, catalog, profile, partial = false) {
   guard();
   const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map(), excludedIds = new Set();
   const excludedFolders = excludedFolderPrefixes(client.config);
-  for (const [id, trail] of allTrails) {
-    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); continue; }
+  // Resolve independent branches concurrently. Each trail still checks
+  // ancestor exclusions in order before requesting a child's properties.
+  await mapConcurrent([...allTrails], async ([id, trail]) => {
+    guard();
+    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); return; }
     try {
       const names = await logicalTrailNames(client, trail, nameCache, excludedFolders);
       if (!names || (exclusionKey && remoteSyncExcluded(client.config, id, namedLogicalTrail(trail, names), profile))) excludedIds.add(id);
       else logicalNames.set(id, names);
     }
     catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
-  }
+  });
+  guard();
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const ids = Array.from(trails.keys());
   const unavailable = new Map();

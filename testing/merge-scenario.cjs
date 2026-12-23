@@ -36,7 +36,22 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
     ui.preparePublication = async () => { reads++; return publication('Changed'); };
   };
 
+  review.draft = left.replace('A-->B', 'A-->C');
   let panel = open();
+  const combine = button(panel,'Merge separate edits');
+  const preview=panel.contentEl.querySelector('.cfs-draft-preview');
+  check(preview&&!preview.querySelector('.cfs-text-diff'),'Merge preview opened eagerly');
+  preview.open=true;preview.dispatchEvent(new Event('toggle'));
+  check(preview.querySelector('.cfs-diff-header:last-child')?.textContent===t('Suggested merge')&&panel.text===left&&saves===0,
+    'Merge preview changed the draft or mislabeled its source');
+  combine.click();
+  check(panel.text === review.draft && combine.disabled && saves === 0, 'Combining edits must create an unsaved draft');
+  panel.editor.value = 'Direct edit'; panel.editor.dispatchEvent(new Event('input', { bubbles:true }));
+  combine.click();
+  check(panel.text === 'Direct edit' && combine.disabled && saves === 0, 'Combining edits overwrote a manual draft');
+  button(panel, 'Use local text').click();
+  check(!combine.disabled && panel.text === left, 'Restoring a version did not enable the draft');
+  delete review.draft;
   check(panel.mergeModel.supported && panel.mergeModel.changes === 3, 'Paragraph, Mermaid and table did not become three atomic choices');
   const cloud = index => panel.contentEl.querySelector('[data-merge-section="' + index + '"] [data-merge-side=remote]');
   cloud(1).click(); cloud(2).click();

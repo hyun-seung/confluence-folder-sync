@@ -64,6 +64,14 @@ test('changed attachment input after review invalidates the shortcut even when n
   assert.equal(f.confirmations,0);assert.ok(f.bodies.has('Docs/Old.md'));assert.match(f.modal.status,/Local inputs or related locations changed/);noRemoteWrites(f);
 });
 
+test('retry drops a long incomplete dependency chain in one traversal and keeps separate moves',()=>{
+  const count=2000;let reads=0;
+  const rows=Array.from({length:count},(_,i)=>({key:String(i),kind:'page',group:'Recovery',localInputState:'Unchanged',
+    recovery:{key:String(i),mode:'same-id',selectable:true,get dependencies(){reads++;return i+1<count?[String(i+1)]:[];}}}));
+  const independent={...rows[0],key:'solo',recovery:{...rows[0].recovery,key:'solo',dependencies:[]}};
+  assert.deepEqual(lib.routineRemoteLocationRows({rows:[...rows,independent]},row=>row!==rows.at(-1)),[independent]);
+  assert.ok(reads<=count+1);
+});
 test('folder and descendant cycles are included together, while any dirty descendant excludes its dependent family',()=>{
   const row=(key,kind,dependencies,localInputState='Unchanged')=>({key:'recovery:'+key,kind,group:'Recovery',localInputState,recovery:{key,mode:'same-id',selectable:true,dependencies,localEdits:false}});
   const folder=row('dir:Docs/Old','folder',['file:Docs/Old/One.md']);

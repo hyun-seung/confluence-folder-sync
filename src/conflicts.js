@@ -27,13 +27,16 @@ async function prepareConflict(app, client, profile, page) {
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
   scope(); assertSyncIncluded(client.config, path);
   await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
-  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original,
-    base: replacement ? replacement.baseText ?? '' : await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
+  const base = replacement ? replacement.baseText ?? '' : await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages);
+  const remote = await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords);
+  const inventory = attachmentInventory(files);
+  const draft = replacement ? null : await verifiedMergeDraft(entry,prior,base,original,remote,inventory);
+  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original, base, draft,
     baseAvailable: !replacement || typeof replacement.baseText === 'string',
     connectionReviewHash: await digest(JSON.stringify(replacement ?? null)),
-    remote: await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords), version: page.version.number, baseVersion: entry.version,
+    remote, version: page.version.number, baseVersion: entry.version,
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
-    inventory: attachmentInventory(files), imageRecords,
+    inventory, imageRecords,
     target: publicationTarget(client.config) };
 }
 
@@ -254,10 +257,27 @@ class ConflictModal extends ConnectionScopedModal {
       .addButton(button => button.setButtonText(t("Use Confluence text")).setDisabled(this.busy)
         .onClick(() => this.chooseWhole("remote")));
     const editor = this.editor = middle.createEl("textarea", { cls: "cfs-resolution", attr: { "aria-label": t("Resolution text") } });
+    if (typeof review.draft === 'string' && this.mergeModel.supported) {
+      const comparison=middle.createEl('details',{cls:'cfs-draft-preview'});
+      comparison.createEl('summary',{text:t('Compare PC note with suggested merge')});
+      comparison.addEventListener('toggle',()=>{
+        if (comparison.open && !comparison.querySelector('.cfs-text-diff'))
+          renderTextDiff(comparison,review.local,review.draft,t,{rightLabel:'Suggested merge'});
+      });
+      new Setting(middle).addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
+        .onClick(()=>{
+          if (this.busy || this.savedResult || this.manualDraft) return;
+          this.text = editor.value = review.draft;
+          this.manualDraft = true; this.updateMergeControls();
+          this.manualHint.textContent = t('Combined draft ready. Review it before saving.');
+          editor.focus();
+        }));
+    }
     editor.value = this.text;
     editor.disabled = Boolean(this.busy);
     editor.addEventListener("input", () => {
       this.text = editor.value;
+      this.manualHint.textContent = t("You are editing the draft directly. Fill with a whole version to use section selection again.");
       this.manualDraft = this.mergeModel.supported && this.text !== composeMarkdownMerge(this.mergeModel, this.mergeChoices);
       this.updateMergeControls();
     });
@@ -289,6 +309,7 @@ class ConflictModal extends ConnectionScopedModal {
   }
 
   updateMergeControls() {
+    this.mergeDraftButton?.setDisabled(Boolean(this.busy || this.savedResult || this.manualDraft));
     for (const { button, index, side } of this.mergeButtons ?? []) {
       button.disabled = Boolean(this.busy || this.savedResult || this.manualDraft);
       button.setAttribute("aria-pressed", String((this.mergeChoices.get(index) ?? "local") === side));

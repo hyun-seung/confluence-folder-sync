@@ -565,14 +565,17 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
     const row = { key: 'folder:root', kind: 'folder', id: config.folderId, path: config.source, title: config.source.split('/').at(-1), remoteKind: 'root', dependencies: [], ancestors: [], nameProofs: [], status: profile.workingRootImport ? 'Resume folder import' : 'New remote folder', entryHash: await digest(JSON.stringify(profile.workingRootImport ?? null)) };
     row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
   }
-  for (const [id, trail] of trails) {
+  const candidates = [...trails].filter(([id,trail]) =>
+    (trail.at(-1).type === 'folder' || children.has(id)) &&
+    !isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/'));
+  // Gather remote evidence concurrently. Keep path reservation and all
+  // conflict decisions in catalog order, regardless of response timing.
+  const evidence = await mapConcurrent(candidates,async ([id,trail])=>{
     const item = trail.at(-1);
-    if (item.type !== 'folder' && !children.has(id)) continue;
-    if (isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
     const row = { key: 'folder:' + id, kind: 'folder', id, title: item.title, parent: String(item.parentId), remoteKind: item.type, status: 'Conflict', dependencies: [], ancestors: [] };
     try {
       row.nameProofs = await logicalTrailNames(client, trail, cache, excludedFolders);
-      if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
+      if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) return null;
       for (const ancestor of trail) {
         if (ancestor.type==='page' && unavailable?.has(String(ancestor.id))) {
           row.blockedBy=String(ancestor.id);
@@ -583,6 +586,18 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
             row.nameProofs.some(name=>name.id===String(ancestor.id) && name.proof?.ignored)) throw new SyncError(FOLDER_NAME_STALE);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }
+      return {row,trail,item};
+    } catch(error) {
+      if(error.name==='AbortError')throw error;
+      return {row,trail,item,error};
+    }
+  });
+  const ownersById=syncMappingsById(profile.folders);
+  for(const result of evidence){
+    if(!result)continue;
+    const {row,trail,item,error}=result,id=row.id;
+    try {
+      if(error)throw error;
       row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
       if (isSyncExcluded(config, row.path + '/')) continue;
       assertLocalPathOwnership(config, row.path, 'folder');
@@ -607,7 +622,7 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
       }
       if (row.ancestors.some(parent => profile.retiredFolders?.['dir:' + parent.path]?.id === parent.id))
         throw new SyncError(PREVIOUS_FOLDER_HELD);
-      const prior = profile.folders[key], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
+      const prior = profile.folders[key], owners = ownersById.get(String(id)) ?? [];
       if (owners.length > 1 || owners.some(([key]) => key !== 'dir:' + row.path) || prior && prior.id !== id) throw new SyncError('Use folder and document connection recovery before importing this hierarchy.');
       const all = config.folderOwners?.(id);
       if (all && all.some(owner => owner.target !== target || owner.path !== 'dir:' + row.path || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
@@ -630,7 +645,8 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
     row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
   }
   // A collision invalidates every claimant, not only whichever happened to be last.
-  for (const row of rows) if (row.path && rows.some(other => other !== row && other.path && syncPathFold(other.path) === syncPathFold(row.path))) {
+  const destinations=uniqueSyncRows(rows.filter(row=>row.path),row=>syncPathFold(row.path));
+  for (const row of rows) if (row.path && !destinations.get(syncPathFold(row.path))) {
     row.status = 'Conflict'; row.reason = 'A file or folder already uses that name.'; row.fingerprint = await digest(JSON.stringify(row));
   }
   return rows;
@@ -649,19 +665,12 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     assertLocalPathOwnership(config, approved.path, 'folder');
     workingDestination(app.vault, approved.path, true);
     if (!isRoot && !FRESH_WRITES.has(client)) {
-      assertSyncIncluded(config, approved.path + '/'); await checkLogicalNames(client, approved.nameProofs);
+      assertSyncIncluded(config, approved.path + '/');
       const trails = contentTrails(await client.catalog(), config.folderId), trail = trails.get(approved.id);
       if (!trail || JSON.stringify(trail.map(item => [String(item.id), item.type, item.title, String(item.parentId)])) !== JSON.stringify(approved.ancestors.map(item => [item.id, item.remoteKind, item.title, item.parent]))) throw new SyncError(LOCAL_PATH_STALE);
-      for (const ancestor of approved.ancestors) {
-        const remote = ancestor.remoteKind === 'page' ? await client.page(ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
-        confirmParent(ancestor.remoteKind, remote, { id: ancestor.id }, ancestor.parent, ancestor.title, client.spaceId);
-        if (ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor)) throw new SyncError('Select and import the parent document before its folders.');
-      }
-      const owners = config.folderOwners?.(approved.id);
-      if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
+      await checkWorkingAncestors(client, approved.ancestors, approved.nameProofs);
     }
     if (!isRoot) {
-      if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, approved.nameProofs);
       assertSyncIncluded(config, approved.path + '/');
       const owners = config.folderOwners?.(approved.id);
       if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError(LOCAL_PATH_STALE);
@@ -708,8 +717,9 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
       if (!isRoot) throw new SyncError('Import the parent folder first.');
       await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary, finalWrite,
         async () => { await FRESH_WRITES.get(client)?.fence(approved); });
+      await boundary();
     }
-    await boundary(); intent.phase = 'creating'; await save(); indexedState = readIndex(); await guard();
+    intent.phase = 'creating'; await save(); indexedState = readIndex(); await guard();
     if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
     if (JSON.stringify(intent) !== JSON.stringify({ ...JSON.parse(fingerprint), phase: 'creating' })) throw new SyncError(LOCAL_PATH_STALE);
     reportReview(client,{phase:'imports',current:approved.path,total:null});

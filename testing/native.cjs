@@ -35,6 +35,10 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
   const args = [`--user-data-dir=${profile}`, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--disable-gpu", "--disable-background-networking", "--disable-quic", "--disable-sync", "--no-first-run",
     "--proxy-server=127.0.0.1:1", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"];
+  // macOS may suspend the disposable renderer while its window is occluded.
+  // Keep the real frame timers and renderer time limits active in that case.
+  if (process.platform === "darwin") args.push("--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding", "--disable-background-timer-throttling");
   // The sandbox exception is limited to an unprivileged disposable Linux CI runner without real data.
   if (process.platform === "linux" && process.env.CI === "true") args.push("--no-sandbox");
   const child = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: false });
@@ -148,6 +152,8 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
           }
         }
         if (!owner) throw new Error("Visible capture owner not found: " + label);
+        // Use the same desktop layout for both README screenshots.
+        if (label.startsWith("unified-")) await owner.setViewport({width:1280,height:900});
         // Prior synthetic operations leave unrelated success toasts over the next
         // modal. Capture its normal state after dismissing only those test toasts.
         await owner.evaluate(() => document.querySelectorAll(".notice-container .notice").forEach(notice => notice.remove()));
@@ -170,7 +176,16 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
     await page.exposeFunction('__cfsCapturePaths', async(kind,language,width)=>{
       if(!process.env.CFS_NATIVE_CAPTURE)return;
       const selector=kind.startsWith('view-')?'.cfs-changes-view':(kind.startsWith('sync-')||kind.startsWith('order-'))?'.cfs-changes':kind==='fresh-rename-review'?'.cfs-changes':kind.startsWith('fresh-picker-')?'.cfs-folder-picker':kind.startsWith('fresh-')?'.cfs-fresh-folder':kind.startsWith('names-')?'.cfs-folder-names':kind==='folders'?'.cfs-changes':'.cfs-local-paths';
-      let owner;for(const candidate of await browser.pages())if(await candidate.$(selector)){owner=candidate;break;}
+      let owner;
+      for(const candidate of await browser.pages()){
+        // A just-closed review popout can outlive its frame in the pages snapshot.
+        if(candidate.isClosed()||candidate.mainFrame().detached)continue;
+        try {
+          if(await candidate.$(selector)){owner=candidate;break;}
+        } catch(error) {
+          if(!candidate.isClosed()&&!candidate.mainFrame().detached)throw error;
+        }
+      }
       if(!owner)throw Error('Path capture owner missing');await owner.setViewport({width,height:900});
       await owner.evaluate(()=>document.querySelectorAll('.notice-container .notice').forEach(n=>n.remove()));
       const geometry=await owner.evaluate(selector=>{const c=document.querySelector(selector),m=c.closest('.modal')??c,footer=c.querySelector('.cfs-advanced-footer')??c.querySelector('.cfs-sync-actions')??c.querySelector('button:not([disabled])');const r=footer.getBoundingClientRect();return{horizontal:m.scrollWidth<=m.clientWidth+1,footer:r.top>=0&&r.bottom<=innerHeight};},selector);
@@ -187,7 +202,7 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
         await owner.focus('.cfs-local-paths .cfs-advanced-footer button');let reached=false;for(let i=0;i<8;i++){await owner.keyboard.press('Tab');reached=await owner.evaluate(()=>document.activeElement?.hasAttribute('data-path-apply'));if(reached)break;}if(!reached)throw Error('Path native footer keyboard unreachable');
       }
       await owner.screenshot({path:join(process.env.CFS_NATIVE_CAPTURE,'paths-'+kind+'-'+language+'-'+width+'.png')});
-      if(kind==='fresh-rename-review'){if(!geometry.horizontal)throw Error('Ordinary rename horizontal overflow');console.log('Ordinary rename review geometry '+JSON.stringify({language,width,...geometry}));}else if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
+      if(!geometry.horizontal||!geometry.footer)throw Error('Path native overflow: '+JSON.stringify({kind,language,width,geometry}));
       await owner.setViewport({width:1280,height:900});
     });
     const mermaidEvidence=evidenceWriter(process.env.CFS_MERMAID_CAPTURE);

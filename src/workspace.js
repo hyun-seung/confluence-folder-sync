@@ -18,8 +18,8 @@ function workingDestination(vault, path, folder = false) {
     const parent = prefix;
     prefix = prefix ? prefix + "/" + parts[index] : parts[index];
     const parentFolder = parent ? vault.getFolderByPath(parent) : vault.getRoot?.() ?? vault.getFolderByPath("");
-    const folded = normalized(prefix).toLowerCase();
-    if (parentFolder?.children?.some(item => normalized(item.path).toLowerCase() === folded && item.path !== prefix)) {
+    const folded = syncPathFold(prefix);
+    if (parentFolder?.children?.some(item => syncPathFold(item.path) === folded && item.path !== prefix)) {
       throw new Error("A file or folder already uses that name.");
     }
     const occupied = vault.getAbstractFileByPath(prefix);
@@ -70,14 +70,15 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   scope();
   reportReview(client, { phase: "catalog", done: 0, total: null });
   const catalog = await client.catalog();
-  // A quick incremental scan may skip conversion only for a fully linked
-  // current-format note. Writers and replacement previews always read bodies.
+  // A review can reuse a verified baseline. Writers and replacement previews
+  // still read the selected bodies independently.
   const quick = new Map();
-  if (options.quick && options.partial && !pageIds) {
+  if (options.quick && !pageIds && !freshReads) {
     for (const entry of Object.values(profile.pages)) {
       if (!options.verifyIds?.has(entry.id) && entry.workingCopy && entry.importFormatRevision===IMPORT_FORMAT_REVISION &&
           entry.bodyHash && entry.sourceHash && entry.remoteAttachments && !entry.syncContentReview &&
-          !mappingInterrupted(entry) && !entry.renamedFrom) quick.set(entry.id,entry);
+          !mappingInterrupted(entry) && !entry.renamedFrom && !entry.structureMove && !entry.remoteRemoved &&
+          Number.isSafeInteger(entry.version) && entry.version > 0) quick.set(entry.id,entry);
     }
     client.bodyIds = new Set([...catalog.keys()].filter(id=>{
       const version=catalog.get(id)?.version?.number;
@@ -86,7 +87,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   // A page retry still reserves all names, verifies ownership and checks
   // ancestor pages. Unrelated linked notes aren't part of this content scan.
-  const retryIds = options.retryIds && !pageIds ? new Set(options.retryIds) : null;
+  const targets = options.recheckIds ?? options.retryIds;
+  const retryIds = targets && !pageIds ? new Set(targets) : null;
   if (retryIds) {
     for (const id of retryIds) {
       const parent=catalog.get(id)?.parentId;
@@ -95,6 +97,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     client.bodyIds = new Set([...catalog.keys()].filter(id=>retryIds.has(id) && (!client.bodyIds || client.bodyIds.has(id))));
   }
   const remote = await remotePages(client, catalog, profile, options.partial);
+  if (quick.size && !retryIds) {
+    const changed=[];
+    for (const [id,page] of remote.pages) {
+      const entry=quick.get(id);
+      if (entry && !remote.nameErrors.has(id) && !client.bodyIds.has(id) &&
+          page.status==='current' && String(page.spaceId)===client.spaceId &&
+          page.title===entry.title && String(page.parentId)===entry.parent &&
+          Number.isSafeInteger(page.version?.number) && page.version.number!==entry.version &&
+          typeof page.body?.storage?.value!=='string') changed.push(id);
+    }
+    scope();
+    await client.preloadChangedBodies(changed,options.partial);
+  }
   const skipped = new Set();
   if (retryIds) for (const [id,page] of remote.pages) {
     const entry=quick.get(id);
@@ -103,30 +118,32 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       skipped.add(id);
   }
   await client.check?.(); scope();
-  if (options.prefetchAttachments) reportReview(client, { phase: 'attachmentMetadata', total: null });
-  if (options.prefetchAttachments) await mapConcurrent([...remote.pages.keys()].filter(id => !skipped.has(id) && (!pageIds || pageIds.has(id))), async id => {
-    try { await client.attachments(id); }
-    catch (error) { if (error.name === 'AbortError') throw error; /* The cached error is reported on its document row. */ }
-  });
+  if (options.prefetchAttachments) {
+    const ids = [...remote.pages.keys()].filter(id => !skipped.has(id) && !remote.nameErrors.has(id) && (!pageIds || pageIds.has(id)));
+    let done = 0;
+    reportReview(client, { phase: 'attachmentMetadata', done, total: ids.length });
+    await mapConcurrent(ids, async id => {
+      scope();
+      try { await client.attachments(id); }
+      catch (error) { if (error.name === 'AbortError') throw error; /* Report the cached error on this document. */ }
+      reportReview(client, { phase: 'attachmentMetadata', done: ++done, total: ids.length });
+    });
+  }
   const source = client.config.source;
   reportReview(client, { phase: 'folders', total: null });
   const mappingProof = () => JSON.stringify([profile.pages, profile.folders]);
-  const beforeMappings = mappingProof(), ownersById = new Map();
-  for (const [key, entry] of Object.entries(profile.pages)) {
-    if (!ownersById.has(entry.id)) ownersById.set(entry.id, []);
-    ownersById.get(entry.id).push([key, entry]);
-  }
+  const beforeMappings = mappingProof(), ownersById = syncMappingsById(profile.pages);
   const ownerProvider = client.config.workingOwners, ownerSnapshot = ownerProvider?.reviewSnapshot?.();
   const folderPaths = () => visibleVaultFolders(app.vault, source).filter(path => path.startsWith(source + '/'));
   const visibleFolders = folderPaths(), folderProof = JSON.stringify(visibleFolders), foldersByName = new Map();
   for (const path of visibleFolders) {
-    const folded = normalized(path).toLowerCase();
+    const folded = syncPathFold(path);
     if (!foldersByName.has(folded)) foldersByName.set(folded, []);
     foldersByName.get(folded).push(path);
   }
   const root = workingDestination(app.vault, source, true);
   const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
-  const localPaths = new Map(localFiles.map(file => [normalized(file.path).toLowerCase(), file.path]));
+  const localPaths = new Map(localFiles.map(file => [syncPathFold(file.path), file.path]));
   const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
   const plannedPaths = new Map();
   const rows = [];
@@ -139,7 +156,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     try {
       if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
       row.nameProofs = remote.logicalNames.get(id) ?? [];
-      const owners = ownersById.get(id) ?? [];
+      const owners = ownersById.get(String(id)) ?? [];
       if (owners.length > 1) throw new Error("The destination note already has a mapping.");
       const allOwners = ownerSnapshot ? ownerSnapshot.get(id) : client.config.workingOwners?.(id) ?? [];
       if (allOwners.length > 1 || allOwners.some(owner => owner.target !== publicationTarget(client.config))) {
@@ -163,7 +180,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         const mapping = { id: numericId(ancestor.id), title: ancestor.title, parent: String(ancestor.parentId), remoteKind: ancestor.type, ...(ancestor.type === "folder" ? { localName: row.nameProofs.find(name => name.id === String(ancestor.id))?.localName ?? ancestor.title, nameProof: row.nameProofs.find(name => name.id === String(ancestor.id))?.proof ?? null } : {}) };
         const prior = profile.folders["dir:" + directory];
         if (profile.retiredFolders?.['dir:' + directory]?.id === mapping.id) throw new SyncError(PREVIOUS_FOLDER_HELD);
-        const foldedDirectory = normalized(directory).toLowerCase();
+        const foldedDirectory = syncPathFold(directory);
         const reserved = plannedPaths.get(foldedDirectory);
         if (reserved && reserved !== mapping.id) throw new Error("The matching Confluence folder hierarchy is missing or ambiguous.");
         plannedPaths.set(foldedDirectory, mapping.id);
@@ -187,7 +204,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       if (!visibleSourcePath(row.path, source) || !/\.md$/i.test(row.path)) throw new Error("The linked local Markdown file is unavailable.");
       assertSyncIncluded(client.config, row.path);
       guardMappedPath(profile, row.path);
-      const folded = normalized(row.path).toLowerCase();
+      const folded = syncPathFold(row.path);
       if (plannedPaths.has(folded) && plannedPaths.get(folded) !== id ||
           localPaths.has(folded) && localPaths.get(folded) !== row.path ||
           titles.has(normalized(page.title).toLowerCase()) && titles.get(normalized(page.title).toLowerCase()) !== row.path) {
@@ -205,6 +222,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
       if (file && skipped.has(id)) continue;
+      skipped.delete(id);
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       reportReview(client, { phase: 'localRead', total: null, current: row.path });
       row.original = file ? await app.vault.read(file) : null;
@@ -321,7 +339,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   ownerSnapshot?.check();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root,
-    ...(options.partial ? {partial:true} : {}) };
+    ...(options.recheckIds ? {deferredContent:skipped} : {}), ...(options.partial ? {partial:true} : {}) };
 }
 
 function workingContentConflict(row, prior, review) {
@@ -357,31 +375,35 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   if (current.target !== review.target || current.context !== review.context) throw new SyncError(CONNECTION_STALE);
   const requestedFolders = [...new Set(selected)].filter(key => String(key).startsWith('folder:'));
   const ids = [...new Set(selected)].filter(key => !String(key).startsWith('folder:'));
-  const folderKeys = new Set(requestedFolders);
+  const folderKeys = new Set(), idSet=new Set(ids);
+  const foldersByKey=uniqueSyncRows(current.folderRows),priorFolders=uniqueSyncRows(review.folderRows??[]);
+  const pagesById=uniqueSyncRows(current.rows,row=>row.id),priorPages=uniqueSyncRows(review.rows,row=>row.id);
   const addFolder = key => {
-    const row = current.folderRows.find(row => row.key === key);
+    if (folderKeys.has(key)) return;
+    const row = foldersByKey.get(key);
+    if (row===null) throw new SyncError(LOCAL_PATH_STALE);
     if (!row) return;
     if (row.status === 'Conflict') throw new SyncError(row.reason ?? LOCAL_PATH_STALE);
     folderKeys.add(key); for (const dependency of row.dependencies.filter(key => key.startsWith('folder:'))) addFolder(dependency);
   };
   for (const key of requestedFolders) {
-    const row = current.folderRows.find(row => row.key === key), prior = review.folderRows?.find(row => row.key === key);
+    const row = foldersByKey.get(key), prior = priorFolders.get(key);
     if (!row || !prior || !FOLDER_INCOMING_STATUSES.includes(row.status) || row.fingerprint !== prior.fingerprint) throw new SyncError(LOCAL_PATH_STALE);
     addFolder(key);
   }
   for (const id of ids) {
-    const row = current.rows.find(row => row.id === id);
+    const row = pagesById.get(id);
     for (const folder of row?.folders ?? []) {
       const key = 'folder:' + folder.mapping.id;
-      if (current.folderRows.some(row => row.key === key)) addFolder(key);
-      if (folder.mapping.remoteKind === 'page' && !ids.includes(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
+      if (foldersByKey.has(key)) addFolder(key);
+      if (folder.mapping.remoteKind === 'page' && !idSet.has(folder.mapping.id) && !folderPageDependency(profile, folder.mapping.id, client.config.source, { ...folder.mapping, path: folder.path })) throw new SyncError('Select and import the parent document before its folders.');
     }
   }
-  if (selected.length && current.folderRows.some(row => row.key === 'folder:root')) addFolder('folder:root');
+  if (selected.length && foldersByKey.has('folder:root')) addFolder('folder:root');
   const folderRows = current.folderRows.filter(row => folderKeys.has(row.key)).sort((a, b) => a.path.split('/').length - b.path.split('/').length);
   for (const row of folderRows) for (const dependency of row.dependencies.filter(key => key.startsWith('page:'))) {
     const id = dependency.slice(5);
-    if (!ids.includes(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
+    if (!idSet.has(id) && !folderDependencyReady(profile, row, id, client.config.source)) throw new SyncError('Select and import the parent document before its folders.');
   }
   const applyFolders = async readyOnly => {
     for (const row of folderRows) {
@@ -394,9 +416,9 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   };
   if (!ids.length && !requestedFolders.length) throw new Error("Select at least one eligible note.");
   const rows = ids.map(id => {
-    const row = current.rows.find(item => item.id === id);
-    if (!row || !["New remote page", "Remote changes", "Resume download", "Formatting update", "Restore missing local note"].includes(row.status) ||
-        row.fingerprint !== review.rows.find(item => item.id === id)?.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
+    const row = pagesById.get(id), prior=priorPages.get(id);
+    if (!row || !prior || !INCOMING_STATUSES.includes(row.status) ||
+        row.fingerprint !== prior.fingerprint) throw new Error("The Confluence page or destination changed. Review the latest version again.");
     return row;
   });
   rows.sort((a, b) => a.path.split("/").length - b.path.split("/").length);
@@ -407,11 +429,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     await guard(); assertSyncIncluded(client.config, row.path);
     if (row.folders.some(item=>control.failures?.has(item.mapping.id))) continue;
     if (!FRESH_WRITES.has(client)) {
-    await checkLogicalNames(client, row.nameProofs);
-    for (const folder of row.folders) {
-      const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
-      confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
-    }
+    await checkWorkingAncestors(client, row.folders.map(folder=>folder.mapping), row.nameProofs);
     const latest = await client.page(row.id, undefined, true);
     const files = await client.attachments(row.id);
     confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
@@ -499,21 +517,36 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         journalFingerprint = JSON.stringify(profile.pages[key]);
         await save(); // Confirm an interrupted journal is durable before any retry write.
       }
-      const journalGuard = async () => {
+      // Preparing one Markdown file polls the guard for every directory in
+      // the index. Keep those polls local. Fetch fresh logical names at the
+      // journal and filesystem boundaries, never from a previous review.
+      const checkJournal = async () => {
         await guard(); assertSyncIncluded(client.config, row.path);
-        if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, row.nameProofs);
         workingOwnersCheck(client, profile, row.id, row.path);
         if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new Error("The Confluence page or its link changed. Review the latest version again.");
       };
+      const fresh = FRESH_WRITES.get(client);
+      const journalGuard = async () => {
+        await checkJournal();
+        if (!fresh && row.nameProofs?.length) {
+          await checkLogicalNames(client, row.nameProofs);
+          await checkJournal();
+        }
+      };
       const localGuard = async () => {
-        await journalGuard();
+        await checkJournal();
         workingDestination(app.vault, client.config.source, true);
         const file = workingDestination(app.vault, row.path);
         if (row.original === null && file) throw new Error("The local note changed after review. Review it again.");
       };
-      await localGuard();
-      const fresh = FRESH_WRITES.get(client);
-      const boundary = async () => { await localGuard(); if (fresh) await fresh.fence(row); };
+      const boundary = async () => {
+        await localGuard();
+        if (fresh) await fresh.fence(row);
+        else {
+          await checkLogicalNames(client, row.nameProofs);
+          await localGuard();
+        }
+      };
       const finalWrite = path => {
         if (!fresh) return;
         fresh.local(); client.config.checkLocalPathWrite?.();
@@ -522,7 +555,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         workingDestination(app.vault, path, path !== row.path);
         if (row.original === null && app.vault.getAbstractFileByPath(row.path)) throw new SyncError(LOCAL_PATH_STALE);
       };
-      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, async () => { if (fresh) await fresh.fence(row); });
+      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, boundary);
       await localGuard();
       let file = app.vault.getFileByPath(row.path);
       reportReview(client, { phase: "imports", current: row.path, done: completed, total: rows.length });
@@ -542,7 +575,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await journalGuard();
       reportReview(client, { phase: "finalChecks", current: row.path, total: null });
-      const tree = await preparedNotes(app, client.config, journalGuard, new Set([row.path]), profile);
+      const tree = await preparedNotes(app, client.config, checkJournal, new Set([row.path]), profile);
       const note = tree.notes.find(item => item.path === row.path);
       if (!note || note.problem || note.sourceHash !== sourceHash || !editorMatches(app, row.path, text)) throw new Error("The local note changed after review. Review it again.");
       const entry = profile.pages[key];

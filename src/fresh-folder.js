@@ -12,14 +12,18 @@ async function freshPageDetail(client, id, readBody = false) {
   if (!plainRecord(page) || Object.hasOwn(page, 'type') && page.type !== 'page') throw new SyncError(FRESH_CHANGED);
   return page;
 }
-async function freshWriteFence(client, row) {
-  await freshRootProof(client);
+async function freshHierarchyProof(client) {
   // Direct folder metadata does not prove that hierarchy access is still permitted.
   const hierarchy = await client.get(API + '/folders/' + client.config.folderId + '/descendants', { limit: 1, depth: 1 });
   if (!plainRecord(hierarchy) || !Array.isArray(hierarchy.results) || hierarchy.results.length > 1 ||
       hierarchy.results.some(item => !plainRecord(item) || !/^\d+$/.test(item.id) || typeof item.type !== 'string' || typeof item.title !== 'string')) throw new SyncError(FRESH_CHANGED);
-  const ancestors = row.kind === 'folder' ? row.ancestors : row.folders.map(({ mapping, path }) => ({ ...mapping, path }));
-  for (const ancestor of ancestors) {
+}
+async function freshWriteFence(client, row) {
+  // Drain every in-flight read before returning on failure. Only proceed to
+  // descendants once both root and hierarchy access have been confirmed.
+  await mapConcurrent([freshRootProof, freshHierarchyProof], verify => verify(client));
+  const ancestors = row.kind === 'folder' ? row.ancestors : row.folders.map(({ mapping }) => mapping);
+  await mapConcurrent(ancestors, async ancestor => {
     const remote = ancestor.remoteKind === 'page' ? await freshPageDetail(client, ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
     if (ancestor.remoteKind !== 'page' && (ancestor.remoteKind !== 'folder' || remote?.type !== 'folder')) throw new SyncError(FRESH_CHANGED);
     confirmParent(ancestor.remoteKind, remote, { id: ancestor.id }, ancestor.parent, ancestor.title, client.spaceId);
@@ -27,13 +31,15 @@ async function freshWriteFence(client, row) {
       const name = await readFolderName(client, remote), approved = row.nameProofs.find(p => p.id === ancestor.id);
       if (!approved || !freshEqual(name, { localName: approved.localName, proof: approved.proof })) throw new SyncError(FRESH_CHANGED);
     }
-  }
+  });
   if (row.kind !== 'folder') {
-    const page = await freshPageDetail(client, row.id, true);
+    const [page, attachments] = await mapConcurrent([
+      () => freshPageDetail(client, row.id, true),
+      () => client.attachments(row.id),
+    ], read => read());
     confirmParent('page', page, { id: row.id }, row.parent, row.title, client.spaceId);
     const body = page.body?.storage?.value;
     if (page.version?.number !== row.version || typeof body !== 'string' || await digest(body) !== row.bodyHash) throw new SyncError(FRESH_CHANGED);
-    const attachments = await client.attachments(row.id);
     if (!freshEqual(attachmentInventory(attachments), row.inventory) || !freshEqual(conversionImageRecords(attachments), row.imageRecords)) throw new SyncError(FRESH_CHANGED);
   }
 }
@@ -312,7 +318,7 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
   if (reset) REBUILD_NAME_READS.add(projected.config);
-  const review=await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:reset});
+  const review=await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:true});
   const blockers=[...review.folderRows,...review.rows].filter(r=>r.status==='Conflict');
   if (blockers.length) {
     if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
@@ -383,20 +389,20 @@ async function freshOutputProof(plugin,intent,hash = digest,profile = plugin.dat
     const stat=await plugin.app.vault.adapter.stat(path); if(!stat) return;
     if(stat.type!=='folder' || !allowedDirs.has(path) || !plugin.app.vault.getFolderByPath(path) || (path===intent.destination ? !intent.rootReady && !profile?.workingRootImport : !profile?.folders?.['dir:'+path])) throw new SyncError('An unexplained file or folder appeared in the download destination.');
     const list=await plugin.app.vault.adapter.list(path);
-    for(const filePath of list.files) {
+    await mapConcurrent(list.files,async filePath=>{
       const file=plugin.app.vault.getFileByPath(filePath);
       const last=checked?.get(filePath);
       const stamp=JSON.stringify(file?.stat);
       if (last && file && last.file===file && file.stat?.mtime && last.stamp===stamp &&
           last.hash===allowedFiles.get(filePath) &&
           !plugin.app.workspace.getLeavesOfType('markdown').some(({view})=>view.file?.path===filePath)) {
-        seenFiles.add(filePath); continue;
+        seenFiles.add(filePath); return;
       }
       const text=file&&await plugin.app.vault.read(file);
       if(!allowedFiles.has(filePath) || !file || await hash(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
       if (checked) checked.set(filePath,{file,stamp,hash:allowedFiles.get(filePath)});
       seenFiles.add(filePath);
-    }
+    });
     for(const folder of list.folders) await visit(folder);
   };
   await visit(intent.destination);

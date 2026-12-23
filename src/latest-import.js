@@ -5,67 +5,32 @@ function latestContentProof(row) {
     row.bodyHash, row.inventory, row.imageRecords]);
 }
 
-async function latestLocalInputGuards(app, client, profile, plan, selected, check, current) {
-  const updates = new Set(current.incoming.rows.filter(row => !row.comparisonOnly && ['Remote changes','Formatting update'].includes(row.status)).map(row=>String(row.id)));
-  const paths = new Set(plan.documents.filter(row => updates.has(row.id) && selected.includes(row.id)).map(row => row.path));
-  const tree = paths.size ? await preparedNotes(app, client.config, check, paths, profile) : {notes:[]};
-  const proofs = new Map();
-  for (const path of paths) {
-    const note = tree.notes.find(row => row.path === path), entry = profile.pages['file:'+path];
-    const approved = plan.documents.find(row => row.path === path);
-    if (!note || note.problem || note.original !== approved.original ||
-        note.inputHash !== (entry?.migratedInputHash ?? entry?.inputHash)) throw new SyncError(LATEST_IMPORT_STALE);
-    proofs.set(path, {mode:note.mermaidMode, assets:[...note.assets].map(([path,asset])=>({path,hash:asset.hash}))});
-  }
-  return async row => {
-    const proof = proofs.get(row.path);
-    if (!proof) throw new SyncError(LATEST_IMPORT_STALE);
-    const stamps = [];
-    const guard = () => {
-      syncRecoveryScopeCheck(client.config,plan);
-      client.config.checkPreparation?.();
-      if (noteMermaidMode(client.config,profile,row.path) !== proof.mode || stamps.some(({file,path,stamp})=>
-        app.vault.getFileByPath(path)!==file || file.path!==path || JSON.stringify(file.stat)!==stamp))
-        throw new SyncError(LATEST_IMPORT_STALE);
-    };
-    await check(); guard();
-    for (const asset of proof.assets) {
-      const file=app.vault.getFileByPath(asset.path);
-      if (!file) throw new SyncError(LATEST_IMPORT_STALE);
-      stamps.push({file,path:asset.path,stamp:JSON.stringify(file.stat)});
-      if (await digest(await app.vault.readBinary(file)) !== asset.hash) throw new SyncError(LATEST_IMPORT_STALE);
-      await check(); guard();
-    }
-    return guard;
-  };
-}
-
 // This is a single-use, in-memory approval. Durable recovery journals remain
 // owned by the existing writers; restarting never resumes a content approval.
 async function prepareLatestImport(app, client, profile, check = () => {}, progress, {retry,automatic=false,reviewIds=[]}={}) {
   const retryIds=retry?.size && [...retry].every(key=>/^page:\d+$/.test(key)) ?
     new Set([...reviewIds,...[...retry].map(key=>key.slice(5))]) : null;
-  const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, quick:client.config.downloadOnly===true, retryIds });
+  const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, retryIds });
   if (profile.syncRecovery || review.pageOrder?.pending) throw new SyncError(SYNC_RECOVERY_PENDING);
   const wanted = row=>!retry || retry.has(row.key);
-  let locations = routineRemoteLocationRows(review).filter(wanted);
-  if (retry) {
-    let count;
-    do {
-      count=locations.length;
-      const allowed=new Set(locations.map(row=>row.recovery.key));
-      locations=locations.filter(row=>row.recovery.dependencies.every(key=>allowed.has(key)));
-    } while(locations.length!==count);
-  }
+  let locations = routineRemoteLocationRows(review,wanted);
   let keys = locations.map(row => row.recovery.key);
-  let recovery = keys.length ? await prepareSyncRecovery(app, client, profile, { selectedKeys: keys, incomingOnly: true }) : null;
+  // The full preview already contains link rewrites for all selectable
+  // moves. A subset needs its own link plan. Both are rechecked on apply.
+  let recovery=null;
+  if (keys.length) {
+    syncRecoverySelect(review.recovery,keys);
+    recovery=keys.length===review.recovery.rows.filter(row=>row.selectable).length ? review.recovery :
+      await prepareSyncRecovery(app, client, profile, { selectedKeys: keys, incomingOnly: true });
+  }
   if (automatic && recovery?.rewrites.some(item=>profile.pages['file:'+item.path]?.sourceHash!==item.beforeHash)) {
     // A location update would also edit an unrelated or unpublished note.
     recovery=null; locations=[]; keys=[];
   }
   if (recovery) {
     if (recovery.linkIssue || recovery.beforeHash !== review.recovery.beforeHash) throw new SyncError(LATEST_IMPORT_STALE);
-    for (const row of locations) if (recovery.rows.find(item => item.key === row.recovery.key)?.fingerprint !== row.recovery.fingerprint)
+    const byKey=uniqueSyncRows(recovery.rows);
+    for (const row of locations) if (byKey.get(row.recovery.key)?.fingerprint !== row.recovery.fingerprint)
       throw new SyncError(LATEST_IMPORT_STALE);
   }
   // Retain the original fingerprint from before ancestor blocking. Only
@@ -91,8 +56,10 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
       proof: latestContentProof({ ...remote, path: change.to }),
     });
   }
+  const rewrites=uniqueSyncRows(recovery?.rewrites??[],item=>item.to);
   for (const document of documents) {
-    const rewrite = recovery?.rewrites.find(item => item.to === document.path);
+    const rewrite = rewrites.get(document.path);
+    if (rewrite===null) throw new SyncError(LATEST_IMPORT_STALE);
     if (rewrite) document.original = rewrite.after;
   }
   await check();
@@ -103,15 +70,13 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
 }
 
 async function applyLatestImport(app, client, profile, save, plan, recordBackup, control = {}) {
-  const check = control.check ?? (() => {}), policy = contentBackupPolicy(control.backupOptions);
+  const policy = contentBackupPolicy(control.backupOptions);
   if (plan.consumed || profile.syncRecovery) throw new SyncError(LATEST_IMPORT_STALE);
   plan.consumed = true;
-  await check(); syncRecoveryScopeCheck(client.config, plan);
-  const before = control.immediate === true && !plan.keys.length ? plan.review :
-    await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true });
+  syncRecoveryScopeCheck(client.config, plan);
+  const {current:before,check}=await revalidateSyncExecution(app,client,profile,plan.review,'Incoming',plan.incomingKeys,control,plan);
   const safe = new Set(routineRemoteLocationRows(before).map(row => row.recovery.key));
   if (plan.keys.some(key => !safe.has(key))) throw new SyncError(LATEST_IMPORT_STALE);
-  if (plan.incomingKeys.length) checkedSyncSelection(plan.review, before, 'Incoming', plan.incomingKeys);
   let locations = 0;
   if (plan.keys.length) {
     const result = await applySyncRecovery(app, client, profile, save, plan.recovery, plan.keys, { check });
@@ -119,10 +84,15 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
     locations = result.updated; control.locations?.(result);
   }
   await check(); syncRecoveryScopeCheck(client.config, plan);
-  const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true }) : before;
+  // A move can now look unchanged at its new path. Its body and image proof
+  // must still match the reviewed move, even if its version stayed the same.
+  const verifyIds = new Set([...plan.documents,...(plan.deferred??[])].map(row=>row.id));
+  const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, verifyIds }) : before;
   const selected = [];
+  const byId=uniqueSyncRows(current.rows.filter(row=>row.kind!=='folder'),row=>String(row.id));
+  const byKey=uniqueSyncRows(current.rows), priorByKey=uniqueSyncRows(plan.review.rows);
   for (const document of plan.documents) {
-    const row = current.rows.find(row => row.kind !== 'folder' && String(row.id) === document.id);
+    const row = byId.get(document.id);
     if (!row || !['Incoming', 'Unchanged'].includes(row.group) || !row.incoming ||
         latestContentProof(row.incoming) !== document.proof || row.incoming.original !== document.original ||
         document.moved && row.group === 'Incoming' && row.localInputState !== 'Unchanged')
@@ -130,37 +100,38 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
     if (row.group === 'Incoming') selected.push(row.id);
   }
   for (const key of plan.incomingKeys) {
-    const prior = plan.review.rows.find(row => row.key === key);
+    const prior = priorByKey.get(key);
+    if (!prior) throw new SyncError(LATEST_IMPORT_STALE);
     if (prior.kind !== 'folder') continue;
-    const row = current.rows.find(row => row.key === key);
+    const row = byKey.get(key);
     if (!row || !['Incoming', 'Unchanged'].includes(row.group) || row.path !== prior.path ||
         row.group === 'Incoming' && row.incoming.fingerprint !== prior.incoming.fingerprint)
       throw new SyncError(LATEST_IMPORT_STALE);
     if (row.group === 'Incoming') selected.push(row.key);
   }
   for (const prior of plan.deferred??[]) {
-    const row=current.rows.find(item=>item.key===prior.key);
+    const row=byKey.get(prior.key);
     if (row?.group!=='Incoming' || row.incoming.status!==prior.incoming.deferredStatus ||
         row.incoming.fingerprint!==prior.incoming.fingerprint) throw new SyncError(LATEST_IMPORT_STALE);
     selected.push(row.kind==='folder'?row.key:row.id);
   }
-  const verifyLocalInputs = await latestLocalInputGuards(app,client,profile,plan,selected,check,current);
-  const imported = selected.length ? await applyWorkingFolder(app, client, profile, save, current.incoming,
-    selected, recordBackup, check, control.progress, policy, {verifyLocalInputs,failures:control.failures,counts:control.counts}) : 0;
+  const imported = selected.length ? await applySyncDownload(app,client,profile,save,current,
+    selected,recordBackup,{...control,check,backupOptions:policy}) : 0;
   control.imported?.(imported);
   await check();
   const final = await prepareSyncChanges(app, client, profile, check, control.stage, {
-    incomingOnly: true, quick:client.config.downloadOnly===true, retryIds:plan.retryIds,
-    verifyIds:new Set([...plan.documents,...(plan.deferred??[])].map(row=>row.id)) });
+    incomingOnly: true, retryIds:plan.retryIds,
+    verifyIds });
   return { locations, imported, review: final,
     remaining: final.rows.filter(row => row.group !== 'Unchanged').length };
 }
 
-async function applyLatestImportFromModal(modal) {
+async function applyLatestImportFromModal(modal,retry) {
   if (modal.busy || !modal.opened) return;
   const begin=Date.now(), counts={created:0,updated:0,matched:0,folders:0};
   modal.latestResult=null;
-  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal); modal.render();
+  modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal);
+  modal.pausable=Boolean(modal.taskOwned); modal.render();
   let locations = 0, imported = 0, started = false;
   const options = { syncRecovery: true, readOnly: true, check: () => modal.guard(),
     onActivity: event => { modal.scanProgress?.network(event); updateReviewProgress(modal); } };
@@ -171,10 +142,16 @@ async function applyLatestImportFromModal(modal) {
     (modal.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(modal.plugin), true);
     const policy = reviewedContentBackup(modal);
     const plan = await modal.plugin.withConnection(({ client, profile }) =>
-      prepareLatestImport(modal.app, client, profile, () => modal.guard(), stage), options);
+      prepareLatestImport(modal.app, client, profile, () => syncReadBoundary(modal), stage,{retry}), options);
+    await finishPausableRead(modal);
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
       modal.review = plan.review;
+      if (!retry) {
+        reviewExplorer(modal.plugin,plan.review.rows);
+        await rememberSyncCheck(modal.plugin,syncReviewCounts(plan.review),true,()=>modal.guard());
+        modal.guard();
+      }
       modal.selected.clear();
       modal.group = initialSyncGroup(plan.review);
       modal.status = modal.t(plan.attention ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.');
@@ -193,20 +170,26 @@ async function applyLatestImportFromModal(modal) {
       contentBackupConfirmation(modal, policy), modal.t('Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.')].join('\n\n');
     if (!await confirmSyncTask(modal, modal.t('Bring this folder up to date?'), summary, modal.t('Apply reviewed download'))) return;
     modal.guard(); started = true;
+    options.reviewBookmark=downloadBookmark(modal.plugin,plan);
     const result = await modal.plugin.operation('Import latest reviewed changes', async ({ client, profile, save }) => {
       const applied=await applyLatestImport(modal.app, client, profile, save, plan, receipt => modal.plugin.recordBackup(receipt), {
         check: () => modal.guard(), stage, backupOptions: policy, counts,
         locations: result => { locations = result.updated; modal.recoveryResult = result; },
-        progress: done => { imported = done; },
+        progress: (done,total) => { imported = done;return syncDocumentBoundary(modal,done,total); },
         imported: count => { imported = count; },
       });
       modal.guard();
-      if (!applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
+      if (!retry && !applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
       return applied;
     }, options);
     modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
+    if (!retry) {
+      reviewExplorer(modal.plugin,result.review.rows);
+      await rememberSyncCheck(modal.plugin,syncReviewCounts(result.review),true,()=>modal.guard());
+      modal.guard();
+    }
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
-      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,elapsed:Date.now()-begin};
+      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry),elapsed:Date.now()-begin};
     modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', result);
     setSyncSummary(modal.plugin,modal.status);
     modal.group = initialSyncGroup(result.review);

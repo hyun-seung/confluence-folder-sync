@@ -89,6 +89,27 @@ class ReviewReads {
     });
   }
 
+  // Hierarchy listings may omit versions. Once metadata reveals several
+  // changes, fill only those missing bodies without replacing that snapshot.
+  async preloadChangedBodies(ids, isolate) {
+    if (ids.length<2 || !this.includeBodies || typeof this.client.currentPages!=='function') return;
+    const bodies=new ReviewReads(this.client,{includeBodies:true});
+    await bodies.preloadPages(ids,isolate);
+    for (const id of ids) {
+      const record=this.metadata.get(id), initial=record?.page, result=bodies.metadata.get(id);
+      if (!initial || !result) continue;
+      if (result.error) { record.bodyError=result.error; continue; }
+      const page=result.page;
+      if (String(page?.id)!==String(id) || String(page.spaceId)!==this.spaceId ||
+          page.status!=='current' || page.title!==initial.title || String(page.parentId)!==String(initial.parentId) ||
+          page.version?.number!==initial.version?.number) {
+        record.bodyError=new SyncError('A page changed during this run. Run the command again.');
+      } else if (typeof page.body?.storage?.value==='string') {
+        initial.body=page.body;
+      }
+    }
+  }
+
   async page(id, version, readBody = false) {
     await this.check();
     if (version === undefined && this.metadata.has(id)) {
@@ -97,6 +118,7 @@ class ReviewReads {
       if (!readBody) {
         return structuredClone(record.page);
       }
+      if (record.bodyError) throw record.bodyError;
       // A storage-body batch is a current review snapshot, never historical or
       // writer authority. Incomplete bodies fall back to the direct endpoint.
       if (this.includeBodies && typeof record.page?.body?.storage?.value === 'string') {

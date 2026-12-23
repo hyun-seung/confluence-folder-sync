@@ -227,11 +227,25 @@ function namedLogicalTrail(trail, names = []) {
 }
 async function checkLogicalNames(client, names = []) {
   client = client instanceof ReviewReads ? client.client : client;
-  for (const approved of names) {
+  const verified = await mapConcurrent(names, async approved => {
     const remote = await client.get(API + '/folders/' + approved.id);
     confirmParent('folder', remote, { id: approved.id }, approved.parentId, approved.title, client.spaceId);
     const fresh = await readFolderName(client, remote);
     if (JSON.stringify(fresh) !== JSON.stringify({ localName: approved.localName, proof: approved.proof })) throw new SyncError(FOLDER_NAME_STALE);
+    return [approved.id, remote];
+  });
+  return new Map(verified);
+}
+
+// A direct folder read proves both its display name and its parent. Share
+// that response only within this one check, never across a save or a write.
+async function checkWorkingAncestors(client, ancestors, names) {
+  const raw = client instanceof ReviewReads ? client.client : client;
+  const verified = await checkLogicalNames(raw, names);
+  for (const ancestor of ancestors) {
+    const remote = ancestor.remoteKind === 'page' ? await raw.page(ancestor.id) : verified.get(ancestor.id);
+    if (!remote) throw new SyncError(FOLDER_NAME_STALE);
+    confirmParent(ancestor.remoteKind, remote, ancestor, ancestor.parent, ancestor.title, raw.spaceId);
   }
 }
 async function prepareLogicalPageRead(client, page, profile) {

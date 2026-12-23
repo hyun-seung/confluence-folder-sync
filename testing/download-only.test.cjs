@@ -1273,6 +1273,8 @@ test('pausing keeps the interval across restarts, resuming requires the same con
 });
 test('last full success survives a partial result and a scoped retry, without retaining text',async()=>{
   const f=await downloadCase({record:true});
+  const saved=[];
+  f.app.saveLocalStorage=(key,record)=>saved.push({key,record});
   await f.download();
   const last=structuredClone(f.data.connections.default.lastDownload);
   assert.ok(Number.isFinite(last.time));
@@ -1281,7 +1283,11 @@ test('last full success survives a partial result and a scoped retry, without re
   assert.deepEqual(f.data.connections.default.lastDownload,last);
   assert.equal(f.plugin.downloadReport.items[0].compare,true);
   assert.ok(!JSON.stringify(f.plugin.downloadReport).includes('My draft'));
+  assert.equal(saved.length,2);
+  assert.equal(saved[1].record.Conflict,1);
+  assert.ok(!JSON.stringify(saved).includes('My draft'));
   await f.download({retry:new Set(['page:101'])});
+  assert.equal(saved.length,2);
   assert.deepEqual(f.data.connections.default.lastDownload,last);
 });
 for (const lost of [false,true]) test('automatic replacement distinguishes clean failure from lost response '+lost,async()=>{
@@ -1526,4 +1532,37 @@ for (const status of [403,404]) test('unavailable folder alias reports HTTP '+st
   await upload(plan,'101');
   assert.equal(f.client.records.get('201').parentId,'110');
   assert.deepEqual(f.client.stats,{creates:0,updates:1,uploads:0});
+});
+
+test('interrupted download restores only remaining work after a fresh confirmation',async()=>{
+  const f=await downloadCase({record:true});
+  f.plugin.recordOperation=lib.ConfluenceFolderSync.prototype.recordOperation;
+  for(const id of ['101','111']) {
+    const page=f.client.records.get(id);
+    page.version.number++;page.body.storage.value='<p>Update '+id+'</p>';
+  }
+  const progress=async done=>{if(done===1) throw Object.assign(Error('Interrupted'),{name:'AbortError'});};
+  await assert.rejects(f.download({progress}),{name:'AbortError'});
+  const stored=lib.loadPluginData(await f.plugin.loadData());
+  const item=stored.history.at(-1);
+  assert.equal(item.status,'Cancelled');
+  const retry=new Set(item.reviewBookmark.items.map(row=>row.key));
+  assert.deepEqual(retry,new Set(['page:101','page:111']));
+  assert.ok(!JSON.stringify(item.reviewBookmark).includes('Update 101'));
+  const before=structuredClone(f.bodies);
+  remote(f,'115','page','Unrelated');
+  let prompts=0;
+  const confirmRetry=async plan=>{
+    prompts++;
+    assert.deepEqual(plan.incomingKeys,['page:111']);
+    return prompts===2;
+  };
+  assert.equal(await f.download({retry,confirmRetry}),null);
+  assert.deepEqual(new Map(f.bodies),before);
+  const result=await f.download({retry,confirmRetry});
+  assert.equal(result.imported,1);assert.equal(prompts,2);
+  assert.match(f.bodies.get('Docs/Old/Report.md'),/Update 111/);
+  assert.equal(f.bodies.get('Docs/A.md'),before.get('Docs/A.md'));
+  assert.equal(f.bodies.has('Docs/Unrelated.md'),false);
+  assert.equal((await f.plugin.loadData()).history.some(row=>row.reviewBookmark),false);
 });

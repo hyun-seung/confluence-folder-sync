@@ -169,6 +169,12 @@ module.exports = async function connectionsScenario(lib, plugin, options = {}) {
     await setMermaid('image');check(mermaid().textContent.includes(t('Render PNG locally with source retained. Image mode needs manual review.'))&&!mermaid().textContent.includes(t('Publish Mermaid source code without rendering images.')),'Image+source Mermaid hint is inaccurate');
     await setMermaid(originalMode);
     check(!settings.containerEl.querySelector('select[aria-label="Manual sync access"]'),'Removed manual access dropdown remains');
+    const settingsButtons=label=>[...settings.containerEl.querySelectorAll('button')].filter(b=>b.textContent===t(label));
+    check(settingsButtons('Add or manage connections').length===1&&!settingsButtons('Manage saved connections').length,
+      'Saved connections have duplicate entry points in settings');
+    check(!settingsButtons('Switch connection').length,'Single connection has an unusable switch control');
+    if (settingsButtons('Review whole folder').length)
+      check(settingsButtons('Review whole folder')[0].closest('.cfs-settings-tools')?.open===false,'Whole-folder publication should be in advanced tools');
     check(![...settings.containerEl.querySelectorAll('.setting-item')].some(row=>row.textContent.startsWith(t('Enable publish'))),'Legacy publish toggle remains in main settings');
     const automatic=[...settings.containerEl.querySelectorAll('.setting-item')].find(row=>row.textContent.startsWith(t('Automatic publication')));
     check(automatic,'Separate automatic publication control missing');

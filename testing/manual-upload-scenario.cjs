@@ -15,7 +15,7 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
   ui.operation=async()=>{operations++;throw Error('Unreviewed remote operation');};
   ui.confirm=async()=>{confirmations++;return false;};
   const button=(modal,key)=>[...modal.contentEl.querySelectorAll('button')].find(node=>node.textContent===ui.t(key));
-  for(const [groups,expected] of [[['Outgoing','Unchanged'],'Outgoing'],[['Incoming','Unchanged'],'Incoming'],[['Incoming','Outgoing'],'All'],[['Conflict','Unchanged'],'Conflict'],[['Unchanged'],'Unchanged'],[[],'All']]) {
+  for(const [groups,expected] of [[['Outgoing','Unchanged'],'Outgoing'],[['Incoming','Unchanged'],'Incoming'],[['Incoming','Outgoing'],'Changes'],[['Conflict','Unchanged'],'Conflict'],[['Unchanged'],'Changes'],[[],'Changes']]) {
     setReview(groups);const modal=new lib.SyncChangesModal(ui);modal.open();await modal.load();
     check(modal.review && modal.group===expected,'Incorrect first actionable tab: '+expected+' / '+modal.status);
     check(modal.selected.size===0,'First review selected documents automatically');
@@ -25,7 +25,7 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     check(modal.contentEl.querySelector('.cfs-sync-context')?.textContent.includes('Product guides'),'Active connection name missing');
     check(modal.incomingButton.buttonEl.classList.contains('mod-cta')===(expected==='Incoming'),'Import emphasis does not match the review direction');
     check(modal.outgoingButton.buttonEl.classList.contains('mod-cta')===(expected==='Outgoing'),'Upload emphasis does not match the review direction');
-    if(expected==='All' && groups.includes('Incoming') && groups.includes('Outgoing')){
+    if(expected==='Changes' && groups.includes('Incoming') && groups.includes('Outgoing')){
       modal.selectVisibleButton.buttonEl.click();
       check(modal.selected.size===2 && !modal.incomingButton.buttonEl.classList.contains('mod-cta') && !modal.outgoingButton.buttonEl.classList.contains('mod-cta'),'Mixed selection gives an arbitrary direction primary emphasis');
     }
@@ -42,6 +42,82 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
     }
     modal.close();
   }
+  setReview([...Array(51).fill('Incoming'),'Unchanged','Conflict']);
+  for(const [i,entry] of review.rows.entries()) {
+    entry.path=settings.source+'/Reports/Group/'+i+'.md';
+    entry.incoming={status:'Remote changes',version:2,original:'Original',remote:'Updated'};
+  }
+  const tree=new lib.SyncChangesModal(ui);tree.open();await tree.load();
+  const exclusions=tree.inspector.querySelector('.cfs-review-exclusions');
+  const excludePath=exclusions.querySelector('select');
+  check([...excludePath.options].map(option=>option.value).join('|')==='Reports/Group/0.md|Reports/Group/|Reports/','Wrong file or folder scope');
+  excludePath.value='Reports/Group/';excludePath.dispatchEvent(new Event('change',{bubbles:true}));
+  const priorRules=settings.excludedPaths,priorReview=tree.review;
+  exclusions.querySelector('button').click();
+  check(tree.exclusionsPanel.draft.has('Reports/Group/')&&tree.exclusionsPanel.saveButton.buttonEl.disabled,'Review scope was not draft only');
+  tree.exclusionsPanel.close();
+  check(tree.review===priorReview&&settings.excludedPaths===priorRules,'Cancelled exclusion invalidated the review');
+  const selectBranch=tree.rowsEl.querySelector('.cfs-branch-select');
+  check(selectBranch,'missing folder action');selectBranch.click();
+  check(tree.selected.size===51 && tree.selectedRows('Incoming').length===51,'folder staging omitted off-page descendants');
+  selectBranch.click();check(tree.selected.size===0,'folder deselection failed');
+  tree.rowsEl.querySelector('.cfs-inspect-button').click();
+  check(!tree.inspector.hidden&&tree.inspector.querySelector('.cfs-text-diff')&&tree.selected.size===0,'inspection selected or lost diff');
+  const entries=[...tree.rowsEl.querySelectorAll('.cfs-inspect-button')];
+  check(tree.contentEl.querySelectorAll('.cfs-text-diff').length===1,'Mounted inactive comparisons');
+  tree.inspector.querySelector('.cfs-select-item').click();
+  check(tree.selected.size===1&&tree.selected.has('page:201'),'Detail selection missed the active document');
+  tree.inspector.querySelector('.cfs-next-item').click();
+  check(tree.inspectedKey==='page:202'&&tree.selected.size===1,'Navigation changed selection');
+  tree.inspector.querySelector('.cfs-item-nav button:last-child').click();
+  check(tree.inspector.hidden&&tree.contentEl.ownerDocument.activeElement===entries[1],'List focus lost after closing detail');
+  const press=(entry,key)=>entry.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  press(entries[1],'ArrowDown');press(entries[2],' ');
+  check(tree.inspectedKey==='page:203'&&tree.selected.has('page:203')&&tree.selected.size===2,'Keyboard navigation or selection failed');
+  tree.query='unmatched';tree.renderRows();tree.tabButtons.get('Selected').click();
+  check(tree.query===''&&tree.visibleRows().length===2,'Selected items retained an unrelated search');
+  tree.rowsEl.querySelector('input[type=checkbox]').click();
+  check(tree.visibleRows().length===1&&tree.selected.has('page:203'),'Deselection left stale rows');
+  tree.rowsEl.querySelector('.cfs-inspect-button').click();
+  tree.inspector.querySelector('.cfs-select-item').click();
+  check(!tree.selected.size&&tree.inspector.hidden&&tree.rowsEl.querySelector('.cfs-list-empty'),'Empty selection trapped the detail pane');
+  tree.tabButtons.get('Incoming').click();
+  tree.incomingOnly=true;
+  tree.selected.add('page:201');
+  await tree.reviewUploads();
+  check(tree.review===priorReview&&tree.selected.has('page:201')&&tree.incomingOnly&&tree.group==='Incoming',
+    'Declining a download-to-upload refresh lost the selection or changed modes');
+  tree.incomingOnly=false;tree.selected.clear();
+  tree.query='/Group/2.md';tree.renderRows();
+  tree.rowsEl.querySelector('.cfs-branch-select').click();
+  check(tree.selected.size===1&&tree.selected.has('page:203'),'folder escaped active filter');
+  tree.close();
+  // Exercise production history persistence with synthetic plugin data. The
+  // interrupted command never gets a remote client or a writer.
+  setReview(['Outgoing','Outgoing','Outgoing']);
+  review.rows.forEach((entry,i)=>{entry.outgoing.fingerprint='proof-'+i;});
+  let disk;
+  ui.data.history=[];
+  ui.persist=async()=>{disk=structuredClone(ui.data.history);};
+  ui.confirm=async()=>true;
+  ui.operation=(action,_run,options)=>lib.ConfluenceFolderSync.prototype.recordOperation.call(ui,action,async()=>{
+    throw Object.assign(Error('Synthetic cancellation'),{name:'AbortError'});
+  },options.reviewBookmark);
+  const interrupted=new lib.SyncChangesModal(ui);interrupted.open();await interrupted.load();
+  for (const item of review.rows) interrupted.selected.add(item.key);
+  await interrupted.applyDirection('Outgoing');interrupted.close();
+  check(disk?.[0]?.status==='Cancelled' && disk[0].reviewBookmark?.items.length===3,'Interrupted selection history missing');
+  ui.data.history=structuredClone(disk);
+  setReview(['Unchanged','Outgoing','Outgoing','Outgoing']);
+  review.rows.forEach((entry,i)=>{entry.outgoing.fingerprint=i===2?'modified':'proof-'+i;});
+  ui.operation=async()=>{operations++;throw Error('Unexpected automatic write');};
+  const restored=new lib.SyncChangesModal(ui);restored.open();
+  const restart=button(restored,'Review interrupted task');
+  check(restart && !restored.review,'Restart did not wait for a new review');
+  restart.click();
+  for(let n=0;n<200&&!restored.selected.size;n++) await new Promise(resolve=>setTimeout(resolve,10));
+  check(restored.selected.size===1 && restored.selected.has('page:202') && !operations,'Retry included a completed, changed or unrelated note');
+  restored.close();ui.data.history=[];
   profile.reconnect={pending:true};setReview(['Outgoing']);
   const pending=new lib.SyncChangesModal(ui);pending.open();
   const continuation=button(pending,'Continue folder reload');

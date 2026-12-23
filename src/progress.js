@@ -82,6 +82,8 @@ function startReviewProgress(modal) {
   }, 1000);
 }
 function stopReviewProgress(modal) {
+  modal.pausable=false;
+  if (modal.syncPause) releaseSyncPause(modal);
   if (modal.scanTimer !== undefined) clearInterval(modal.scanTimer);
   if (modal.scanProgress?.fresh) modal.lastFreshProgress=modal.scanProgress.snapshot();
   if (modal.scanProgress?.timingSummary) modal.lastTimingSummary=modal.scanProgress.timingSummary();
@@ -114,7 +116,9 @@ function updateReviewProgress(modal) {
   if (!elements || !tracker && !modal.lastFreshProgress) return;
   const { t } = modal, state = tracker?.snapshot() ?? modal.lastFreshProgress;
   const set = (element, text) => { if (element.textContent !== text) element.textContent = text; };
-  const mode = modal.cancelled ? "Stopping reads; waiting for any active write…" : state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Operation in progress";
+  const mode = modal.cancelled ? "Stopping reads; waiting for any active write…" :
+    modal.syncPause ? modal.syncPause.waiting ? 'Task paused' : 'Pausing after current work' :
+    state.retry ? "Waiting to retry ({seconds}s)" : state.waiting ? "Waiting for a server response" : "Operation in progress";
   set(elements.state, t(!tracker ? state.fresh?.validation === 'complete' ? 'Download complete' : 'Saved files kept; validation incomplete' : mode, { seconds: state.retry }));
   if(state.fresh) {
     const f=state.fresh;

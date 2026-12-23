@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.38.0
+
+### Review changes by folder
+
+- Inspect a document beside the change list, select a folder across pages, and check the final selection in **Selected items**. Open the last review from File Explorer or the status bar.
+- Use **Get latest documents** to review incoming edits and verified moves together. Moving a folder keeps linked page IDs. Unpublished edits stay on this PC for review. Empty subfolders wait for blocked parent moves.
+- Compare a suggested merge with the local note when a verified baseline is available. Saving the result and uploading it are separate decisions. Find backups and review sync exclusions from document details.
+- Imports avoid repeated folder requests during local scans. Independent reads run up to four at a time. In a synthetic working-folder import of 58 new documents and 43 folders, simulated GET requests fell from 55,912 to 2,595 compared with the previous development build. Actual times depend on the server and vault.
+- Keep your existing working folder and connections when updating. Open **Import / upload → Check changes** and review interrupted work first. The existing upload shortcut opens **To upload**. No reset is required.
+
+### 한국어
+
+- 변경 목록 옆에서 본문을 비교하고 여러 페이지에 걸친 폴더를 선택할 수 있습니다. **선택 항목**에서 적용 범위를 확인하세요. 파일 탐색기와 상태 표시줄에서 마지막 검토를 다시 열 수 있습니다.
+- **최신 문서 받기**에서 원격 수정과 검증된 이동을 함께 검토합니다. 폴더를 옮겨도 연결된 문서의 페이지 ID와 이 PC의 미게시 수정을 유지합니다. 상위 폴더 이동이 보류되면 하위 빈 폴더도 함께 기다립니다.
+- 비교 기준을 확인할 수 있는 문서는 병합 제안과 로컬 본문을 비교할 수 있습니다. 저장과 올리기는 각각 승인합니다. 문서 상세에서 해당 경로의 백업과 동기화 제외 설정을 확인할 수 있습니다.
+- 로컬 파일을 검사할 때 반복하던 폴더 조회를 줄이고 독립적인 읽기를 최대 4개씩 처리합니다. 문서 58개와 폴더 43개를 처음 가져온 합성 시험에서 이전 개발 빌드 대비 모의 GET 요청이 55,912회에서 2,595회로 줄었습니다. 실제 시간은 서버와 보관함에 따라 다릅니다.
+- 업데이트 후 기존 연결과 작업 폴더를 그대로 사용하세요. 초기화할 필요가 없습니다. **가져오기 / 올리기 → 변경사항 확인**에서 중단된 작업이 있으면 먼저 확인하세요. 기존 올리기 단축키는 **올릴 문서** 탭을 엽니다.
+
 ## 0.37.4
 
 - **Check changes** shows folder link issues by path and allows selected uploads from unaffected branches. An alias warning alone no longer marks every unchanged note as a conflict.

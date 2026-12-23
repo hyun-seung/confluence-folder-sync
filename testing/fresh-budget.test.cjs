@@ -1,5 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {performanceFixture}=require('./fresh-performance-fixture.cjs');
+test('an ordinary import of 58 pages in 43 folders does not poll remote names during local traversal',async()=>{
+ const {measure}=require('./benchmark-download.cjs');
+ const result=await measure('ordinary',58,43,0);
+ assert.ok(result.total<=2595,JSON.stringify(result));
+ assert.equal(result.attachments,232);
+ assert.equal(result.pageBody,58);
+ assert.equal(result.remoteWrites,0);
+});
 test('resume after all 84 folders and the first page journal without re-creating folders',async()=>{
  const f=performanceFixture({folders:84,pages:3});
  Object.assign(f.data.settings,{downloadOnly:true,allowPublish:false});

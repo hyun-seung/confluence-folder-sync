@@ -134,6 +134,7 @@ function renderAliasLinks(modal,container,plan,t) {
   const blocked = plan.rows.filter(row => row.mode === 'blocked').length;
   details.createEl('summary',{text:t('Folder links · {ready} ready to confirm · {confirmed} confirmed · {blocked} blocked',
     {ready:rows.length,confirmed:plan.rows.length-rows.length-blocked,blocked})});
+  details.createEl('p',{text:t(TITLE_ONLY_WARNING)});
   for (const row of plan.rows) details.createEl('p',{text:aliasRowText(row,t)});
   if (rows.length) new Setting(container).setDesc(t(ALIAS_EXPLAIN)).addButton(button =>
     button.setButtonText(t(ALIAS_CONFIRM)).setDisabled(modal.busy).onClick(() => applyAliasLinks(modal,plan)));

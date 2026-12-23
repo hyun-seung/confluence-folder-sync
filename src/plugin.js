@@ -68,10 +68,6 @@ class SyncSettings extends PluginSettingTab {
       catch (error) { new Notice(localizedError(error, plugin.language)); }
     };
     renderConnectionSelector(containerEl, plugin, () => this.display(), () => assertConnection(plugin, context));
-    new Setting(containerEl).setName(t("Saved connections and templates"))
-      .setDesc(t("Active connection: {name}", { name: activeConnectionName(plugin) }))
-      .addButton(button => button.setButtonText(t("Manage saved connections"))
-        .onClick(action(() => new ConnectionsModal(plugin, () => this.display()).open())));
     const ready = connectionReadiness(plugin).ready;
     const entryEl = containerEl.createDiv();
     const refreshEntry = () => {
@@ -89,9 +85,17 @@ class SyncSettings extends PluginSettingTab {
       .addToggle(toggle => toggle.setValue(settings.downloadOnly === true).onChange(async enabled => {
         await configure('downloadOnly', enabled); this.display();
       }));
-    if (ready && !settings.downloadOnly) renderRemoteItemsEntry(containerEl, plugin, false, () => assertConnection(plugin, context));
-    if (ready && !settings.downloadOnly) new Setting(containerEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button => button.setButtonText(t("Review folder structure")).onClick(action(() => requireConnectionEntry(plugin) && new StructureModal(plugin).open())));
-    if (ready && !settings.downloadOnly) new Setting(containerEl).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits.")).addButton(button => button.setButtonText(t("Review whole folder")).onClick(action(() => requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
+    if (ready && !settings.downloadOnly) {
+      const profile=activePathProfile(plugin);
+      const advanced=containerEl.createEl('details',{cls:'cfs-settings-tools'});
+      advanced.createEl('summary',{text:t('Confluence management and full publication')});
+      advanced.open=Boolean(profile?.remoteTrash || profile?.remoteLinkReleasePending);
+      renderRemoteItemsEntry(advanced,plugin,false,()=>assertConnection(plugin,context));
+      new Setting(advanced).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders."))
+        .addButton(button=>button.setButtonText(t("Review folder structure")).onClick(action(()=>requireConnectionEntry(plugin) && new StructureModal(plugin).open())));
+      new Setting(advanced).setName(t("Publish entire folder from this PC")).setDesc(t("Advanced · manual review and backup before replacing remote edits."))
+        .addButton(button=>button.setButtonText(t("Review whole folder")).onClick(action(()=>requireConnectionEntry(plugin) && new AuthoritativeModal(plugin).open())));
+    }
     new Setting(containerEl).setName(t("Language"))
       .setDesc(t("Choose the plugin language."))
       .addDropdown(dropdown => dropdown.addOption("auto", t("Follow Obsidian"))
@@ -156,14 +160,15 @@ class SyncSettings extends PluginSettingTab {
 }
 
 function loadPluginData(stored = {}) {
+  // The same normalization is used for startup and read-back verification.
+  // Only absent stores get defaults. Never replace a malformed store with an
+  // empty one that could then be persisted by an unrelated settings change.
+  if (!plainRecord(stored) || stored.profiles!==undefined && !plainRecord(stored.profiles) ||
+      ['history','backups','mappingBackups'].some(key=>stored[key]!==undefined && !Array.isArray(stored[key])) ||
+      stored.freshPersistence!==undefined && stored.freshPersistence!==1)
+    throw new SyncError('Saved sync records could not be read. Keep the current data file and check the plugin version or a backup.');
   const data={...stored,...loadConnections(stored),profiles:stored.profiles??{},
-    history:Array.isArray(stored.history)?stored.history:[],backups:Array.isArray(stored.backups)?stored.backups:[],
-    mappingBackups:Array.isArray(stored.mappingBackups)?stored.mappingBackups:[]};
-  // These fields are not startup defaults: preserve unrecognized peer metadata exactly.
-  for(const [id,entry] of Object.entries(stored.connections??{})) {
-    for(const [key,value] of Object.entries(entry))if(!['name','settings'].includes(key))data.connections[id][key]=structuredClone(value);
-    for(const [key,value] of Object.entries(entry.settings??{}))if(!CONNECTION_KEYS.includes(key))data.connections[id].settings[key]=structuredClone(value);
-  }
+    history:stored.history??[],backups:stored.backups??[],mappingBackups:stored.mappingBackups??[]};
   data.settings.autoCheck=data.settings.autoCheck===true;
   data.settings.autoPublish=automaticPublicationEnabled(data.settings);
   return data;
@@ -174,7 +179,11 @@ class ConfluenceFolderSync extends Plugin {
     mermaidRenderers.set(this.app, new LocalMermaid());
     const stored = await this.loadData() ?? {};
     this.connectionEpoch = (this.connectionEpoch ?? 0) + 1;
-    this.data = loadPluginData(stored);
+    try { this.data = loadPluginData(stored); }
+    catch (error) {
+      new Notice(localizedError(error,stored.settings?.language??'auto'),12000);
+      throw error;
+    }
     if (stored.freshPersistence === 1) { this.confirmedFreshData=structuredClone(stored); this.freshBaseConfirmed=true; }
     this.saving = Promise.resolve();
     this.renameEvents = [];
@@ -190,10 +199,13 @@ class ConfluenceFolderSync extends Plugin {
     const openDashboard = () => new SyncDashboard(this).open();
     this.ribbon = this.addRibbonIcon("arrow-right-left", this.t("Open Confluence sync dashboard"), openDashboard);
     registerSyncChangesWorkspace(this);
+    registerPathReview(this);
+    registerExplorerHints(this);
     this.commandDefinitions = [
       { id: "dashboard", name: "Open sync dashboard", callback: openDashboard },
       { id: "structure", name: "Apply local folder structure", callback: () => { if (this.data.settings.downloadOnly) return openSyncChanges(this); if (requireConnectionEntry(this)) new StructureModal(this).open(); } },
       { id: "workspace", name: "Working folder sync", callback: () => openSyncChanges(this) },
+      { id: "review-active-note", name: "Show last Confluence review for active note", checkCallback: checking => reviewActiveNote(this,checking) },
       { id: "workspace-window", name: "Open sync changes in separate window", callback: () => openSyncChanges(this, { target: 'window' }) },
       { id: "remote-items", name: "Manage Confluence items", callback: () => { if (requireConnectionEntry(this)) new RemoteItemsModal(this).open(); } },
       { id: "setup", name: "Connection setup and diagnostics", callback: () => openConnectionSetup(this) },
@@ -207,9 +219,9 @@ class ConfluenceFolderSync extends Plugin {
     this.registerCommands();
     this.automatic = new AutomaticSync(this);
     for (const event of ["create", "modify", "delete"]) {
-      this.registerEvent(this.app.vault.on(event, file => this.automatic.changed(file)));
+      this.registerEvent(this.app.vault.on(event, file => { this.automatic.changed(file); noteLocalActivity(this,file); }));
     }
-    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.automatic.changed(file, oldPath)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { this.automatic.changed(file, oldPath); noteLocalActivity(this,file,oldPath); }));
     this.register(() => this.automatic.dispose());
     this.app.workspace.onLayoutReady(() => this.automatic.configure());
   }
@@ -241,6 +253,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   persist() {
+    this.explorerHints?.schedule();
     freshAssertReady(this);
     syncActiveConnection(this.data);
     const snapshot = structuredClone(this.data), storageEpoch=this.storageEpoch??0;
@@ -599,15 +612,26 @@ class ConfluenceFolderSync extends Plugin {
 
   endFreshFolder() { return this.exclusive(() => finishFreshFolder(this,this.data.freshFolderImport?.phase === "prepared" ? "cancelled" : "finished-partial")); }
 
-  async recordOperation(action, task) {
+  async recordOperation(action, task, bookmark) {
+    if (this.explorerHints?.owner===this) reviewExplorer(this,[]);
+    if (this.syncSummary?.context===connectionContext(this)) {
+      this.syncSummary=null;
+      updateSyncTaskStatus(this);
+    }
     const item = { id: crypto.randomUUID(), time: new Date().toISOString(), action, status: "Running",
       connectionId: this.data.activeConnectionId ?? "default" };
+    if (bookmark) {
+      bookmark.scope=await bookmarkScope(this);
+      for (const prior of this.data.history) if (prior.connectionId===item.connectionId) delete prior.reviewBookmark;
+      item.reviewBookmark=bookmark;
+    }
     this.data.history.push(item);
     this.data.history = this.data.history.slice(-100);
     await this.persist();
     try {
       const result = await task();
       item.status = "Succeeded";
+      delete item.reviewBookmark;
       if (typeof result === "number") item.count = result;
       if (Array.isArray(result?.remoteBackupPaths)) item.remoteBackupPaths = result.remoteBackupPaths.slice(-500);
       if (result && typeof result.trashed === 'number' && typeof result.published !== 'number') {
@@ -632,7 +656,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   operation(action, task, options) {
-    return this.withConnection(context => this.recordOperation(action, () => task(context)), options);
+    return this.withConnection(context => this.recordOperation(action, () => task(context), options?.reviewBookmark), options);
   }
 
   async recordBackup(receipt) {
@@ -672,25 +696,24 @@ class ConfluenceFolderSync extends Plugin {
 
   async run(action) {
     if (!requireConnectionEntry(this)) return;
-    if (action === 'publish' && this.data.settings.downloadOnly) return openSyncChanges(this);
+    if (action === 'publish') {
+      const context=connectionContext(this);
+      const panel=await openSyncChanges(this);
+      if (panel && context===connectionContext(this)) await panel.reviewUploads();
+      return;
+    }
     const progress = new Notice(this.t("Connecting to Confluence…"), 0);
     try {
-      await this.operation(action === "publish" ? "Review publication" : action === "preview" ? "Preview changes" :
+      await this.operation(action === "preview" ? "Preview changes" :
         action === "import" ? "Import new pages" : "Test connection", async ({ client, folder, config, profile, save }) => {
         if (action === "connect") {
           new Notice(this.t("Connected to Confluence folder {title} ({id}).", { title: folder.title, id: config.folderId }));
           return;
         }
         const catalog = await client.catalog();
-        if (action !== "publish") {
-          const result = await incoming(this.app, client, catalog, profile, save, action === "import");
-          await this.app.workspace.getLeaf("tab").openFile(result.file);
-          new Notice(result.summary);
-          return;
-        }
-        const tree = await preparedNotes(this.app, config, () => client.check?.(), undefined, profile);
-        const review = await publicationReview(this.app, client, profile, tree, catalog);
-        new PublicationModal(this, review).open();
+        const result = await incoming(this.app, client, catalog, profile, save, action === "import");
+        await this.app.workspace.getLeaf("tab").openFile(result.file);
+        new Notice(result.summary);
       }, { readOnly: action === "connect" });
     } catch (error) {
       const message = localizedError(error, this.language);

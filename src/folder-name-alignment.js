@@ -139,7 +139,7 @@ async function prepareFolderNames(plugin, client, profile, save, review, selecte
   const final = await reviewFolderNames(plugin.app,client,profile); if (final.fingerprint !== fresh.fingerprint) throw new SyncError(FOLDER_NAMES_STALE); guard();
   const job = { schema:1,ticket,kind:'folder-names',target:fresh.target,source:fresh.source,settingsProof:fresh.settingsProof,phase:'prepared',backup,plan,rows:rows.map(row=>({...structuredClone(row),state:'awaiting-ui'})) };
   profile.folderNameOperation = job; plugin.data.settings.autoCheck = plugin.data.settings.autoPublish = false;
-  const active = plugin.data.connections?.[plugin.data.activeConnectionId]; if (active) active.settings = connectionSettings(plugin.data.settings);
+  syncActiveConnection(plugin.data);
   plugin.automatic?.clearTimers();
   const preparedState = JSON.stringify(job);
   await save(); // Unknown save retains this intent. No action is enabled until a fresh reopen/verification.

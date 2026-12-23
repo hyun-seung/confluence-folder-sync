@@ -18,6 +18,17 @@ config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,item])=>[id,
   check(dashboard.contentEl.querySelector('[aria-label="'+ui.t('Active connection')+'"]'),'Prominent connection selector absent');
   check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Add or manage connections')),'Prominent connection management absent');
   const reloadButton=()=>[...dashboard.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Review reload'));
+  const actions=label=>[...dashboard.contentEl.querySelectorAll('button')].filter(b=>b.textContent===ui.t(label));
+  check(actions('Manage Confluence items').length===1&&actions('Manage Confluence items')[0].closest('.cfs-advanced'),'Routine remote management competes with working-folder sync');
+  check(actions('Manage connections')[0]?.closest('.setting-item')?.textContent.includes(ui.t('Connections and recovery')),'Link repair was mislabeled as saved account management');
+  profile.remoteTrash={state:'pending'};dashboard.render();
+  check(actions('Check interrupted Confluence cleanup').length===1&&!actions('Check interrupted Confluence cleanup')[0].closest('details'),'Pending cleanup is duplicated or hidden');
+  delete profile.remoteTrash;
+  Object.assign(dashboard,{pages:[{id:'old'}],pageId:'old',versions:[{number:2}],filter:'Old path',difference:{text:'Old diff'},
+    review:{hunks:[]},backup:'Old backup',status:'Old status',contentBackup:false,noCopyAcknowledged:true,advancedOpen:true});
+  dashboard.connectionChanged();
+  check(!dashboard.pages.length&&!dashboard.versions.length&&!dashboard.pageId&&!dashboard.filter&&!dashboard.difference&&!dashboard.review&&
+    !dashboard.status&&!dashboard.backup&&dashboard.contentBackup&&!dashboard.noCopyAcknowledged&&!dashboard.advancedOpen,'A different connection inherited page choices, text or consent');
   check(reloadButton()?.closest('details')&&!dashboard.contentEl.querySelector('.cfs-advanced').open,'quiescent reload not tucked into advanced tools');
   profile.reconnect={state:'pending'};dashboard.render();
   check([...dashboard.contentEl.querySelectorAll('button')].some(b=>b.textContent===ui.t('Continue folder reload')&&!b.closest('details')),'pending reload hidden in advanced tools');delete profile.reconnect;

@@ -142,7 +142,7 @@ test('old read-only pending path proofs and archives survive serialization and r
 });
 
 test('initial review chooses an unambiguous direction without selecting documents',()=>{
-  for(const [groups,expected] of [[['Outgoing','Unchanged'],'Outgoing'],[['Incoming','Conflict'],'Incoming'],[['Incoming','Outgoing'],'All'],[['Conflict','Unchanged'],'Conflict'],[['Unchanged'],'Unchanged'],[[],'All']]) {
+  for(const [groups,expected] of [[['Outgoing','Unchanged'],'Outgoing'],[['Incoming','Conflict'],'Incoming'],[['Incoming','Outgoing'],'Changes'],[['Conflict','Unchanged'],'Conflict'],[['Unchanged'],'Changes'],[[],'Changes']]) {
     const review={rows:groups.map(group=>({group}))};assert.equal(lib.initialSyncGroup(review),expected);
   }
 });
