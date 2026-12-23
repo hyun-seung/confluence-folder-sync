@@ -394,6 +394,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
   }
   releaseTree() {
+    this.canReviewUploads=false;
     this.inspector = this.inspectButton = this.rowsEl = null;
     this.reviewPage = this.searchInput = this.inspectSelection = this.recoveryButton = this.clearPathButton = null;
     this.inspectButtons?.clear();
@@ -458,25 +459,9 @@ class SyncChangesModal extends WorkingFolderModal {
     toolbar.addButton(button => button.setButtonText(t("Check changes")).setCta().setDisabled(this.busy).onClick(() => this.load(false)));
     if (showDownloads && !pendingReload && !profile?.pageOrder) {
       renderRoutineRemoteLocations(this,toolbar);
+      this.canReviewUploads=true;
       toolbar.addButton(button=>button.setButtonText(t('Review uploads')).setDisabled(this.busy)
-        .onClick(async()=>{
-          if (this.busy) return;
-          if (!this.review || this.incomingOnly) {
-            if (this.selected.size) {
-              const context = connectionContext(this.plugin), review = this.review;
-              this.busy = true;
-              try {
-                if (!await confirmSyncTask(this,t('Review uploads'),t('Refresh and clear the current selection?'),t('Review uploads'))) return;
-                if (!this.opened || this.plugin.unloaded || context !== connectionContext(this.plugin) || this.review !== review) return;
-              } finally { this.busy = false; }
-            }
-            await this.load(false);
-          }
-          if (this.review && this.rowsEl && !this.incomingOnly && this.opened) {
-            this.group='Outgoing'; this.userGroupChosen=true; this.renderRows();
-            this.tabButtons.get('Outgoing')?.focus();
-          }
-        }));
+        .onClick(()=>this.reviewUploads()));
     }
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced-entry" });
     advanced.createEl("summary", { text: t("Folder connections and advanced tools") });
@@ -582,6 +567,25 @@ class SyncChangesModal extends WorkingFolderModal {
     this.selectionEl = footer.createEl("p", { cls: "cfs-field-hint", attr: { role: "status", "aria-live": "polite" } });
     renderHelp(footer, t, "Attachments and formatting", ["No attachment files are downloaded. Editing and publishing converts Markdown; check rich content and image links first."]);
     this.renderRows();
+  }
+  async reviewUploads() {
+    if (!this.canReviewUploads || this.busy || !this.opened || this.requestedImportIds ||
+        this.plugin.unloaded || this.plugin.data.settings.downloadOnly) return;
+    const context=connectionContext(this.plugin),review=this.review;
+    if (!review || this.incomingOnly || this.plugin.explorerHints?.dirty || this.plugin.syncSummary?.dirty) {
+      if (this.selected.size || this.mermaidDrafts.size || this.orderSelection?.size) {
+        this.busy=true;
+        try {
+          if (!await confirmSyncTask(this,this.t('Review uploads'),this.t('Refresh and clear the current selection?'),this.t('Review uploads'))) return;
+          if (!this.opened || this.plugin.unloaded || context!==connectionContext(this.plugin) || this.review!==review) return;
+        } finally { this.busy=false; }
+      }
+      await this.load(false);
+    }
+    if (this.review && this.rowsEl && !this.incomingOnly && this.opened && context===connectionContext(this.plugin)) {
+      this.showGroup('Outgoing');
+      this.tabButtons.get('Outgoing')?.focus();
+    }
   }
   invalidateReview(message) {
     this.review=null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();

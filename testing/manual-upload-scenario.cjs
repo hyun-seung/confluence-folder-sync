@@ -82,6 +82,12 @@ module.exports = async function manualUploadScenario(lib, parent, options={}) {
   tree.inspector.querySelector('.cfs-select-item').click();
   check(!tree.selected.size&&tree.inspector.hidden&&tree.rowsEl.querySelector('.cfs-list-empty'),'Empty selection trapped the detail pane');
   tree.tabButtons.get('Incoming').click();
+  tree.incomingOnly=true;
+  tree.selected.add('page:201');
+  await tree.reviewUploads();
+  check(tree.review===priorReview&&tree.selected.has('page:201')&&tree.incomingOnly&&tree.group==='Incoming',
+    'Declining a download-to-upload refresh lost the selection or changed modes');
+  tree.incomingOnly=false;tree.selected.clear();
   tree.query='/Group/2.md';tree.renderRows();
   tree.rowsEl.querySelector('.cfs-branch-select').click();
   check(tree.selected.size===1&&tree.selected.has('page:203'),'folder escaped active filter');

@@ -4,6 +4,8 @@ English · [한국어](README.ko.md)
 
 These tests use synthetic notes, account identifiers and remote responses. Never point them at a personal vault or copy private plugin data into this directory. Browser test tools live here. Root build dependencies are pinned separately; Markdown and Mermaid are bundled into the shipped runtime, with no runtime download.
 
+After building, run `node --test testing/upgrade.test.cjs` to check single and named connections across saves and restarts. By default the current build writes the synthetic records. To exercise the 0.37.4 writer, set `CFS_UPGRADE_BASELINE` to a trusted local copy of that release's `main.js`. The test executes the supplied code.
+
 From the repository root, using Node.js 26:
 
 ```sh

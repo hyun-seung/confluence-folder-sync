@@ -34,6 +34,13 @@ function connectionSettings(settings) {
   return result;
 }
 
+// Only project supported settings into the active runtime. Keep extension
+// fields with the connection that supplied them, including on rename/switch.
+function savedConnectionSettings(settings,previous={}) {
+  const extra=Object.entries(previous).filter(([key])=>!CONNECTION_KEYS.includes(key));
+  return {...connectionSettings(settings),...Object.fromEntries(extra)};
+}
+
 function connectionName(value) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > 80 || /[\x00-\x1f\x7f]/.test(value)) {
     throw new SyncError("Use a connection name of 1 to 80 characters without control characters.");
@@ -76,16 +83,16 @@ function loadConnections(stored) {
     }
     if (!["publisher", "read-only"].includes(entry.settings.connectionMode)) invalid();
     try { canonicalSyncExclusions(entry.settings.excludedPaths ?? ""); } catch { invalid(); }
-    connections[id] = { name, settings: connectionSettings(entry.settings) };
+    connections[id] = structuredClone({ ...entry, name, settings: savedConnectionSettings(entry.settings,entry.settings) });
   }
   if (connections[stored.activeConnectionId].settings.downloadOnly === undefined) delete settings.downloadOnly;
   return { connectionSchema: 1, connections, activeConnectionId: stored.activeConnectionId,
-    settings: { ...settings, ...connections[stored.activeConnectionId].settings } };
+    settings: { ...settings, ...connectionSettings(connections[stored.activeConnectionId].settings) } };
 }
 
 function syncActiveConnection(data) {
   const active = data.connections?.[data.activeConnectionId];
-  if (active) active.settings = { ...active.settings, ...connectionSettings(data.settings) };
+  if (active) active.settings = savedConnectionSettings(data.settings,active.settings);
 }
 
 function connectionDisplayName(plugin, id = plugin.data.activeConnectionId) {
@@ -177,7 +184,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
       activeConnectionId: plugin.data.activeConnectionId };
     const book = structuredClone(plugin.data.connections);
     const active = plugin.data.activeConnectionId;
-    book[active].settings = connectionSettings(plugin.data.settings);
+    book[active].settings = savedConnectionSettings(plugin.data.settings,book[active].settings);
     let nextId = active;
     let settings = structuredClone(plugin.data.settings);
     let result = active;
@@ -195,7 +202,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
     } else if (action.kind === "switch") {
       if (!Object.hasOwn(book, action.id)) throw new SyncError("Choose an existing connection.");
       nextId = action.id;
-      settings = { ...settings, ...book[nextId].settings };
+      settings = { ...settings, ...connectionSettings(book[nextId].settings) };
       if (book[nextId].settings.downloadOnly === undefined) delete settings.downloadOnly;
     } else if (action.kind === "rename") {
       if (!Object.hasOwn(book, action.id)) throw new SyncError("Choose an existing connection.");

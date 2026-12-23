@@ -4,7 +4,9 @@
 
 ## Review changes by folder (development build)
 
-Keep your existing connection and working folder. Open **Check changes** on a two-way connection.
+Keep your existing connection and working folder after upgrading. You can skip resetting and downloading the folder again. Open **Check changes** on a two-way connection and review any interrupted work first.
+
+The existing **Check documents to upload** shortcut opens the **To upload** tab in the same list. Opening the tab does not publish anything. Use **Add or manage connections** on the dashboard or in settings to add or switch connections. Expand **Confluence management and full publication** in settings to review remote items or publish the entire folder.
 
 | Goal | Action |
 | --- | --- |
@@ -251,7 +253,7 @@ Failures show guidance for addresses, folders, secrets, authentication, permissi
 
 Choose the active connection at the top of the dashboard or settings. Add a connection for each Confluence target and local working folder; use the manager to rename or remove saved connections. Each connection keeps its own account and stored-secret reference. Only the selected connection runs.
 
-Open **Saved connections and sharing** from the dashboard, plugin settings or command palette. Save up to 32 named connections and select **Use this connection** to activate one. Each saves its Confluence folder, account/SecretStorage reference, source/import folders and publication preferences. Language stays global. Only the active connection runs. Switching, creating, importing, renaming or removing a connection turns background checks and automatic publication off; enable them again deliberately. Running commands and settings saves block switching, and older review windows must be reopened.
+Choose **Add or manage connections** in the dashboard or plugin settings, or open **Saved connections and sharing** from the command palette. Save up to 32 named connections and select **Use this connection** to activate one. Each saves its Confluence folder, account/SecretStorage reference, source/import folders and publication preferences. Language stays global. Only the active connection runs. Switching, creating, importing, renaming or removing a connection turns background checks and automatic publication off; enable them again deliberately. Running commands and settings saves block switching, and older review windows must be reopened.
 
 Existing installations show the local working folder name for an unnamed default connection and retain custom connection names, preserving page IDs, comparison baselines, history and secrets. This in-memory upgrade does not immediately rewrite `data.json`. Older releases do not manage named connections; keep a private copy of `data.json` before downgrading. Templates are not synchronization-state backups. Connections using the same source folder and Confluence destination share their existing page links, even when the account changes. Import folders cannot overlap any saved connection's source folder. Removing an inactive saved connection removes its configuration only; its notes, Confluence pages, links, history, backups and stored secret remain. Switch away from it first. This feature does not coordinate distributed publisher ownership: continue to designate one publishing PC per Confluence folder.
 
@@ -442,7 +444,7 @@ Migrating from an external publisher requires verifying each page's ID, parent, 
 | **Show documents → Show previous versions → Show differences** | Pick a page and two available Confluence versions. Added and removed Markdown lines appear in the dashboard. |
 | **Check changes to apply on this PC** | Compare the linked page's last published version with its current Confluence version. Choose individual text changes with a unique matching location, then confirm local application. |
 | **Save this page · with attachments** | Save the selected page's current version under `Snapshots`, including when a copy already exists. |
-| **Check documents to upload** | List new, changed, unchanged and conflicting notes. Select eligible notes and confirm **Upload selected documents**. Unselected pages and folders are preserved. |
+| **Check documents to upload** | Choose eligible notes in **To upload** and confirm your selection. Review conflicts in **Needs attention**. Unselected pages and folders are preserved. |
 | **Compare both versions** | Compare the previous baseline, local note and Confluence text. Keep local text, use remote text or edit a resolution, then choose whether to keep a restore copy and save locally. Review and publish the resolution separately. |
 | **Check document links** | Inspect linked, unlinked, missing and interrupted items; preview verified reconnection, source-root migration or completed-operation recovery. |
 | **View history and backups** | View recent operations and recorded backups. Open a backup or restore it after checking that the note has not changed since that operation. |

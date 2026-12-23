@@ -1,6 +1,12 @@
 .cfs-dashboard .setting-item-control {
   flex-wrap: wrap;
 }
+.cfs-dashboard .setting-item { flex-wrap: wrap; gap: 8px; }
+.cfs-dashboard .setting-item-info { min-width: 0; flex: 1 1 12em; overflow-wrap: anywhere; }
+.cfs-dashboard .setting-item-control, .cfs-dashboard .setting-item-control select { min-width: 0; max-width: 100%; }
+.cfs-settings-tools { margin: 10px 0; }
+.cfs-settings-tools > summary { padding-block: 8px; color: var(--text-muted); cursor: pointer; }
+.cfs-settings-tools > summary:focus-visible { outline: 2px solid var(--interactive-accent); }
 
 .cfs-publication .setting-item-control {
   flex-wrap: wrap;

@@ -98,6 +98,11 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     for (const row of rows) panel.selected.add(row.key); panel.updateActions();
     panel.contentBackup = false; panel.noCopyAcknowledged = true;
     const review = panel.review, beforeMove = reads;
+    const uploadCommand=plugin.commandDefinitions.find(command=>command.id==='publish');
+    assert(uploadCommand,'Existing upload shortcut was removed');
+    await uploadCommand.callback();
+    assert(panel.group==='Outgoing'&&panel.review===review&&panel.selected.size===16&&reads===beforeMove&&confirmations===0,
+      'Upload shortcut did not reuse the reviewed session and selection');
     assert(rootBadge().getAttribute('role')==='button','Source badge does not support keyboard navigation');
     rootBadge().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     await wait(()=>panel.group==='Changes');

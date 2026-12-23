@@ -1774,6 +1774,8 @@ Object.assign(KOREAN, {
   'Selected: {count}': '선택 {count}개',
   'Show selected changes': '선택한 변경 항목 보기',
   'Show all changes': '전체 변경 보기',
+  'Confluence management and full publication': 'Confluence 항목 관리·구조 반영·전체 올리기',
+  'Saved sync records could not be read. Keep the current data file and check the plugin version or a backup.': '저장된 동기화 기록을 읽을 수 없습니다. 기존 데이터 파일을 보존하고 플러그인 버전이나 백업을 확인하세요.',
   'Compare PC note with suggested merge': '내 문서와 병합 제안 비교',
   'Suggested merge': '병합 제안',
   'Find a backup by path': '파일명 또는 경로로 백업 찾기',

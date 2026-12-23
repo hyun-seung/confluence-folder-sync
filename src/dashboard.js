@@ -5,7 +5,6 @@ class SyncDashboard extends ConnectionScopedModal {
     this.t = (message, values) => plugin.t(message, values);
     this.pages = [];
     this.versions = [];
-    this.connectionLabel = activeConnectionName(plugin);
     this.status = "";
   }
 
@@ -22,35 +21,50 @@ class SyncDashboard extends ConnectionScopedModal {
     this.contentEl.empty();
   }
 
+  connectionChanged() {
+    if (!this.opened) return;
+    this.connectionContext=connectionContext(this.plugin);
+    // A page or diff selected in one space must never follow a switch.
+    this.pages=[]; this.versions=[]; this.pageId=''; this.filter=''; this.status='';
+    this.before=this.after=this.difference=this.review=this.backup=null;
+    this.pageDropdown=this.applyButton=null;
+    this.changeSelection=new Set();
+    this.advancedOpen=false;
+    resetContentBackupChoice(this);
+    this.render();
+  }
+
   render() {
     const { contentEl, t } = this;
     contentEl.empty();
     contentEl.createEl("h2", { text: "Confluence Folder Sync" });
-    contentEl.createEl("p", { text: t("Active connection: {name}", { name: this.connectionLabel }) });
-    if (!this.plugin.data.settings.downloadOnly && connectionReadiness(this.plugin).ready) renderRemoteItemsEntry(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     const action = callback => () => {
       try { this.checkConnection(); return callback(); }
       catch (error) { this.status = localizedError(error, this.plugin.language); if (this.opened) this.render(); }
     };
     const ready = connectionReadiness(this.plugin).ready;
-    renderConnectionSelector(contentEl, this.plugin, () => { this.connectionContext = connectionContext(this.plugin); this.connectionLabel = activeConnectionName(this.plugin); this.render(); }, () => this.checkConnection(), () => this.busy);
+    renderConnectionSelector(contentEl, this.plugin, () => this.connectionChanged(), () => this.checkConnection(), () => this.busy);
     const profile=activePathProfile(this.plugin),pendingNames=Boolean(profile?.folderNameOperation),pendingPaths=Boolean(profile?.localPathOperation),pendingReload=Boolean(profile?.reconnect);
     const renderReload=container=>new Setting(container).setName(t('Reload from Confluence')).setDesc(t('Use after deleting local copies or when the remote folder was rebuilt.')).addButton(button=>button.setButtonText(t(pendingReload?'Continue folder reload':'Review reload')).setDisabled(this.busy||pendingNames||freshActive(this.plugin)).onClick(action(()=>{this.close();new ReloadConfluenceModal(this.plugin).open();})));
     if(pendingNames){renderFolderNameEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});contentEl.createEl('p',{cls:'cfs-field-hint',text:t(FOLDER_NAMES_PENDING)});}
     if (this.plugin.data.folderRebuild) {
       renderFreshFolderEntry(contentEl, this.plugin, this.busy, () => this.close()); return;
     }
+    const pendingRemote=Boolean(profile?.remoteTrash || profile?.remoteLinkReleasePending);
+    const openRemote=()=>{this.checkConnection();this.close();};
+    if (ready && pendingRemote) renderRemoteItemsEntry(contentEl,this.plugin,this.busy,openRemote);
     if (ready) {
-      new Setting(contentEl).setName(t(this.plugin.data.settings.downloadOnly ? "Download only" : "Working folder sync"))
+      const openReview=target=>action(()=>{
+        if (!requireConnectionEntry(this.plugin,this)) return;
+        this.close(); void openSyncChanges(this.plugin,{target});
+      });
+      const sync=new Setting(contentEl).setName(t(this.plugin.data.settings.downloadOnly ? "Download only" : "Working folder sync"))
         .setDesc(t("Working folder: {path}", { path: this.plugin.data.settings.source }))
-        .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(action(() => {
-          if (!requireConnectionEntry(this.plugin, this)) return;
-          this.close(); void openSyncChanges(this.plugin);
-        })));
+        .addButton(button => button.setButtonText(t("Open working-folder sync")).setCta().setDisabled(this.busy).onClick(openReview()));
+      if (hasSyncChangesWorkspace(this.plugin)) sync.addButton(button=>button.setButtonText(t('Open in separate window'))
+        .setDisabled(this.busy).onClick(openReview('window')));
       if(freshActive(this.plugin))renderFreshFolderEntry(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
       if(pendingReload)renderReload(contentEl);
-      new Setting(contentEl).setName(t("Connection setup and diagnostics"))
-        .addButton(button => button.setButtonText(t("Open setup wizard")).onClick(action(() => { this.close(); openConnectionSetup(this.plugin); })));
     } else renderConnectFirst(contentEl, this.plugin, action(() => { this.close(); openConnectionSetup(this.plugin); }));
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status", "aria-live": "polite" } });
     mountReviewProgress(this, contentEl);
@@ -61,10 +75,18 @@ class SyncDashboard extends ConnectionScopedModal {
     if(pendingPaths)renderLocalPathEntries(contentEl, this.plugin, this.busy, () => { this.checkConnection(); this.close(); });
     const advanced = contentEl.createEl("details", { cls: "cfs-advanced" });
     advanced.open = Boolean(this.advancedOpen);
-    advanced.addEventListener("toggle", () => { this.advancedOpen = advanced.open; });
+    advanced.addEventListener("toggle", () => { if (contentEl.contains(advanced)) this.advancedOpen = advanced.open; });
     advanced.createEl("summary", { text: t("Advanced tools") });
     const toolsEl = advanced.createDiv();
+    if (ready) new Setting(toolsEl).setName(t("Connection setup and diagnostics"))
+      .addButton(button("Open setup wizard",()=>{this.close();openConnectionSetup(this.plugin);}));
+    if (ready && !pendingRemote && !this.plugin.data.settings.downloadOnly)
+      renderRemoteItemsEntry(toolsEl,this.plugin,this.busy,openRemote);
+    new Setting(toolsEl).setName(t("Activity and backups"))
+      .addButton(button("Open history", () => { this.close(); new HistoryModal(this.plugin).open(); }));
     if(ready)renderSyncRecoveryTools(this,toolsEl,{pendingReload,pendingPaths,pendingNames,pendingFresh:freshActive(this.plugin)});
+    new Setting(toolsEl).setName(t("Connections and recovery"))
+      .addButton(button("Manage connections", () => { this.close(); new MappingModal(this.plugin).open(); }));
     if (ready && !pendingNames) {
     if (!this.plugin.data.settings.downloadOnly) new Setting(toolsEl).setName(t("Apply local folder structure")).setDesc(t("Move linked pages and review old empty folders.")).addButton(button("Review folder structure", () => { if (!requireConnectionEntry(this.plugin, this)) return; this.close(); new StructureModal(this.plugin).open(); }));
     new Setting(toolsEl).setName(t("Backup copies"))
@@ -79,12 +101,6 @@ class SyncDashboard extends ConnectionScopedModal {
     new Setting(toolsEl).setName(t("Page versions"))
       .addButton(button("Load pages", () => this.loadPages()));
     }
-    new Setting(toolsEl).setName(t("Activity and backups"))
-      .addButton(button("Open history", () => { this.close(); new HistoryModal(this.plugin).open(); }));
-
-    new Setting(toolsEl).setName(t("Saved connections and templates"))
-      .addButton(button("Manage connections", () => { this.close(); new MappingModal(this.plugin).open(); }));
-
     if (!ready || !this.pages.length) return;
     const selectPage = new Setting(toolsEl).setName(t("Confluence page"));
     selectPage.addDropdown(dropdown => {

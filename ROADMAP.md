@@ -22,13 +22,16 @@ Document details now link to backup comparisons and exclusion review for that pa
 | --- | --- | --- |
 | Entry and review | `dashboard`, `workspace`, `workspace-window`, `review-active-note` | Share one change list across tabs and windows |
 | Setup and diagnostics | `setup`, `saved-connections` | Retain per-connection settings and templates |
-| Structure and full publication | `structure`, `publish` | Share preflight checks with selected changes and retain separate full-scope approval |
-| Incoming reports and new pages | `preview`, `import` | Compare destinations and behavior with working-folder downloads before consolidation |
+| Upload review | `publish` | Keep the existing shortcut and review selections in the To upload tab |
+| Structure | `structure` | Keep separate reviews and approvals for structure changes and full publication |
+| Incoming reports and new pages | `preview`, `import` | Keep reports and copies in the backup folder separate from working-folder sync |
 | Remote management, recovery and backups | `remote-items`, `connections`, `history` | Review routine moves in the change list and confirm deletion and restoration separately |
 
 Incoming review and move recovery index saved paths by ID, retaining duplicate owners for validation. Each review rebuilds the index. Full and download check times and counts survive restarts on this PC. Current document states require a fresh check.
 
-Selected imports, selected uploads and latest downloads share preflight validation. Both import paths use the same local attachment checks and file writer. Remote publication, connection recovery and folder resets retain their respective persistence and resume procedures. Migration testing remains open.
+Selected imports, selected uploads and latest downloads share preflight validation. Both import paths use the same local attachment checks and file writer. Remote publication, connection recovery and folder resets retain their respective persistence and resume procedures.
+
+Legacy single connections upgrade in memory and use connection schema 1 on the next normal save. Tests with synthetic records saved by 0.37.4 cover switching and restarting with page links, interrupted work, backup lists and per-connection extensions. Unsupported storage versions or malformed record lists stop startup and leave the file intact.
 
 For one selected edit among 100 linked synthetic notes, attachment inventory calls from review through publication fell from 303 to 105. One existing page was updated and no pages or folders were created. Moves, new notes, unpublished dependencies and ordering plans require broader checks.
 
