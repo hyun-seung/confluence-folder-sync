@@ -4667,6 +4667,9 @@ Object.assign(KOREAN, {
   'Could not save this note. Other independent downloads continued.':'이 문서를 저장할 수 없어 관련 없는 문서만 계속 받았습니다.',
   'Local edits hold this move. Open the original note to review it.':'로컬 수정으로 이동을 보류했습니다. 이전 경로의 문서를 열어 확인하세요.',
   'Last successful download · {time}':'마지막 정상 내려받기 · {time}',
+  'Last full check · {time} · ↓ {incoming} · ↑ {outgoing} · Moves and links {recovery} · Review {conflicts}':'마지막 전체 확인 · {time} · 받을 항목 {incoming} · 올릴 항목 {outgoing} · 연결·위치 {recovery} · 확인 필요 {conflicts}',
+  'Last download check · {time} · ↓ {incoming} · Moves and links {recovery} · Review {conflicts}':'마지막 내려받기 확인 · {time} · 받을 항목 {incoming} · 연결·위치 {recovery} · 확인 필요 {conflicts}',
+  'These counts are from this PC. Check again for current changes.':'이 PC에서 마지막으로 확인한 결과입니다. 최신 상태는 다시 확인하세요.',
   'New {created} · Updated {updated} · Folders {folders} · Moves {locations} · Failed {failed} · Review {review}':'신규 {created} · 수정 {updated} · 폴더 {folders} · 이동 {locations} · 저장 실패 {failed} · 확인 필요 {review}',
   'Checked {time} · {seconds} s · Baseline only {matched}':'확인 {time} · 소요 {seconds}초 · 비교 기준만 갱신 {matched}개',
   'Retry checked selected documents. Use Get latest documents for a full check.':'재시도 대상 위주로 확인했습니다. 전체를 확인하려면 최신 문서 받기를 누르세요.',
@@ -6026,6 +6029,27 @@ class ReviewReads {
     });
   }
 
+  // Hierarchy listings may omit versions. Once metadata reveals several
+  // changes, fill only those missing bodies without replacing that snapshot.
+  async preloadChangedBodies(ids, isolate) {
+    if (ids.length<2 || !this.includeBodies || typeof this.client.currentPages!=='function') return;
+    const bodies=new ReviewReads(this.client,{includeBodies:true});
+    await bodies.preloadPages(ids,isolate);
+    for (const id of ids) {
+      const record=this.metadata.get(id), initial=record?.page, result=bodies.metadata.get(id);
+      if (!initial || !result) continue;
+      if (result.error) { record.bodyError=result.error; continue; }
+      const page=result.page;
+      if (String(page?.id)!==String(id) || String(page.spaceId)!==this.spaceId ||
+          page.status!=='current' || page.title!==initial.title || String(page.parentId)!==String(initial.parentId) ||
+          page.version?.number!==initial.version?.number) {
+        record.bodyError=new SyncError('A page changed during this run. Run the command again.');
+      } else if (typeof page.body?.storage?.value==='string') {
+        initial.body=page.body;
+      }
+    }
+  }
+
   async page(id, version, readBody = false) {
     await this.check();
     if (version === undefined && this.metadata.has(id)) {
@@ -6034,6 +6058,7 @@ class ReviewReads {
       if (!readBody) {
         return structuredClone(record.page);
       }
+      if (record.bodyError) throw record.bodyError;
       // A storage-body batch is a current review snapshot, never historical or
       // writer authority. Incomplete bodies fall back to the direct endpoint.
       if (this.includeBodies && typeof record.page?.body?.storage?.value === 'string') {
@@ -13269,6 +13294,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     client.bodyIds = new Set([...catalog.keys()].filter(id=>retryIds.has(id) && (!client.bodyIds || client.bodyIds.has(id))));
   }
   const remote = await remotePages(client, catalog, profile, options.partial);
+  if (quick.size && !retryIds) {
+    const changed=[];
+    for (const [id,page] of remote.pages) {
+      const entry=quick.get(id);
+      if (entry && !remote.nameErrors.has(id) && !client.bodyIds.has(id) &&
+          page.status==='current' && String(page.spaceId)===client.spaceId &&
+          page.title===entry.title && String(page.parentId)===entry.parent &&
+          Number.isSafeInteger(page.version?.number) && page.version.number!==entry.version &&
+          typeof page.body?.storage?.value!=='string') changed.push(id);
+    }
+    scope();
+    await client.preloadChangedBodies(changed,options.partial);
+  }
   const skipped = new Set();
   if (retryIds) for (const [id,page] of remote.pages) {
     const entry=quick.get(id);
@@ -17170,7 +17208,11 @@ async function applyLatestImportFromModal(modal,retry) {
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
       modal.review = plan.review;
-      reviewExplorer(modal.plugin,plan.review.rows);
+      if (!retry) {
+        reviewExplorer(modal.plugin,plan.review.rows);
+        await rememberSyncCheck(modal.plugin,syncReviewCounts(plan.review),true,()=>modal.guard());
+        modal.guard();
+      }
       modal.selected.clear();
       modal.group = initialSyncGroup(plan.review);
       modal.status = modal.t(plan.attention ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.');
@@ -17198,13 +17240,17 @@ async function applyLatestImportFromModal(modal,retry) {
         imported: count => { imported = count; },
       });
       modal.guard();
-      if (!applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
+      if (!retry && !applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
       return applied;
     }, options);
     modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
-    reviewExplorer(modal.plugin,result.review.rows);
+    if (!retry) {
+      reviewExplorer(modal.plugin,result.review.rows);
+      await rememberSyncCheck(modal.plugin,syncReviewCounts(result.review),true,()=>modal.guard());
+      modal.guard();
+    }
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
-      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,elapsed:Date.now()-begin};
+      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry),elapsed:Date.now()-begin};
     modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', result);
     setSyncSummary(modal.plugin,modal.status);
     modal.group = initialSyncGroup(result.review);
@@ -17337,7 +17383,10 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
       await check();
     }
     plugin.downloadReport=downloadReport(plugin,result,client);
-    if (!retry) reviewExplorer(plugin,pending);
+    if (!retry) {
+      reviewExplorer(plugin,pending);
+      await rememberSyncCheck(plugin,syncReviewCounts(review),true,check);
+    }
   }
   return result;
 }
@@ -19979,7 +20028,10 @@ class SyncChangesModal extends WorkingFolderModal {
       return;
     }
     const pendingReload = Boolean(profile?.reconnect);
-    if (showDownloads && !pendingReload && !profile?.pageOrder) renderInterruptedReview(this,contentEl);
+    if (showDownloads && !pendingReload && !profile?.pageOrder) {
+      renderInterruptedReview(this,contentEl);
+      void renderPreviousSyncChecks(this,contentEl);
+    }
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     const toolbar = new Setting(contentEl);
     toolbar.settingEl.addClass('cfs-scan-tools');
@@ -20296,9 +20348,12 @@ class SyncChangesModal extends WorkingFolderModal {
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
-      await syncReadBoundary(this); this.review = review; this.status = "";
+      await syncReadBoundary(this);
+      const counts=syncReviewCounts(review);
+      if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
+      this.guard(); this.review = review; this.status = "";
       reviewExplorer(this.plugin,review.rows);
-      const count=group=>review.rows.filter(row=>row.group===group).length;
+      const count=group=>counts[group]??0;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
         {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
       if (this.requestedImportIds) {
@@ -20417,6 +20472,80 @@ function syncTaskRender(controller) {
   if (!controller.taskOwned) return true;
   updateSyncTaskStatus(controller.plugin);
   return !controller.backgrounded && Boolean(controller.workspaceView);
+}
+
+// These are historical counts for the idle view only. They never reconstruct
+// rows, ownership, approvals, retry selections or a comparison baseline.
+function syncReviewCounts(review) {
+  const counts={Incoming:0,Outgoing:0,Recovery:0,Conflict:0,Unchanged:0};
+  for (const row of review.rows) if (Object.hasOwn(counts,row.group)) counts[row.group]++;
+  return counts;
+}
+
+function syncCheckIdentity(plugin) {
+  const settings=plugin.data.settings;
+  return JSON.stringify([downloadScheduleScope(plugin),settings.connectionMode,settings.allowPublish===true,
+    settings.downloadOnly===true,IMPORT_FORMAT_REVISION]);
+}
+
+async function syncCheckSlot(plugin,check) {
+  const context=connectionContext(plugin), identity=syncCheckIdentity(plugin);
+  const scope=await digest(identity).catch(()=>null);
+  if (check) await check();
+  if (!scope || plugin.unloaded || context!==connectionContext(plugin) || identity!==syncCheckIdentity(plugin)) return;
+  return 'confluence-folder-sync:checks:1:'+scope;
+}
+
+function validSyncCheck(record) {
+  return plainRecord(record) && record.version===1 && Number.isSafeInteger(record.time) &&
+    record.time>0 && record.time<=Date.now() && ['Incoming','Outgoing','Recovery','Conflict'].every(
+      key=>Number.isSafeInteger(record[key]) && record[key]>=0 && record[key]<=10_000_000);
+}
+
+async function rememberSyncCheck(plugin,counts,incomingOnly,check=()=>{}) {
+  if (!plugin.app?.saveLocalStorage) return;
+  const mode=incomingOnly?'download':'full';
+  const record={version:1,time:Date.now(),Incoming:counts.Incoming,Outgoing:incomingOnly?0:counts.Outgoing,
+    Recovery:counts.Recovery,Conflict:counts.Conflict};
+  if (!validSyncCheck(record)) return;
+  const key=await syncCheckSlot(plugin,check);
+  if (!key) return;
+  try { plugin.app.saveLocalStorage(key+':'+mode,record); }
+  catch { /* Optional local history cannot turn a verified operation into a failure. */ }
+}
+
+async function previousSyncChecks(plugin) {
+  if (!plugin.app?.loadLocalStorage) return [];
+  try {
+    const key=await syncCheckSlot(plugin);
+    if (!key) return [];
+    const full=!plugin.data.settings.downloadOnly && plugin.app.loadLocalStorage(key+':full');
+    const download=plugin.app.loadLocalStorage(key+':download');
+    const checks=[];
+    if (validSyncCheck(full)) checks.push({mode:'full',record:full});
+    if (validSyncCheck(download) && (!checks.length || download.time>full.time))
+      checks.unshift({mode:'download',record:download});
+    return checks;
+  } catch { return []; }
+}
+
+async function renderPreviousSyncChecks(modal,host) {
+  const {plugin,t}=modal;
+  if (!plugin.app?.loadLocalStorage || modal.busy || modal.review || modal.requestedImportIds || interruptedReview(plugin) ||
+      (plugin.data.settings.downloadOnly && plugin.downloadReport?.scope===downloadScheduleScope(plugin))) return;
+  const context=connectionContext(plugin), parent=host.createDiv();
+  const checks=await previousSyncChecks(plugin);
+  if (!checks.length || modal.busy || modal.review || plugin.unloaded || context!==connectionContext(plugin) ||
+      parent.parentElement!==host) return;
+  parent.addClass('cfs-previous-checks');
+  for (const {mode,record} of checks) {
+    const time=new Date(record.time).toLocaleString();
+    parent.createEl('p',{cls:'cfs-field-hint',text:t(mode==='full' ?
+      'Last full check · {time} · ↓ {incoming} · ↑ {outgoing} · Moves and links {recovery} · Review {conflicts}' :
+      'Last download check · {time} · ↓ {incoming} · Moves and links {recovery} · Review {conflicts}',
+      {time,incoming:record.Incoming,outgoing:record.Outgoing,recovery:record.Recovery,conflicts:record.Conflict})});
+  }
+  parent.createEl('p',{cls:'cfs-field-hint',text:t('These counts are from this PC. Check again for current changes.')});
 }
 
 function setSyncSummary(plugin,text) {
@@ -22173,6 +22302,10 @@ class ConfluenceFolderSync extends Plugin {
 
   async recordOperation(action, task, bookmark) {
     if (this.explorerHints?.owner===this) reviewExplorer(this,[]);
+    if (this.syncSummary?.context===connectionContext(this)) {
+      this.syncSummary=null;
+      updateSyncTaskStatus(this);
+    }
     const item = { id: crypto.randomUUID(), time: new Date().toISOString(), action, status: "Running",
       connectionId: this.data.activeConnectionId ?? "default" };
     if (bookmark) {

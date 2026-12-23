@@ -19,6 +19,27 @@ module.exports = async function reviewDiagnostics(lib, plugin, options = {}) {
   check(JSON.stringify(owner.data.settings)===before,'Review preference changed connection settings');
 
   const host=new lib.SyncChangesModal(plugin).contentEl.createDiv();document.body.append(host);
+  {
+    if (!options.nativeStorage) {
+      const storage=new Map();
+      owner.app={loadLocalStorage:key=>storage.get(key),saveLocalStorage:(key,value)=>storage.set(key,value)};
+    }
+    const prior=JSON.stringify(await owner.loadData());
+    await lib.rememberSyncCheck(owner,lib.syncReviewCounts({rows:[
+      {group:'Incoming',path:'Private/Note.md'},{group:'Outgoing'},{group:'Recovery'},{group:'Conflict'}
+    ]}),false);
+    const reopened={app:owner.app,data:lib.loadPluginData(await owner.loadData())};
+    const previous=await lib.previousSyncChecks(reopened);
+    check(previous[0]?.mode==='full' && previous[0].record.Outgoing===1,'Local review counts missing after reopening');
+    check(JSON.stringify(await owner.loadData())===prior,'Review history changed shared plugin data');
+    const t=(key,values)=>lib.translate(options.language??plugin.language,key,values);
+    await lib.renderPreviousSyncChecks({plugin:reopened,t},host);
+    const history=host.querySelector('.cfs-previous-checks');
+    check(history?.textContent.includes((options.language??plugin.language)==='ko'?'올릴 항목 1':'↑ 1'),'Previous counts missing from idle view');
+    check(history.scrollWidth<=innerWidth && !history.textContent.includes('Private'),'History overflow or exposed a path');
+    check(!host.querySelector('button'),'Local history created an action');
+    host.empty();
+  }
   let copied;const original=lib.fixtureActions.clipboard.writeText;
   lib.fixtureActions.clipboard.writeText=async text=>{copied=text;};
   const panel={t:(key,values)=>lib.translate(options.language??plugin.language,key,values)};
@@ -34,5 +55,6 @@ module.exports = async function reviewDiagnostics(lib, plugin, options = {}) {
     lib.fixtureActions.clipboard.writeText=async()=>{throw Error('Synthetic clipboard denial');};button.click();
     await new Promise(resolve=>setTimeout(resolve,0));
   } finally {lib.fixtureActions.clipboard.writeText=original;host.remove();}
-  return {storedModeReload:true,targetScoped:true,settingsPreserved:true,numericTimingCopy:true,clipboardDenialHandled:true};
+  return {storedModeReload:true,targetScoped:true,settingsPreserved:true,numericTimingCopy:true,clipboardDenialHandled:true,
+    localReviewHistory:true};
 };

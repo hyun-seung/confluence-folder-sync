@@ -114,7 +114,9 @@
 .modal.cfs-changes-modal, .modal.cfs-conflict-modal { max-height: calc(100dvh - 48px); }
 .cfs-changes, .cfs-conflict { display: flex; flex-direction: column; min-height: 0; max-height: calc(100dvh - 112px); overflow: hidden; }
 .cfs-changes > *, .cfs-conflict > * { flex-shrink: 0; }
-.cfs-changes:has(> .cfs-location-pending, > .cfs-reset-controls) { overflow-y: auto; }
+.cfs-changes:has(> .cfs-location-pending, > .cfs-reset-controls, > .cfs-previous-checks) { overflow-y: auto; }
+.cfs-previous-checks { margin: 4px 0 8px; padding-inline-start: 10px; border-inline-start: 2px solid var(--background-modifier-border); }
+.cfs-previous-checks .cfs-field-hint { margin: 2px 0; font-variant-numeric: tabular-nums; }
 .cfs-changes:has(> .cfs-location-pending) button, .cfs-reset-controls button { max-width: 100%; height: auto; min-height: 30px; white-space: normal; overflow-wrap: anywhere; }
 .cfs-changes > .cfs-reset-controls { justify-content: flex-end; }
 .cfs-reset-controls .setting-item-info { flex: 0 1 auto; }

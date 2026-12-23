@@ -1273,6 +1273,8 @@ test('pausing keeps the interval across restarts, resuming requires the same con
 });
 test('last full success survives a partial result and a scoped retry, without retaining text',async()=>{
   const f=await downloadCase({record:true});
+  const saved=[];
+  f.app.saveLocalStorage=(key,record)=>saved.push({key,record});
   await f.download();
   const last=structuredClone(f.data.connections.default.lastDownload);
   assert.ok(Number.isFinite(last.time));
@@ -1281,7 +1283,11 @@ test('last full success survives a partial result and a scoped retry, without re
   assert.deepEqual(f.data.connections.default.lastDownload,last);
   assert.equal(f.plugin.downloadReport.items[0].compare,true);
   assert.ok(!JSON.stringify(f.plugin.downloadReport).includes('My draft'));
+  assert.equal(saved.length,2);
+  assert.equal(saved[1].record.Conflict,1);
+  assert.ok(!JSON.stringify(saved).includes('My draft'));
   await f.download({retry:new Set(['page:101'])});
+  assert.equal(saved.length,2);
   assert.deepEqual(f.data.connections.default.lastDownload,last);
 });
 for (const lost of [false,true]) test('automatic replacement distinguishes clean failure from lost response '+lost,async()=>{

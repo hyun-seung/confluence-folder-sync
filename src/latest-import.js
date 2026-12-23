@@ -184,7 +184,11 @@ async function applyLatestImportFromModal(modal,retry) {
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
       modal.review = plan.review;
-      reviewExplorer(modal.plugin,plan.review.rows);
+      if (!retry) {
+        reviewExplorer(modal.plugin,plan.review.rows);
+        await rememberSyncCheck(modal.plugin,syncReviewCounts(plan.review),true,()=>modal.guard());
+        modal.guard();
+      }
       modal.selected.clear();
       modal.group = initialSyncGroup(plan.review);
       modal.status = modal.t(plan.attention ? 'No eligible downloads. Review the items needing attention.' : 'No changes to apply.');
@@ -212,13 +216,17 @@ async function applyLatestImportFromModal(modal,retry) {
         imported: count => { imported = count; },
       });
       modal.guard();
-      if (!applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
+      if (!retry && !applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
       return applied;
     }, options);
     modal.guard(); modal.review = result.review; modal.selected.clear(); modal.incomingOnly = true;
-    reviewExplorer(modal.plugin,result.review.rows);
+    if (!retry) {
+      reviewExplorer(modal.plugin,result.review.rows);
+      await rememberSyncCheck(modal.plugin,syncReviewCounts(result.review),true,()=>modal.guard());
+      modal.guard();
+    }
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
-      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,elapsed:Date.now()-begin};
+      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry),elapsed:Date.now()-begin};
     modal.status = modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', result);
     setSyncSummary(modal.plugin,modal.status);
     modal.group = initialSyncGroup(result.review);

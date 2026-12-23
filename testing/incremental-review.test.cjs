@@ -76,6 +76,41 @@ test('local edits, old formats and attachment changes bypass the fast baseline',
   assert.equal(review.rows.find(x=>x.id==='1001').group,'Outgoing');
   assert.notEqual(review.rows.find(x=>x.id==='1003').group,'Unchanged');
 });
+async function versionlessReview(size,changed) {
+  const f=await library(size),catalog=f.client.catalog,read=f.client.page;
+  f.client.catalog=async()=>{const tree=structuredClone(await catalog());for(const item of tree.values())delete item.version;return tree;};
+  const singles=[];
+  f.client.page=async(id,v,body)=>{if(body)singles.push(id);return read(id,v,body);};
+  for(let i=0;i<changed;i++){
+    const page=f.client.records.get(String(1001+i));
+    page.version.number++;page.body.storage.value='<p>Remote '+i+'</p>';
+  }
+  return {...f,singles};
+}
+for (const incomingOnly of [true,false]) test('group changed bodies after metadata-only checks, incoming='+incomingOnly,async()=>{
+  const f=await versionlessReview(100,51);
+  const review=await f.check({incomingOnly});
+  assert.equal(review.rows.filter(row=>row.group==='Incoming').length,51);
+  assert.equal(review.rows.filter(row=>row.group==='Unchanged').length,49);
+  assert.deepEqual(f.counts,{bodies:51,attachments:100,batches:7});
+  assert.deepEqual(f.singles,[]);
+});
+test('a changed version or missing ID between batches blocks only that page, absent storage falls back',async()=>{
+  const f=await versionlessReview(5,4),current=f.client.currentPages;
+  f.client.currentPages=async(ids,opts)=>{
+    const pages=await current(ids,opts);
+    if(opts?.readBody){
+      pages.get('1001').version.number++;
+      pages.delete('1002');
+      delete pages.get('1003').body;
+    }
+    return pages;
+  };
+  const review=await f.check({incomingOnly:true});
+  const group=id=>review.rows.find(row=>row.id===id)?.group;
+  assert.deepEqual(['1001','1002','1003','1004','1005'].map(group),['Conflict','Conflict','Incoming','Incoming','Unchanged']);
+  assert.deepEqual(f.singles,['1003']);
+});
 test('the live version from a batch wins when the hierarchy has no versions',async()=>{
   const f=await library(3),catalog=f.client.catalog;
   f.client.catalog=async()=>{const tree=structuredClone(await catalog()); for(const record of tree.values()) delete record.version;return tree;};

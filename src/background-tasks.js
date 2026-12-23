@@ -52,6 +52,80 @@ function syncTaskRender(controller) {
   return !controller.backgrounded && Boolean(controller.workspaceView);
 }
 
+// These are historical counts for the idle view only. They never reconstruct
+// rows, ownership, approvals, retry selections or a comparison baseline.
+function syncReviewCounts(review) {
+  const counts={Incoming:0,Outgoing:0,Recovery:0,Conflict:0,Unchanged:0};
+  for (const row of review.rows) if (Object.hasOwn(counts,row.group)) counts[row.group]++;
+  return counts;
+}
+
+function syncCheckIdentity(plugin) {
+  const settings=plugin.data.settings;
+  return JSON.stringify([downloadScheduleScope(plugin),settings.connectionMode,settings.allowPublish===true,
+    settings.downloadOnly===true,IMPORT_FORMAT_REVISION]);
+}
+
+async function syncCheckSlot(plugin,check) {
+  const context=connectionContext(plugin), identity=syncCheckIdentity(plugin);
+  const scope=await digest(identity).catch(()=>null);
+  if (check) await check();
+  if (!scope || plugin.unloaded || context!==connectionContext(plugin) || identity!==syncCheckIdentity(plugin)) return;
+  return 'confluence-folder-sync:checks:1:'+scope;
+}
+
+function validSyncCheck(record) {
+  return plainRecord(record) && record.version===1 && Number.isSafeInteger(record.time) &&
+    record.time>0 && record.time<=Date.now() && ['Incoming','Outgoing','Recovery','Conflict'].every(
+      key=>Number.isSafeInteger(record[key]) && record[key]>=0 && record[key]<=10_000_000);
+}
+
+async function rememberSyncCheck(plugin,counts,incomingOnly,check=()=>{}) {
+  if (!plugin.app?.saveLocalStorage) return;
+  const mode=incomingOnly?'download':'full';
+  const record={version:1,time:Date.now(),Incoming:counts.Incoming,Outgoing:incomingOnly?0:counts.Outgoing,
+    Recovery:counts.Recovery,Conflict:counts.Conflict};
+  if (!validSyncCheck(record)) return;
+  const key=await syncCheckSlot(plugin,check);
+  if (!key) return;
+  try { plugin.app.saveLocalStorage(key+':'+mode,record); }
+  catch { /* Optional local history cannot turn a verified operation into a failure. */ }
+}
+
+async function previousSyncChecks(plugin) {
+  if (!plugin.app?.loadLocalStorage) return [];
+  try {
+    const key=await syncCheckSlot(plugin);
+    if (!key) return [];
+    const full=!plugin.data.settings.downloadOnly && plugin.app.loadLocalStorage(key+':full');
+    const download=plugin.app.loadLocalStorage(key+':download');
+    const checks=[];
+    if (validSyncCheck(full)) checks.push({mode:'full',record:full});
+    if (validSyncCheck(download) && (!checks.length || download.time>full.time))
+      checks.unshift({mode:'download',record:download});
+    return checks;
+  } catch { return []; }
+}
+
+async function renderPreviousSyncChecks(modal,host) {
+  const {plugin,t}=modal;
+  if (!plugin.app?.loadLocalStorage || modal.busy || modal.review || modal.requestedImportIds || interruptedReview(plugin) ||
+      (plugin.data.settings.downloadOnly && plugin.downloadReport?.scope===downloadScheduleScope(plugin))) return;
+  const context=connectionContext(plugin), parent=host.createDiv();
+  const checks=await previousSyncChecks(plugin);
+  if (!checks.length || modal.busy || modal.review || plugin.unloaded || context!==connectionContext(plugin) ||
+      parent.parentElement!==host) return;
+  parent.addClass('cfs-previous-checks');
+  for (const {mode,record} of checks) {
+    const time=new Date(record.time).toLocaleString();
+    parent.createEl('p',{cls:'cfs-field-hint',text:t(mode==='full' ?
+      'Last full check · {time} · ↓ {incoming} · ↑ {outgoing} · Moves and links {recovery} · Review {conflicts}' :
+      'Last download check · {time} · ↓ {incoming} · Moves and links {recovery} · Review {conflicts}',
+      {time,incoming:record.Incoming,outgoing:record.Outgoing,recovery:record.Recovery,conflicts:record.Conflict})});
+  }
+  parent.createEl('p',{cls:'cfs-field-hint',text:t('These counts are from this PC. Check again for current changes.')});
+}
+
 function setSyncSummary(plugin,text) {
   plugin.syncSummary={context:connectionContext(plugin),text,time:new Date().toLocaleTimeString()};
   updateSyncTaskStatus(plugin);

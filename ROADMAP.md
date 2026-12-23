@@ -22,7 +22,9 @@ The second development build adds File Explorer badges, pause and resume, and fr
 | Incoming reports and new pages | `preview`, `import` | Compare destinations and behavior with working-folder downloads before consolidation |
 | Remote management, recovery and backups | `remote-items`, `connections`, `history` | Review routine moves in the change list and confirm deletion and restoration separately |
 
-Incoming review and move recovery index saved paths by ID, retaining duplicate owners for validation. Each review rebuilds the index. Restoring a shared change list across restarts, unifying download and upload execution, and testing migration of existing data remain open.
+Incoming review and move recovery index saved paths by ID, retaining duplicate owners for validation. Each review rebuilds the index. Full and download check times and counts survive restarts on this PC. Current document states require a fresh check. Unifying download and upload execution and testing migration of existing data remain open.
+
+With versions absent from a synthetic hierarchy listing and 51 remote edits among 100 notes, four metadata calls were followed by three body batches in place of 51 individual body reads. Attachment inventory calls remained at 100. These are simulated client counts. Run `node --test testing/incremental-review.test.cjs` to reproduce the check.
 
 After building, run `node testing/benchmark-moves.cjs` with an optional path to an earlier `main.js`. The fixture applies 16 remote renames locally with 5 ms per attachment inventory and no conversion cache. From review to final verification, the inventory count stays at 592 with up to four concurrent checks. Write guards recheck body hashes and attachments while skipping preview generation, reducing conversions from 592 to 32.
 

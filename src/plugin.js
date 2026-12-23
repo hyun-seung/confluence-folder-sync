@@ -604,6 +604,10 @@ class ConfluenceFolderSync extends Plugin {
 
   async recordOperation(action, task, bookmark) {
     if (this.explorerHints?.owner===this) reviewExplorer(this,[]);
+    if (this.syncSummary?.context===connectionContext(this)) {
+      this.syncSummary=null;
+      updateSyncTaskStatus(this);
+    }
     const item = { id: crypto.randomUUID(), time: new Date().toISOString(), action, status: "Running",
       connectionId: this.data.activeConnectionId ?? "default" };
     if (bookmark) {

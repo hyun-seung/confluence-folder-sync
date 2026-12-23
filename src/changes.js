@@ -370,7 +370,10 @@ class SyncChangesModal extends WorkingFolderModal {
       return;
     }
     const pendingReload = Boolean(profile?.reconnect);
-    if (showDownloads && !pendingReload && !profile?.pageOrder) renderInterruptedReview(this,contentEl);
+    if (showDownloads && !pendingReload && !profile?.pageOrder) {
+      renderInterruptedReview(this,contentEl);
+      void renderPreviousSyncChecks(this,contentEl);
+    }
     if (this.plugin.data.settings.downloadOnly && showDownloads && !pendingReload) return renderDownloadControls(this);
     const toolbar = new Setting(contentEl);
     toolbar.settingEl.addClass('cfs-scan-tools');
@@ -687,9 +690,12 @@ class SyncChangesModal extends WorkingFolderModal {
         event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
-      await syncReadBoundary(this); this.review = review; this.status = "";
+      await syncReadBoundary(this);
+      const counts=syncReviewCounts(review);
+      if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
+      this.guard(); this.review = review; this.status = "";
       reviewExplorer(this.plugin,review.rows);
-      const count=group=>review.rows.filter(row=>row.group===group).length;
+      const count=group=>counts[group]??0;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
         {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
       if (this.requestedImportIds) {

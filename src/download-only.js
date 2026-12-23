@@ -118,7 +118,10 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
       await check();
     }
     plugin.downloadReport=downloadReport(plugin,result,client);
-    if (!retry) reviewExplorer(plugin,pending);
+    if (!retry) {
+      reviewExplorer(plugin,pending);
+      await rememberSyncCheck(plugin,syncReviewCounts(review),true,check);
+    }
   }
   return result;
 }

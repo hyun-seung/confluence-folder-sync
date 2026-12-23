@@ -21,6 +21,12 @@ The combined draft requires a verified historical body, an exact local baseline 
 
 Regular checks can skip remote bodies for verified notes whose version, local text, attachment inventory and connection still match. Attachment metadata is checked separately. Choose **Folder connections and advanced tools → Check all content** for a full comparison. **Open history** is available there too.
 
+### Reading the counts after reopening
+
+**Last full check** shows the time and counts for downloads, uploads, connection or location changes, and items to review. If you subsequently checked downloads only, **Last download check** appears separately. The upload count still refers to the full check. Retrying selected items preserves those results.
+
+The summary is local to this PC, vault and connection. It excludes document names, paths, content, selections and approvals. Choose **Check changes** for a current list. Interrupted operations take priority over these counts.
+
 ### Changes in File Explorer
 
 After a review, Obsidian's File Explorer shows the last known state of the active connection. Folder counts include changes to the folder itself and its descendants.

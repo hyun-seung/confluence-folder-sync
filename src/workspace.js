@@ -97,6 +97,19 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     client.bodyIds = new Set([...catalog.keys()].filter(id=>retryIds.has(id) && (!client.bodyIds || client.bodyIds.has(id))));
   }
   const remote = await remotePages(client, catalog, profile, options.partial);
+  if (quick.size && !retryIds) {
+    const changed=[];
+    for (const [id,page] of remote.pages) {
+      const entry=quick.get(id);
+      if (entry && !remote.nameErrors.has(id) && !client.bodyIds.has(id) &&
+          page.status==='current' && String(page.spaceId)===client.spaceId &&
+          page.title===entry.title && String(page.parentId)===entry.parent &&
+          Number.isSafeInteger(page.version?.number) && page.version.number!==entry.version &&
+          typeof page.body?.storage?.value!=='string') changed.push(id);
+    }
+    scope();
+    await client.preloadChangedBodies(changed,options.partial);
+  }
   const skipped = new Set();
   if (retryIds) for (const [id,page] of remote.pages) {
     const entry=quick.get(id);
