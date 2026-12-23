@@ -150,6 +150,32 @@ for (const incomingOnly of [true,false]) test('group changed bodies after metada
   assert.deepEqual(f.counts,{bodies:51,attachments:100,batches:7});
   assert.deepEqual(f.singles,[]);
 });
+for (const mode of ['retryIds','recheckIds']) test('versionless '+mode+' batches changed targets and skips unchanged siblings',async()=>{
+  const f=await versionlessReview(100,51), events=[];
+  f.client.config.downloadOnly=mode==='retryIds';
+  f.client.reviewProgress=event=>events.push(event);
+  const ids=new Set(Array.from({length:51},(_,i)=>String(1001+i)));
+  const review=await f.check({incomingOnly:true,[mode]:ids});
+  assert.equal(review.rows.filter(row=>row.group==='Incoming').length,51);
+  assert.equal(f.singles.length,0);
+  assert.deepEqual(f.counts,{bodies:51,attachments:51,batches:7});
+  const progress=events.filter(e=>e.phase==='pageContent' && e.total===51);
+  assert.equal(progress[0]?.done,0);
+  assert.equal(progress.at(-1)?.done,51);
+});
+test('targeted recheck blocks a page moved between metadata and content reads',async()=>{
+  const f=await versionlessReview(4,2), current=f.client.currentPages;
+  f.client.currentPages=async(ids,opts)=>{
+    const pages=await current(ids,opts);
+    if(opts?.readBody) pages.get('1001').parentId='9001';
+    return pages;
+  };
+  const review=await f.check({incomingOnly:true,recheckIds:new Set(['1001','1002'])});
+  assert.equal(review.rows.find(row=>row.id==='1001').group,'Conflict');
+  assert.equal(review.rows.find(row=>row.id==='1002').group,'Incoming');
+  assert.deepEqual(f.singles,[]);
+  assert.equal(f.bodies.get('Docs/Note0.md'),'Base\n');
+});
 test('a changed version or missing ID between batches blocks only that page, absent storage falls back',async()=>{
   const f=await versionlessReview(5,4),current=f.client.currentPages;
   f.client.currentPages=async(ids,opts)=>{

@@ -8,7 +8,7 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 
 ![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
 
-**Upgrading to 0.38.0?** Keep your current folder and connection. Use **Get latest documents** for team changes, or choose **Select folder** and review **Selected items** before uploading. [Review changes by folder](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.md)
+**Upgrading to 1.0.0?** Keep your current folder and connection. Use **Get latest documents** for team changes, or choose **Select folder** and review **Selected items** before uploading. [Review changes by folder](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.md)
 
 ## Your notes. Your folders. Your choice.
 

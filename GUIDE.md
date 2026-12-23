@@ -2,9 +2,11 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Review changes by folder in 0.38.0
+## Review changes by folder in 1.0.0
 
 Keep your existing connection and working folder after upgrading. You can skip resetting and downloading the folder again. On a two-way connection, open **Import / upload → Check changes** and review any interrupted work first. To receive team changes, choose **Get latest documents**. Check the paths before approving a move.
+
+When the counter restarts at **Reading page content** after the page details check, the plugin is checking changed content. If a batch is denied during a partial review, the counter advances as each page is checked. Unverified documents stay pending. Check their location and access permissions before retrying.
 
 The existing **Check documents to upload** shortcut opens the **To upload** tab in the same list. Opening the tab does not publish anything. Use **Add or manage connections** on the dashboard or in settings to add or switch connections. Expand **Confluence management and full publication** in settings to review remote items or publish the entire folder.
 
@@ -202,7 +204,7 @@ Reopen the same entry to **Resume download**. Before source handoff you can **Ca
 
 ## Install the release
 
-1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-0.38.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.38.0/confluence-folder-sync-0.38.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
+1. Open [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases) and choose the newest release. Download [confluence-folder-sync-1.0.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/1.0.0/confluence-folder-sync-1.0.0.zip), then extract its `confluence-folder-sync` folder into your vault's `.obsidian/plugins/` folder. Alternatively, download the three individual assets `main.js`, `manifest.json`, and `styles.css` from the same release into `.obsidian/plugins/confluence-folder-sync/`. Enable **Confluence Folder Sync** in Obsidian's Community plugins settings. To update, disable the plugin, replace `main.js`, `manifest.json` and `styles.css` in its existing folder, then enable it again. Preserve the existing `data.json`, which holds document links and settings.
 
 GitHub's automatically generated **Source code (zip)** is for development and has a different directory structure.
 2. Use Obsidian Desktop 1.14 or later. Open **Connect to Confluence → Connection settings** from the plugin settings or dashboard. The command palette has the same setup command.

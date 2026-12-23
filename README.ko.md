@@ -8,7 +8,7 @@
 
 ![변경사항 확인 화면에서 문서 목록 옆에 로컬 본문과 Confluence 본문을 비교한 모습](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-ko.png)
 
-**0.38.0으로 업데이트하셨나요?** 기존 폴더와 연결을 그대로 사용하세요. **최신 문서 받기**에서 팀원의 변경을 받거나, **폴더 선택** 후 **선택 항목**에서 올릴 문서를 검토하세요. [폴더별 변경 검토 안내](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
+**1.0.0으로 업데이트하셨나요?** 기존 폴더와 연결을 그대로 사용하세요. **최신 문서 받기**에서 팀원의 변경을 받거나, **폴더 선택** 후 **선택 항목**에서 올릴 문서를 검토하세요. [폴더별 변경 검토 안내](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
 ## 익숙한 문서 작업을 그대로
 

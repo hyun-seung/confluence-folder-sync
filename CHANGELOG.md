@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.0
+
+### First stable major release
+
+- Keep your current connection and working folder. Open **Import / upload → Check changes** to review moves, incoming changes and local edits together. Use **Get latest documents** to download team changes. No reset is required.
+- Compared with 0.38.0, rechecking a selection or retrying downloads now batches changed documents even when the folder listing omits page versions. In a synthetic review of 100 documents with 51 changed targets, the content step used three batch calls instead of 51 individual calls.
+- The progress display separates page details from content reads. When a batch returns HTTP 403 or 404 during a partial download review, the counter advances as each document is checked. Documents that cannot be verified stay pending.
+
+### 한국어
+
+- 기존 연결과 폴더를 그대로 사용하세요. **가져오기 / 올리기 → 변경사항 확인**에서 문서 이동과 양쪽 수정 내역을 확인하고 **최신 문서 받기**로 팀원의 변경을 받을 수 있습니다. 초기화는 필요 없습니다.
+- 선택한 문서를 적용 전에 다시 확인하거나 다운로드를 재시도할 때, 폴더 목록에 버전 정보가 없어도 변경된 본문을 묶어서 조회합니다. 합성 문서 100개 중 변경된 51개를 재확인한 시험에서 본문 조회가 0.38.0의 개별 51회에서 일괄 3회로 줄었습니다.
+- 페이지 정보 조회와 본문 읽기 진행률을 구분합니다. 일부 문서를 가져오는 중 일괄 조회에서 HTTP 403·404가 발생하면 개별 확인을 마칠 때마다 진행 숫자가 올라갑니다. 확인할 수 없는 문서는 보류합니다.
+
 ## 0.38.0
 
 ### Review changes by folder
