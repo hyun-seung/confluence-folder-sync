@@ -171,7 +171,7 @@ function renderSyncRecoveryRow(modal, item, row) {
   if (typeof change.localText === 'string' && typeof change.remoteText === 'string') {
     const comparison = item.createEl('details'); comparison.createEl('summary', { text: t('Compare local and candidate text') });
     let shown = false;
-    comparison.addEventListener('toggle', () => { if (comparison.open && !shown) { shown = true; renderTextDiff(comparison, change.localText, change.remoteText, t); } });
+    comparison.addEventListener('toggle', () => { if (comparison.open && !shown) { shown = true; renderTextDiff(comparison, change.localText, change.remoteText, t, {document:{plugin:modal.plugin,path:change.from}}); } });
   }
 }
 

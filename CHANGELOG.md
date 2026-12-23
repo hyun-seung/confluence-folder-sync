@@ -4,6 +4,7 @@
 
 ### Sync workspace
 
+- Compare note content with long, equivalent link addresses folded. Inspect changes to destinations, text, images and simple table cells, or switch back to the Markdown source. Link checks reuse saved mappings without extra Confluence requests.
 - Open a connected workspace directly from the ribbon. Return to your selection without another remote read. Wide windows show filters, files and the comparison together.
 - Find account settings and local history in the header. **More sync tools** groups additional checks, recovery, snapshots and Confluence management. Download-only connections hide publishing tools.
 - Conflict drafts indicate which version they match. Check the draft before saving locally. Uploads still need separate approval.
@@ -11,6 +12,7 @@
 
 ### 한국어
 
+- **내용 보기**에서 같은 문서의 링크 주소 차이를 접고 본문과 링크 대상 변경, 이미지 경로, 단순한 표의 셀 변경을 확인할 수 있습니다. **원문 비교**로 전환할 수 있으며, 링크 판단에는 추가 원격 조회 없이 현재 연결 기록을 사용합니다.
 - 연결을 설정한 뒤 리본에서 동기화 탭을 바로 엽니다. 선택한 문서를 유지한 채 추가 원격 조회 없이 돌아올 수 있습니다. 넓은 창에서는 변경 유형, 파일 목록, 본문 비교를 함께 봅니다.
 - 상단에서 연결 설정과 작업 기록을 열고 **관리 도구**에서 추가 검사, 복구, 별도 사본, 원격 관리를 선택할 수 있습니다. 내려받기 전용에서는 게시 도구를 숨깁니다.
 - 충돌 초안이 현재 어느 쪽과 일치하는지 확인하고 PC에 저장하세요. 원격 게시는 별도로 승인합니다.

@@ -173,7 +173,7 @@ function renderDownloadItem(modal,host,item) {
       const row=review.rows.find(row=>row.id===item.id && row.path===item.path);
       if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
       body.empty();
-      renderTextDiff(body,row.original,row.remote,t);
+      renderTextDiff(body,row.original,row.remote,t,{document:{plugin,path:row.path}});
     } catch(error) {body.textContent=localizedError(error,plugin.language);}
     finally {loading=false;}
   });

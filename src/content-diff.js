@@ -1,0 +1,312 @@
+// This projection is for reading only. It never feeds the sync or merge model.
+// Resolve against one connection's saved owners, without opening notes or URLs.
+function diffLinkLookup(plugin, path) {
+  const profile = plugin && activePathProfile(plugin);
+  if (!profile?.pages || !path) return null;
+  const config = validatedConfig(plugin.data.settings);
+  const {source, origin} = config;
+  if (!pathIn(path, source)) return null;
+  const byId = syncMappingsById(profile.pages);
+  const owners = new Map(), paths = new Set();
+  for (const [id, entries] of byId) {
+    if (!/^[1-9]\d*$/.test(id) || entries.length !== 1) continue;
+    const [key, entry] = entries[0], file = key.slice(5);
+    if (!key.startsWith('file:') || !visibleSourcePath(file,source) || isSyncExcluded(config,file) || !/\.md$/i.test(file) ||
+        mappingInterrupted(entry) || entry.renamedFrom || entry.structureMove || entry.syncContentReview) continue;
+    owners.set(id,file);
+    paths.add(file);
+  }
+  const cached = new Map();
+  return link => {
+    const {target,wiki} = link;
+    const hash = target.indexOf('#'), base = hash < 0 ? target : target.slice(0,hash);
+    const fragment = target.slice(base.length);
+    const key = JSON.stringify([wiki,base]);
+    if (!cached.has(key)) {
+      let id, file;
+      if (base.startsWith(origin + '/')) {
+        const route = base.slice(origin.length);
+        id = /^\/wiki\/pages\/viewpage\.action\?pageId=([1-9]\d*)$/.exec(route)?.[1] ??
+          /^\/wiki\/spaces\/[\w~-]+\/pages\/([1-9]\d*)(?:\/[^/?#]*)?$/.exec(route)?.[1];
+        file = owners.get(id);
+      } else if (base && !/^(?:[a-z][\w+.-]*:|\/\/)|[?\\]|%(?:2f|5c|23|3f|2e)/i.test(base)) {
+        try {
+          if (wiki) {
+            const destination = plugin.app.metadataCache?.getFirstLinkpathDest?.(base,path);
+            if (destination && paths.has(destination.path)) file = destination.path;
+          } else {
+            file = syncRecoveryMarkdownTarget(base,path,paths);
+            const actual = plugin.app.metadataCache?.getFirstLinkpathDest?.(decodeURIComponent(base),path);
+            if (actual && actual.path!==file) file=null;
+          }
+          if (file) id = String(profile.pages['file:'+file].id);
+        } catch { /* Malformed or ambiguous paths remain visible. */ }
+      }
+      const verified = file && plugin.app.vault.getFileByPath(file)?.path === file;
+      cached.set(key,{id,file:verified ? file.slice(source.length+1) : undefined});
+    }
+    return {...cached.get(key),fragment};
+  };
+}
+
+// Only simplify literal inline links that the Markdown parser actually saw.
+// Code, frontmatter, escapes, nested labels and complex destinations stay raw.
+function diffMarkdownLines(source) {
+  const lines = new Map(), text = source.replace(/\r\n?/g,'\n');
+  for (const token of markdownParser.parse(text,{})) {
+    if (!token.map) continue;
+    const [start,end] = token.map;
+    if (['fence','code_block','table_open'].includes(token.type)) {
+      for (let n=start+1;n<=end;n++) lines.set(n,{kind:token.type==='table_open'?'table':'code'});
+    } else if (token.type==='inline') {
+      let n=start+1;
+      for (const child of token.children ?? []) {
+        if (child.type==='softbreak' || child.type==='hardbreak') { n++; continue; }
+        if (n>end || lines.get(n)?.kind) continue;
+        if (!lines.has(n)) lines.set(n,{links:[]});
+        const item=lines.get(n);
+        if (child.type==='link_open') item.links.push(child.attrGet('href'));
+        if (child.type==='image') item.links.push(child.attrGet('src'));
+        if (child.type==='cfs_reference') item.links.push(child.meta.target);
+        if (child.type==='code_inline') item.kind='code';
+      }
+    }
+  }
+  if (/^\uFEFF?---[ \t]*\n/.test(text)) {
+    const body = text.split('\n');
+    for (let n=0;n<body.length;n++) {
+      lines.delete(n+1);
+      if (n && /^---[ \t]*$/.test(body[n])) break;
+    }
+  }
+  return lines;
+}
+
+function diffLineLinks(line, meta) {
+  if (!meta?.links?.length || meta.links.length>12 || /[\\`]/.test(line.text)) return null;
+  const links=[], literals=[];
+  let offset=0;
+  const pattern=/(!?)\[(?:\[([^\[\]|]+)(?:\|([^\[\]|]*))?\]\]|([^\[\]]*)\]\((?:<([^<>]+)>|([^\s<>()]+))\))/g;
+  for (const match of line.text.matchAll(pattern)) {
+    const wiki=match[2]!==undefined, target=wiki?match[2].trim():match[5]??match[6];
+    const parsed=meta.links[links.length];
+    if (!target || (wiki?target:markdownParser.normalizeLink(target))!==parsed) return null;
+    literals.push(line.text.slice(offset,match.index));
+    links.push({target,wiki,label:wiki?(match[3]||target):match[4],image:Boolean(match[1])});
+    offset=match.index+match[0].length;
+  }
+  literals.push(line.text.slice(offset));
+  if (links.length!==meta.links.length || literals.some(text=>/[\[\]]/.test(text))) return null;
+  return {links,literals};
+}
+
+function diffReadableRow(before,after,a,b,lookup,t,budget) {
+  if (Math.max(before?.text.length??0,after?.text.length??0)>TEXT_DIFF_LIMITS.wordCharacters) return null;
+  if (!before?.text || !after?.text) {
+    const line=before?.text ? before : after, part=diffLineLinks(line,before?.text ? a : b);
+    if (!part) return null;
+    let simplified=false;
+    const text=part.literals.map((value,i)=>{
+      const link=part.links[i];
+      if (!link) return value;
+      const info=lookup(link);
+      const target=info?.file ?? (info?.id ? t('Page {id}',{id:info.id}) : null);
+      if (!target || link.image) return null;
+      simplified=true;
+      return value+'['+link.label+'] → '+target+info.fragment;
+    });
+    if (!simplified || text.includes(null)) return null;
+    return {kind:'text',[before?.text?'left':'right']:{...line,text:text.join('')}};
+  }
+  if (a?.kind==='code' || b?.kind==='code') return {kind:'code'};
+  if (a?.kind==='table' && b?.kind==='table') {
+    const cells = value => /^\|[^\\`]+\|$/.test(value) ? value.slice(1,-1).split('|') : [];
+    const left=cells(before.text), right=cells(after.text);
+    if (left.length && left.length===right.length && left.length<=20 &&
+        !left.every(cell=>/^\s*:?-+:?\s*$/.test(cell)) && !right.every(cell=>/^\s*:?-+:?\s*$/.test(cell)))
+      return {kind:'table',left,right};
+    return null;
+  }
+  if (!a || !b || a.kind || b.kind) return null;
+  if (!a.links.length && !b.links.length) {
+    if (before.text.replace(/[ \t]+/g,' ')===after.text.replace(/[ \t]+/g,' ') ||
+        before.text.trimEnd()===after.text.trimEnd()) return {kind:'spacing'};
+    // Fold only standalone emphasis with identical literal content.
+    const bold = value => /^(\*\*|__)([^_*\s](?:[^_*]*[^_*\s])?)\1$/.exec(value);
+    const first=bold(before.text), last=bold(after.text);
+    return first && last && first[2]===last[2] ? {kind:'format'} : null;
+  }
+  const left=diffLineLinks(before,a), right=diffLineLinks(after,b);
+  if (!left || !right || left.links.length!==right.links.length) return null;
+  const targets=[];
+  let kind='text', same=0;
+  const display = (link,info) => info?.file ? info.file+info.fragment :
+    info?.id ? t('Page {id}',{id:info.id})+info.fragment : link.target;
+  for (let i=0;i<left.links.length;i++) {
+    const old=left.links[i], current=right.links[i];
+    if (old.image!==current.image) return null;
+    if (old.target===current.target && old.wiki===current.wiki) continue;
+    const from=old.image?null:lookup(old), to=old.image?null:lookup(current);
+    const equal=from?.file && to?.file && from.id===to.id && from.fragment===to.fragment;
+    if (equal && !old.image) { same++; continue; }
+    const label=old.image?'image':from?.id && to?.id && (from.id!==to.id || from.fragment!==to.fragment)?'target':'unknown';
+    if (!old.image && !from?.id && !to?.id && !/\/wiki\//.test(old.target+current.target)) return null;
+    kind='links';
+    targets.push({label,name:current.label,from:display(old,from),to:display(current,to)});
+  }
+  const readable = part => part.literals.map((value,i)=>value+(part.links[i] ?
+    (part.links[i].image?'!':'')+'['+part.links[i].label+']':'')).join('');
+  const l=readable(left), r=readable(right);
+  if (l===r && !targets.length) {
+    if (!same || left.literals.some((s,i)=>s!==right.literals[i]) ||
+        left.links.some((link,i)=>link.label!==right.links[i].label)) return null;
+    return {kind:'same',same,text:l};
+  }
+  const parts=l===r ? {} : textDiffWordParts(l,r,budget);
+  return {kind,targets,left:{...before,text:l,parts:parts.left},right:{...after,text:r,parts:parts.right}};
+}
+
+function contentDiffPlan(model,left,right,options,t) {
+  if (!options.document || model.limited || !model.changes) return null;
+  // The common prose-only path needs no additional Markdown pass.
+  if (!/[\[|`\t]|\*\*|__|~~~| {2}| [\r\n]| $/.test(left) &&
+      !/[\[|`\t]|\*\*|__|~~~| {2}| [\r\n]| $/.test(right)) return null;
+  const rows=new Map(), counts=new Map();
+  const budget=options.wordBudget??{cells:TEXT_DIFF_LIMITS.totalWordCells,parts:TEXT_DIFF_LIMITS.wordParts};
+  try {
+    const a=diffMarkdownLines(left), b=diffMarkdownLines(right);
+    const resolve=link=>{
+      const doc=options.document;
+      if (doc.lookup===undefined) doc.lookup=diffLinkLookup(doc.plugin,doc.path);
+      return doc.lookup?.(link);
+    };
+    for (const block of model.blocks) if (block.type==='change') {
+      for (let i=0;i<Math.max(block.left.length,block.right.length);i++) {
+        const l=block.left[i], r=block.right[i];
+        const row=diffReadableRow(l,r,a.get(l?.number),b.get(r?.number),resolve,t,budget);
+        if (row) rows.set(l??r,row);
+        const key=row?.kind??'text';
+        counts.set(key,(counts.get(key)??0)+(row?.same??1));
+      }
+    }
+  } catch { return null; } // Unsupported input keeps the existing exact comparison.
+  return rows.size ? {rows,counts} : null;
+}
+
+const DIFF_SUMMARIES = {
+  same:'Same destination ({count})',format:'Markdown style ({count})',
+  text:'Text ({count})',spacing:'Whitespace ({count})',table:'Table ({count})',
+  code:'Code ({count})',links:'Check links or images ({count})',
+};
+
+function renderContentModes(root,plan,t,paint) {
+  const bar=root.createDiv({cls:'cfs-reading-bar'});
+  const group=bar.createDiv({cls:'cfs-reading-modes',attr:{role:'group','aria-label':t('Comparison display')}});
+  const buttons=['Content view','Compare source'].map((label,index)=>{
+    const button=group.createEl('button',{text:t(label),attr:{type:'button','aria-pressed':String(!index)}});
+    button.addEventListener('click',()=>{
+      if (button.getAttribute('aria-pressed')==='true') return;
+      for (const item of buttons) item.setAttribute('aria-pressed',String(item===button));
+      paint(index===0 ? plan : null);
+    });
+    return button;
+  });
+  bar.createSpan({cls:'cfs-reading-summary',text:[...plan.counts].map(([key,count])=>t(DIFF_SUMMARIES[key],{count})).join('  ·  ')});
+}
+
+function renderContentRow(region,before,after,row,t,lineRow,doc) {
+  if (row.kind==='table') {
+    const wrap=region.createDiv({cls:'cfs-table-delta',attr:{tabindex:'0'}});
+    const table=wrap.createEl('table');
+    for (const [side,cells,line] of [['removed',row.left,before],['added',row.right,after]]) {
+      const tr=table.createEl('tr');
+      tr.createEl('th',{text:(side==='removed'?'− ':'+ ')+line.number,attr:{scope:'row'}});
+      cells.forEach((text,i)=>tr.createEl('td',{text,cls:row.left[i]===row.right[i]?'':'cfs-diff-'+side}));
+    }
+    return;
+  }
+  if (row.kind==='spacing') region.createDiv({cls:'cfs-reading-note',text:t('Whitespace changed')});
+  if (row.targets) {
+    for (const target of row.targets) {
+      const title={image:'Image reference changed',target:'Link destination changed',unknown:'Check link destination'}[target.label];
+      const card=region.createDiv({cls:'cfs-link-delta'});
+      card.createEl('strong',{text:t(title)+(target.name?' · '+target.name:'')});
+      const image=target.label==='image';
+      const file=value=>value.split(/[?#]/)[0].split('/').pop()||value;
+      const names=image && file(target.from)!==file(target.to);
+      for (const [side,value] of [['removed',target.from],['added',target.to]]) {
+        card.createDiv({cls:'cfs-diff-'+side,text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
+      }
+      if (image) diffImagePreview(card,doc,target.from,t);
+    }
+    if (row.left.text===row.right.text) {
+      if (row.targets.length!==1 || row.left.text!=='['+row.targets[0].name+']')
+        region.createDiv({cls:'cfs-reading-note',text:before.number+'  '+row.left.text});
+      return;
+    }
+  }
+  lineRow(region,row.left??before,row.right??after,true);
+}
+
+function foldedDiffRow(row) { return row?.kind==='same' || row?.kind==='format'; }
+
+function renderFoldedDiff(container,folded,t,lineRow) {
+  const details=container.createEl('details',{cls:'cfs-folded-diff'});
+  const count=folded.reduce((n,item)=>n+(item.row.same??0),0);
+  const format=folded.length-folded.filter(item=>item.row.same).length;
+  const labels=[];
+  if (count) labels.push(t(count===1?'One link uses a different address for the same page':'{count} links use different addresses for the same pages',{count}));
+  if (format) labels.push(t(DIFF_SUMMARIES.format,{count:format}));
+  details.createEl('summary',{text:labels.join(' · ')});
+  const body=details.createDiv();
+  details.addEventListener('toggle',()=>{
+    body.empty();
+    if (details.open) for (const {before,after,row} of folded) {
+      if (row.text) body.createDiv({cls:'cfs-reading-note',text:row.text});
+      lineRow(body,before,after,true);
+    }
+  });
+}
+
+// A changed image can refer to a remote URL. Only the PC side may offer
+// a preview, and only from a file inside the current included source.
+function diffImagePreview(host,doc,target,t) {
+  const {plugin,path}=doc;
+  if (!plugin || !path || !/\.(?:png|jpg|jpeg|gif|webp)$/i.test(target)) return;
+  const {app}=plugin, settings=plugin.data.settings;
+  const resolve=()=>{
+    const file=vaultReference({target},{path},app,settings.source)?.file;
+    return file && file.stat?.size<=PUBLICATION_RENDER_LIMITS.imageBytes &&
+      !isSyncExcluded(settings,file.path) && app.vault.getFileByPath(file.path)===file ? file : null;
+  };
+  let file;
+  try { file=resolve(); } catch { return; }
+  if (!file) return;
+  const context=connectionContext(plugin);
+  const details=host.createEl('details',{cls:'cfs-diff-image'});
+  details.createEl('summary',{text:t('Preview PC image')});
+  const body=details.createDiv();
+  let ticket=0;
+  details.addEventListener('toggle',async()=>{
+    const current=++ticket;
+    body.empty();
+    if (!details.open) return;
+    try {
+      assertConnection(plugin,context);
+      if (resolve()!==file) throw new Error();
+      const info=publicationPreviewImage(await app.vault.readBinary(file));
+      if (current!==ticket || !details.isConnected || !details.open) return;
+      assertConnection(plugin,context);
+      if (!info || resolve()!==file) throw new Error();
+      const view=body.ownerDocument.defaultView;
+      const img=body.createEl('img',{attr:{alt:file.name}});
+      const url=view.URL.createObjectURL(new view.Blob([info.bytes],{type:info.mime}));
+      const release=()=>view.URL.revokeObjectURL(url);
+      img.onload=release;
+      img.onerror=()=>{release();if(current===ticket)body.textContent=t('Image preview unavailable');};
+      img.src=url;
+    } catch {
+      if (current===ticket) body.textContent=t('Image preview unavailable');
+    }
+  });
+}

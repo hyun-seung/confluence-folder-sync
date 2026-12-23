@@ -250,7 +250,7 @@ function renderChangeDetails(modal,host,row) {
   modal.renderMermaidOptions(host,row);
   const local=input?.original??modal.review.newLocalText?.get(row.path);
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
-    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t);
+    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{document:{plugin:modal.plugin,path:input?.path??row.path}});
 }
 
 // Vault events are hints only. They must never advance a comparison baseline

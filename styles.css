@@ -685,3 +685,26 @@
 .cfs-reset-controls .cfs-backup-label { color: var(--text-muted); font-size: var(--font-ui-small); }
 .cfs-reset-controls .setting-item-control { gap: 8px; }
 .cfs-reset-controls .setting-item-info { flex: 1 1 16em; }
+
+/* Document comparisons keep markup inspection local to this one preview. */
+.cfs-reading-bar, .cfs-reading-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cfs-reading-bar { margin-block: 10px; gap: 8px 12px; }
+.cfs-reading-summary, .cfs-reading-note, .cfs-folded-diff { font-size: var(--font-ui-small); color: var(--text-muted); }
+.cfs-reading-modes { padding: 3px; gap: 2px; border-radius: var(--radius-m); background: var(--background-secondary); }
+.cfs-reading-modes button { box-shadow: none; background: transparent; font-size: var(--font-ui-small); }
+.cfs-reading-modes button[aria-pressed=true] { background: var(--interactive-accent); color: var(--text-on-accent); }
+.cfs-reading-modes button:focus-visible { outline: 2px solid var(--interactive-accent); }
+.cfs-reading-body, .cfs-link-delta, .cfs-folded-diff { min-width: 0; overflow-wrap: anywhere; }
+.cfs-reading-note, .cfs-link-delta { padding: 6px 10px; }
+.cfs-link-delta { font-size: var(--font-ui-small); }
+.cfs-link-delta strong { color: var(--text-warning); }
+.cfs-link-delta > div { padding: 4px 8px; margin-block-start: 3px; border-radius: var(--radius-s); }
+.cfs-folded-diff { margin-block: 6px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); }
+.cfs-folded-diff summary { cursor: pointer; padding: 8px 10px; line-height: 1.5; }
+.cfs-folded-diff summary:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.cfs-table-delta { overflow-x: auto; max-width: 100%; }
+.cfs-table-delta table { margin: 0; width: 100%; border-collapse: collapse; font-size: var(--font-ui-small); }
+.cfs-table-delta th, .cfs-table-delta td { border: 1px solid var(--background-modifier-border); padding: 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cfs-table-delta th { white-space: nowrap; width: 1%; color: var(--text-muted); }
+.cfs-diff-image summary { cursor: pointer; margin-top: 5px; }
+.cfs-diff-image img { max-width: 100%; max-height: 180px; object-fit: contain; }

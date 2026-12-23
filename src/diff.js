@@ -113,16 +113,30 @@ function textDiffModel(left, right, wordBudget) {
 
 function renderTextDiff(parent, left, right, t, options = {}) {
   const compact = Boolean(options.compact);
-  const rightLabel=options.rightLabel ?? 'Confluence';
   const model = textDiffModel(left, right, options.wordBudget);
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
-  let previous, position, next;
+  const plan = contentDiffPlan(model,left,right,options,t);
+  if (!plan) return renderDiffBody(root,model,t,options,null);
+  const body = root.createDiv({cls:'cfs-reading-body'});
+  const paint = view => {
+    body.empty();
+    renderDiffBody(body,model,t,options,view);
+  };
+  renderContentModes(root,plan,t,paint);
+  root.appendChild(body);
+  paint(plan);
+  return {element:root,model};
+}
+
+function renderDiffBody(root,model,t,options,plan) {
+  const compact=Boolean(options.compact), rightLabel=options.rightLabel ?? 'Confluence';
+  let previous, position, next, toolbar, headers;
   if (!compact) {
-    const toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
+    toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
     previous = toolbar.createEl("button", { text: t("Previous difference"), attr: { type: "button" } });
     position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
     next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
-    const headers = root.createDiv({ cls: "cfs-diff-columns" });
+    headers = root.createDiv({ cls: "cfs-diff-columns" });
     for (const label of ["PC note", rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
   }
   const regions = root.createDiv({ cls: "cfs-diff-regions" });
@@ -158,13 +172,26 @@ function renderTextDiff(parent, left, right, t, options = {}) {
     const row = container.createDiv({ cls: "cfs-diff-row" });
     cell(row, before, "left", change ? "removed" : null); cell(row, after, "right", change ? "added" : null);
   };
+  const visible = block => block.left.some(line=>!foldedDiffRow(plan?.rows.get(line))) || block.right.length>block.left.length;
+  const count = plan ? model.blocks.filter(block=>block.type==='change' && visible(block)).length : model.changes;
+  if (!compact && plan && count<=1) {
+    toolbar.remove();
+    if (!count) headers.remove();
+  }
   let openedContext = null;
   for (const block of model.blocks) {
     if (block.type === "change") {
-      const region = regions.createDiv({ cls: "cfs-diff-region", attr: compact ? {} : { tabindex: "-1", role: "group",
-        "aria-label": t("Difference {index} of {count}", { index: block.index + 1, count: model.changes }) } });
-      changed.push(region);
-      for (let index = 0; index < Math.max(block.left.length, block.right.length); index++) lineRow(region, block.left[index], block.right[index], true);
+      const region = !plan || visible(block) ? regions.createDiv({ cls: "cfs-diff-region", attr: compact ? {} : { tabindex: "-1", role: "group",
+        "aria-label": t("Difference {index} of {count}", { index: changed.length + 1, count }) } }) : null;
+      if (region) changed.push(region);
+      const folded=[];
+      for (let index=0;index<Math.max(block.left.length,block.right.length);index++) {
+        const before=block.left[index], after=block.right[index], row=plan?.rows.get(before??after);
+        if (foldedDiffRow(row)) folded.push({before,after,row});
+        else if (row) renderContentRow(region,before,after,row,t,lineRow,options.document);
+        else lineRow(region,before,after,true);
+      }
+      if (folded.length) renderFoldedDiff(regions,folded,t,lineRow);
       continue;
     }
     const element = regions.createDiv({ cls: "cfs-diff-context" });

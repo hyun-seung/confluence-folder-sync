@@ -19,6 +19,17 @@ Once connected, use the two-arrow ribbon icon to open the sync tab or return to 
 
 A wide view shows the change categories, file tree and comparison side by side. In a narrow pane, scroll the category strip horizontally or use the arrow keys. Conflict drafts indicate whether the text matches the PC or Confluence, combines edits or contains custom text. Choosing a draft, saving locally and uploading are separate actions.
 
+## Read text and link changes
+
+Select a note under **Check changes**. When the comparison can simplify differences, it opens in **Content view**. Use **Compare source** to inspect the original Markdown paths and Confluence addresses. Switching views preserves selections and drafts.
+
+![Text edits and changed destinations above a collapsed group of equivalent links](assets/link-diff-en.png)
+
+- Expand folded links to inspect both addresses. Folding requires a unique saved page ID and file mapping in this connection and matching fragments. A matching label alone is insufficient. This check makes no additional server requests.
+- **Link destination changed** shows the previous and new files or page IDs. Unverified links show **Check link destination** or their original markup. Label edits and changes to surrounding text remain visible.
+- Simple tables highlight changed cells. Code blocks keep their literal text. For changed image references, compare filenames and expand **Preview PC image** for supported local images. The viewer never fetches external images.
+- Folding only changes the display. The original sync checks, conflict decisions and saved content still apply. Review the source for complex Markdown or uncertain mappings.
+
 ## Review changes by folder
 
 Keep your existing connection and working folder after upgrading. You can skip resetting and downloading the folder again. On a two-way connection, open **Sync tab → Check changes** and review any interrupted work first. To receive team changes, choose **Get latest documents**. Check the paths before approving a move.

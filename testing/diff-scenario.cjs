@@ -49,6 +49,30 @@ module.exports = async function diffScenario(lib, plugin, options = {}) {
       check(button(large.element, 'Next difference').disabled, 'Limited comparison offered misleading region navigation');
       host.replaceChildren();
     }
+    const file={name:'old.gif',path:'Docs/old.gif',extension:'gif',stat:{size:34}};
+    let reads=0;
+    const imagePlugin={data:{settings:{source:'Docs'}},app:{
+      metadataCache:{getFirstLinkpathDest:name=>name==='old.gif'?file:null},
+      vault:{getFileByPath:path=>path===file.path?file:null,readBinary:async()=>{
+        reads++;
+        return Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='),c=>c.charCodeAt(0)).buffer;
+      }}}};
+    const doc={plugin:imagePlugin,path:'Docs/Images.md'};
+    const imageDiff=lib.renderTextDiff(host,'![A](old.gif)','![A](https://example.invalid/new.gif)',t,{document:doc}).element;
+    const localImage=imageDiff.querySelector('.cfs-diff-image');
+    check(localImage && !imageDiff.querySelector('img') && !reads,'Image preview fetched eagerly or missing');
+    localImage.open=true;
+    for(let i=0;i<50 && !localImage.querySelector('img');i++)await new Promise(done=>setTimeout(done,10));
+    check(reads===1 && localImage.querySelector('img')?.src.startsWith('blob:'),'Image preview used a network URL or repeated a read');
+    button(imageDiff,'Compare source').click();
+    check(!imageDiff.querySelector('img') && reads===1 && imageDiff.textContent.includes('example.invalid'),'Image source view was not inert');
+    const table='| A | B |\n| --- | --- |\n';
+    const tableDiff=lib.renderTextDiff(host,table+'| same | 1 |',table+'| same | 2 |',t,{document:doc}).element;
+    check(tableDiff.querySelectorAll('td').length===4 && tableDiff.querySelectorAll('td.cfs-diff-added').length===1,'Table cell highlighting is incorrect');
+    const emphasis=lib.renderTextDiff(host,'**Name**','__Name__',t,{document:doc}).element;
+    check(emphasis.querySelector('.cfs-folded-diff') && !emphasis.querySelector('.cfs-diff-region'),'Format-only change not folded');
+    button(emphasis,'Compare source').click();
+    check(emphasis.querySelector('.cfs-diff-region') && emphasis.textContent.includes('**Name**'),'Raw markup unavailable');
   } finally { host.remove(); }
 
   let operations = 0, accepted = false;

@@ -233,7 +233,7 @@ class ConflictModal extends ConnectionScopedModal {
     this.mergeButtons = [];
     if (this.mergeModel.supported && this.mergeModel.changes) this.renderMerge(middle);
     else {
-      renderTextDiff(middle, review.local, review.remote, t);
+      renderTextDiff(middle, review.local, review.remote, t, {document:{plugin:this.plugin,path:review.path}});
       if (!this.mergeModel.supported) middle.createEl("p", { cls: "cfs-field-hint", text: t("Section selection is unavailable for this document. Choose a whole version or edit the draft.") });
     }
     const baseline = middle.createEl("details", { cls: "cfs-conflict-baseline" });
@@ -340,6 +340,7 @@ class ConflictModal extends ConnectionScopedModal {
     const headers = root.createDiv({ cls: "cfs-diff-columns" });
     for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
     const regions = [], wordBudget = { cells: TEXT_DIFF_LIMITS.totalWordCells, parts: TEXT_DIFF_LIMITS.wordParts };
+    const document={plugin:this.plugin,path:this.review.path};
     for (const segment of this.mergeModel.segments) {
       if (segment.type === "context") { renderTextDiff(root, segment.local, segment.remote, t, { compact: true, wordBudget }); continue; }
       const region = root.createDiv({ cls: "cfs-merge-region", attr: { tabindex: "-1", role: "group", "data-merge-section": String(segment.index),
@@ -353,7 +354,7 @@ class ConflictModal extends ConnectionScopedModal {
         button.addEventListener("click", () => this.chooseSection(segment.index, side));
         this.mergeButtons.push({ button, index: segment.index, side });
       }
-      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget });
+      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget, document });
     }
     const navigate = (step, focus) => {
       this.mergeActive = Math.max(0, Math.min(regions.length - 1, (this.mergeActive ?? 0) + step));

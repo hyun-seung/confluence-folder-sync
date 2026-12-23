@@ -70,6 +70,43 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(panel.review?.rows.length===4,'Unified review did not merge page IDs into four rows: '+panel.status);
   check(panel.review.rows.filter(row=>row.group==='Incoming').length===2 && panel.review.rows.some(row=>row.group==='Outgoing') && panel.review.rows.some(row=>row.group==='Conflict'),'Mixed directions were misclassified');
   await options.onLoaded?.(panel.contentEl);
+  // Exercise the actual inspector using temporary display strings. Restore
+  // the original row before continuing the selected-transfer round trip.
+  {
+    const row=panel.review.rows.find(item=>item.id==='502');
+    const incoming=row.incoming, profiles=uiPlugin.data.profiles, oldKey=panel.inspectedKey;
+    const reads=remoteReads, selected=panel.selected.size;
+    const url=id=>'https://example.atlassian.net/wiki/pages/viewpage.action?pageId='+id;
+    const ref=(name,target)=>'['+name+'](<'+target+'>)';
+    const ko=plugin.language==='ko', name=ko?'서비스 개요':'Overview', label=ko?'운영 가이드':'Operations';
+    const target='./'+paths('501').split('/').pop();
+    const intro=ref(name,target), published=ref(name,url('501'));
+    const original=[intro,ref(label,target),intro+(ko?'를 매일 확인합니다.':' every day.'),ref(label,target)].join('\n');
+    const remote=[published,ref(label,url('501')),published+(ko?'를 매주 확인합니다.':' every week.'),ref(label,url('503'))].join('\n');
+    const key=JSON.stringify([new URL(config.folderUrl).origin,'100',source]);
+    uiPlugin.data.profiles={[key]:profile};
+    try {
+      row.incoming={...incoming,original,remote};
+      panel.inspectedKey=row.key;panel.renderRows();
+      const view=panel.inspector, fold=view.querySelector('.cfs-folded-diff');
+      check(fold && !fold.open && !view.textContent.includes('viewpage.action') &&
+        fold.textContent.includes(plugin.t('{count} links use different addresses for the same pages',{count:2})),
+        'Saved link owners did not fold in the inspector');
+      check(view.querySelector('.cfs-link-delta')?.textContent.includes(plugin.t('Link destination changed')) &&
+        view.querySelector('.cfs-diff-word-added')?.textContent.includes(ko?'매주':'week'),'Body or link edit disappeared');
+      await options.onLinks?.();
+      fold.open=true;fold.dispatchEvent(new Event('toggle'));
+      check(fold.textContent.includes(url('501')),'Folded source missing');
+      const buttons=view.querySelectorAll('.cfs-reading-modes button');
+      buttons[1].click();
+      check(view.textContent.includes(url('503')) && !view.querySelector('.cfs-folded-diff'),'Source comparison unavailable');
+      buttons[0].click();
+      check(!view.textContent.includes('viewpage.action') && row.incoming.remote===remote && row.incoming.original===original &&
+        panel.selected.size===selected && remoteReads===reads,'Switching comparison changed data or issued a remote read');
+    } finally {
+      row.incoming=incoming;uiPlugin.data.profiles=profiles;panel.inspectedKey=oldKey;panel.renderRows();
+    }
+  }
   config.allowPublish=false;config.connectionMode='read-only';panel.render();
   check(!panel.contentEl.querySelector('.cfs-upload-gate'),'Manual permission banner remains');
   check(panel.contentEl.querySelector('.cfs-advanced-entry button'),'Recovery tools disappeared');
