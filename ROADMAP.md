@@ -37,6 +37,20 @@ For one selected edit among 100 linked synthetic notes, attachment inventory cal
 
 With versions absent from a synthetic hierarchy listing and 51 remote edits among 100 notes, four metadata calls were followed by three body batches in place of 51 individual body reads. Attachment inventory calls remained at 100. These are simulated client counts. Run `node --test testing/incremental-review.test.cjs` to reproduce the check.
 
+### Download performance
+
+Local index scans check paths and connection records on this PC. The importer rechecks Confluence paths and aliases before creating files or folders and before committing their mappings. Independent reads run up to four at a time.
+
+The synthetic fixture has 12 pages and 10 folders with an 8 ms delay per request. Times are medians of three alternating runs per build, comparing `376de46` with the development build.
+
+| Operation | Before | After | Simulated GET requests |
+| --- | ---: | ---: | ---: |
+| Import new documents into the working folder | 21.98 s | 2.61 s | 2,430 → 390 |
+| Download to a new folder | 2.82 s | 1.54 s | 297 → 297 |
+| Reset and download again | 2.19 s | 1.31 s | 264 → 264 |
+
+Run `node testing/benchmark-download.cjs 8` after building. In a separate initial working-folder import of 58 pages and 43 folders, `node testing/benchmark-download.cjs 0 large` measured a decrease from 55,912 to 2,595 requests. Real elapsed time depends on server latency, rate limits, document sizes and local storage.
+
 ### Folder moves and interrupted recovery
 
 After building, run `node testing/benchmark-moves.cjs` with an optional path to an earlier `main.js`. The fixture applies 16 remote renames locally with 5 ms per attachment inventory and no preview conversion cache. Compared with stage 8, inventory reads fell from 592 to 336 and conversions remained at 32. The plugin avoids a redundant check before recording intent and still checks all selected body hashes and inventories before each write and at completion.

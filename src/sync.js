@@ -910,15 +910,19 @@ async function remotePages(client, catalog, profile, partial = false) {
   guard();
   const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map(), excludedIds = new Set();
   const excludedFolders = excludedFolderPrefixes(client.config);
-  for (const [id, trail] of allTrails) {
-    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); continue; }
+  // Resolve independent branches concurrently. Each trail still checks
+  // ancestor exclusions in order before requesting a child's properties.
+  await mapConcurrent([...allTrails], async ([id, trail]) => {
+    guard();
+    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); return; }
     try {
       const names = await logicalTrailNames(client, trail, nameCache, excludedFolders);
       if (!names || (exclusionKey && remoteSyncExcluded(client.config, id, namedLogicalTrail(trail, names), profile))) excludedIds.add(id);
       else logicalNames.set(id, names);
     }
     catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
-  }
+  });
+  guard();
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const ids = Array.from(trails.keys());
   const unavailable = new Map();

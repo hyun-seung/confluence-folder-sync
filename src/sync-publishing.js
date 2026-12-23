@@ -37,9 +37,11 @@ async function assertSyncIndexReady(app, config, check = () => {}) {
     await guard(); add(physical, path, 'folder');
     const list = await adapter.list(path); await guard();
     if (!Array.isArray(list?.files) || !Array.isArray(list?.folders)) throw syncIndexStale();
-    for (const [child, kind] of [...list.folders.map(value => [value, 'folder']), ...list.files.map(value => [value, 'file'])]) {
+    // Keep recursion sequential so a deep tree never multiplies the
+    // concurrency limit. Only sibling file stats can be in flight together.
+    const visitChild = async (child, kind) => {
       if (typeof child !== 'string' || parentPath(child) !== path) throw syncIndexStale();
-      if (!included(child, kind)) continue;
+      if (!included(child, kind)) return;
       if (indexed.get(child) !== kind) throw syncIndexStale();
       const stat = await adapter.stat(child); await guard();
       if (!stat || stat.type !== kind) throw syncIndexStale();
@@ -50,18 +52,24 @@ async function assertSyncIndexReady(app, config, check = () => {}) {
         if (Number.isFinite(item.stat?.mtime) && Number.isFinite(stat.mtime) && item.stat.mtime !== stat.mtime ||
             Number.isFinite(item.stat?.size) && Number.isFinite(stat.size) && item.stat.size !== stat.size) throw syncIndexStale();
       }
-    }
+    };
+    for (const child of list.folders) await visitChild(child,'folder');
+    await mapConcurrent(list.files, child=>visitChild(child,'file'));
     const after = await adapter.list(path); await guard();
     const entries = value => JSON.stringify([value.folders.filter(item => included(item, 'folder')).slice().sort(), value.files.filter(item => included(item, 'file')).slice().sort()]);
     if (!Array.isArray(after?.files) || !Array.isArray(after?.folders) || entries(list) !== entries(after)) throw syncIndexStale();
   };
   await physicalVisit(source);
   for (const path of physical.keys()) { const key = syncPathFold(path); if (folded.has(key)) throw syncIndexStale(); folded.add(key); }
-  const proof = items => JSON.stringify([...items].sort(([a], [b]) => a.localeCompare(b)));
-  if (proof(indexed) !== proof(physical)) throw syncIndexStale();
+  const matches = () => {
+    if (indexed.size !== physical.size) return false;
+    for (const [path,kind] of indexed) if (physical.get(path) !== kind) return false;
+    return true;
+  };
+  if (!matches()) throw syncIndexStale();
   // Re-read the live index after the asynchronous filesystem walk as well.
   indexed.clear(); const latest = vault.getFolderByPath(source); if (!latest) throw syncIndexStale(); indexedVisit(latest);
-  if (proof(indexed) !== proof(physical)) throw syncIndexStale();
+  if (!matches()) throw syncIndexStale();
   return { verified: true, source, entries: physical.size };
 }
 

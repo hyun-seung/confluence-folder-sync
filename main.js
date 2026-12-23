@@ -7585,15 +7585,19 @@ async function remotePages(client, catalog, profile, partial = false) {
   guard();
   const allTrails = pageTrails(catalog, client.config.folderId), nameCache = new Map(), logicalNames = new Map(), nameErrors = new Map(), excludedIds = new Set();
   const excludedFolders = excludedFolderPrefixes(client.config);
-  for (const [id, trail] of allTrails) {
-    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); continue; }
+  // Resolve independent branches concurrently. Each trail still checks
+  // ancestor exclusions in order before requesting a child's properties.
+  await mapConcurrent([...allTrails], async ([id, trail]) => {
+    guard();
+    if (exclusionKey && remoteSyncExcluded(client.config, id, trail, profile)) { excludedIds.add(id); return; }
     try {
       const names = await logicalTrailNames(client, trail, nameCache, excludedFolders);
       if (!names || (exclusionKey && remoteSyncExcluded(client.config, id, namedLogicalTrail(trail, names), profile))) excludedIds.add(id);
       else logicalNames.set(id, names);
     }
     catch (error) { if (error.name === 'AbortError') throw error; nameErrors.set(id, error); }
-  }
+  });
+  guard();
   const trails = new Map([...allTrails].filter(([id]) => !excludedIds.has(id)));
   const ids = Array.from(trails.keys());
   const unavailable = new Map();
@@ -8044,11 +8048,25 @@ function namedLogicalTrail(trail, names = []) {
 }
 async function checkLogicalNames(client, names = []) {
   client = client instanceof ReviewReads ? client.client : client;
-  for (const approved of names) {
+  const verified = await mapConcurrent(names, async approved => {
     const remote = await client.get(API + '/folders/' + approved.id);
     confirmParent('folder', remote, { id: approved.id }, approved.parentId, approved.title, client.spaceId);
     const fresh = await readFolderName(client, remote);
     if (JSON.stringify(fresh) !== JSON.stringify({ localName: approved.localName, proof: approved.proof })) throw new SyncError(FOLDER_NAME_STALE);
+    return [approved.id, remote];
+  });
+  return new Map(verified);
+}
+
+// A direct folder read proves both its display name and its parent. Share
+// that response only within this one check, never across a save or a write.
+async function checkWorkingAncestors(client, ancestors, names) {
+  const raw = client instanceof ReviewReads ? client.client : client;
+  const verified = await checkLogicalNames(raw, names);
+  for (const ancestor of ancestors) {
+    const remote = ancestor.remoteKind === 'page' ? await raw.page(ancestor.id) : verified.get(ancestor.id);
+    if (!remote) throw new SyncError(FOLDER_NAME_STALE);
+    confirmParent(ancestor.remoteKind, remote, ancestor, ancestor.parent, ancestor.title, raw.spaceId);
   }
 }
 async function prepareLogicalPageRead(client, page, profile) {
@@ -11692,9 +11710,11 @@ async function assertSyncIndexReady(app, config, check = () => {}) {
     await guard(); add(physical, path, 'folder');
     const list = await adapter.list(path); await guard();
     if (!Array.isArray(list?.files) || !Array.isArray(list?.folders)) throw syncIndexStale();
-    for (const [child, kind] of [...list.folders.map(value => [value, 'folder']), ...list.files.map(value => [value, 'file'])]) {
+    // Keep recursion sequential so a deep tree never multiplies the
+    // concurrency limit. Only sibling file stats can be in flight together.
+    const visitChild = async (child, kind) => {
       if (typeof child !== 'string' || parentPath(child) !== path) throw syncIndexStale();
-      if (!included(child, kind)) continue;
+      if (!included(child, kind)) return;
       if (indexed.get(child) !== kind) throw syncIndexStale();
       const stat = await adapter.stat(child); await guard();
       if (!stat || stat.type !== kind) throw syncIndexStale();
@@ -11705,18 +11725,24 @@ async function assertSyncIndexReady(app, config, check = () => {}) {
         if (Number.isFinite(item.stat?.mtime) && Number.isFinite(stat.mtime) && item.stat.mtime !== stat.mtime ||
             Number.isFinite(item.stat?.size) && Number.isFinite(stat.size) && item.stat.size !== stat.size) throw syncIndexStale();
       }
-    }
+    };
+    for (const child of list.folders) await visitChild(child,'folder');
+    await mapConcurrent(list.files, child=>visitChild(child,'file'));
     const after = await adapter.list(path); await guard();
     const entries = value => JSON.stringify([value.folders.filter(item => included(item, 'folder')).slice().sort(), value.files.filter(item => included(item, 'file')).slice().sort()]);
     if (!Array.isArray(after?.files) || !Array.isArray(after?.folders) || entries(list) !== entries(after)) throw syncIndexStale();
   };
   await physicalVisit(source);
   for (const path of physical.keys()) { const key = syncPathFold(path); if (folded.has(key)) throw syncIndexStale(); folded.add(key); }
-  const proof = items => JSON.stringify([...items].sort(([a], [b]) => a.localeCompare(b)));
-  if (proof(indexed) !== proof(physical)) throw syncIndexStale();
+  const matches = () => {
+    if (indexed.size !== physical.size) return false;
+    for (const [path,kind] of indexed) if (physical.get(path) !== kind) return false;
+    return true;
+  };
+  if (!matches()) throw syncIndexStale();
   // Re-read the live index after the asynchronous filesystem walk as well.
   indexed.clear(); const latest = vault.getFolderByPath(source); if (!latest) throw syncIndexStale(); indexedVisit(latest);
-  if (proof(indexed) !== proof(physical)) throw syncIndexStale();
+  if (!matches()) throw syncIndexStale();
   return { verified: true, source, entries: physical.size };
 }
 
@@ -13822,11 +13848,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     await guard(); assertSyncIncluded(client.config, row.path);
     if (row.folders.some(item=>control.failures?.has(item.mapping.id))) continue;
     if (!FRESH_WRITES.has(client)) {
-    await checkLogicalNames(client, row.nameProofs);
-    for (const folder of row.folders) {
-      const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
-      confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
-    }
+    await checkWorkingAncestors(client, row.folders.map(folder=>folder.mapping), row.nameProofs);
     const latest = await client.page(row.id, undefined, true);
     const files = await client.attachments(row.id);
     confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
@@ -13914,21 +13936,36 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         journalFingerprint = JSON.stringify(profile.pages[key]);
         await save(); // Confirm an interrupted journal is durable before any retry write.
       }
-      const journalGuard = async () => {
+      // Preparing one Markdown file polls the guard for every directory in
+      // the index. Keep those polls local. Fetch fresh logical names at the
+      // journal and filesystem boundaries, never from a previous review.
+      const checkJournal = async () => {
         await guard(); assertSyncIncluded(client.config, row.path);
-        if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, row.nameProofs);
         workingOwnersCheck(client, profile, row.id, row.path);
         if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new Error("The Confluence page or its link changed. Review the latest version again.");
       };
+      const fresh = FRESH_WRITES.get(client);
+      const journalGuard = async () => {
+        await checkJournal();
+        if (!fresh && row.nameProofs?.length) {
+          await checkLogicalNames(client, row.nameProofs);
+          await checkJournal();
+        }
+      };
       const localGuard = async () => {
-        await journalGuard();
+        await checkJournal();
         workingDestination(app.vault, client.config.source, true);
         const file = workingDestination(app.vault, row.path);
         if (row.original === null && file) throw new Error("The local note changed after review. Review it again.");
       };
-      await localGuard();
-      const fresh = FRESH_WRITES.get(client);
-      const boundary = async () => { await localGuard(); if (fresh) await fresh.fence(row); };
+      const boundary = async () => {
+        await localGuard();
+        if (fresh) await fresh.fence(row);
+        else {
+          await checkLogicalNames(client, row.nameProofs);
+          await localGuard();
+        }
+      };
       const finalWrite = path => {
         if (!fresh) return;
         fresh.local(); client.config.checkLocalPathWrite?.();
@@ -13937,7 +13974,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         workingDestination(app.vault, path, path !== row.path);
         if (row.original === null && app.vault.getAbstractFileByPath(row.path)) throw new SyncError(LOCAL_PATH_STALE);
       };
-      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, async () => { if (fresh) await fresh.fence(row); });
+      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, boundary);
       await localGuard();
       let file = app.vault.getFileByPath(row.path);
       reportReview(client, { phase: "imports", current: row.path, done: completed, total: rows.length });
@@ -13957,7 +13994,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await journalGuard();
       reportReview(client, { phase: "finalChecks", current: row.path, total: null });
-      const tree = await preparedNotes(app, client.config, journalGuard, new Set([row.path]), profile);
+      const tree = await preparedNotes(app, client.config, checkJournal, new Set([row.path]), profile);
       const note = tree.notes.find(item => item.path === row.path);
       if (!note || note.problem || note.sourceHash !== sourceHash || !editorMatches(app, row.path, text)) throw new Error("The local note changed after review. Review it again.");
       const entry = profile.pages[key];
@@ -14702,14 +14739,17 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
     const row = { key: 'folder:root', kind: 'folder', id: config.folderId, path: config.source, title: config.source.split('/').at(-1), remoteKind: 'root', dependencies: [], ancestors: [], nameProofs: [], status: profile.workingRootImport ? 'Resume folder import' : 'New remote folder', entryHash: await digest(JSON.stringify(profile.workingRootImport ?? null)) };
     row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
   }
-  for (const [id, trail] of trails) {
+  const candidates = [...trails].filter(([id,trail]) =>
+    (trail.at(-1).type === 'folder' || children.has(id)) &&
+    !isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/'));
+  // Gather remote evidence concurrently. Keep path reservation and all
+  // conflict decisions in catalog order, regardless of response timing.
+  const evidence = await mapConcurrent(candidates,async ([id,trail])=>{
     const item = trail.at(-1);
-    if (item.type !== 'folder' && !children.has(id)) continue;
-    if (isSyncExcluded(config, config.source + '/' + trail.map(part => part.title).join('/') + '/')) continue;
     const row = { key: 'folder:' + id, kind: 'folder', id, title: item.title, parent: String(item.parentId), remoteKind: item.type, status: 'Conflict', dependencies: [], ancestors: [] };
     try {
       row.nameProofs = await logicalTrailNames(client, trail, cache, excludedFolders);
-      if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) continue;
+      if (!row.nameProofs || remoteSyncExcluded(config, id, trail, profile, row.nameProofs)) return null;
       for (const ancestor of trail) {
         if (ancestor.type==='page' && unavailable?.has(String(ancestor.id))) {
           row.blockedBy=String(ancestor.id);
@@ -14720,6 +14760,18 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
             row.nameProofs.some(name=>name.id===String(ancestor.id) && name.proof?.ignored)) throw new SyncError(FOLDER_NAME_STALE);
         confirmParent(ancestor.type, current, { id: String(ancestor.id) }, String(ancestor.parentId), ancestor.title, client.spaceId);
       }
+      return {row,trail,item};
+    } catch(error) {
+      if(error.name==='AbortError')throw error;
+      return {row,trail,item,error};
+    }
+  });
+  const ownersById=syncMappingsById(profile.folders);
+  for(const result of evidence){
+    if(!result)continue;
+    const {row,trail,item,error}=result,id=row.id;
+    try {
+      if(error)throw error;
       row.path = config.source + '/' + namedLogicalTrail(trail, row.nameProofs).map(part => workingComponent(part.title)).join('/');
       if (isSyncExcluded(config, row.path + '/')) continue;
       assertLocalPathOwnership(config, row.path, 'folder');
@@ -14744,7 +14796,7 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
       }
       if (row.ancestors.some(parent => profile.retiredFolders?.['dir:' + parent.path]?.id === parent.id))
         throw new SyncError(PREVIOUS_FOLDER_HELD);
-      const prior = profile.folders[key], owners = Object.entries(profile.folders).filter(([, entry]) => entry.id === id);
+      const prior = profile.folders[key], owners = ownersById.get(String(id)) ?? [];
       if (owners.length > 1 || owners.some(([key]) => key !== 'dir:' + row.path) || prior && prior.id !== id) throw new SyncError('Use folder and document connection recovery before importing this hierarchy.');
       const all = config.folderOwners?.(id);
       if (all && all.some(owner => owner.target !== target || owner.path !== 'dir:' + row.path || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
@@ -14767,7 +14819,8 @@ async function reviewWorkingFolders(app, client, profile, catalog, unavailable) 
     row.fingerprint = await digest(JSON.stringify(row)); rows.push(row);
   }
   // A collision invalidates every claimant, not only whichever happened to be last.
-  for (const row of rows) if (row.path && rows.some(other => other !== row && other.path && syncPathFold(other.path) === syncPathFold(row.path))) {
+  const destinations=uniqueSyncRows(rows.filter(row=>row.path),row=>syncPathFold(row.path));
+  for (const row of rows) if (row.path && !destinations.get(syncPathFold(row.path))) {
     row.status = 'Conflict'; row.reason = 'A file or folder already uses that name.'; row.fingerprint = await digest(JSON.stringify(row));
   }
   return rows;
@@ -14786,19 +14839,12 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     assertLocalPathOwnership(config, approved.path, 'folder');
     workingDestination(app.vault, approved.path, true);
     if (!isRoot && !FRESH_WRITES.has(client)) {
-      assertSyncIncluded(config, approved.path + '/'); await checkLogicalNames(client, approved.nameProofs);
+      assertSyncIncluded(config, approved.path + '/');
       const trails = contentTrails(await client.catalog(), config.folderId), trail = trails.get(approved.id);
       if (!trail || JSON.stringify(trail.map(item => [String(item.id), item.type, item.title, String(item.parentId)])) !== JSON.stringify(approved.ancestors.map(item => [item.id, item.remoteKind, item.title, item.parent]))) throw new SyncError(LOCAL_PATH_STALE);
-      for (const ancestor of approved.ancestors) {
-        const remote = ancestor.remoteKind === 'page' ? await client.page(ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
-        confirmParent(ancestor.remoteKind, remote, { id: ancestor.id }, ancestor.parent, ancestor.title, client.spaceId);
-        if (ancestor.remoteKind === 'page' && !folderPageDependency(profile, ancestor.id, config.source, ancestor)) throw new SyncError('Select and import the parent document before its folders.');
-      }
-      const owners = config.folderOwners?.(approved.id);
-      if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError('This item has ambiguous ownership.');
+      await checkWorkingAncestors(client, approved.ancestors, approved.nameProofs);
     }
     if (!isRoot) {
-      if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, approved.nameProofs);
       assertSyncIncluded(config, approved.path + '/');
       const owners = config.folderOwners?.(approved.id);
       if (owners?.some(owner => owner.target !== publicationTarget(config) || owner.path !== key || owner.retired)) throw new SyncError(LOCAL_PATH_STALE);
@@ -14845,8 +14891,9 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
       if (!isRoot) throw new SyncError('Import the parent folder first.');
       await makeVaultFolders(app.vault, parentPath(approved.path), parentPath(approved.path), boundary, finalWrite,
         async () => { await FRESH_WRITES.get(client)?.fence(approved); });
+      await boundary();
     }
-    await boundary(); intent.phase = 'creating'; await save(); indexedState = readIndex(); await guard();
+    intent.phase = 'creating'; await save(); indexedState = readIndex(); await guard();
     if (getIntent() !== intent || app.vault.getAbstractFileByPath(approved.path)) throw new SyncError(LOCAL_PATH_STALE);
     if (JSON.stringify(intent) !== JSON.stringify({ ...JSON.parse(fingerprint), phase: 'creating' })) throw new SyncError(LOCAL_PATH_STALE);
     reportReview(client,{phase:'imports',current:approved.path,total:null});
@@ -15012,14 +15059,18 @@ async function freshPageDetail(client, id, readBody = false) {
   if (!plainRecord(page) || Object.hasOwn(page, 'type') && page.type !== 'page') throw new SyncError(FRESH_CHANGED);
   return page;
 }
-async function freshWriteFence(client, row) {
-  await freshRootProof(client);
+async function freshHierarchyProof(client) {
   // Direct folder metadata does not prove that hierarchy access is still permitted.
   const hierarchy = await client.get(API + '/folders/' + client.config.folderId + '/descendants', { limit: 1, depth: 1 });
   if (!plainRecord(hierarchy) || !Array.isArray(hierarchy.results) || hierarchy.results.length > 1 ||
       hierarchy.results.some(item => !plainRecord(item) || !/^\d+$/.test(item.id) || typeof item.type !== 'string' || typeof item.title !== 'string')) throw new SyncError(FRESH_CHANGED);
-  const ancestors = row.kind === 'folder' ? row.ancestors : row.folders.map(({ mapping, path }) => ({ ...mapping, path }));
-  for (const ancestor of ancestors) {
+}
+async function freshWriteFence(client, row) {
+  // Drain every in-flight read before returning on failure. Only proceed to
+  // descendants once both root and hierarchy access have been confirmed.
+  await mapConcurrent([freshRootProof, freshHierarchyProof], verify => verify(client));
+  const ancestors = row.kind === 'folder' ? row.ancestors : row.folders.map(({ mapping }) => mapping);
+  await mapConcurrent(ancestors, async ancestor => {
     const remote = ancestor.remoteKind === 'page' ? await freshPageDetail(client, ancestor.id) : await client.get(API + '/folders/' + ancestor.id);
     if (ancestor.remoteKind !== 'page' && (ancestor.remoteKind !== 'folder' || remote?.type !== 'folder')) throw new SyncError(FRESH_CHANGED);
     confirmParent(ancestor.remoteKind, remote, { id: ancestor.id }, ancestor.parent, ancestor.title, client.spaceId);
@@ -15027,13 +15078,15 @@ async function freshWriteFence(client, row) {
       const name = await readFolderName(client, remote), approved = row.nameProofs.find(p => p.id === ancestor.id);
       if (!approved || !freshEqual(name, { localName: approved.localName, proof: approved.proof })) throw new SyncError(FRESH_CHANGED);
     }
-  }
+  });
   if (row.kind !== 'folder') {
-    const page = await freshPageDetail(client, row.id, true);
+    const [page, attachments] = await mapConcurrent([
+      () => freshPageDetail(client, row.id, true),
+      () => client.attachments(row.id),
+    ], read => read());
     confirmParent('page', page, { id: row.id }, row.parent, row.title, client.spaceId);
     const body = page.body?.storage?.value;
     if (page.version?.number !== row.version || typeof body !== 'string' || await digest(body) !== row.bodyHash) throw new SyncError(FRESH_CHANGED);
-    const attachments = await client.attachments(row.id);
     if (!freshEqual(attachmentInventory(attachments), row.inventory) || !freshEqual(conversionImageRecords(attachments), row.imageRecords)) throw new SyncError(FRESH_CHANGED);
   }
 }
@@ -15312,7 +15365,7 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
   if (reset) REBUILD_NAME_READS.add(projected.config);
-  const review=await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:reset});
+  const review=await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:true});
   const blockers=[...review.folderRows,...review.rows].filter(r=>r.status==='Conflict');
   if (blockers.length) {
     if (reset) throw rebuildPreviewError(blockers, client.config.language, destination);
@@ -15383,20 +15436,20 @@ async function freshOutputProof(plugin,intent,hash = digest,profile = plugin.dat
     const stat=await plugin.app.vault.adapter.stat(path); if(!stat) return;
     if(stat.type!=='folder' || !allowedDirs.has(path) || !plugin.app.vault.getFolderByPath(path) || (path===intent.destination ? !intent.rootReady && !profile?.workingRootImport : !profile?.folders?.['dir:'+path])) throw new SyncError('An unexplained file or folder appeared in the download destination.');
     const list=await plugin.app.vault.adapter.list(path);
-    for(const filePath of list.files) {
+    await mapConcurrent(list.files,async filePath=>{
       const file=plugin.app.vault.getFileByPath(filePath);
       const last=checked?.get(filePath);
       const stamp=JSON.stringify(file?.stat);
       if (last && file && last.file===file && file.stat?.mtime && last.stamp===stamp &&
           last.hash===allowedFiles.get(filePath) &&
           !plugin.app.workspace.getLeavesOfType('markdown').some(({view})=>view.file?.path===filePath)) {
-        seenFiles.add(filePath); continue;
+        seenFiles.add(filePath); return;
       }
       const text=file&&await plugin.app.vault.read(file);
       if(!allowedFiles.has(filePath) || !file || await hash(text)!==allowedFiles.get(filePath) || !editorMatches(plugin.app,filePath,text)) throw new SyncError('A downloaded file changed. Keep downloaded files and finish before reviewing sync.');
       if (checked) checked.set(filePath,{file,stamp,hash:allowedFiles.get(filePath)});
       seenFiles.add(filePath);
-    }
+    });
     for(const folder of list.folders) await visit(folder);
   };
   await visit(intent.destination);

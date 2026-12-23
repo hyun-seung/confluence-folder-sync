@@ -429,11 +429,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     await guard(); assertSyncIncluded(client.config, row.path);
     if (row.folders.some(item=>control.failures?.has(item.mapping.id))) continue;
     if (!FRESH_WRITES.has(client)) {
-    await checkLogicalNames(client, row.nameProofs);
-    for (const folder of row.folders) {
-      const remote = folder.mapping.remoteKind === "page" ? await client.page(folder.mapping.id) : await client.get(API + "/folders/" + folder.mapping.id);
-      confirmParent(folder.mapping.remoteKind, remote, folder.mapping, folder.mapping.parent, folder.mapping.title, client.spaceId);
-    }
+    await checkWorkingAncestors(client, row.folders.map(folder=>folder.mapping), row.nameProofs);
     const latest = await client.page(row.id, undefined, true);
     const files = await client.attachments(row.id);
     confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
@@ -521,21 +517,36 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         journalFingerprint = JSON.stringify(profile.pages[key]);
         await save(); // Confirm an interrupted journal is durable before any retry write.
       }
-      const journalGuard = async () => {
+      // Preparing one Markdown file polls the guard for every directory in
+      // the index. Keep those polls local. Fetch fresh logical names at the
+      // journal and filesystem boundaries, never from a previous review.
+      const checkJournal = async () => {
         await guard(); assertSyncIncluded(client.config, row.path);
-        if (!FRESH_WRITES.has(client)) await checkLogicalNames(client, row.nameProofs);
         workingOwnersCheck(client, profile, row.id, row.path);
         if (JSON.stringify(profile.pages[key]) !== journalFingerprint) throw new Error("The Confluence page or its link changed. Review the latest version again.");
       };
+      const fresh = FRESH_WRITES.get(client);
+      const journalGuard = async () => {
+        await checkJournal();
+        if (!fresh && row.nameProofs?.length) {
+          await checkLogicalNames(client, row.nameProofs);
+          await checkJournal();
+        }
+      };
       const localGuard = async () => {
-        await journalGuard();
+        await checkJournal();
         workingDestination(app.vault, client.config.source, true);
         const file = workingDestination(app.vault, row.path);
         if (row.original === null && file) throw new Error("The local note changed after review. Review it again.");
       };
-      await localGuard();
-      const fresh = FRESH_WRITES.get(client);
-      const boundary = async () => { await localGuard(); if (fresh) await fresh.fence(row); };
+      const boundary = async () => {
+        await localGuard();
+        if (fresh) await fresh.fence(row);
+        else {
+          await checkLogicalNames(client, row.nameProofs);
+          await localGuard();
+        }
+      };
       const finalWrite = path => {
         if (!fresh) return;
         fresh.local(); client.config.checkLocalPathWrite?.();
@@ -544,7 +555,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         workingDestination(app.vault, path, path !== row.path);
         if (row.original === null && app.vault.getAbstractFileByPath(row.path)) throw new SyncError(LOCAL_PATH_STALE);
       };
-      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, async () => { if (fresh) await fresh.fence(row); });
+      await makeVaultFolders(app.vault, parentPath(row.path), client.config.source, localGuard, finalWrite, boundary);
       await localGuard();
       let file = app.vault.getFileByPath(row.path);
       reportReview(client, { phase: "imports", current: row.path, done: completed, total: rows.length });
@@ -564,7 +575,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
       await journalGuard();
       reportReview(client, { phase: "finalChecks", current: row.path, total: null });
-      const tree = await preparedNotes(app, client.config, journalGuard, new Set([row.path]), profile);
+      const tree = await preparedNotes(app, client.config, checkJournal, new Set([row.path]), profile);
       const note = tree.notes.find(item => item.path === row.path);
       if (!note || note.problem || note.sourceHash !== sourceHash || !editorMatches(app, row.path, text)) throw new Error("The local note changed after review. Review it again.");
       const entry = profile.pages[key];
