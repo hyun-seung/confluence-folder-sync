@@ -152,6 +152,8 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
           }
         }
         if (!owner) throw new Error("Visible capture owner not found: " + label);
+        // Use the same desktop layout for both README screenshots.
+        if (label.startsWith("unified-")) await owner.setViewport({width:1280,height:900});
         // Prior synthetic operations leave unrelated success toasts over the next
         // modal. Capture its normal state after dismissing only those test toasts.
         await owner.evaluate(() => document.querySelectorAll(".notice-container .notice").forEach(notice => notice.remove()));

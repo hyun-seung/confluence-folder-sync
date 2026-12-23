@@ -6,7 +6,9 @@ English · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob
 
 Connect a vault folder to Confluence Cloud. Review what changed, then choose the documents to import or upload — directly from desktop Obsidian.
 
-![Review changes and choose documents to upload in Obsidian](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
+![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
+
+**Upgrading to 0.38.0?** Keep your current folder and connection. Use **Get latest documents** for team changes, or choose **Select folder** and review **Selected items** before uploading. [Review changes by folder](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.md)
 
 ## Your notes. Your folders. Your choice.
 
@@ -20,7 +22,7 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 1. Install **Confluence Folder Sync** in **Settings → Community plugins → Browse**.
 2. Open the plugin and choose **Connect Confluence**. Add a Confluence **folder** URL, your Atlassian email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) stored in Obsidian.
 3. Choose your **Sync folder** and a separate **Backup and copy folder** inside the vault. Check and save the connection.
-4. Open **Sync documents → Check changes**, choose **To import** or **To upload**, select documents and confirm.
+4. Open **Import / upload → Check changes**, choose **To import** or **To upload**, select documents and confirm.
 
 Requires Obsidian Desktop 1.14+ on Windows, macOS or Linux, and access to the selected Confluence Cloud folder. [Manual installation and updates](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.md#install-the-release) are also available.
 

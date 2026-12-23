@@ -2,9 +2,9 @@
 
 [플러그인 소개](https://github.com/hyun-seung/confluence-folder-sync/blob/main/README.ko.md) · [English](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.md)
 
-## 폴더별 변경 검토 (개발 버전)
+## 0.38.0에서 폴더별 변경 검토
 
-업데이트 후 기존 연결과 작업 폴더를 그대로 사용하세요. 초기화나 전체 다시 받기는 필요 없습니다. 양방향 연결에서 **가져오기 / 올리기**를 열고 **변경사항 확인**을 누르세요. 중단된 작업이 보이면 먼저 해당 기록을 확인하세요.
+업데이트 후 기존 연결과 작업 폴더를 그대로 사용하세요. 초기화나 전체 다시 받기는 필요 없습니다. 양방향 연결에서 **가져오기 / 올리기 → 변경사항 확인**을 누르고 중단된 작업이 보이면 먼저 해당 기록을 확인하세요. 팀원의 변경을 받으려면 **최신 문서 받기**를 선택하고 이동 전후의 경로를 검토하세요.
 
 기존 **올릴 문서 확인** 단축키도 같은 변경 목록의 **올릴 문서** 탭을 엽니다. 탭을 여는 것만으로 게시되지는 않습니다. 연결 전환과 추가는 시작 화면이나 설정의 **연결 추가·관리**에서 할 수 있습니다. 원격 항목 관리와 전체 올리기는 설정의 **Confluence 항목 관리·구조 반영·전체 올리기**를 펼쳐 검토하세요.
 
@@ -205,7 +205,7 @@ PC의 Obsidian 보관함과 Confluence Cloud를 연결하는 데스크톱 플러
 ## 설치
 
 1. [Releases](https://github.com/hyun-seung/confluence-folder-sync/releases)에서 최신 릴리스를 엽니다.
-2. [confluence-folder-sync-버전.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/latest)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
+2. [confluence-folder-sync-0.38.0.zip](https://github.com/hyun-seung/confluence-folder-sync/releases/download/0.38.0/confluence-folder-sync-0.38.0.zip)을 내려받고 압축을 풉니다. 안에 있는 `confluence-folder-sync` 폴더를 보관함의 `.obsidian/plugins/`에 넣습니다. macOS Finder에서는 `Command + Shift + .`으로 숨김 폴더를 표시할 수 있습니다.
 3. 최종 경로가 `.obsidian/plugins/confluence-folder-sync/main.js`인지 확인합니다. 같은 폴더에 `manifest.json`과 `styles.css`도 있어야 합니다. ZIP 대신 릴리스의 개별 파일 3개를 직접 내려받아 같은 경로에 넣어도 됩니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 **Confluence Folder Sync**를 활성화합니다. Obsidian Desktop 1.14 이상이 필요합니다.
 
