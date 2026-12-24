@@ -183,11 +183,15 @@ function mergeIndependentBlocks(base, local, remote) {
   return result===local || result===remote || result.length>MARKDOWN_MERGE_LIMITS.characters ? null : result;
 }
 
+function workingImportMarker(original) {
+  return original.match(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/)?.[0] ?? '';
+}
+
 async function verifiedMergeDraft(entry, prior, base, original, remote, inventory) {
   if (!entry.workingCopy || entry.syncContentReview || entry.renamedFrom || entry.structureMove ||
       !Array.isArray(entry.remoteAttachments) || entry.remoteAttachments.length || inventory.length ||
       entry.bodyHash !== await digest(prior)) return null;
-  const marker = original.match(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/)?.[0] ?? '';
+  const marker = workingImportMarker(original);
   if (await digest(marker + base) !== entry.sourceHash) return null;
   const local = original.slice(marker.length);
   if ([local,base,remote].some(text=>/^---\r?\n/.test(text))) return null;

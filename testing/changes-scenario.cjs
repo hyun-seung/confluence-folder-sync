@@ -182,6 +182,42 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(panel.listWidth===41,'Divider keyboard resize failed');
   direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));
   check(panel.group==='Both' && panel.inspectedKey==='page:503','Conflict shortcut did not isolate the conflicting page');
+  {
+    const before=await app.vault.read(file('503')), prior=client.page, open=lib.ConflictModal.prototype.onOpen;
+    let editor;
+    try {
+      client.page=async(id,version)=>version===1 && id==='503'?
+        {...records.get(id),version:{number:1},body:{storage:{value:'<p>Original 503</p>'}}}:prior(id);
+      lib.ConflictModal.prototype.onOpen=function(){editor=this;return open.call(this);};
+      const pick=async label=>{
+        editor=null;
+        const button=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t(label));
+        check(button,'No resolution action '+label);
+        button.click();
+        for(let i=0;i<300 && panel.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
+        check(editor?.opened,'Cannot review a two-sided edit: '+panel.inspector.querySelector('.cfs-resolution-options')?.textContent);
+      };
+      await pick('Compare and merge');
+      check(editor.saveButton.buttonEl.disabled && editor.pendingChoices()>0,'An untouched draft implied a PC choice');
+      check(!editor.editor.value.includes('confluence-sync-import:') && !editor.contentEl.textContent.includes('confluence-sync-import:'),'Internal ticket in comparison');
+      options.onResolution?.(editor.contentEl);
+      check(editor.nextPending && !editor.nextPending.hidden,'Cannot locate the next undecided section');
+      editor.nextPending.click();
+      for (const b of editor.contentEl.querySelectorAll('[data-merge-side=remote]')) b.click();
+      check(editor.nextPending.hidden,'Unresolved section remains after choosing all');
+      check(editor.text===editor.review.remote && !editor.saveButton.buttonEl.disabled,'Section picks did not unlock the chosen result');
+      editor.close();
+      await pick('Choose PC version');
+      check(editor.text===before && !editor.saveButton.buttonEl.disabled && editor.reviewUploadButton,'Cannot keep the PC version');
+      editor.editor.value+='Manual edit';editor.editor.dispatchEvent(new Event('input',{bubbles:true}));
+      check(editor.text===before+'Manual edit','Manual edit dropped the local ticket');
+      editor.close();
+      await pick('Choose Confluence version');
+      check(editor.text===editor.review.remote && editor.reviewUploadButton.buttonEl.disabled,'Remote choice needs no upload');
+      accept=false;await editor.apply();accept=true;
+      check(editor.opened && panel.opened && panel.selected.size===2 && !writes && await app.vault.read(file('503'))===before,'Declining changed the selection or a document');
+    } finally { editor?.close();client.page=prior;lib.ConflictModal.prototype.onOpen=open; }
+  }
   direction.click();
   check(direction.getAttribute('aria-selected')==='true' && direction.tabIndex===0,'Selected tab state missing');
   direction.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
@@ -269,6 +305,132 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(blocked.group==='Outgoing' && panel.eligible(blocked),'Deprecated permission flag blocked outgoing selection');
   accept=false;panel.selected.add(blocked.key);await panel.applyDirection('Outgoing');
   check(writes===3,'Cancelled final confirmation wrote a page');accept=true;
+  {
+    const open=lib.ConflictModal.prototype.onOpen, prior=client.page;
+    let editor;
+    try {
+      client.page=async(id,version)=>version===1 && id==='503'?
+        {...records.get(id),version:{number:1},body:{storage:{value:'<p>Original 503</p>'}}}:prior(id);
+      lib.ConflictModal.prototype.onOpen=function(){editor=this;return open.call(this);};
+      panel.query=panel.kindFilter='';panel.restoreInspection='page:503';panel.showGroup('Both');
+      const pick=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Choose Confluence version'));
+      check(pick,'Remote resolution unavailable');
+      pick.click();
+      for(let i=0;i<300 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+      check(editor?.opened,'Second comparison failed');
+      await editor.apply();
+      for(let i=0;i<500 && panel.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
+      check(!editor.opened && panel.opened && !panel.busy && panel.selected.has('page:504') &&
+        panel.review?.rows.find(row=>row.id==='503')?.group==='Unchanged' && writes===3 &&
+        await app.vault.read(file('503'))===editor.review.remote,'Recheck lost the other selections or left an outdated conflict: '+(editor.status||panel.status));
+    } finally {editor?.close();client.page=prior;lib.ConflictModal.prototype.onOpen=open;}
+  }
+  // Two linked notes changed on both sides. Exercise navigation, preview,
+  // undo, dismissal, one final list refresh, and selected-only restoration.
+  {
+    const previousPage=client.page, previousOpen=lib.ConflictModal.prototype.onOpen;
+    const previousBatch=lib.ResolutionBatchModal.prototype.onOpen,oldLoad=panel.load;
+    const receipts=[],history=new Map();
+    let editor,batch,loads=0;
+    const button=(host,label)=>[...host.querySelectorAll('button')].find(node=>node.textContent===plugin.t(label));
+    const idle=async()=>{
+      for(let i=0;i<600 && (panel.busy || editor?.busy || batch?.busy);i++) await new Promise(r=>setTimeout(r,10));
+      check(!panel.busy && !editor?.busy && !batch?.busy,'Resolution did not settle');
+    };
+    const setup=async suffix=>{
+      for(const id of ['503','504']) {
+        const row=records.get(id);
+        history.set(id,structuredClone(row));
+        await app.vault.process(file(id),text=>text+'\nMy edit '+suffix+'\n');
+        row.version.number++;row.body.storage.value='<p>Server '+suffix+' '+id+'</p>';
+      }
+      await panel.load(true);
+      panel.showGroup('Both');
+      check(panel.visibleRows().length===2,'Expected two conflicting notes: '+panel.status);
+    };
+    try {
+      lib.ConflictModal.prototype.onOpen=function(){editor=this;return previousOpen.call(this);};
+      lib.ResolutionBatchModal.prototype.onOpen=function(){batch=this;return previousBatch.call(this);};
+      client.page=async(id,version)=>version && history.has(id)?structuredClone(history.get(id)):previousPage(id,version);
+      uiPlugin.data.profiles={[lib.publicationTarget(config)]:profile};
+      uiPlugin.data.backups=receipts;
+      uiPlugin.recordBackup=async r=>receipts.push(r);
+      await setup('queue');
+      panel.load=async function(...args){loads++;return oldLoad.apply(this,args);};
+      button(panel.inspector,'Compare and merge').click();await idle();
+      check(editor?.flow?.next && editor.flow.index===0,'Missing queue navigation: '+panel.inspector.textContent);
+      const first=editor.review.id;
+      for (const [code,side] of [['Digit2','remote'],['Digit1','local']]) {
+        editor.contentEl.dispatchEvent(new KeyboardEvent('keydown',{altKey:true,code,bubbles:true}));
+        check(editor.mergeChoices.get(0)===side && !receipts.length,'Shortcut did not choose a section safely');
+      }
+      const draft='## Local merge\n\n**bold** ![alt](https://example.invalid/a.png) <script>blocked</script>';
+      editor.editor.value=draft;editor.editor.dispatchEvent(new Event('input',{bubbles:true}));
+      editor.preview.parentElement.open=true;
+      editor.preview.parentElement.dispatchEvent(new Event('toggle'));
+      check(editor.preview.querySelector('h2') && editor.preview.querySelector('strong') &&
+        !editor.preview.querySelector('img,script,iframe,a'),'Unsafe or unformatted preview');
+      editor.chooseWhole('remote');editor.undoDraft.click();
+      check(editor.editor.value===draft,'Lost manual edits on filling with another version');
+      button(editor.contentEl,'Skip for now').click();await idle();
+      check(editor.review.id!==first && editor.flow.previous,'Skip did not go to the next note');
+      editor.contentEl.dispatchEvent(new KeyboardEvent('keydown',{altKey:true,key:'ArrowUp',bubbles:true}));
+      await idle();
+      check(editor.review.id===first,'Keyboard previous note failed');
+      button(editor.contentEl,'Resume unsaved draft').click();
+      check(editor.editor.value===draft && !receipts.length,'Draft did not survive switching notes');
+      editor.chooseWhole('remote');editor.nextSave.buttonEl.click();await idle();
+      check(editor.opened && editor.review.id!==first && !loads && receipts.length===1,'Save and next rescanned the whole folder or lost the queue: '+editor.status);
+      editor.chooseWhole('remote');await editor.apply();await idle();
+      check(loads===1 && receipts.length===2 && writes===3 && !panel.review.rows.some(r=>r.incoming?.blocker==='both-changed'),
+        'Expected a single final recheck for two saves');
+      await setup('batch');
+      button(panel.inspector,'Restore several from Confluence').click();
+      const inputs=batch.contentEl.querySelectorAll('input[type=checkbox]');
+      check(inputs.length===2 && ![...inputs].some(node=>node.checked),'Unexpected batch selection');
+      inputs[0].click();
+      const selected=batch.items[0].id,other=batch.items[1].id,original=await app.vault.read(file(other));
+      accept=false;batch.contentEl.querySelector('.mod-cta').click();await idle();
+      check(receipts.length===2 && batch.opened,'Cancelled restore wrote content');
+      accept=true;batch.contentEl.querySelector('.mod-cta').click();await idle();
+      check(!batch.opened && receipts.length===3 && writes===3 &&
+        (await app.vault.read(file(selected))).includes('Server batch') && await app.vault.read(file(other))===original,
+        'Selected-only restore failed: '+panel.status);
+      const undo=panel.contentEl.querySelector('.cfs-resolution-undo button');
+      check(undo?.textContent===paths(selected),'Undo did not identify the exact selected note');
+      const oldHistory=lib.HistoryModal.prototype.onOpen;
+      let restore;
+      try {
+        lib.HistoryModal.prototype.onOpen=function(){restore=this;return oldHistory.call(this);};
+        uiPlugin.exclusive=async task=>task();
+        uiPlugin.recordOperation=async (_action,task)=>task();
+        undo.click();
+        for(let i=0;i<500 && restore?.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
+        check(restore?.opened && !restore.busy && receipts.length===4 && !panel.review &&
+          (await app.vault.read(file(selected))).includes('My edit batch') && await app.vault.read(file(other))===original &&
+          writes===3,'Undo failed to restore the pre-batch note: '+restore?.status);
+      } finally {
+        restore?.close();lib.HistoryModal.prototype.onOpen=oldHistory;
+      }
+      await panel.load(true);
+      const pending=panel.review.rows.filter(row=>['503','504'].includes(row.id));
+      config.downloadOnly=true;
+      try {
+        uiPlugin.downloadReport=lib.downloadReport(uiPlugin,{pending,counts:{created:0,updated:0,folders:0,matched:0},locations:0,failed:0,elapsed:1},client);
+        panel.render();
+        const restoreAll=button(panel.contentEl,'Restore several from Confluence');
+        check(restoreAll,'No combined restore for download-only local and two-sided edits');
+        restoreAll.click();
+        button(batch.contentEl,'Select all listed notes').click();
+        batch.contentEl.querySelector('.mod-cta').click();await idle();
+        check(!batch.opened && !panel.downloadRemaining.length && receipts.length===6 && writes===3 &&
+          (await app.vault.read(file(other))).includes('Server batch'),'Download-only restore failed: '+panel.status);
+      } finally {delete config.downloadOnly;uiPlugin.downloadReport=null;}
+    } finally {
+      editor?.close();if(batch?.opened)batch.close();
+      panel.load=oldLoad;lib.ConflictModal.prototype.onOpen=previousOpen;lib.ResolutionBatchModal.prototype.onOpen=previousBatch;client.page=previousPage;
+    }
+  }
   panel.close();
   for(const close of [true,false]) {
     const pending=new lib.SyncChangesModal(uiPlugin);pending.open();

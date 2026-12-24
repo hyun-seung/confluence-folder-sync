@@ -10,6 +10,7 @@ function downloadReport(plugin,result,client) {
       move?.localEdits?'Local edits hold this move. Open the original note to review it.':
       move?.reason??(syncDisplayGroup(row)==='Kept'?'Local changes':row.reason||row.group);
     return {key:row.key,id:row.id,path,title:row.title,to:move?.to,reason,retryable:row.retryable,missing:missingItem(move),
+      resolution:row.failed || row.retryable?undefined:resolutionItem(row),
       category:row.failed || row.retryable?'retry':syncDisplayGroup(row),
       compare:typeof row.incoming?.original==='string' && typeof row.incoming?.remote==='string',
       url:row.kind!=='folder' && /^\d+$/.test(row.id)?client.pageUrl(row.id):null};
@@ -137,9 +138,14 @@ function renderDownloadSummary(modal,host) {
   const review=report.remaining!=null?report.remaining-(report.kept??0):report.items.filter(item=>!item.retryable && item.category!=='Kept').length;
   const summary=t('New {created} · Updated {updated} · Folders {folders} · Moves {locations} · Failed {failed} · Review {review}',{
     ...report.counts,locations:report.locations,failed:report.failed,review});
-  host.createEl('p',{cls:'cfs-download-result',attr:{role:'status'},text:summary+
-    (report.kept?' · '+t('PC edits kept ({count})',{count:report.kept}):'')});
-  host.createEl('p',{cls:'cfs-field-hint',text:t('Checked {time} · {seconds} s · Baseline only {matched}',{
+  const retry=report.items?.filter(item=>item.retryable).length??0;
+  const total=review+retry;
+  const heading=total?t('Check {count} remaining items',{count:total}):report.scoped?t('Retry complete'):
+    report.kept?t('PC edits kept. No action needed.'):t('Download complete');
+  const details=host.createEl('details',{cls:'cfs-download-result'});
+  details.createEl('summary',{text:heading+' · '+t('Download details')});
+  details.createEl('p',{text:summary});
+  details.createEl('p',{cls:'cfs-field-hint',text:t('Checked {time} · {seconds} s · Baseline only {matched}',{
     time:new Date(report.time).toLocaleTimeString(),seconds:(report.elapsed/1000).toFixed(1),matched:report.counts.matched})});
   if (report.scoped) host.createEl('p',{cls:'cfs-field-hint',text:t('Retry checked selected documents. Use Get latest documents for a full check.')});
   return report;
@@ -149,7 +155,8 @@ function renderDownloadItem(modal,host,item) {
   const {plugin,t}=modal, context=connectionContext(plugin);
   const path=item.path||item.title;
   const setting=new Setting(host).setName(item.to && item.to!==path ? path+' → '+item.to : path)
-    .setDesc(t(item.missing?missingLabel(item.missing):item.reason));
+    .setDesc(item.resolution?'':t(item.missing?missingLabel(item.missing):item.reason));
+  if (item.resolution) renderResolutionActions(modal,host,item.resolution);
   if (item.missing) renderMissingAdvice(modal,host,item.missing);
   if (item.path && plugin.app.vault.getFileByPath(item.path)) setting.addButton(button=>button
     .setButtonText(t('Open local document')).onClick(()=>{
@@ -177,7 +184,7 @@ function renderDownloadItem(modal,host,item) {
       const row=review.rows.find(row=>row.id===item.id && row.path===item.path);
       if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
       body.empty();
-      renderTextDiff(body,row.original,row.remote,t,{document:{plugin,path:row.path},view:modal,
+      renderTextDiff(body,syncRecoveryComparable(row.original),syncRecoveryComparable(row.remote),t,{document:{plugin,path:row.path},view:modal,
         direction:item.category==='Kept' && row.status==='Local changes'?'Kept':'Conflict'});
     } catch(error) {body.textContent=localizedError(error,plugin.language);}
     finally {loading=false;}
@@ -242,16 +249,18 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
       .addToggle(backup);
   }
   if (recovery) return;
-  if (modal.status) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
+  if (modal.status && (busy || !plugin.downloadReport || modal.status!==plugin.downloadReport.status)) host.createEl('p',{text:modal.status,attr:{role:'status','aria-live':'polite'}});
   mountReviewProgress(modal,host);
   const report=!job && !resetOnly && renderDownloadSummary(modal,host);
   if (!job && !resetOnly) renderDownloadPause(host,plugin,context,()=>{if(modal.opened)modal.render();},busy);
+  if (!job && !resetOnly) renderResolutionUndo(modal,host);
   if (report) {
     if (report.cleanupScope) renderPCCleanup(modal,host,report.items.map(item=>item.missing).filter(Boolean),report.cleanupScope);
     modal.downloadRemaining=report.items;
     modal.retryKeys=new Set(report.items.filter(item=>item.retryable).map(item=>item.key));
   }
   if (!busy && !job && !resetOnly && modal.downloadRemaining?.length) {
+    if (report) renderBatchEntry(modal,host);
     if (modal.retryKeys?.size) new Setting(host).addButton(button('Retry remaining downloads','retry'));
     const category=item=>typeof item==='string'||item.retryable?'retry':
       item.category==='Kept'?'kept':item.category==='Both'?'both':'review';
@@ -280,7 +289,7 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
   const keepBackup = modal.keepFolderBackup === true;
   let resetApproved = false;
   const retry=action==='retry'?(restoredKeys??modal.retryKeys):null;
-  modal.latestResult=null;
+  modal.latestResult=null;modal.resolutionReceipts=null;
   const reviewIds=retry ? (modal.downloadRemaining??[]).filter(item=>!item.retryable && item.id).map(item=>item.id) : [];
   plugin.downloadReport=null;
   modal.busy=true; modal.cancelled=false; modal.status=''; modal.downloadRemaining=[]; modal.retryKeys=null;
@@ -325,12 +334,13 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
           modal.retryKeys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),...plan.keys.map(key=>'recovery:'+key)]);
           await finishPausableRead(modal);
         },
-        confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Save a restore copy of each listed note and use the Confluence version. Cancel to keep local edits.'),
+        confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Cancel to keep PC edits and use “Compare and merge” for individual notes in the results. “Back up and replace” restores every listed note from Confluence.'),
           ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
       if (!result) return;
       const kept=result.pending.filter(row=>!row.failed && !row.retryable && syncDisplayGroup(row)==='Kept').length;
       modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{...result,remaining:result.remaining-kept})+
         (kept?' · '+t('PC edits kept ({count})',{count:kept}):'');
+      if (plugin.downloadReport) plugin.downloadReport.status=modal.status;
       setSyncSummary(plugin,modal.status);
       return;
     }

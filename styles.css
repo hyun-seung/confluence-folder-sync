@@ -794,3 +794,60 @@
   gap: var(--size-4-2);
 }
 .cfs-clock input { max-width: 100%; }
+
+.cfs-resolution-options {
+  margin-block: var(--size-4-2);
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.cfs-resolution-options p {
+  margin: var(--size-4-1) 0 var(--size-4-2);
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+.cfs-resolution-options [role="status"]:not(:empty) {
+  margin-top: var(--size-4-2);
+  overflow-wrap: anywhere;
+}
+.cfs-resolution-buttons {
+  display: flex;
+  gap: var(--size-4-2);
+  flex-wrap: wrap;
+}
+.cfs-resolution-buttons button, .cfs-conflict .setting-item-control button {
+  white-space: normal;
+  height: auto;
+  min-height: var(--input-height);
+  padding-block: var(--size-4-1);
+}
+.cfs-conflict-scroll > .cfs-draft-status:first-of-type,
+.cfs-conflict-scroll > .cfs-draft-choices + .cfs-draft-status {
+  margin-block: var(--size-4-2);
+  color: var(--text-normal);
+}
+
+.cfs-resolution-list { max-height: 42vh; overflow: auto; margin-block: 12px; }
+.cfs-resolution-list label, .cfs-resolution-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.cfs-resolution-list label:hover { background: var(--background-modifier-hover); }
+.cfs-resolution-list input { flex-shrink: 0; }
+.cfs-resolution-undo summary, details.cfs-download-result summary { cursor: pointer; }
+.cfs-resolution-undo summary { color: var(--text-accent); }
+.cfs-note-nav { align-items: center; margin-bottom: 8px; }
+.cfs-note-nav .cfs-field-hint { flex: 1 1 210px; }
+.cfs-resolution-preview { padding: 12px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; background: var(--background-secondary); }
+.cfs-resolution-preview table { border-collapse: collapse; }
+.cfs-resolution-preview td, .cfs-resolution-preview th { padding: 5px; border: 1px solid var(--background-modifier-border); }
+.cfs-merge-choices button[aria-pressed="true"]::before { content: "✓ "; }
+.cfs-conflict .cfs-diff-toolbar [hidden] { display: none; }

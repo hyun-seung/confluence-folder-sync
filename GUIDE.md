@@ -73,9 +73,29 @@ A means added, M modified, R moved or reconnected, D missing locally, ! needs at
 
 ### Merge edits on both sides
 
+Open a note in the download results. Choosing a version previews it until you confirm the save.
+
+- For **Both edited**, choose **Choose PC version** or **Choose Confluence version** to keep one whole version. Use **Compare and merge** to keep parts of each.
+- For **PC edits kept**, close the window to keep your edits. To restore just this note, use **Choose Confluence version**. If asked to replace several notes, cancel to review them individually in the results.
+- In **Compare and merge**, pick **Use PC section** or **Use Confluence section** for each difference. Use **Next undecided section** to find any you missed. If you type into **Edit result**, undecided sections keep the PC text. Review the entire draft before saving.
+
+**Save chosen text on this PC** accepts the current Confluence version as the new comparison baseline. A restore copy is enabled by default. To share your draft, choose **Save and review upload** and approve the upload separately. Download-only connections save locally.
+
 When the historical Confluence body and local baseline can be verified, the plugin can suggest a draft combining separate Markdown edits. Identical changes to the same block appear once. A new paragraph needs unique, unchanged blocks on both sides of the insertion in the other version. Review overlapping edits, moves, deletions, attachments and uncertain baselines manually.
 
 Expand **Compare PC note with suggested merge** to inspect the proposal. Choose **Merge separate edits** to put the draft in the editor. Saving and uploading each require confirmation.
+
+### Review or restore several notes
+
+In **Both edited** and **PC edits kept**, the PC note stays on the left and Confluence stays on the right. **Preview saved result** shows headings, lists and tables without loading images or running diagrams. Check exact links and source text in the editor.
+
+1. In **Compare and merge**, choose sections and use **Save and open next note** to continue in the same category. **Skip for now** leaves the note untouched. **Previous note** returns to an earlier unresolved note. Standard connections refresh the list when you finish.
+2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Check paths and versions before confirming. Each selected note gets a restore copy. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
+3. Use **Undo draft change** before saving. After saving, expand **Review or undo saved changes** and choose a note. If the note has changed since the save, open the backup and compare manually.
+
+Reopen the comparison and choose **Resume unsaved draft** to retrieve an unfinished edit. The review keeps up to 20 drafts in memory. Drafts are unavailable after the relevant content or connection changes, the review session ends or the app restarts.
+
+Outside the editor, use Alt+1 or Alt+2 for the PC or Confluence section and Alt+↑/↓ to change notes. Ctrl+Enter or ⌘+Enter opens the save confirmation.
 
 ### Compare and restore a note
 

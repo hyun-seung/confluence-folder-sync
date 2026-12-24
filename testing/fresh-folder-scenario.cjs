@@ -164,7 +164,6 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(!action('Retry remaining downloads')&&only.status===ui.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{locations:0,imported:0,remaining:0}),'retry should not write an unchanged page: '+only.status);
  const originalConfirm=ui.confirm;let approved=false;
  const editFile=app.vault.getFileByPath(ui.data.settings.source+'/Current document.md');
- const oldText=await app.vault.read(editFile);
  await app.vault.process(editFile,text=>text+'\nTemporary draft\n');
  ui.confirm=async()=>false;
  action('Sync latest changes').click();await waitIdle();
@@ -178,7 +177,23 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  check(differences,'missing differences action');differences.click();
  for(let i=0;i<250&&!only.contentEl.querySelector('.cfs-text-diff');i++)await new Promise(r=>setTimeout(r,10));
  check(only.contentEl.querySelector('.cfs-text-diff')&&(await app.vault.read(editFile)).includes('Temporary draft'),'comparison failed or modified local draft: '+differences.parentElement.textContent);
- await app.vault.process(editFile,()=>oldText);
+ const open=lib.ConflictModal.prototype.onOpen;
+ let editor;
+ try {
+   lib.ConflictModal.prototype.onOpen=function(){editor=this;return open.call(this);};
+   check(action('Compare and merge') && action('Choose Confluence version'),'Kept note has no follow-up action');
+   action('Choose Confluence version').click();await waitIdle();
+   check(editor?.opened && editor.text===editor.review.remote && !editor.reviewUploadButton,'Kept note editor failed: '+only.contentEl.querySelector('.cfs-resolution-options')?.textContent);
+   await editor.apply(true);
+   check(editor.opened && !editor.savedResult,'Download-only allowed an upload handoff');
+   await editor.apply();
+   check(editor.opened && (await app.vault.read(editFile)).includes('Temporary draft'),'Cancel lost the PC draft');
+   ui.confirm=async()=>true;
+   await editor.apply();
+   check(!editor.opened && only.opened && !ui.downloadReport.kept && !only.downloadRemaining.length &&
+     await app.vault.read(editFile)===editor.review.remote,'Kept note did not resolve in place: '+editor.status);
+ } finally { editor?.close();lib.ConflictModal.prototype.onOpen=open; }
+ check(await lib.digest(await app.vault.read(editFile))===ui.data.profiles[lib.publicationTarget(client.config)].pages['file:'+editFile.path].sourceHash,'Restored text does not match its saved baseline');
  ui.confirm=async(_title,summary)=>{approved=summary.includes(ui.t('Send verified old copies to the vault trash after replacement.'));return approved;};
  // The page endpoint can omit type even though the hierarchy identifies a page.
  // A real change at the first write must still stop and keep the reset resumable.

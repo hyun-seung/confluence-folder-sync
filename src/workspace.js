@@ -288,6 +288,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         if (!localChanged && !remoteChanged && entry.workingCopy && (entry.importFormatRevision ?? 0) < IMPORT_FORMAT_REVISION && row.remote !== comparable) {
           row.status = "Formatting update";
         }
+        if (row.status==="Local changes" || row.status==="Conflict") row.resolutionProof=await resolutionProof(row);
         if (row.status === "Conflict") {
           row.blocker = "both-changed";
           row.reason = "Both the local note and the Confluence page changed.";

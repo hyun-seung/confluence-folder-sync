@@ -131,13 +131,17 @@ function reviewDiffModel(left,right,options) {
 }
 
 function renderTextDiff(parent, left, right, t, options = {}) {
-  // Compare the destination with its proposed replacement. Uploads and
-  // preserved edits show local additions on the right. Never mutate the review.
-  if (options.direction==='Outgoing' || options.direction==='Kept') [left,right]=[right,left];
+  // Keep PC on the left throughout conflict review. A publication preview
+  // separately shows changes to the destination, with additions on the right.
+  if (options.direction==='Outgoing') [left,right]=[right,left];
   const compact = Boolean(options.compact);
   const entry=reviewDiffModel(left,right,options), model=entry.model;
   const root = parent.createDiv({ cls: "cfs-text-diff" + (compact ? " cfs-text-diff-compact" : "") });
   const plan = contentDiffPlan(model,left,right,options,t,entry);
+  if (options.onKinds && !model.limited) {
+    const lines=model.blocks.reduce((sum,block)=>block.type==='change'?sum+Math.max(block.left.length,block.right.length):sum,0);
+    options.onKinds(plan?.counts??new Map([['text',lines]]));
+  }
   if (!plan || !plan.structured && [...plan.rows.values()].every(row=>row.kind==='code'))
     return renderDiffBody(root,model,t,options,null);
   const body = root.createDiv({cls:'cfs-reading-body'});
@@ -153,9 +157,9 @@ function renderTextDiff(parent, left, right, t, options = {}) {
 function renderDiffBody(root,model,t,options,plan) {
   const compact=Boolean(options.compact), kept=options.direction==='Kept', upload=options.direction==='Outgoing';
   root.classList.toggle('cfs-doc-mode',Boolean(plan?.documentMode));
-  const leftLabel=upload || kept?'Current Confluence':'PC note';
-  const rightLabel=upload?'PC note to upload':kept?'PC edits kept':options.rightLabel ?? 'Confluence';
-  const sides={left:t(leftLabel),right:t(rightLabel),localOnRight:upload||kept};
+  const leftLabel=upload?'Current Confluence':kept?'PC edits kept':'PC note';
+  const rightLabel=upload?'PC note to upload':kept?'Current Confluence':options.rightLabel ?? 'Confluence';
+  const sides={left:t(leftLabel),right:t(rightLabel),localOnRight:upload};
   let previous, position, next, toolbar, headers;
   if (!compact) {
     toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });

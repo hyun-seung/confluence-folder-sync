@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.3.0
+
+### Review conflicting edits and restore selected notes
+
+- Open **Both edited** or **PC edits kept** to compare versions. Keep your PC text, choose Confluence, or combine sections and preview the result. Uploading requires a separate review.
+- Save and continue to the next note. Reopen up to 20 unsaved drafts during the same review session. Drafts are held in memory only.
+- Use **Restore several from Confluence** to replace only the PC notes you select. Review the paths and versions before confirming. A restore copy is kept for each note, and a stale item stops the batch.
+- Refresh the list once after consecutive saves while checking each note before writing. Reuse verified conversions and skip unnecessary historical reads during batch restore.
+- This release also includes the numbered page ordering fix from the local 1.2.1 build.
+
+### 한국어
+
+- **양쪽 수정**과 **PC 수정 보존**에서 **비교·병합**을 열고 PC 또는 Confluence 내용을 선택하거나 구간별로 합치세요. 결과를 미리 보고 PC에 저장할 수 있습니다. 올리기는 별도로 승인합니다.
+- **저장하고 다음 문서**로 연속해서 검토하세요. 같은 검토 세션에서 최근 초안 20개까지 다시 열 수 있습니다. 초안은 메모리에만 보관합니다.
+- **여러 문서 복원**에서 대상 경로와 버전을 확인하세요. 선택한 PC 문서만 교체하고 각 문서의 복구 사본을 남깁니다. 검토 후 변경된 항목을 만나면 중단합니다.
+- 문서별로 저장 직전 상태를 확인하고 연속 작업을 마칠 때 목록을 한 번 갱신합니다. 변환 결과를 재사용하고 일괄 복원에서 불필요한 이전 버전 조회를 줄였습니다.
+- 로컬 1.2.1의 번호순 문서 정렬 수정도 포함합니다.
+
+## 1.2.1
+
+### Verified document ordering
+
+- Accept minimal child responses by checking each item against current space and parent metadata.
+- When numeric positions are absent, verify depth-one descendants in documented tree order across all result pages. Duplicate, moved or inconsistent items still stop ordering. Page IDs, text and attachments are preserved.
+
+### 한국어
+
+- 간략 응답에서 공간·위치 정보가 생략돼도 상세 조회로 같은 공간과 상위 위치를 확인합니다.
+- 위치값이 없으면 문서 트리 순서가 보장되는 조회 결과를 모든 페이지에 걸쳐 대조합니다. 중복·이동·불일치는 계속 차단하며 문서 ID·본문·첨부파일은 유지합니다.
+
 ## 1.2.0
 
 ### Scheduled checks and PC cleanup

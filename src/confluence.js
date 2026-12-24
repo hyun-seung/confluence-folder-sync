@@ -334,6 +334,12 @@ class ConfluenceCloud {
     return this.list(API + `/${kind}s/${numericId(id)}/direct-children`, { limit: 100 });
   }
 
+  orderedChildren(kind, id) {
+    if (!["page", "folder"].includes(kind)) throw new Error("Invalid content type.");
+    // Descendants documents top-to-bottom order; direct-children does not.
+    return this.list(API + `/${kind}s/${numericId(id)}/descendants`, { depth: 1, limit: 100 });
+  }
+
   async movePage(id, position, targetId) {
     assertRemoteWrite(this);
     if (!['before', 'after'].includes(position) || numericId(id) === numericId(targetId)) throw new SyncError('Invalid page order move.');

@@ -33,18 +33,48 @@ async function checkPageOrderTrail(client, trail) {
   }
 }
 async function pageOrderChildren(client, parent) {
+  const scope = await client.get(API + '/' + parent.type + 's/' + numericId(parent.id));
+  if (!scope || String(scope.id) !== parent.id || scope.status !== 'current' || String(scope.spaceId) !== String(client.spaceId) ||
+      scope.type && scope.type !== parent.type) throw new SyncError(PAGE_ORDER_STALE);
   const rows = await client.directChildren(parent.type, parent.id);
   if (!Array.isArray(rows)) throw new SyncError(PAGE_ORDER_STALE);
   const seen = new Set(), positions = new Set();
-  return rows.map(row => {
+  for (const row of rows) {
     const id = numericId(row.id);
     if (seen.has(id) || !['page', 'folder', 'database', 'embed', 'whiteboard'].includes(row.type) || row.status !== 'current' ||
-        typeof row.title !== 'string' || String(row.spaceId) !== String(client.spaceId) ||
-        row.parentId !== undefined && String(row.parentId) !== parent.id ||
-        !Number.isSafeInteger(row.childPosition) || row.childPosition < 0 || positions.has(row.childPosition)) throw new SyncError(PAGE_ORDER_STALE);
-    seen.add(id); positions.add(row.childPosition);
-    return { id, type: row.type, title: row.title, position: row.childPosition };
-  }).sort((a, b) => a.position - b.position).map(({ position, ...row }) => row);
+        typeof row.title !== 'string' || row.spaceId != null && String(row.spaceId) !== String(client.spaceId) ||
+        row.parentId != null && String(row.parentId) !== parent.id ||
+        row.childPosition != null && (!Number.isSafeInteger(row.childPosition) || row.childPosition < 0 || positions.has(row.childPosition))) throw new SyncError(PAGE_ORDER_STALE);
+    seen.add(id); if (row.childPosition != null) positions.add(row.childPosition);
+  }
+  // Minimal child responses may omit spaceId and parentId. Read authoritative
+  // metadata instead of treating omitted fields as a scope mismatch.
+  const pageIds = rows.filter(row => row.type === 'page').map(row => String(row.id));
+  const pages = pageIds.length && typeof client.currentPages === 'function'
+    ? await client.currentPages(pageIds, { readBody: false }) : new Map();
+  for (const row of rows) {
+    const id = String(row.id);
+    const item = row.type === 'page' ? pages.get(id) ?? await client.page(id) :
+      await client.get(API + '/' + row.type + 's/' + id);
+    if (!item || String(item.id) !== id || item.status !== 'current' || String(item.spaceId) !== String(client.spaceId) ||
+        String(item.parentId) !== parent.id || item.title !== row.title || item.type && item.type !== row.type)
+      throw new SyncError(PAGE_ORDER_STALE);
+  }
+  if (rows.every(row => row.childPosition != null))
+    return rows.slice().sort((a, b) => a.childPosition - b.childPosition).map(row => ({ id: String(row.id), type: row.type, title: row.title }));
+  if (typeof client.orderedChildren !== 'function')
+    throw new SyncError('Confluence did not provide sibling positions. The current order cannot be verified.');
+  const ordered = await client.orderedChildren(parent.type, parent.id);
+  if (!Array.isArray(ordered) || ordered.length !== rows.length) throw new SyncError(PAGE_ORDER_STALE);
+  const expected = new Map(rows.map(row => [String(row.id), row])), orderedIds = new Set();
+  for (const row of ordered) {
+    const id = numericId(row.id), prior = expected.get(id);
+    if (!prior || orderedIds.has(id) || String(row.parentId) !== parent.id || row.depth !== 1 ||
+        row.status !== 'current' || row.type !== prior.type || row.title !== prior.title ||
+        row.spaceId != null && String(row.spaceId) !== String(client.spaceId)) throw new SyncError(PAGE_ORDER_STALE);
+    orderedIds.add(id);
+  }
+  return ordered.map(row => ({ id: String(row.id), type: row.type, title: row.title }));
 }
 
 // Only one contiguous run of owned numbered pages may move. All other siblings

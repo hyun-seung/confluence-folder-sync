@@ -253,9 +253,11 @@ function renderChangeDetails(modal,host,row) {
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
   renderPathComparison(host,from,to,t);
   const kept=syncDisplayGroup(row)==='Kept';
+  const action=resolutionItem(row);
   const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):
     output?.move && row.group==='Outgoing' ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
-  host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
+  if (action) renderResolutionActions(modal,host,action);
+  else host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
   if (row.kind==='folder') host.createEl('p',{cls:'cfs-field-hint',text:t('Folder')+
     (input?.comparison?' · '+t(input.comparison.reason)+' · '+input.comparison.actualTitle:'')});
@@ -265,7 +267,7 @@ function renderChangeDetails(modal,host,row) {
   if (row.group==='Conflict') {
     renderSyncConflictHelp(modal,host,row);
     if (row.blocker==='ambiguous-links' || row.blocker==='review-changed') return;
-    if (['Conflict','Remote changes','Formatting update'].includes(input?.status) && input.path && input.original!==undefined && input.body)
+    if (!action && ['Conflict','Remote changes','Formatting update'].includes(input?.status) && input.path && input.original!==undefined && typeof input.body==='string')
       new Setting(host).addButton(button=>button.setButtonText(t('Resolve text conflict')).setDisabled(modal.busy).onClick(()=>modal.resolve(row.id)));
   }
   if (input?.interrupted) new Setting(host).addButton(button=>button.setButtonText(t('Recover working-copy link'))
