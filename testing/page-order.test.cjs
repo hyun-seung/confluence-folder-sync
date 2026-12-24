@@ -6,7 +6,7 @@ const lib = new Function('require', 'module', readFileSync('main.js', 'utf8') + 
 fromStorage = async body => body.replace(/<[^>]+>/g, '') + '\\n';
 return {freshUnknown, pageNumber, pageOrderTarget, pageOrderMoves, pageOrderMove, preparePageOrder, applyPageOrder,
 resumePageOrder, keepCurrentPageOrder, pageOrderAfterUpload, pageOrderChildren, prepareSyncChanges, applySyncChanges,
-publicationTarget, rekeySource, ConfluenceCloud, validatedConfig, RequestQueue, assertNoLocalPathJob, remoteItemsBlocker};
+publicationTarget, rekeySource, ConfluenceCloud, ReviewReads, validatedConfig, RequestQueue, assertNoLocalPathJob, remoteItemsBlocker};
 `)(() => ({ Plugin: class {}, PluginSettingTab: class {}, Modal: class {}, Notice: class {} }), { exports: {} });
 
 async function setup(order = ['203', '201', '202']) {
@@ -206,13 +206,15 @@ test('real direct-child pagination collects and validates numeric positions acro
   const f = await setup(), calls = [];
   const client = new lib.ConfluenceCloud(f.config, 'synthetic-not-a-credential', async request => {
     calls.push(request);
+    if (request.url.endsWith('/folders/100')) return {status:200,headers:{},json:{id:'100',type:'folder',status:'current',spaceId:'300'}};
+    if (new URL(request.url).pathname.endsWith('/pages')) return {status:200,headers:{},json:{results:['201','202'].map(id=>({id,title:id,parentId:'100',spaceId:'300',status:'current'})),_links:{}}};
     const last = request.url.includes('cursor='), id = last ? '201' : '202';
     return { status: 200, headers: {}, json: { results: [{ id, type: 'page', title: id, status: 'current', spaceId: '300', childPosition: last ? 1 : 2 }],
       _links: last ? {} : { next: '/wiki/api/v2/folders/100/direct-children?cursor=next' } } };
   });
   client.gateway = 'https://api.atlassian.com/ex/confluence/00000000-0000-0000-0000-000000000000'; client.spaceId = '300';
   assert.deepEqual((await lib.pageOrderChildren(client, { id: '100', type: 'folder' })).map(item => item.id), ['201', '202']);
-  assert.equal(calls.length, 2); assert.ok(calls.every(call => call.method === 'GET'));
+  assert.equal(calls.length, 4); assert.equal(calls.filter(call => call.url.includes('/direct-children')).length, 2); assert.ok(calls.every(call => call.method === 'GET'));
 });
 
 test('the transport never retries a throttled page-position mutation', async () => {
@@ -234,4 +236,78 @@ test('a verified order receipt can be archived on reset, pending or unverified o
     Object.assign(profile.lastPageOrder.parents[0],change);
     assert.throws(()=>lib.freshUnknown(profile));
   }
+});
+
+test('minimal child responses without spaceId still verify same-space parent and every page', async () => {
+  const f=await setup(), list=f.client.directChildren;
+  f.client.directChildren=async(...args)=>(await list(...args)).map(({spaceId,...row})=>row);
+  const r=await review(f);assert.equal(r.plans[0].reason,null);await apply(f,r);assert.deepEqual(f.sequence(),['201','202','203']);
+});
+test('missing child positions use documented depth-one tree order, never unordered direct-child array order',async()=>{
+ const f=await setup(),list=f.client.directChildren;
+ f.client.directChildren=async(...args)=>(await list(...args)).map(({spaceId,...row})=>({...row,childPosition:null})).sort((a,b)=>a.id.localeCompare(b.id));
+ f.client.orderedChildren=async()=>f.sequence().map(id=>({...structuredClone(f.client.records.get(id)),depth:1}));
+ const r=await review(f);assert.equal(r.plans[0].moves,1);await apply(f,r);assert.deepEqual(f.sequence(),['201','202','203']);
+});
+for(const drift of ['space','parent','title','foreign-descendant','duplicate-descendant'])test('minimal child order proof refuses '+drift,async()=>{
+ const f=await setup(),list=f.client.directChildren;
+ f.client.directChildren=async(...args)=>(await list(...args)).map(({spaceId,...row})=>({...row,childPosition:null}));
+ f.client.orderedChildren=async()=>{const a=f.sequence().map(id=>({...structuredClone(f.client.records.get(id)),depth:1}));if(drift==='foreign-descendant')a[0].parentId='999';if(drift==='duplicate-descendant')a[0]=a[1];return a;};
+ if(drift==='space')f.client.records.get('201').spaceId='999';if(drift==='parent')f.client.currentPages=async ids=>new Map(ids.map(id=>[id,{...structuredClone(f.client.records.get(id)),parentId:'999'}]));if(drift==='title')f.client.currentPages=async ids=>new Map(ids.map(id=>[id,{...structuredClone(f.client.records.get(id)),title:'Concurrent edit'}]));
+ const r=await review(f);assert.ok(r.plans.some(p=>p.reason));assert.equal(f.moves.length,0);
+});
+
+test('missing position proof does not guess the order when the ordered endpoint is unavailable', async () => {
+  const f = await setup(), list = f.client.directChildren;
+  f.client.directChildren = async (...args) => (await list(...args)).map(({childPosition, ...row}) => row);
+  const r = await review(f);
+  assert.match(r.plans[0].reason, /current order cannot be verified/);
+  assert.equal(f.moves.length, 0);
+});
+
+for (const drift of ['space', 'depth', 'type', 'title', 'missing-child']) {
+  test('ordered fallback refuses inconsistent ' + drift + ' proof', async () => {
+    const f = await setup(), list = f.client.directChildren;
+    f.client.directChildren = async (...args) => (await list(...args)).map(({childPosition, ...row}) => row);
+    f.client.orderedChildren = async () => {
+      const rows = f.sequence().map(id => ({...structuredClone(f.client.records.get(id)), depth: 1}));
+      if (drift === 'space') rows[0].spaceId = '999';
+      if (drift === 'depth') rows[0].depth = 2;
+      if (drift === 'type') rows[0].type = 'folder';
+      if (drift === 'title') rows[0].title = 'Concurrent edit';
+      if (drift === 'missing-child') rows.pop();
+      return rows;
+    };
+    const r = await review(f);
+    assert.ok(r.plans[0].reason);
+    assert.equal(f.moves.length, 0);
+  });
+}
+
+test('real minimal children and paginated descendants retain documented tree order', async () => {
+  const f = await setup(), calls = [];
+  const rows = ['203', '201', '202'].map(id => ({id, type: 'page', title: id, status: 'current', parentId: '100', spaceId: '300'}));
+  const client = new lib.ConfluenceCloud(f.config, 'synthetic-not-a-credential', async request => {
+    const url = new URL(request.url); calls.push(url);
+    if (url.pathname.endsWith('/folders/100')) return {status: 200, headers: {}, json: {id:'100', type:'folder', status:'current', spaceId:'300'}};
+    if (url.pathname.endsWith('/pages')) return {status:200, headers:{}, json:{results:rows, _links:{}}};
+    if (url.pathname.endsWith('/direct-children')) return {status:200, headers:{}, json:{results:[...rows].reverse().map(({spaceId,parentId,...row}) => row), _links:{}}};
+    assert.ok(url.pathname.endsWith('/descendants')); assert.equal(url.searchParams.get('depth'), '1');
+    const last = url.searchParams.has('cursor');
+    return {status:200, headers:{}, json:{results:(last ? rows.slice(2) : rows.slice(0,2)).map(({spaceId,...row}) => ({...row,depth:1})),
+      _links:last ? {} : {next:'/wiki/api/v2/folders/100/descendants?depth=1&limit=100&cursor=next'}}};
+  });
+  client.gateway = 'https://api.atlassian.com/ex/confluence/00000000-0000-0000-0000-000000000000'; client.spaceId = '300';
+  assert.deepEqual((await lib.pageOrderChildren(client, {id:'100', type:'folder'})).map(row => row.id), ['203','201','202']);
+  assert.equal(calls.filter(url => url.pathname.endsWith('/descendants')).length, 2);
+});
+
+test('review read cache delegates ordered children and never substitutes direct-child array order', async () => {
+  const f = await setup(), list = f.client.directChildren;
+  let orderedReads = 0;
+  f.client.directChildren = async (...args) => (await list(...args)).map(({childPosition, ...row}) => row).reverse();
+  f.client.orderedChildren = async () => { orderedReads++; return f.sequence().map(id => ({...structuredClone(f.client.records.get(id)),depth:1})); };
+  const reads = new lib.ReviewReads(f.client);
+  for (let i = 0; i < 2; i++) assert.deepEqual((await lib.pageOrderChildren(reads, {id:'100',type:'folder'})).map(row => row.id), ['203','201','202']);
+  assert.equal(orderedReads, 1); assert.equal(f.moves.length, 0);
 });

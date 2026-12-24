@@ -33,7 +33,7 @@ function renderSyncConflictHelp(modal, host, row) {
     blocker === 'remote-structure' ? 'This document moved remotely. Review its connection and location first.' :
     blocker === 'local-assets' ? 'Local attachments or conversion settings changed. Keep them until reviewed.' :
     blocker === 'missing-baseline' ? 'The comparison baseline is missing. Review the existing connection before replacing text.' : null;
-  if (label) host.createEl('p', {cls:'cfs-field-hint', text:modal.t(label)});
+  if (label && !resolutionItem(row)) host.createEl('p', {cls:'cfs-field-hint', text:modal.t(label)});
   if (blocker==='unavailable') {
     const note=host.createEl('p',{cls:'cfs-field-hint',text:modal.t('Check access and try again. An unavailable page may still exist.')});
     if (row.id && /^\d+$/.test(row.id)) note.append(' · ID '+row.id);
@@ -524,7 +524,7 @@ class SyncChangesModal extends WorkingFolderModal {
   onClose() {
     if (this.transferringToView) return;
     this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null;
-    this.clearedSelection=null; this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
+    this.resolutionDrafts?.clear(); this.clearedSelection=null; this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
   }
   releaseTree() {
     this.canReviewUploads=false;
@@ -617,6 +617,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!this.review && this.status && !this.busy && !interruptedReview(this.plugin)) new Setting(contentEl)
       .addButton(button => button.setButtonText(t('Review remaining changes')).onClick(() => this.load()));
     mountReviewProgress(this, contentEl);
+    renderResolutionUndo(this,contentEl);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     if (this.review.recovery) renderPCCleanup(this,contentEl,this.review.rows.map(row=>missingItem(row.recovery)).filter(Boolean),this.review.recovery);
@@ -1057,6 +1058,9 @@ class SyncChangesModal extends WorkingFolderModal {
     this.eligibilityEl.textContent=page.matching.length>SYNC_REVIEW_PAGE_SIZE ?
       t('Showing {from}–{to} of {total}',{from:page.start+1,to:page.start+page.rows.length,total:page.matching.length}) :
       eligible.length ? t('Available in this list: {count}',{count:eligible.length}) : '';
+    if (page.matching.length && (this.group==='Both' || this.group==='Kept'))
+      this.eligibilityEl.textContent=[this.eligibilityEl.textContent,t(this.group==='Both'?
+        'Open a note to choose a version or merge sections.':'Open a note to compare or restore it. Doing nothing keeps PC edits.')].filter(Boolean).join(' · ');
     this.tabButtons.get('Selected').querySelector('.cfs-tab-count').textContent=String(total);
     this.recoveryButton?.buttonEl?.classList.toggle('mod-cta',this.group==='Recovery' && !this.recoveryButton.buttonEl.disabled);
     this.selectionEl.textContent=hidden ? t('Selected: {count} · outside this page: {hidden}',{count:total,hidden}) :
@@ -1068,6 +1072,7 @@ class SyncChangesModal extends WorkingFolderModal {
   async load(incomingOnly,fullContent=false,inspectAfterLoad=null,recovered=null,transfer=null) {
     if (this.busy || !this.opened) return;
     this.advancedOpen=false; this.clearedSelection=null;
+    if (!transfer?.afterResolution) this.resolutionReceipts=null;
     this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
     if(this.group==='Selected') { this.group='Changes'; this.userGroupChosen=false; this.initialGroupChosen=false; }
     if (incomingOnly === undefined) incomingOnly = this.connectionContext !== connectionContext(this.plugin) ?
@@ -1095,6 +1100,11 @@ class SyncChangesModal extends WorkingFolderModal {
         const keys=verifiedSelections(transfer.saved,review);
         for (const key of keys) this.selected.add(key);
         this.group=keys.length?'Selected':transfer.other && counts.Unchanged!==review.rows.length?'Changes':initialSyncGroup(review);
+        if (transfer.afterResolution) {
+          const groups=syncDisplayCounts(review.rows);
+          if (groups.Both) this.group='Both';
+          else if (groups.Kept) this.group='Kept';
+        }
         this.initialGroupChosen=true; this.userGroupChosen=false;
         const kept=counts.Kept??0;
         const remaining=review.rows.length-counts.Unchanged-kept;

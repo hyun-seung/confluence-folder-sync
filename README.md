@@ -8,6 +8,8 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 
 ![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
 
+**1.3.0 conflict review** — Open **Both edited** or **PC edits kept** and choose **Compare and merge**. Use **Restore several from Confluence** to replace selected PC notes with a restore copy for each one.
+
 **1.2.0 scheduled checks and PC cleanup** — Choose local times in **More sync tools → Scheduled checks on this PC**. Review document moves before cleaning up old folders. PC copies stay in place until you approve cleanup.
 
 **sync workspace** — Once connected, use the ribbon arrows to open the review tab. Keep your current folder and connection. Use **Get latest documents** for team changes, or choose **Select folder** and review **Selected items** before uploading. [Review changes by folder](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.md)

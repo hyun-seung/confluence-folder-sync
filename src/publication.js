@@ -288,6 +288,8 @@ class PublicationModal extends ConnectionScopedModal {
     this.opened = false;
     this.cancelled = true;
     stopReviewProgress(this); this.contentEl.empty();
+    this.afterResolution?.();
+    this.afterResolution=null;
   }
 
   render() {
@@ -423,6 +425,7 @@ class PublicationModal extends ConnectionScopedModal {
             if (this.opened) this.render();
           },
         })), modalProgressOptions(this));
+      if (this.afterResolution && updated) this.resolutionPublished=true;
       this.status = this.t("Published {count} selected notes.", { count: updated });
       this.review = await this.plugin.preparePublication(modalProgressOptions(this));
       this.noteSelection.clear();

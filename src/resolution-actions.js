@@ -1,0 +1,111 @@
+// Keep the download report free of document text. A status is never write authority.
+function resolutionItem(row) {
+  const category=syncDisplayGroup(row), input=row.incoming;
+  if (!['Both','Kept'].includes(category) || !input || input.interrupted || input.publishPending ||
+      row.recovery || row.kind==='folder' || input.path!==row.path || !input.path || !/^\d+$/.test(row.id) ||
+      String(input.id)!==String(row.id) || typeof input.original!=='string' || typeof input.remote!=='string' ||
+      !input.bodyHash || !input.entryHash || !Number.isSafeInteger(input.version)) return;
+  return {id:String(row.id),path:input.path,category,version:input.version,bodyHash:input.bodyHash,entryHash:input.entryHash,proof:input.resolutionProof};
+}
+
+const RESOLUTION_STALE='This document or its connection changed. Check changes again before choosing a version.';
+async function prepareReviewedResolution(app,client,profile,item,skipHistory=false) {
+  const {id,path}=item, {config}=client;
+  const linked=mappedSource(profile,id,config.source);
+  if (linked.path!==path || await digest(JSON.stringify(linked.entry))!==item.entryHash)
+    throw new SyncError(RESOLUTION_STALE);
+  assertSyncIncluded(config,path);
+  assertLocalPathOwnership(config,path,'page');
+  workingOwnersCheck(client,profile,id,path);
+  const reads=new ReviewReads(client);
+  // A direct child without exclusions can use the same response for metadata
+  // and storage. Nested or excluded items still verify the trail first.
+  const combined=linked.entry.parent===config.folderId && !syncExclusionKey(config);
+  const page=await reads.page(id,undefined,combined);
+  if (String(page?.id)!==id || page.status!=='current' || page.version?.number!==item.version ||
+      String(page.spaceId)!==client.spaceId) throw new SyncError(RESOLUTION_STALE);
+  const review=await prepareConflict(app,reads,profile,page,skipHistory);
+  if ((item.proof && await resolutionProof(review)!==item.proof) || review.bodyHash!==item.bodyHash || review.path!==path || !editorMatches(app,path,review.original) ||
+      await digest(JSON.stringify(profile.pages['file:'+path]))!==item.entryHash)
+    throw new SyncError(RESOLUTION_STALE);
+  // Keep the full original for stale checks and backups. Only a standalone
+  // import ticket is internal. Never hide user-provided frontmatter.
+  const marker=linked.entry.workingCopy ? workingImportMarker(review.original) : '';
+  return {...review,marker,proof:item.proof,entryHash:item.entryHash,category:item.category};
+}
+
+function renderResolutionActions(modal,host,item) {
+  const {t}=modal, kept=item.category==='Kept';
+  const box=host.createDiv({cls:'cfs-resolution-options'});
+  box.createEl('strong',{text:t(kept?'PC edits kept':'Both edited')});
+  box.createEl('p',{text:t(kept?
+    'Only this PC changed. Leave it as is, or compare before restoring the Confluence version.':
+    'Choose one version or combine sections. Nothing changes until you confirm the result.')});
+  const actions=box.createDiv({cls:'cfs-resolution-buttons'});
+  const status=box.createDiv({attr:{role:'status'}});
+
+  const add=(label,side)=>{
+    const button=actions.createEl('button',{text:t(label),attr:{type:'button'}});
+    button.disabled=Boolean(modal.busy);
+    if (!side) button.addClass('mod-cta');
+    button.addEventListener('click',async()=>{
+      if (modal.busy || !modal.opened || !modal.contentEl.contains(box)) return;
+      const flow=new ResolutionFlow(modal,item,box,status);
+      await flow.open(item,side);
+    });
+  };
+  add('Compare and merge');
+  if (!kept || !modal.plugin.data.settings.downloadOnly) add('Choose PC version','local');
+  add('Choose Confluence version','remote');
+  if (!modal.plugin.data.settings.downloadOnly) renderBatchEntry(modal,actions,
+    ['Both','Kept'].includes(modal.group)?item.category:undefined);
+}
+
+function updateResolutionReport(plugin,item,context,result) {
+  const report=plugin.downloadReport;
+  if (result && plugin.data.settings.downloadOnly && report?.context===context && report.scope===downloadScheduleScope(plugin) && Array.isArray(report.items)) {
+    // Reflect only this verified local save. Keep other items and retry scope.
+    report.items=report.items.flatMap(row=>{
+      if (row.id!==item.id || row.path!==item.path || !row.resolution) return [row];
+      if (result.matchesRemote) return [];
+      return [{...row,category:'Kept',reason:'Local changes',resolution:{...item,category:'Kept',entryHash:result.entryHash,proof:result.proof}}];
+    });
+    report.kept=report.items.filter(row=>row.category==='Kept').length;
+  }
+}
+
+function finishResolution(modal,item,context,result,published) {
+  return finishResolutionFlow(modal,context,[{item,result,published}]);
+}
+
+function finishResolutionFlow(modal,context,completed,error='') {
+  const {plugin,t}=modal;
+  if (plugin.unloaded || context!==connectionContext(plugin)) return;
+  for (const {item,result} of completed) updateResolutionReport(plugin,item,context,result);
+  const last=completed.at(-1);
+  const report=plugin.downloadReport;
+  const note=last?.item.path.split('/').at(-1);
+  const outcome=!last?'':last.published?t('Published {count} selected notes.',{count:1}):
+    t(last.result.matchesRemote?'PC now matches Confluence.':plugin.data.settings.downloadOnly?
+      'PC edits kept. Future downloads will protect these edits.':'Saved on this PC. Review an upload to share these edits.');
+  const message=[completed.length>1?t('Saved {count} notes on this PC',{count:completed.length}):'',
+    last?note+' · '+outcome:'',error].filter(Boolean).join(' · ');
+  setSyncSummary(plugin,message);
+  modal.resolutionReceipts={context,items:completed.filter(x=>x.result?.backup && x.result.afterHash && !x.published).map(x=>x.result)};
+  if (!modal.opened || modal.busy || modal.connectionContext!==context) return;
+  modal.status=message;
+  if (plugin.data.settings.downloadOnly) {
+    modal.downloadRemaining=report?.items??[];
+    modal.render();
+    return;
+  }
+  if (!modal.review) return;
+  // Reuse transfer revalidation to retain only proven, unaffected selections.
+  const saved=remainingSelections(modal.review,modal.selected,'Incoming');
+  const incoming=remainingSelections(modal.review,modal.selected,'Outgoing');
+  for (const [key,proof] of incoming.proofs) saved.proofs.set(key,proof);
+  const ids=new Set(modal.review.rows.filter(row=>modal.selected.has(row.key)).map(row=>row.id).filter(Boolean));
+  for (const {item} of completed) ids.add(item.id);
+  modal.query=modal.kindFilter='';
+  return modal.load(modal.incomingOnly,false,null,null,{saved,ids,other:modal.selected.size,message,afterResolution:true});
+}

@@ -142,6 +142,7 @@ class ReviewReads {
   }
 
   catalog() { return this.read("catalog", []); }
+  orderedChildren(kind, id) { return typeof this.client.orderedChildren === 'function' ? this.read('orderedChildren', [kind, id]) : Promise.reject(new SyncError('Confluence did not provide sibling positions. The current order cannot be verified.')); }
   directChildren(kind, id) { return typeof this.client.directChildren === 'function' ? this.read('directChildren', [kind, id]) : Promise.reject(new SyncError('Direct child verification is unavailable.')); }
   get(path, params = {}) { return this.read("get", [path, params]); }
   contentTitles(titles) { return typeof this.client.contentTitles === "function" ? this.read("contentTitles", [titles]) : Promise.resolve([]); }

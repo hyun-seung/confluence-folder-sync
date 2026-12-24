@@ -21,7 +21,8 @@ module.exports = async function pageOrderScenario(lib, plugin, options = {}) {
     contentTitles: async titles => [...records.values()].filter(row => titles.includes(row.title)).map(clone),
     pageTitles: async title => [...records.values()].filter(row => row.title === title).map(clone),
     pageUrl: id => config.origin + '/wiki/pages/viewpage.action?pageId=' + id,
-    directChildren: async () => sequence.map((id, childPosition) => { const row = records.get(id); return { id, type: 'page', status: 'current', spaceId: '300', title: row.title, childPosition }; }),
+    directChildren: async () => sequence.map(id => { const row = records.get(id); return { id, type: 'page', status: 'current', title: row.title }; }),
+    orderedChildren: async () => sequence.map(id => ({ ...clone(records.get(id)), depth: 1 })),
     movePage: async (id, position, target) => {
       moves++; sequence = sequence.filter(value => value !== id); const index = sequence.indexOf(target);
       check(index >= 0, 'Missing synthetic order anchor'); sequence.splice(index + (position === 'after' ? 1 : 0), 0, id);
