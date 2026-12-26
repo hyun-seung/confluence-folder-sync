@@ -54,7 +54,10 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       if (parent?.error) throw parent.error;
       const remote = await publisher.inspect("folder", profile.folders, "dir:" + path,
         tree.folderNames[path].title, parent?.id ?? null, catalog);
-      if (remote) await reviewFolderName(client, remote, profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path], folderLocalName(path), catalog);
+      if (remote) {
+        const name=await reviewFolderName(client, remote, profile.folders['dir:' + path] ?? profile.retiredFolders?.['dir:' + path], folderLocalName(path), catalog);
+        if (options.existingFoldersOnly && name.needsWrite) throw new SyncError(FOLDER_NAME_STALE);
+      } else if (options.existingFoldersOnly) throw new SyncError(FOLDER_NAME_STALE);
       folders.set(path, { id: remote?.id ?? null });
     } catch (error) {
       if (error.name === "AbortError") throw error;

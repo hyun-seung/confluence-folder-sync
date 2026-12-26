@@ -108,5 +108,16 @@ module.exports = async function syncRecoveryScenario(lib, plugin, options = {}) 
   check(panel.review?.rows.some(row=>row.path===twoB&&row.group==='Conflict'),'Content differences disappeared after connection repair');
   check(creates+updates===writesBefore&&downloads===0,'Recovery wrote remote content or downloaded binaries');
   await options.capture?.('replacement-complete',panel);panel.close();
+  records.get('701').title='Renamed';
+  panel=new lib.SyncChangesModal(ui);panel.open();await panel.load();
+  panel.showGroup('Recovery');
+  const align=[...panel.rowsEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Review locations only'));
+  check(align && !align.disabled,'Missing location action for empty folder '+panel.status);
+  align.click();
+  for(let tries=0;tries<500 && panel.busy;tries++)await new Promise(resolve=>setTimeout(resolve,10));
+  check(profileB.folders['dir:'+sourceB+'/Renamed']?.id==='701' && app.vault.getFolderByPath(sourceB+'/Old') &&
+    panel.contentEl.textContent.includes(ui.t('Review empty folders')),'Previous location missing from separate cleanup review '+panel.status);
+  check(creates+updates===writesBefore && await app.vault.read(app.vault.getFileByPath(twoB))===twoAfter,'Location action touched text or Confluence');
+  panel.close();
   return {twoPCProfiles:true,senderPageIdPreserved:true,normalCheckChanges:true,batchLocalMove:true,nestedFolderMove:true,reopenedUnknownOutcomeResume:true,localEditsAndBaselinesPreserved:true,internalLinksUpdated:true,copiesNeverAutoConnected:true,explicitReplacementReview:true,contentResolutionSeparate:true,noRecoveryRemoteWrites:true};
 };

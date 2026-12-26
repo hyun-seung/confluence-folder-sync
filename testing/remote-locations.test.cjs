@@ -24,6 +24,25 @@ async function setup(dirs=['Docs']) {
 function rename(f,id,title){const page=f.client.records.get(id);page.title=title;page.version.number++;}
 function noRemoteWrites(f){assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});}
 
+test('location review preserves unrelated selections on cancel and verifies them after applying',async()=>{
+  const f=await setup();
+  await own(f,'Docs/Old.md','201');await own(f,'Docs/Other.md','202');
+  rename(f,'201','New');
+  f.client.records.get('202').version.number++;f.client.records.get('202').body.storage.value='<p>Unrelated</p>';
+  await f.modal.load();
+  f.modal.selected.add('page:202');
+  let confirmed=false;
+  f.plugin.confirm=async()=>{confirmed=true;return false;};
+  await lib.applyRoutineRemoteLocations(f.modal);
+  assert.ok(confirmed && f.bodies.has('Docs/Old.md'));
+  assert.deepEqual([...f.modal.selected],['page:202']);
+  f.plugin.confirm=async()=>true;
+  await lib.applyRoutineRemoteLocations(f.modal);
+  assert.ok(f.bodies.has('Docs/New.md'));
+  assert.deepEqual([...f.modal.selected],['page:202']);
+  noRemoteWrites(f);
+});
+
 test('read-only PC follows same-ID remote rename in one reviewed batch, then selects only fresh content imports',async()=>{
   const f=await setup();await own(f,'Docs/Old.md','201');await own(f,'Docs/Other.md','202');
   f.config.allowPublish=f.data.settings.allowPublish=false;f.config.connectionMode=f.data.settings.connectionMode='read-only';

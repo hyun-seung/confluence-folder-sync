@@ -49,17 +49,51 @@ async function applyRoutineRemoteLocations(modal) {
   const rows = routineRemoteLocationRows(modal.review);
   if (!rows.length) return;
   const ids = new Set(rows.filter(row => row.kind === 'page').map(row => String(row.id)));
-  modal.selected.clear();
-  for (const row of rows) modal.selected.add(row.key);
-  modal.group = 'Recovery'; modal.userGroupChosen = true;
+  const saved=remainingSelections(modal.review,modal.selected,null);
   const result = await applySyncRecoveryFromModal(modal, false, {routineKeys: rows.map(row => row.recovery.key)});
   if (!result?.verified || !modal.opened || !modal.review || expected !== connectionContext(modal.plugin)) return;
   modal.selected.clear();
+  const restored=verifiedSelections(saved,modal.review);
+  for (const key of restored) modal.selected.add(key);
   const imports = modal.review.rows.filter(row => row.group === 'Incoming' && row.kind !== 'folder' && ids.has(String(row.id)));
   for (const row of imports) modal.selected.add(row.key);
-  if (imports.length) modal.group = 'Incoming';
+  if (restored.length) modal.group='Selected';
+  else if (imports.length) modal.group = 'Incoming';
   modal.status = modal.t('Remote locations updated: {count}. Content updates ready to import: {imports}.', {count:result.updated, imports:imports.length});
   modal.render();
+}
+
+function renderFolderAlignment(modal,host) {
+  const {t,review}=modal;
+  const rows=routineRemoteLocationRows(review);
+  if (!rows.length) return;
+  const folders=rows.filter(row=>row.kind==='folder');
+  const panel=host.createDiv({cls:'cfs-pc-cleanup'});
+  panel.createEl('strong',{text:t('Match Confluence locations')});
+  panel.createEl('p',{cls:'cfs-field-hint',text:t('Ready to move · {folders} folders · {notes} notes',{folders:folders.length,notes:rows.length-folders.length})});
+  const actions=panel.createDiv({cls:'cfs-resolution-buttons'});
+  const add=(label,run)=>{
+    const button=resolutionButton(actions,t(label),()=>{
+      if (modal.opened && !modal.busy && modal.review===review && modal.contentEl.contains(button)) return run(modal);
+    });
+    button.disabled=Boolean(modal.busy);
+  };
+  add('Review moves and downloads',applyLatestImportFromModal);
+  add('Review locations only',applyRoutineRemoteLocations);
+  panel.createEl('p',{cls:'cfs-field-hint',text:t('Reviews the whole connection. Local edits and uncertain moves stay for separate review. No upload or deletion.')});
+}
+
+function renderPreviousPCFolders(modal,host,profile) {
+  if (modal.busy) return;
+  const moved=previousPCFolders(profile,modal.plugin.data.settings.source).filter(item=>modal.app.vault.getFolderByPath(item.from));
+  if (!moved.length) return;
+  const panel=host.createEl('details',{cls:'cfs-pc-cleanup'});
+  panel.createEl('summary',{text:modal.t('Previous folders still on this PC ({count})',{count:moved.length})});
+  panel.createEl('p',{cls:'cfs-field-hint',text:modal.t('Only verified empty paths can be selected. Files and the new locations are protected.')});
+  const button=resolutionButton(panel,modal.t('Review empty folders'),()=>{
+    if (modal.contentEl.contains(button)) openPCFolderReview(modal);
+  });
+  for (const item of moved) renderPathComparison(panel,item.from,item.to,modal.t);
 }
 
 function recoveryDisplay(t,row) {
@@ -228,7 +262,7 @@ function renderSyncRecoveryRow(modal, item, row) {
 async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
   if (modal.busy || !modal.opened) return;
   const { plugin, t } = modal;
-  const keys = resume ? null : modal.selectedRows('Recovery').map(row => row.recovery.key);
+  const keys = resume ? null : control.routineKeys ?? modal.selectedRows('Recovery').map(row => row.recovery.key);
   if (!resume && !keys.length) return;
   let applied;
   modal.busy = true; modal.cancelled = false; modal.status = ''; startReviewProgress(modal); modal.render();
@@ -243,7 +277,8 @@ async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
         const fresh = await prepareSyncChanges(modal.app, client, profile, () => modal.guard(),
           event => { modal.scanProgress?.report(event); updateReviewProgress(modal); }, recoveryOptions);
         const safe = new Set(routineRemoteLocationRows(fresh).map(row => row.recovery.key));
-        if (control.routineKeys.length !== keys.length || keys.some(key => !safe.has(key) || !control.routineKeys.includes(key)))
+        const original=uniqueSyncRows(modal.review.recovery.rows),current=uniqueSyncRows(fresh.recovery.rows);
+        if (keys.some(key=>!safe.has(key) || !original.get(key) || original.get(key).fingerprint!==current.get(key)?.fingerprint))
           throw new SyncError('Local inputs or related locations changed. Check changes again before applying remote locations.');
         return fresh.recovery;
       }, options);

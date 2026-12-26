@@ -110,6 +110,7 @@ test('only unchanged opposite-direction selections survive a completed transfer 
     {key:'unknown',group:'Outgoing',outgoing:{}},{key:'move',group:'Recovery',recovery:{selectable:true}}]};
   const selected=new Set(data.rows.map(row=>row.key));
   const saved=lib.remainingSelections(data,selected,'Incoming');
+  assert.deepEqual(lib.verifiedSelections(lib.remainingSelections(data,selected,null),data),['out','in']);
   assert.deepEqual(lib.verifiedSelections(null,data),[]);
   const duplicate={...data,rows:[...data.rows,{...data.rows[0],group:'Conflict'}]};
   assert.deepEqual(lib.verifiedSelections(lib.remainingSelections(duplicate,selected,'Incoming'),data),[]);

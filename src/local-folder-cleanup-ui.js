@@ -25,15 +25,20 @@ class LocalFolderCleanupModal extends ConnectionScopedModal {
         .addButton(button => button.setButtonText(t("End this review")).setDisabled(this.busy).onClick(() => this.run("end")));
     } else {
       const confirmed=this.review?.rows.filter(row=>row.eligible && row.origin==='confirmed-remote-removal')??[];
+      const moved=this.review?.rows.filter(row=>row.eligible && row.origin==='moved-folder')??[];
+      if (moved.length>1) new Setting(body).addButton(button=>button.setButtonText(t('Select previous locations ({count})',{count:moved.length}))
+        .setDisabled(this.busy).onClick(()=>{for (const row of moved) this.selected.add(row.key);this.render();}));
       if (confirmed.length>1) new Setting(body).addButton(button=>button.setButtonText(t('Select confirmed removals'))
         .setDisabled(this.busy).onClick(()=>{for (const row of confirmed) this.selected.add(row.key);this.render();}));
       for (const row of this.review?.rows ?? []) {
         const region = body.createDiv({ cls: "cfs-cleanup-row" });
-        region.createEl("p", { cls: "cfs-cleanup-path", text: row.path });
-        region.createEl("p", { cls: "cfs-field-hint", text: row.reason ? t(row.reason) : t(row.origin === "confirmed-remote-removal" ? "Remote removal confirmed" : "Remote removal could not be confirmed. Two complete reads found no folder; access may have changed.") });
+        if (row.to) renderPathComparison(region,row.path,row.to,t);
+        else region.createEl("p", { cls: "cfs-cleanup-path", text: row.path });
+        region.createEl("p", { cls: "cfs-field-hint", text: row.reason ? t(row.reason) :
+          row.to ? t('Only the empty previous location will be removed. The new folder and its connection stay in place.') : t(row.origin === "confirmed-remote-removal" ? "Remote removal confirmed" : "Remote removal could not be confirmed. Two complete reads found no folder; access may have changed.") });
         if (row.eligible && row.origin === "user-attested-local-cleanup") new Setting(region).setName(t("I checked Confluence and want to clean up this empty PC folder"))
           .addToggle(toggle => toggle.setValue(this.attestations.has(row.key)).setDisabled(this.busy).onChange(value => { if (value) this.attestations.add(row.key); else { this.attestations.delete(row.key); this.selected.delete(row.key); } this.render(); }));
-        new Setting(region).setName(t(row.nativeProof?.absent ? "Release obsolete connection record" : "Remove this empty PC folder"))
+        new Setting(region).setName(t(row.to?'Remove previous empty folder':row.nativeProof?.absent ? "Release obsolete connection record" : "Remove this empty PC folder"))
           .addToggle(toggle => toggle.setValue(this.selected.has(row.key)).setDisabled(this.busy || !row.eligible || row.origin === "user-attested-local-cleanup" && !this.attestations.has(row.key)).onChange(value => { if (value) this.selected.add(row.key); else this.selected.delete(row.key); this.render(); }));
       }
       if (this.review && !this.review.rows.length) body.createEl("p", { text: t("No linked folders need cleanup.") });
@@ -56,10 +61,15 @@ class LocalFolderCleanupModal extends ConnectionScopedModal {
         const paths = action === "apply" ? this.review.rows.filter(row => this.selected.has(row.key)).map(row => row.path) : [];
         if (action === "apply" && !await this.plugin.confirm(this.t("Remove selected empty folders"), this.t("Clean up {count} empty PC folders? Files are kept. Only the paths below are included.", { count: paths.length }) + "\n\n" + paths.join("\n"), this.t("Remove empty folders"))) return;
         this.guard();if(action==="apply"){startReviewProgress(this);this.render();}
+        this.started=true;
         const result = await this.plugin.operation("Empty PC folders", modalProgressTask(this, ({ client, profile, save }) => action === "apply" ? applyLocalFolderCleanup(this.app, client, profile, save, this.review, [...this.selected], [...this.attestations], () => this.guard()) : action === "resume" ? resumeLocalFolderCleanup(this.app, client, profile, save, () => this.guard()) : endLocalFolderCleanup(this.app, client, profile, save, () => this.guard())), options);
-        this.review = null; this.selected.clear(); this.attestations.clear(); this.status = this.t(action === "end" ? "Review ended. Existing folders and files are kept." : "Released {count} empty-folder connections.", { count: result });
+        this.review = null; this.selected.clear(); this.attestations.clear(); this.status = this.t(action === "end" ? "Review ended. Existing folders and files are kept." : "PC folder cleanup complete ({count})", { count: result });
       }
     } catch (error) { this.status = localizedError(error, this.plugin.language); this.review = null; this.selected.clear(); this.attestations.clear(); }
-    finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
+    finally {
+      stopReviewProgress(this); this.busy = false;
+      if (this.started) {this.started=false;this.afterCleanup?.();}
+      if (this.opened) this.render();
+    }
   }
 }

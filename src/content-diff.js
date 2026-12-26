@@ -368,7 +368,7 @@ function renderContentRow(region,before,after,row,t,lineRow,doc,labels) {
       for (const [side,value] of [['removed',target.from],['added',target.to]]) {
         card.createDiv({cls:'cfs-diff-'+side,attr:{'data-side':side==='removed'?labels.left:labels.right},text:(side==='removed'?'− ':'+ ')+(names?file(value):value)});
       }
-      if (image) diffImagePreview(card,doc,labels.localOnRight?target.to:target.from,t);
+      if (image && labels.localOnRight!==null) diffImagePreview(card,doc,labels.localOnRight?target.to:target.from,t);
     }
     if (row.left.text===row.right.text) {
       if (row.targets.length!==1 || row.left.text!=='['+row.targets[0].name+']')

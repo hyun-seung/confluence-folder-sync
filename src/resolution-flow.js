@@ -3,6 +3,27 @@ function resolutionProof(row) {
   return digest(JSON.stringify([row.original,row.remote,row.inventory,row.imageRecords]));
 }
 
+function resolutionSnapshotItem(review) {
+  const {id,path,version,category,entryHash,bodyHash,proof}=review;
+  return {id,path,version,category,entryHash,bodyHash,proof};
+}
+
+async function preparePCResolutionUpload(app,{client,profile},item,check) {
+  if (client.config.downloadOnly || !item.proof || !['Both','Kept'].includes(item.category))
+    throw new SyncError(RESOLUTION_STALE);
+  const review=await prepareReviewedResolution(app,client,profile,item,true);
+  assertLocalPathWritersReady(profile);
+  check();
+  const plan=await authoritativeReview(app,client,profile,null,{notePath:item.path});
+  const remote=plan.rows[0].remote;
+  if (plan.target!==review.target || plan.sourceHash!==await digest(review.original) ||
+      !editorMatches(app,review.path,review.original) || remote.id!==review.id ||
+      remote.version!==review.version || remote.bodyHash!==review.bodyHash ||
+      remote.mappingHash!==review.entryHash || !freshEqual(remote.inventory,review.inventory))
+    throw new SyncError(RESOLUTION_STALE);
+  return plan;
+}
+
 function resolutionItems(modal,category) {
   const rows=modal.plugin.data.settings.downloadOnly ?
     (modal.downloadRemaining??[]).map(row=>row.resolution) :
@@ -36,7 +57,62 @@ class ResolutionFlow {
     for(let i=index+step;i>=0 && i<this.items.length;i+=step)
       if(!this.completed.some(x=>x.item.id===this.items[i].id)) return this.items[i];
   }
-  async open(item,side) {
+  async useWholeNote(item,upload) {
+    const {modal,context}=this,{plugin,t}=modal;
+    if (modal.busy || !item.proof || upload && plugin.data.settings.downloadOnly) return;
+    const check=()=>{
+      this.check();
+      if (upload && plugin.data.settings.downloadOnly) throw new SyncError(RESOLUTION_STALE);
+    };
+    const completed=[];
+    let started=false,failure='';
+    modal.busy=true;
+    try {
+      activateRemoteConnection(plugin,modal);check();
+      this.status.textContent=t('Reading page content');
+      const plan=upload ? await plugin.withConnection(session=>preparePCResolutionUpload(modal.app,session,item,check),
+        {check,readOnly:true,ephemeralProfile:true}) : null;
+      check();
+      const title=t(upload?'Upload my PC version':'Take Confluence version');
+      const summary=[item.path+' · Confluence v'+item.version,plan?.destination,
+        t(upload?'Replace this page with the PC note? This saves a copy of the current Confluence body first. Other notes and folders stay unchanged.':
+          'Replace this PC note with Confluence text? A restore copy will be saved first. Nothing is uploaded.'),
+        plan?.assetCount?t('Related attachments may be uploaded ({count}). The backup covers the page body only.',{count:plan.assetCount}):'']
+        .filter(Boolean).join('\n\n');
+      if (!await plugin.confirm(title,summary,t(upload?'Back up and publish':'Back up and download'))) {
+        this.status.textContent='';return;
+      }
+      check();started=true;
+      this.status.textContent=t(upload?'Back up and publish':'Back up and download')+' · '+item.path;
+      if (upload) {
+        const result=await plugin.operation('Upload my PC version',({client,profile,save})=>
+          publishAuthoritative(modal.app,client,profile,save,plan,[item.path],[],{check,
+            beforeMutation:(kind,key)=>{
+              check();
+              if (kind!=='page' || key!=='file:'+item.path || profile.pages[key]?.id!==item.id)
+                throw new SyncError(RESOLUTION_STALE);
+            }}),{check});
+        if (result.publicationError || result.published!==1) throw new Error(result.publicationError || AUTHORITY_PENDING);
+        completed.push({item,published:true,remoteBackup:result.backupPaths[0]});
+      } else {
+        await plugin.operation('Resolve text conflict',session=>restoreReviewedResolutions(modal.app,session,[item],
+          receipt=>plugin.recordBackup(receipt),check,completed,()=>{}),{check,readOnly:true});
+      }
+      this.status.textContent='';
+    } catch (error) {
+      failure=upload && error.template===AUTHORITY_STALE ?
+        t('This note or its connection changed. Review the latest version before uploading again.') :
+        localizedError(error,plugin.language);
+      this.status.textContent=failure;
+      if (error instanceof NewerResolutionVersion && (!started || plugin.data.settings.downloadOnly))
+        resolutionButton(this.status,t('Compare latest version'),()=>this.open(item,undefined,true));
+    } finally {
+      modal.busy=false;
+      if (completed.length || started && !plugin.data.settings.downloadOnly)
+        await finishResolutionFlow(modal,context,completed,failure,failure?item.id:null);
+    }
+  }
+  async open(item,side,refresh=false) {
     const {modal,context}=this,{plugin,t}=modal;
     if (modal.busy) return;
     modal.busy=true;
@@ -45,20 +121,23 @@ class ResolutionFlow {
       activateRemoteConnection(plugin,modal);this.check();
       this.status.textContent=t('Reading page content');
       const review=await plugin.withConnection(({client,profile})=>
-        prepareReviewedResolution(modal.app,client,profile,item),{check:()=>this.check(),readOnly:true,ephemeralProfile:true});
+        prepareReviewedResolution(modal.app,client,profile,item,false,refresh),{check:()=>this.check(),readOnly:true,ephemeralProfile:true});
       this.check();
       const index=this.items.findIndex(entry=>entry.id===item.id);
       const previous=this.neighbor(item,-1),next=this.neighbor(item,1);
       const leave=(result,published)=>{
-        if (result || published) this.completed.push({item,result,published});
+        const current=resolutionSnapshotItem(panel.review);
+        if (index>=0) this.items[index]=current;
+        if (result || published) this.completed.push({item:current,result,published});
         if (panel.advance && !published) {
           const target=this.neighbor(item,panel.advance);
           if (target) return this.open(target);
         }
         if (this.completed.length) return finishResolutionFlow(modal,context,this.completed);
       };
-      const panel=new ConflictModal(plugin,review,{side,onSaved:leave,
+      const panel=new ConflictModal(plugin,review,{side:refresh?undefined:side,onSaved:leave,
         flow:{parent:modal,previous,next,index,total:this.items.length,onLeave:leave,precomputed:this.precomputed}});
+      panel.lastComparison=modal.resolutionDrafts?.get(resolutionDraftKey(panel))?.lastComparison;
       panel.open();
       this.status.textContent='';
       // Warm just the next diff from an existing review. No speculative requests,
@@ -76,6 +155,8 @@ class ResolutionFlow {
     } catch (error) {
       failure=localizedError(error,plugin.language);
       this.status.textContent=failure;
+      if (error instanceof NewerResolutionVersion && !this.completed.length && modal.opened)
+        resolutionButton(this.status,t('Compare latest version'),()=>this.open(item,undefined,true));
     } finally { modal.busy=false; }
     if (failure && this.completed.length) return finishResolutionFlow(modal,context,this.completed,failure);
   }
@@ -216,7 +297,7 @@ function previewResolution(host,text,t) {
 
 function resolutionDraftKey(panel) {
   const {id,path,entryHash,bodyHash,version,proof}=panel.review;
-  return JSON.stringify([panel.connectionContext,id,path,entryHash,bodyHash,version,proof]);
+  return JSON.stringify([panel.connectionContext,id,path,entryHash,bodyHash,version,proof,panel.threeWay]);
 }
 
 function rememberResolutionDraft(panel) {
@@ -225,9 +306,10 @@ function rememberResolutionDraft(panel) {
   const drafts=parent.resolutionDrafts??=new Map();
   const key=resolutionDraftKey(panel);
   if (panel.savedResult) { drafts.delete(key);return; }
-  if (panel.modified) {
+  if (panel.modified || panel.lastComparison) {
+    const state=panel.modified ? panel.draftSnapshot() : drafts.get(key)?.state;
     drafts.delete(key);
-    drafts.set(key,panel.draftSnapshot());
+    drafts.set(key,{state,lastComparison:panel.lastComparison});
     while(drafts.size>20) drafts.delete(drafts.keys().next().value);
   }
 }
@@ -235,6 +317,12 @@ function rememberResolutionDraft(panel) {
 function renderResolutionUndo(modal,host) {
   const receipt=modal.resolutionReceipts;
   if (!receipt || modal.busy || receipt.context!==connectionContext(modal.plugin)) return;
+  if (receipt.remoteBackup) {
+    const {path,version}=receipt.remoteBackup;
+    const box=host.createEl('details',{cls:'cfs-resolution-undo cfs-remote-backup'});
+    box.createEl('summary',{text:modal.t('Confluence v{version} body backup location',{version})});
+    box.createEl('code',{text:path});
+  }
   const items=receipt.items.filter(result=>connectionBackups(modal.plugin,result.path)
     .some(entry=>entry.backup===result.backup && entry.afterHash===result.afterHash && entry.backupHash!==entry.afterHash));
   if (!items.length) return;

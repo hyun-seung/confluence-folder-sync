@@ -53,7 +53,7 @@ The existing **Check documents to upload** shortcut opens the **To upload** tab 
 | Download team edits | Choose **Get latest documents**, review verified moves and text changes, then approve. |
 | Upload a folder | Choose **Review uploads**, expand the folder and choose **Select folder**. Check the final paths before uploading. |
 | Inspect one path | Right-click a note or folder in Obsidian and choose **Review in Confluence Sync**. This checks the connection and filters the results to that path. |
-| Resolve edits on both sides | Open the conflict comparison. If **Merge separate edits** is available, review the combined draft. Saving and publishing each require confirmation. |
+| Resolve edits on both sides | Open **Both edited → Compare and merge** to review overlapping changes first. Saving and publishing each require confirmation. |
 
 In **Changed items**, click a filename to see paths, connection details and available text differences. These appear on the right in a wide window. In a narrow window, choose **Back to list** to return. With a filename focused, press ↑ or ↓ to browse and Space to toggle selection.
 
@@ -71,19 +71,46 @@ A means added, M modified, R moved or reconnected, D missing locally, ! needs at
 
 **Select folder** includes eligible descendants on every page matching the current search and category. Other selections are retained. Choose **Clear all selections** first to work on just one folder. Use **Undo clear** in the same review before making another selection. Apply each direction separately.
 
+### Match Confluence locations
+
+1. In **Check changes**, look for **Match Confluence locations**. It appears for verified same-ID moves with unchanged local inputs. Clear search and filters and open the connection and location changes group.
+2. **Review locations only** updates verified paths and affected internal links. Choose **Review moves and downloads** to bring in content updates as well. Both actions cover the whole connection. Check the old and new paths before confirming. Review local edits and uncertain connections separately.
+3. Open **Previous folders still on this PC → Review empty folders**. Removing an old location requires a match between the most recent completed move, its backup and current mappings. Include any verified empty subfolders in your selection. Folders with files and the new destinations stay in place. This cleanup leaves Confluence untouched.
+
+For one note, switch between **Differences**, **PC note** and **Confluence vN** in its details. These views reuse the reviewed snapshots. On eligible incoming notes, choose **Import just this note** and confirm the path and version. Other import and upload selections are restored only if they still match after rechecking.
+
+### Use one complete version
+
+In **Check changes**, open a note under **Both edited** or **PC edits kept**. If you want to keep working locally, you can simply close the review.
+
+| Goal | Action | Result after confirmation |
+| --- | --- | --- |
+| Share my note with the team | **Upload my PC version → Back up and publish** | Back up the current Confluence body and publish to the same page ID. |
+| Use the team version | **Take Confluence version → Back up and download** | Save a restore copy and replace just this PC note. |
+| Keep parts of each | **Compare and merge** | Review the draft, save it locally and approve any upload separately. |
+
+Check the path and version before confirming. Other checked notes are excluded. Uploading replaces any teammate edits missing from your copy. The remote body backup goes under `Remote backups` in the configured backup folder. Related attachments may be uploaded. The backup excludes attachment binaries. Download-only connections cannot publish. Resolve pending moves, mapping issues and unpublished dependencies in the regular review first.
+
+After uploading one note, expand **Confluence vN body backup location** to copy the path of the previous version’s backup.
+
+### When a teammate publishes during review
+
+If the pre-write check for an ordinary import or upload detects a newer version of the same note, the operation stops. The list refreshes and opens the changed note when available. Other selections are restored only if they still match.
+
+In the comparison window, finish any open section edits with **Apply section**, then choose **Compare latest version**. Expand **Changes since** to review the two Confluence versions. Choices carry over only for identical sections at the same positions on a verified common baseline. Copy any manual edits you still need from **Previous draft**. These drafts are temporary and belong to the current review. If the PC file, attachments or connection also changed, copy your draft somewhere safe and check changes again.
+
 ### Merge edits on both sides
 
-Open a note in the download results. Choosing a version previews it until you confirm the save.
+- **Compare and merge** preselects one-sided edits when the historical Confluence version matches the PC baseline and the edits can be located reliably. Identical edits appear once. Review each difference manually when moves, deletions, attachments or uncertain baselines prevent automatic choices.
 
-- For **Both edited**, choose **Choose PC version** or **Choose Confluence version** to keep one whole version. Use **Compare and merge** to keep parts of each.
-- For **PC edits kept**, close the window to keep your edits. To restore just this note, use **Choose Confluence version**. If asked to replace several notes, cancel to review them individually in the results.
-- In **Compare and merge**, pick **Use PC section** or **Use Confluence section** for each difference. Use **Next undecided section** to find any you missed. If you type into **Edit result**, undecided sections keep the PC text. Review the entire draft before saving.
+Suppose you changed the owner and date while a colleague changed the date and location. If these are distinct sections, the draft keeps the new owner and location and shows just the date for review.
 
-**Save chosen text on this PC** accepts the current Confluence version as the new comparison baseline. A restore copy is enabled by default. To share your draft, choose **Save and review upload** and approve the upload separately. Download-only connections save locally.
+1. Expand **Before both edits** to see the original date. Choose **Use PC section** or **Use Confluence section**. To combine both versions, choose **Edit section** and then **Apply section**. Saving waits for open section edits.
+2. Use **Next undecided section** to find remaining decisions. With at least two left, **Use Confluence for N undecided sections** fills the remaining sections while keeping your choices. **Show all differences** lets you change the preselected choices.
+   Expand **Compare edits and preview the result** to see **PC edits** and **Confluence edits** against the same earlier version. Check **What changes on this PC** before saving. If the common version cannot be verified, use **Preview saved result** to compare the draft with the PC note.
+3. **Save chosen text on this PC** accepts the current Confluence version as the new comparison baseline. A restore copy is enabled by default. To share your draft, choose **Save and review upload** and approve the upload separately. Download-only connections save locally.
 
-When the historical Confluence body and local baseline can be verified, the plugin can suggest a draft combining separate Markdown edits. Identical changes to the same block appear once. A new paragraph needs unique, unchanged blocks on both sides of the insertion in the other version. Review overlapping edits, moves, deletions, attachments and uncertain baselines manually.
-
-Expand **Compare PC note with suggested merge** to inspect the proposal. Choose **Merge separate edits** to put the draft in the editor. Saving and uploading each require confirmation.
+Expand **Choose or edit the whole note** for whole-document actions. Editing the entire draft directly fills undecided sections with PC text, so review the full result. **Reset to suggested choices** replaces your selections and manual edits. **Undo draft change** returns to the previous draft before saving.
 
 ### Review or restore several notes
 

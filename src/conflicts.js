@@ -40,11 +40,11 @@ async function prepareConflict(app, client, profile, page, skipHistory=false) {
   const base = prior===null ? replacement?.baseText ?? '' : prior===latest && baseImages===imageRecords ?
     remote : await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages);
   const inventory = attachmentInventory(files);
-  const draft = prior===null ? null : await verifiedMergeDraft(entry,prior,base,original,remote,inventory);
-  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original, base, draft,
+  const plan = prior===null ? null : await verifiedMergePlan(entry,prior,base,original,remote,inventory);
+  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original, base, draft:plan?.draft??null, verifiedModel:plan?.model,
     baseAvailable: prior!==null || typeof replacement?.baseText === 'string',
     connectionReviewHash: await digest(JSON.stringify(replacement ?? null)),
-    remote, version: page.version.number, baseVersion: entry.version,
+    remote, version: page.version.number, baseVersion: entry.version,updatedAt:reviewVersionTime(page.version),
     title: page.title, parent: String(page.parentId), bodyHash: await digest(latest),
     inventory, imageRecords,
     target: publicationTarget(client.config) };
@@ -92,6 +92,10 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
     const page = await client.page(review.id, undefined, true);
     scope();
     await checkReviewedLogicalRead(client, review, profile);
+    if (review.category && String(page.id)===review.id && page.status==='current' &&
+        String(page.spaceId)===client.spaceId && page.title===review.title && String(page.parentId)===review.parent &&
+        Number.isSafeInteger(page.version?.number) && page.version.number>review.version)
+      throw new NewerResolutionVersion(review.version,page.version.number);
     const files = await client.attachments(review.id);
     scope();
     if (String(page.id) !== review.id || page.status !== "current" || String(page.spaceId) !== client.spaceId || page.title !== review.title ||
@@ -215,20 +219,97 @@ class ConflictModal extends ConnectionScopedModal {
   constructor(plugin, review, options={}) {
     super(plugin);
     this.plugin = plugin; resetContentBackupChoice(this);
+    this.flow=options.flow;
+    this.onSaved=options.onSaved;
+    this.t = (message, values) => plugin.t(message, values);
+    this.initializeComparison(review,options);
+  }
+
+  initializeComparison(review,options={}) {
     this.review = review;
     this.text = review.original;
-    this.flow=options.flow;
+    this.chosen=this.manualDraft=this.modified=this.outdated=false;
+    this.previousDraft=this.mergeActive=this.filterOverlaps=null;
     const warm=this.flow?.precomputed,local=this.visibleText(review.local);
-    this.mergeModel=warm && warm.local===local && warm.remote===review.remote ? warm.model : markdownMergeModel(local,review.remote);
-    this.mergeChoices = new Map();
-    this.onSaved=options.onSaved;
+    this.threeWay=review.category==='Both' && Boolean(review.verifiedModel);
+    this.mergeModel=this.threeWay ? review.verifiedModel :
+      warm && warm.local===local && warm.remote===review.remote ? warm.model : markdownMergeModel(local,review.remote);
+    this.mergeChoices = independentChoices(this.mergeModel);
+    if (this.mergeChoices.size) this.text=this.draftText(composeMarkdownMerge(this.mergeModel,this.mergeChoices));
+    this.overlaps=this.mergeModel.segments.filter(section=>section.source==='both').map(section=>section.index);
+    this.onlyOverlaps=Boolean(this.overlaps.length && this.mergeChoices.size && !options.side);
     this.guided=Boolean(review.category);
     if (options.side==='local' || options.side==='remote') {
       this.text=review[options.side];
       this.chosen=true;
       for (const segment of this.mergeModel.segments) if (segment.type==='change') this.mergeChoices.set(segment.index,options.side);
     }
-    this.t = (message, values) => plugin.t(message, values);
+  }
+
+  async refreshComparison() {
+    if (this.busy || !this.opened || !this.guided || this.savedResult ||
+        [...this.mergeChoices.values()].some(choice=>choice?.editing)) return;
+    const previous=this.review, state=this.draftSnapshot();
+    const guard=()=>{
+      this.checkConnection();
+      if (!this.opened || this.review!==previous) throw new SyncError(RESOLUTION_STALE);
+    };
+    this.busy=true;this.status=this.t('Reading page content');this.render();
+    try {
+      guard();
+      const next=await this.plugin.withConnection(({client,profile})=>
+        prepareReviewedResolution(this.app,client,profile,previous,false,true),
+        {check:guard,readOnly:true,ephemeralProfile:true});
+      guard();
+      if (previous.version===next.version) {
+        if (this.outdated) throw new SyncError(RESOLUTION_STALE);
+        this.status=this.t('Already comparing Confluence v{version}. Your draft is unchanged.',{version:next.version});
+        return;
+      }
+      const kept=retainedSectionChoices(previous,next,state);
+      const reference=this.modified || this.chosen || !this.lastComparison?.draft ?
+        {text:this.visibleText(state.text),version:previous.version} : this.lastComparison.draft;
+      rememberResolutionDraft(this);
+      this.lastComparison={version:previous.version,remote:previous.remote,draft:reference};
+      this.initializeComparison(next);
+      for (const [index,choice] of kept) this.mergeChoices.set(index,choice);
+      if (kept.size) {
+        this.text=this.draftText(composeMarkdownMerge(this.mergeModel,this.mergeChoices));
+        this.modified=true;
+      }
+      this.status=this.t('Now comparing v{version}. Unchanged choices kept: {count}. Review the new draft before saving.',
+        {version:next.version,count:kept.size});
+    } catch (error) {
+      this.status=localizedError(error,this.plugin.language);
+    } finally {
+      this.busy=false;
+      if (this.opened) this.render();
+      else this.notifySaved();
+    }
+  }
+
+  renderLastComparison(host) {
+    const {review,t,lastComparison:old}=this;
+    if (!old) return;
+    const details=host.createEl('details',{cls:'cfs-draft-preview cfs-last-comparison'});
+    details.createEl('summary',{text:t('Changes since v{before} → v{after} and previous draft',
+      {before:old.version,after:review.version})});
+    details.addEventListener('toggle',()=>{
+      if (!details.open || details.querySelector('.cfs-version-tabs')) return;
+      const compare=()=>{
+        body.empty();
+        renderTextDiff(body,old.remote,review.remote,t,{document:{plugin:this.plugin,path:review.path},
+          labels:{left:'Confluence v'+old.version,right:'Confluence v'+review.version,localOnRight:null}});
+      };
+      const draft=()=>{
+        body.empty();
+        body.createEl('p',{cls:'cfs-field-hint',text:t('Reference only. Copy any edits you want to keep into the new draft.')});
+        const text=body.createEl('textarea',{attr:{'aria-label':t('Previous draft'),rows:'6'}});
+        text.readOnly=true;text.value=old.draft.text;
+      };
+      versionSelector(details,t,[[t('New Confluence edits'),compare],[t('Previous draft')+' · v'+old.draft.version,draft]]);
+      const body=details.createDiv();compare();
+    });
   }
 
   onOpen() {
@@ -238,7 +319,7 @@ class ConflictModal extends ConnectionScopedModal {
     this.contentEl.addClass("cfs-conflict");
     if (this.flow && !this.shortcut) this.contentEl.addEventListener('keydown',this.shortcut=event=>{
       if (this.busy || event.isComposing || event.repeat || !this.opened || this.savedResult) return;
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target!==this.editor) {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target?.tagName!=='TEXTAREA') {
         if (['ArrowUp','ArrowDown'].includes(event.key)) {
           event.preventDefault();this.navigateNote(event.key==='ArrowDown'?1:-1);
         } else if (['Digit1','Digit2'].includes(event.code) && !this.manualDraft && this.mergeModel.changes) {
@@ -306,9 +387,14 @@ class ConflictModal extends ConnectionScopedModal {
     return marker && body!==remote && !body.startsWith(marker) ? marker+body : body;
   }
 
+  undecided(index) {
+    return !this.mergeChoices.has(index) || this.mergeChoices.get(index)?.editing;
+  }
+
   pendingChoices() {
     if (!this.guided || this.chosen || this.manualDraft) return 0;
-    return this.mergeModel.supported && this.mergeModel.changes ? this.mergeModel.changes-this.mergeChoices.size : 1;
+    return this.mergeModel.supported && this.mergeModel.changes ?
+      this.mergeModel.segments.filter(s=>s.type==='change' && this.undecided(s.index)).length : 1;
   }
 
   keepingPC() { return this.review.category==='Kept' && this.text===this.review.original; }
@@ -319,7 +405,8 @@ class ConflictModal extends ConnectionScopedModal {
     contentEl.empty();
     contentEl.createEl("h2", { text: t("Compare both versions") });
     contentEl.createEl("p", { cls: "cfs-field-hint", text: review.path + " · " + (review.baseVersion===review.version ?
-      t('Confluence unchanged · v{version}',{version:review.version}):"Confluence v" + review.baseVersion + " → v" + review.version) });
+      t('Confluence unchanged · v{version}',{version:review.version}):"Confluence v" + review.baseVersion + " → v" + review.version) +
+      (review.updatedAt?' · '+review.updatedAt:'') });
     mountReviewProgress(this, contentEl);
     const middle = contentEl.createDiv({ cls: "cfs-conflict-scroll" });
     if (this.savedResult) {
@@ -332,20 +419,32 @@ class ConflictModal extends ConnectionScopedModal {
       return;
     }
     this.mergeButtons = [];
+    this.sectionEditors = [];
+    this.nextPending=this.takeRemaining=this.mergeGuide=this.mergeDraftButton=null;
+    this.refreshButton=null;
     if (this.flow) {
       const {index,total,previous,next,parent}=this.flow;
       const nav=middle.createDiv({cls:'cfs-resolution-buttons cfs-note-nav'});
+      if (this.guided) {
+        this.refreshButton=resolutionButton(nav,t('Compare latest version'),()=>this.refreshComparison());
+        this.refreshButton.classList.toggle('mod-cta',Boolean(this.outdated));
+      }
       if(total>1) {
         nav.createEl('strong',{text:t('Note {index} of {total}',{index:index+1,total})});
         resolutionButton(nav,t('Previous note'),()=>this.navigateNote(-1)).disabled=this.busy||!previous;
         resolutionButton(nav,t('Skip for now'),()=>this.navigateNote(1)).disabled=this.busy||!next;
       }
-      const previousDraft=parent.resolutionDrafts?.get(resolutionDraftKey(this));
+      const previousDraft=parent.resolutionDrafts?.get(resolutionDraftKey(this))?.state;
       if (previousDraft) resolutionButton(nav,t('Resume unsaved draft'),()=>this.restoreDraft(previousDraft)).disabled=this.busy;
       this.undoDraft=resolutionButton(nav,t('Undo draft change'),()=>this.restoreDraft(this.previousDraft));
-      nav.createSpan({cls:'cfs-field-hint',text:t('This review keeps up to 20 drafts. Ctrl/Cmd+Enter to review saving.')+
+      if (this.threeWay) this.mergeGuide=nav.createSpan({cls:'cfs-field-hint'});
+      else nav.createSpan({cls:'cfs-field-hint',text:t('This review keeps up to 20 drafts. Ctrl/Cmd+Enter to review saving.')+
         (total>1?' '+t('Alt+↑/↓ to switch notes.'):'')});
     }
+    if (this.status && this.flow) middle.createEl('p',{cls:'cfs-field-hint',text:this.status,attr:{role:'status'}});
+    this.renderLastComparison(middle);
+    if (review.category==='Both' && !this.threeWay && this.mergeModel.supported && this.mergeModel.changes)
+      middle.createEl('p',{cls:'cfs-field-hint',text:t('Automatic choices are unavailable. Compare each section before saving.')});
     if (this.mergeModel.supported && this.mergeModel.changes) this.renderMerge(middle);
     else {
       renderTextDiff(middle, this.visibleText(review.local), review.remote, t, {document:{plugin:this.plugin,path:review.path}});
@@ -380,9 +479,19 @@ class ConflictModal extends ConnectionScopedModal {
       if (nav) nav.after(choices.settingEl,this.draftStatus);
       else middle.prepend(choices.settingEl,this.draftStatus);
       choices.addButton(button=>button.setButtonText(t('Edit result')).setDisabled(this.busy).onClick(()=>{
-        this.editor.scrollIntoView({block:'center'});this.editor.focus();
+        const target=this.sectionEditors.find(e=>!e.box.hidden)?.input??this.editor;
+        target.scrollIntoView({block:'center'});target.focus();
       }));
-      choices.setDesc(t('Choose a whole version above the differences, select each section, or edit the draft below.'));
+      choices.setDesc(t(this.threeWay ? 'One-sided edits are preselected. Filling with a whole version replaces every section.' :
+        'Choose a whole version above the differences, select each section, or edit the draft below.'));
+      if (this.threeWay) {
+        choices.addButton(button=>button.setButtonText(t('Reset to suggested choices'))
+          .setDisabled(this.busy).onClick(()=>this.resetSuggestions()));
+        const whole=middle.createEl('details',{cls:'cfs-whole-version'});
+        whole.createEl('summary',{text:t('Choose or edit the whole note')});
+        this.draftStatus.before(whole);
+        whole.appendChild(choices.settingEl);
+      }
     }
     if (this.guided) {
       middle.createEl('p',{cls:'cfs-field-hint',text:t('Unchosen sections use PC text in this draft. Editing it directly switches to manual merge.')});
@@ -395,7 +504,7 @@ class ConflictModal extends ConnectionScopedModal {
         if (comparison.open && !comparison.querySelector('.cfs-text-diff'))
           renderTextDiff(comparison,this.visibleText(review.local),this.visibleText(review.draft),t,{rightLabel:'Suggested merge'});
       });
-      choices.addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
+      if (!this.threeWay) choices.addButton(button=>(this.mergeDraftButton=button).setButtonText(t('Merge separate edits')).setDisabled(this.busy)
         .onClick(()=>{
           if (this.busy || this.savedResult || this.manualDraft) return;
           this.previousDraft=this.draftSnapshot();this.modified=true;
@@ -417,11 +526,34 @@ class ConflictModal extends ConnectionScopedModal {
     });
     if (this.flow) {
       const preview=middle.createEl('details',{cls:'cfs-draft-preview'});
-      preview.createEl('summary',{text:t('Preview saved result')});
-      this.preview=preview.createDiv({cls:'cfs-resolution-preview'});
-      preview.addEventListener('toggle',()=>{if(preview.open) previewResolution(this.preview,editor.value,t);});
+      this.draftStatus.after(preview);
+      preview.createEl('summary',{text:t(this.threeWay?'Compare edits and preview the result':'Preview saved result')});
+      this.preview=preview.createDiv();
+      preview.addEventListener('toggle',()=>{
+        if (!preview.open) return;
+        const host=this.preview;
+        host.empty();
+        const local=this.visibleText(review.local),draft=this.visibleText(this.text);
+        const showDraft=()=>{body.empty();previewResolution(body,draft,t);};
+        const diff=(before,after,left,right,localOnRight)=>{
+          body.empty();
+          renderTextDiff(body,before,after,t,{document:{plugin:this.plugin,path:review.path},
+            labels:{left,right,localOnRight}});
+        };
+        const views=[[t('Draft preview'),showDraft]];
+        const base='Confluence v'+review.baseVersion,remote='Confluence v'+review.version;
+        if (this.threeWay) {
+          views.push([t('PC edits'),()=>diff(review.base,local,base,t('PC note'),true)],
+            [t('Confluence edits'),()=>diff(review.base,review.remote,base,remote,null)]);
+        }
+        views.push([t('What changes on this PC'),()=>diff(local,draft,t('PC note'),t('Draft'),false)]);
+        if (this.canReviewUpload()) views.push([t('Draft vs. Confluence'),()=>diff(review.remote,draft,remote,t('Draft'),null)]);
+        versionSelector(host,t,views);
+        const body=host.createDiv({cls:'cfs-resolution-preview'});
+        showDraft();
+      });
     }
-    if (this.status) middle.createEl("p", { text: this.status, attr: { role: "status" } });
+    if (this.status && !this.flow) middle.createEl("p", { text: this.status, attr: { role: "status" } });
     renderContentBackupChoice(this, contentEl);
     const actions = new Setting(contentEl);
     actions.settingEl.addClass("cfs-conflict-actions");
@@ -438,20 +570,43 @@ class ConflictModal extends ConnectionScopedModal {
   }
 
 
+  resetSuggestions() {
+    if (this.busy || this.savedResult || !this.threeWay) return;
+    this.previousDraft=this.draftSnapshot();this.modified=true;
+    this.mergeChoices=independentChoices(this.mergeModel);
+    this.manualDraft=this.chosen=false;
+    this.refreshSectionDraft();
+  }
+
   chooseWhole(side) {
     if (this.busy || this.savedResult) return;
     this.previousDraft=this.draftSnapshot();this.modified=true;
     this.mergeChoices = new Map(this.mergeModel.segments.filter(segment => segment.type === "change").map(segment => [segment.index, side]));
     this.chosen=true; this.text = this.review[side]; this.manualDraft = false;
+    this.filterOverlaps?.(false);
     this.editor.value = this.visibleText(this.text); this.updateMergeControls();
   }
 
   chooseSection(index, side) {
     if (this.busy || this.savedResult || this.manualDraft || !this.mergeModel.supported) return;
     this.previousDraft=this.draftSnapshot();this.modified=true;
+    this.chosen=false;
     this.mergeChoices.set(index, side);
+    this.refreshSectionDraft();
+  }
+
+  refreshSectionDraft() {
     this.text = this.draftText(composeMarkdownMerge(this.mergeModel, this.mergeChoices));
     this.editor.value = this.visibleText(this.text); this.updateMergeControls();
+  }
+
+  skippedEdits() {
+    if (!this.threeWay || this.manualDraft) return '';
+    const missed=side=>this.mergeModel.segments.filter(s=>s.source===side &&
+      this.mergeChoices.get(s.index)===(side==='local'?'remote':'local')).length;
+    const local=missed('local'),remote=missed('remote');
+    return [local?this.t('PC edits omitted in {count} sections',{count:local}):'',
+      remote?this.t('Confluence edits omitted in {count} sections',{count:remote}):''].filter(Boolean).join(' · ');
   }
 
   updateMergeControls() {
@@ -460,8 +615,29 @@ class ConflictModal extends ConnectionScopedModal {
     this.mergeDraftButton?.setDisabled(Boolean(this.busy || this.savedResult || this.manualDraft));
     for (const { button, index, side } of this.mergeButtons ?? []) {
       button.disabled = Boolean(this.busy || this.savedResult || this.manualDraft);
-      const active=!this.manualDraft && (this.mergeChoices.get(index) ?? (this.guided?null:"local")) === side;
+      const choice=this.mergeChoices.get(index) ?? (this.guided?null:"local");
+      const active=!this.manualDraft && (side==='edit' ? choice?.edited!=null : choice===side);
       button.setAttribute("aria-pressed", String(active));
+    }
+    let editing=false;
+    for (const {index,box,input,done,result} of this.sectionEditors??[]) {
+      const choice=this.mergeChoices.get(index);
+      box.hidden=Boolean(this.manualDraft || !choice?.editing);
+      result.hidden=Boolean(this.manualDraft || choice?.edited==null || choice.editing);
+      if (!result.hidden) result.querySelector('pre').textContent=choice.edited;
+      if (!box.hidden) {
+        editing=true;
+        if (input.value!==choice.value) input.value=choice.value;
+        input.disabled=done.disabled=Boolean(this.busy);
+      }
+    }
+    this.editor.disabled=Boolean(this.busy || editing);
+    if (this.refreshButton) this.refreshButton.disabled=Boolean(this.busy || editing);
+    if (this.takeRemaining) {
+      const count=this.pendingChoices();
+      this.takeRemaining.hidden=editing || count<2;
+      this.takeRemaining.disabled=Boolean(this.busy || this.takeRemaining.hidden);
+      this.takeRemaining.textContent=this.t('Use Confluence for {count} undecided sections',{count});
     }
     if (this.manualHint) this.manualHint.hidden = !this.manualDraft;
     if (this.draftStatus) {
@@ -470,11 +646,11 @@ class ConflictModal extends ConnectionScopedModal {
       const local = !pending && this.text === this.review.local, remote = !pending && this.text === this.review.remote;
       if (this.guided) {
         if (this.nextPending) this.nextPending.disabled=Boolean(this.busy || !pending);
-        this.nextSave?.setDisabled(Boolean(this.busy || pending || this.keepingPC()));
-        this.saveButton.setDisabled(Boolean(this.busy || pending || this.keepingPC()));
-        this.reviewUploadButton?.setDisabled(Boolean(this.busy || pending || remote))
+        this.nextSave?.setDisabled(Boolean(this.busy || this.outdated || pending || this.keepingPC()));
+        this.saveButton.setDisabled(Boolean(this.busy || this.outdated || pending || this.keepingPC()));
+        this.reviewUploadButton?.setDisabled(Boolean(this.busy || this.outdated || pending || remote))
           .setButtonText(this.t(this.keepingPC()?'Open upload review':'Save and review upload'));
-        this.actions.setDesc(this.t(pending?'Select a version before saving.':this.keepingPC()?
+        this.actions.setDesc(this.t(this.outdated?'Compare the latest version before saving.':editing?'Finish editing each open section before saving.':pending?'Select a version before saving.':this.keepingPC()?
           'Your PC text is already kept. Close to leave it unchanged.':remote?
           'Saving replaces the PC note with Confluence text. No upload is needed.':
           'Saving keeps this draft on the PC. Confluence will stay unchanged.'));
@@ -483,19 +659,73 @@ class ConflictModal extends ConnectionScopedModal {
       this.wholeChoices[1].setAttribute('aria-pressed',String(remote));
       const label = local ? 'Draft matches the PC note' : remote ? 'Draft matches Confluence' :
         !this.manualDraft || this.text === this.review.draft ? 'Combined draft' : 'Custom draft';
-      this.draftStatus.textContent = pending ? this.t(this.mergeModel.supported && this.mergeModel.changes?
+      if (this.mergeGuide) this.mergeGuide.textContent=this.t(editing?'Finish editing each open section before saving.':
+        pending?'Choose or edit the overlapping sections. Other edits are preselected.':'Review the draft before saving. Nothing has been uploaded.');
+      const skipped=this.skippedEdits();
+      this.draftStatus.classList.toggle('cfs-skipped-edits',Boolean(skipped));
+      this.draftStatus.textContent = this.threeWay && pending ?
+        this.t('Sections ready {done}/{total} · {count} left',{done:this.mergeModel.changes-pending,total:this.mergeModel.changes,count:pending}) : pending ? this.t(this.mergeModel.supported && this.mergeModel.changes?
         'Choose a side for {count} more sections.':'Choose a version or edit the draft.',{count:pending}):this.t(label);
+      if (skipped) this.draftStatus.textContent+=' · '+skipped;
     }
+  }
+
+  renderSectionEditor(region,choices,segment) {
+    const {t}=this,{index}=segment;
+    const box=region.createDiv({cls:'cfs-section-edit'});
+    const input=box.createEl('textarea',{attr:{'aria-label':t('Edit section {index}',{index:index+1})}});
+    const done=resolutionButton(box,t('Apply section'),()=>{
+      const choice=this.mergeChoices.get(index);
+      if (!choice?.editing) return;
+      this.chooseSection(index,{...choice,editing:false});
+      button.focus();
+    });
+    const result=region.createDiv({cls:'cfs-section-result'});
+    result.createEl('strong',{text:t('Your section draft')});
+    result.createEl('pre');
+    this.sectionEditors.push({index,box,input,done,result});
+    const button=resolutionButton(choices,t('Edit section'),()=>{
+      const choice=this.mergeChoices.get(index);
+      if (!choice?.editing) {
+        const text=choice?.edited??(choice==='remote'?segment.remote:choice==='local'?segment.local:segment.local||segment.remote);
+        // Keep Markdown block separators outside the text area. Browsers
+        // normalize line endings even when the user makes no changes.
+        const ending=text.match(/(?:\r\n|\r|\n)+$/)?.[0]??'';
+        const value=text.slice(0,text.length-ending.length).replace(/\r\n?/g,'\n');
+        const eol=text.match(/\r\n|\r|\n/)?.[0]??'\n';
+        this.chooseSection(index,{editing:true,edited:text,value,ending,eol});
+      }
+      input.focus();
+    });
+    this.mergeButtons.push({button,index,side:'edit'});
+    input.addEventListener('input',()=>{
+      const choice=this.mergeChoices.get(index);
+      if (this.busy || !choice?.editing) return;
+      const value=input.value;
+      const edited=value.replace(/\n/g,choice.eol)+choice.ending;
+      this.mergeChoices.set(index,{...choice,value,edited});
+      // The full editor stays read-only while a section is open.
+      // Avoid rebuilding every control on each keystroke.
+      this.text=this.draftText(composeMarkdownMerge(this.mergeModel,this.mergeChoices));
+      this.editor.value=this.visibleText(this.text);
+      if (this.preview?.parentElement.open) this.preview.parentElement.open=false;
+    });
   }
 
   renderMerge(parent) {
     const { t } = this;
     const root = parent.createDiv({ cls: "cfs-merge-review" });
+    if (this.review.category==='Both') root.addClass('cfs-compare-peers');
     const toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
+    if (this.threeWay) {
+      const local=this.mergeModel.segments.filter(s=>s.source==='local').length;
+      toolbar.createEl('strong',{text:t('Both {both} · PC only {local} · Confluence only {remote}',
+        {both:this.overlaps.length,local,remote:this.mergeModel.changes-local-this.overlaps.length})});
+    }
     const previous = toolbar.createEl("button", { text: t("Previous difference"), attr: { type: "button" } });
     const position = toolbar.createSpan({ cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
     const next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
-    root.createEl("p", { cls: "cfs-field-hint", text: t("Sections keep paragraphs, tables and code blocks together.") });
+    if (!this.threeWay) root.createEl("p", { cls: "cfs-field-hint", text: t("Sections keep paragraphs, tables and code blocks together.") });
     const headers = root.createDiv({ cls: "cfs-diff-columns" });
     for (const label of ["PC note", "Confluence"]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
     const regions = [], wordBudget = { cells: TEXT_DIFF_LIMITS.totalWordCells, parts: TEXT_DIFF_LIMITS.wordParts };
@@ -506,49 +736,83 @@ class ConflictModal extends ConnectionScopedModal {
       const region = root.createDiv({ cls: "cfs-merge-region", attr: { tabindex: "-1", role: "group", "data-merge-section": String(segment.index),
         "aria-label": t("Section {index} of {count}", { index: segment.index + 1, count: this.mergeModel.changes }) } });
       regions.push(region);
-      if (this.flow) region.addEventListener('focusin',()=>navigate(segment.index-this.mergeActive,false));
+      if (segment.source==='both') region.addClass('cfs-overlap');
+      if (this.flow || this.threeWay) region.addEventListener('focusin',()=>navigate(segment.index,false));
       const choices = region.createDiv({ cls: "cfs-merge-choices" });
-      choices.createSpan({ text: t("Section {index}", { index: segment.index + 1 }) });
+      const source=({both:'Both edited',local:'Edited on this PC only',remote:'Edited in Confluence only'})[segment.source];
+      const label=segment.heading||t('Section {index}',{index:segment.index+1});
+      choices.createSpan({text:label+(source?' · '+t(source):'')});
       for (const [side, label] of [["local", "Use PC section"], ["remote", "Use Confluence section"]]) {
         const button = choices.createEl("button", { text: t(label), attr: { type: "button", "data-merge-side": side,
           "aria-label": t("{side} for section {index}", { side: t(side === "local" ? "PC note" : "Confluence"), index: segment.index + 1 }) } });
         button.addEventListener("click", () => this.chooseSection(segment.index, side));
         this.mergeButtons.push({ button, index: segment.index, side });
       }
-      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget, document,
-        onKinds:this.flow?kinds=>{for(const [key,n] of kinds) counts.set(key,(counts.get(key)??0)+n);}:null });
+      if (segment.source==='both') {
+        const baseline=region.createEl('details',{cls:'cfs-conflict-baseline'});
+        baseline.createEl('summary',{text:t('Before both edits · v{version}',{version:this.review.baseVersion})});
+        baseline.createEl('pre',{text:segment.before,attr:{tabindex:'0'}});
+      }
+      renderTextDiff(region, segment.local, segment.remote, t, { compact: true, wordBudget, document, peers:this.review.category==='Both',
+        onKinds:this.flow && !this.threeWay?kinds=>{for(const [key,n] of kinds) counts.set(key,(counts.get(key)??0)+n);}:null });
+      if (this.guided) this.renderSectionEditor(region,choices,segment);
     }
     if (counts.size) {
       const label=[...counts].map(([kind,count])=>t(DIFF_SUMMARIES[kind],{count})).join(' · ');
       toolbar.after(root.createDiv({cls:'cfs-field-hint',text:label}));
     }
-    const navigate = (step, focus) => {
-      this.mergeActive = Math.max(0, Math.min(regions.length - 1, (this.mergeActive ?? 0) + step));
-      regions.forEach((region, index) => region.classList.toggle("cfs-merge-active", index === this.mergeActive));
-      position.textContent = t("Section {index} of {count}", { index: this.mergeActive + 1, count: regions.length });
-      previous.disabled = this.mergeActive === 0; next.disabled = this.mergeActive === regions.length - 1;
-      if (focus) { regions[this.mergeActive].focus({ preventScroll: true }); regions[this.mergeActive].scrollIntoView?.({ block: "nearest" }); }
+    const all=regions.map((_,index)=>index);
+    const visible=()=>this.onlyOverlaps?this.overlaps:all;
+    const navigate = (index, focus) => {
+      const list=visible();
+      const pos=Math.max(0,list.indexOf(index));
+      this.mergeActive=list[pos];
+      regions.forEach((region,i)=>region.classList.toggle('cfs-merge-active',i===this.mergeActive));
+      position.textContent=t(this.onlyOverlaps?'Overlap {index} of {count}':'Section {index} of {count}',{index:pos+1,count:list.length});
+      previous.disabled=pos===0;next.disabled=pos===list.length-1;
+      previous.hidden=next.hidden=position.hidden=Boolean(this.flow && list.length===1);
+      if (focus) {
+        const target=regions[this.mergeActive];
+        target.focus({preventScroll:true});target.scrollIntoView?.({block:'nearest'});
+      }
     };
-    previous.addEventListener("click", () => navigate(-1, true)); next.addEventListener("click", () => navigate(1, true));
+    const step=offset=>navigate(visible()[visible().indexOf(this.mergeActive)+offset],true);
+    previous.addEventListener('click',()=>step(-1));next.addEventListener('click',()=>step(1));
+    if (this.overlaps.length && this.overlaps.length<all.length) {
+      const toggle=resolutionButton(toolbar,'',()=>this.filterOverlaps(!this.onlyOverlaps));
+      this.filterOverlaps=only=>{
+        this.onlyOverlaps=only;
+        root.classList.toggle('cfs-overlaps-only',only);
+        toggle.textContent=t(only?'Show all differences':'Show overlapping edits only');
+        navigate(this.mergeActive,false);
+      };
+      this.filterOverlaps(this.onlyOverlaps);
+    }
     if (this.guided) {
-      this.nextPending=toolbar.createEl('button',{text:t('Next undecided section'),attr:{type:'button'}});
-      this.nextPending.addEventListener('click',()=>{
+      this.takeRemaining=resolutionButton(toolbar,'',()=>{
+        if (this.busy || this.savedResult || this.manualDraft || this.pendingChoices()<2 ||
+            [...this.mergeChoices.values()].some(c=>c?.editing)) return;
+        this.previousDraft=this.draftSnapshot();
+        this.modified=true;
+        for (const index of all) if (this.undecided(index)) this.mergeChoices.set(index,'remote');
+        this.refreshSectionDraft();
+      });
+      this.nextPending=resolutionButton(toolbar,t('Next undecided section'),()=>{
         if (this.busy || !this.pendingChoices()) return;
         for (let step=1;step<=regions.length;step++) {
           const index=(this.mergeActive+step)%regions.length;
-          if (!this.mergeChoices.has(index)) { navigate(index-this.mergeActive,true);break; }
+          if (!this.undecided(index)) continue;
+          if (!visible().includes(index)) this.filterOverlaps(false);
+          navigate(index,true);break;
         }
       });
     }
     if (this.flow) toolbar.createSpan({cls:'cfs-field-hint',text:t('Alt+1 PC · Alt+2 Confluence')});
-    if (this.flow && regions.length===1) {
-      previous.hidden=next.hidden=position.hidden=true;
-    }
-    navigate(0, false);
+    navigate(this.mergeActive??0,false);
   }
 
   async apply(reviewUpload = false, advance=false) {
-    if (this.busy || !this.opened || this.pendingChoices() || (reviewUpload && (!this.canReviewUpload() ||
+    if (this.busy || this.outdated || !this.opened || this.pendingChoices() || (reviewUpload && (!this.canReviewUpload() ||
         this.guided && this.text===this.review.remote)) || this.keepingPC() && !reviewUpload) return;
     this.busy = true;
     this.render();
@@ -587,6 +851,7 @@ class ConflictModal extends ConnectionScopedModal {
       if (!this.advance) new Notice(this.status);
       return result;
     } catch (error) {
+      if (this.flow && !this.savedResult && error instanceof NewerResolutionVersion) this.outdated=true;
       this.status = (this.savedResult ? this.t("Saved locally. Could not open upload review.") + " " : "") + localizedError(error, this.plugin.language);
     } finally {
       stopReviewProgress(this); this.busy = false;
