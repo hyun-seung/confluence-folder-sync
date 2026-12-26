@@ -9,7 +9,13 @@ function resolutionItem(row) {
 }
 
 const RESOLUTION_STALE='This document or its connection changed. Check changes again before choosing a version.';
-async function prepareReviewedResolution(app,client,profile,item,skipHistory=false) {
+class NewerResolutionVersion extends SyncError {
+  constructor(before,after) {
+    super('The Confluence page changed from v{before} to v{after}. Compare the latest version before saving.',{before,after});
+  }
+}
+
+async function prepareReviewedResolution(app,client,profile,item,skipHistory=false,refresh=false) {
   const {id,path}=item, {config}=client;
   const linked=mappedSource(profile,id,config.source);
   if (linked.path!==path || await digest(JSON.stringify(linked.entry))!==item.entryHash)
@@ -22,16 +28,30 @@ async function prepareReviewedResolution(app,client,profile,item,skipHistory=fal
   // and storage. Nested or excluded items still verify the trail first.
   const combined=linked.entry.parent===config.folderId && !syncExclusionKey(config);
   const page=await reads.page(id,undefined,combined);
-  if (String(page?.id)!==id || page.status!=='current' || page.version?.number!==item.version ||
-      String(page.spaceId)!==client.spaceId) throw new SyncError(RESOLUTION_STALE);
+  const version=page?.version?.number;
+  if (String(page?.id)!==id || page.status!=='current' || !Number.isSafeInteger(version) ||
+      !Number.isSafeInteger(item.version) || version<item.version || String(page.spaceId)!==client.spaceId ||
+      page.title!==linked.entry.title || String(page.parentId)!==linked.entry.parent) throw new SyncError(RESOLUTION_STALE);
+  const newer=version>item.version;
+  if (newer && !refresh) throw new NewerResolutionVersion(item.version,version);
   const review=await prepareConflict(app,reads,profile,page,skipHistory);
-  if ((item.proof && await resolutionProof(review)!==item.proof) || review.bodyHash!==item.bodyHash || review.path!==path || !editorMatches(app,path,review.original) ||
+  const proof=newer || item.proof ? await resolutionProof(review) : undefined;
+  if ((!newer && ((item.proof && proof!==item.proof) || review.bodyHash!==item.bodyHash)) ||
+      review.path!==path || !editorMatches(app,path,review.original) ||
       await digest(JSON.stringify(profile.pages['file:'+path]))!==item.entryHash)
     throw new SyncError(RESOLUTION_STALE);
+  if (refresh) {
+    const file=app.vault.getFileByPath(path);
+    if (!file || await app.vault.read(file)!==review.original || !editorMatches(app,path,review.original) ||
+        item.original!==undefined && (item.original!==review.original || item.target!==review.target ||
+          item.exclusionKey!==review.exclusionKey || !freshEqual(item.nameProofs,review.nameProofs) ||
+          !freshEqual(item.inventory,review.inventory) || !freshEqual(item.imageRecords,review.imageRecords) ||
+          !newer && item.remote!==review.remote)) throw new SyncError(RESOLUTION_STALE);
+  }
   // Keep the full original for stale checks and backups. Only a standalone
   // import ticket is internal. Never hide user-provided frontmatter.
   const marker=linked.entry.workingCopy ? workingImportMarker(review.original) : '';
-  return {...review,marker,proof:item.proof,entryHash:item.entryHash,category:item.category};
+  return {...review,marker,proof,entryHash:item.entryHash,category:newer?'Both':item.category};
 }
 
 function renderResolutionActions(modal,host,item) {
@@ -43,7 +63,13 @@ function renderResolutionActions(modal,host,item) {
     'Choose one version or combine sections. Nothing changes until you confirm the result.')});
   const actions=box.createDiv({cls:'cfs-resolution-buttons'});
   const status=box.createDiv({attr:{role:'status'}});
-
+  const quick=(label,upload)=>{
+    const button=resolutionButton(actions,t(label),()=>{
+      if (modal.busy || !modal.opened || !modal.contentEl.contains(button)) return;
+      return new ResolutionFlow(modal,item,box,status).useWholeNote(item,upload);
+    });
+    button.disabled=Boolean(modal.busy);
+  };
   const add=(label,side)=>{
     const button=actions.createEl('button',{text:t(label),attr:{type:'button'}});
     button.disabled=Boolean(modal.busy);
@@ -55,8 +81,12 @@ function renderResolutionActions(modal,host,item) {
     });
   };
   add('Compare and merge');
-  if (!kept || !modal.plugin.data.settings.downloadOnly) add('Choose PC version','local');
-  add('Choose Confluence version','remote');
+  const downloadOnly=modal.plugin.data.settings.downloadOnly;
+  if (item.proof && !downloadOnly && !usesCurrentFolderTitles(activePathProfile(modal.plugin)))
+    quick('Upload my PC version',true);
+  else if (!kept || !downloadOnly) add('Choose PC version','local');
+  if (item.proof) quick('Take Confluence version',false);
+  else add('Choose Confluence version','remote');
   if (!modal.plugin.data.settings.downloadOnly) renderBatchEntry(modal,actions,
     ['Both','Kept'].includes(modal.group)?item.category:undefined);
 }
@@ -78,7 +108,7 @@ function finishResolution(modal,item,context,result,published) {
   return finishResolutionFlow(modal,context,[{item,result,published}]);
 }
 
-function finishResolutionFlow(modal,context,completed,error='') {
+function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
   const {plugin,t}=modal;
   if (plugin.unloaded || context!==connectionContext(plugin)) return;
   for (const {item,result} of completed) updateResolutionReport(plugin,item,context,result);
@@ -92,6 +122,8 @@ function finishResolutionFlow(modal,context,completed,error='') {
     last?note+' · '+outcome:'',error].filter(Boolean).join(' · ');
   setSyncSummary(plugin,message);
   modal.resolutionReceipts={context,items:completed.filter(x=>x.result?.backup && x.result.afterHash && !x.published).map(x=>x.result)};
+  if (last?.published && last.remoteBackup)
+    modal.resolutionReceipts.remoteBackup={path:last.remoteBackup,version:last.item.version};
   if (!modal.opened || modal.busy || modal.connectionContext!==context) return;
   modal.status=message;
   if (plugin.data.settings.downloadOnly) {
@@ -101,11 +133,11 @@ function finishResolutionFlow(modal,context,completed,error='') {
   }
   if (!modal.review) return;
   // Reuse transfer revalidation to retain only proven, unaffected selections.
-  const saved=remainingSelections(modal.review,modal.selected,'Incoming');
-  const incoming=remainingSelections(modal.review,modal.selected,'Outgoing');
-  for (const [key,proof] of incoming.proofs) saved.proofs.set(key,proof);
+  const saved=remainingSelections(modal.review,modal.selected,null);
   const ids=new Set(modal.review.rows.filter(row=>modal.selected.has(row.key)).map(row=>row.id).filter(Boolean));
   for (const {item} of completed) ids.add(item.id);
+  if (recheckId) ids.add(recheckId);
   modal.query=modal.kindFilter='';
-  return modal.load(modal.incomingOnly,false,null,null,{saved,ids,other:modal.selected.size,message,afterResolution:true});
+  return modal.load(modal.incomingOnly,false,null,null,{saved,ids,other:modal.selected.size,message,afterResolution:true,
+    changedKey:recheckId?'page:'+recheckId:null});
 }

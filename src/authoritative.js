@@ -49,7 +49,16 @@ async function authoritativeReview(app, client, profile, progress, options = {})
 }
 async function buildAuthoritativeReview(app, client, profile, options = {}) {
   await client.check?.();
-  const config = client.config, tree = await preparedNotes(app, config, () => client.check?.(), undefined, profile, undefined, event => reportReview(client, event));
+  const notePath=options.notePath;
+  const config = client.config, tree = await preparedNotes(app, config, () => client.check?.(), notePath?new Set([notePath]):undefined, profile, undefined, event => reportReview(client, event));
+  if (notePath) {
+    const entry=profile.pages['file:'+notePath],note=tree.notes[0];
+    if (tree.notes.length!==1 || note.path!==notePath || !entry?.id || entry.renamedFrom || entry.structureMove ||
+        entry.syncContentReview || mappingInterrupted(entry) || usesCurrentFolderTitles(profile) ||
+        tree.folders.some(path=>!profile.folders['dir:'+path]?.id) ||
+        tree.namingNotes.filter(title=>title.toLowerCase()===note.title.toLowerCase()).length!==1)
+      throw new SyncError(RESOLUTION_STALE);
+  }
   reportReview(client, { phase: 'catalog', done: 0, total: null });
   const catalog = await client.catalog();
   const copy = structuredClone(profile), snapshots = new Map(), failures = new Map();
@@ -81,7 +90,7 @@ async function buildAuthoritativeReview(app, client, profile, options = {}) {
     } catch (error) { if (error.name === 'AbortError') throw error; failures.set(note.path, error); }
     reportReview(client, { phase: 'incoming', done: ++checked, total: linkedCount });
   }
-  const publication = await publicationReview(app, client, copy, tree, catalog);
+  const publication = await publicationReview(app, client, copy, tree, catalog,{existingFoldersOnly:Boolean(notePath)});
   for (const row of publication.rows) {
     const failure = failures.get(row.path), entry = profile.pages['file:' + row.path];
     if (failure) { row.status = 'Conflict'; row.reason = localizedError(failure, config.language); }
@@ -92,8 +101,19 @@ async function buildAuthoritativeReview(app, client, profile, options = {}) {
     row.fingerprint = await digest(JSON.stringify(row));
   }
   const cleanup = [];
+  if (notePath) {
+    // Keep the namespace and ancestor checks. A one-note decision never
+    // authorizes a create, a move, another page, or a cleanup.
+    const row=publication.rows[0],note=tree.notes[0];
+    if (publication.rows.length!==1 || row.path!==notePath || row.status!=='Changed' ||
+        !row.remote || row.remote.id!==row.id || row.recovery || row.dependencies.length)
+      throw new SyncError('This note needs a full review. Check its links, attachments and location before uploading.');
+    publication.notePath=notePath;
+    publication.sourceHash=note.sourceHash;
+    publication.assetCount=note.assets.size+note.diagrams.size;
+  }
   reportReview(client, { phase: 'cleanup', total: null });
-  for (const [key, entry] of Object.entries(profile.pages)) {
+  for (const [key, entry] of notePath ? [] : Object.entries(profile.pages)) {
     const path = key.slice(5);
     if (!key.startsWith('file:') || !visibleSourcePath(path, config.source) || isSyncExcluded(config, path) || app.vault.getAbstractFileByPath(path)) continue;
     const row = { key, path, kind: 'page', id: entry.id, status: 'Trash' };
@@ -105,7 +125,7 @@ async function buildAuthoritativeReview(app, client, profile, options = {}) {
     } catch (error) { if (error.name === 'AbortError') throw error; row.status = 'Conflict'; row.reason = localizedError(error, config.language); }
     row.fingerprint = await digest(JSON.stringify(row)); cleanup.push(row);
   }
-  for (const [key, entry] of Object.entries(profile.folders)) {
+  for (const [key, entry] of notePath ? [] : Object.entries(profile.folders)) {
     const path = key.slice(4);
     if (!key.startsWith('dir:') || !visibleSourcePath(path, config.source) || isSyncExcluded(config, path + '/') || app.vault.getAbstractFileByPath(path)) continue;
     const row = { key, path, kind: 'folder', id: entry.id, status: 'Trash' };
@@ -124,6 +144,9 @@ async function buildAuthoritativeReview(app, client, profile, options = {}) {
     profile.folders, profile.retiredFolders ?? {}])), target: publicationTarget(config) };
 }
 function authoritySelected(review, current, paths, cleanupKeys) {
+  if (review.notePath!==current.notePath || review.notePath && (review.forceRepublish || paths.length!==1 ||
+      paths[0]!==review.notePath || cleanupKeys.length || current.sourceHash!==review.sourceHash ||
+      current.assetCount!==review.assetCount)) throw new SyncError(AUTHORITY_STALE);
   if (review.target !== current.target || review.connectionContext !== current.connectionContext || review.exclusionKey !== current.exclusionKey || review.inputKey !== current.inputKey || review.forceRepublish !== current.forceRepublish) throw new SyncError(AUTHORITY_STALE);
   const choose = (before, after, keys, field, eligible) => {
     if (new Set(keys).size !== keys.length) throw new SyncError(AUTHORITY_STALE);
@@ -217,6 +240,7 @@ async function validateAuthoritativeCompletionWitness(config, path, entry, page,
 }
 async function publishAuthoritative(app, client, profile, save, review, paths, cleanupKeys = [], control = {}) {
   assertLocalPathWritersReady(profile);
+  const options={forceRepublish:review.forceRepublish,notePath:review.notePath};
   const originalCheck = client.check, exclusionKey = review.exclusionKey ?? '';
   const check = async () => { assertSyncExclusionKey(client.config, exclusionKey); await originalCheck?.(); await control.check?.(); assertSyncExclusionKey(client.config, exclusionKey); };
   client.check = check;
@@ -225,7 +249,7 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
     assertRemoteWrite(client);
     await check();
     control.stage?.({ phase: 'revalidation', total: null });
-    const current = await authoritativeReview(app, client, profile, control.stage, { forceRepublish: review.forceRepublish }), chosen = authoritySelected(review, current, paths, cleanupKeys);
+    const current = await authoritativeReview(app, client, profile, control.stage, options), chosen = authoritySelected(review, current, paths, cleanupKeys);
     const backups = new Map(), batchRoot = client.config.inbox + '/Remote backups/' + new Date().toISOString().replace(/[:.]/g, '-') + ' ' + crypto.randomUUID();
     // Complete every required backup before the first mutation or mapping change.
     const backupRows = [...chosen.notes.filter(row => row.remote), ...chosen.cleanup];
@@ -238,9 +262,9 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
       control.stage?.({ phase: 'backups', current: row.path, done: ++backupDone, total: backupRows.length });
     }
     await check();
-    const refreshed = await authoritativeReview(app, client, profile, control.stage, { forceRepublish: review.forceRepublish });
+    const refreshed = await authoritativeReview(app, client, profile, control.stage, options);
     authoritySelected(review, refreshed, paths, cleanupKeys);
-    const tree = await preparedNotes(app, client.config, check, undefined, profile), subset = selectionTree(tree, paths);
+    const tree = await preparedNotes(app, client.config, check, review.notePath?new Set(paths):undefined, profile), subset = selectionTree(tree, paths);
     if (await digest(JSON.stringify([tree.notes.map(note => [note.path, note.inputHash]), tree.folders, profile.folders, profile.retiredFolders ?? {}])) !== current.inputKey) throw new SyncError(AUTHORITY_STALE);
     const approvedInputs = new Map(chosen.notes.map(row => [row.path, row.inputHash]));
     for (const note of subset.notes) { if (note.inputHash !== approvedInputs.get(note.path)) throw new SyncError(AUTHORITY_STALE); await checkPublicationInput(app, note, client.config.source, client.config, profile); }
@@ -259,6 +283,8 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
     if (subset.notes.length) {
       const catalog = await client.catalog();
       await publisher.plan(subset, catalog);
+      if (review.notePath && [...publisher.folderProofs.values()].some(proof=>proof.needsWrite))
+        throw new SyncError(FOLDER_NAME_STALE);
       try { await publisher.publish(subset, catalog, { ...control, check: async note => {
         await check();
         for (const item of note ? [note] : subset.notes) {

@@ -332,11 +332,16 @@ async function syncRecoveryBackup(app,client,profile,plan,ticket,guard) {
   const file=app.vault.getFileByPath(path);if(!file||await app.vault.read(file)!==text)throw new SyncError(SYNC_RECOVERY_STALE);
   return {path,hash:await digest(text)};
 }
-async function syncRecoveryValidateBackup(app,client,job) {
+async function readSyncRecoveryBackup(app,client,job) {
   if(!job.backup?.path||!job.backup.path.startsWith(client.config.inbox+'/Mappings/')||pathIn(job.backup.path,client.config.source))throw new SyncError(SYNC_RECOVERY_STALE);
   const file=app.vault.getFileByPath(job.backup.path),text=file&&await app.vault.read(file);if(typeof text!=='string'||await digest(text)!==job.backup.hash)throw new SyncError(SYNC_RECOVERY_STALE);
   let backup;try{backup=JSON.parse(text);}catch{throw new SyncError(SYNC_RECOVERY_STALE);}
-  if(backup.schema!=='confluence-sync-recovery/v1'||backup.ticket!==job.ticket||JSON.stringify(backup.plan)!==JSON.stringify(job.plan)||await digest(JSON.stringify(backup.profile))!==job.plan.beforeHash)throw new SyncError(SYNC_RECOVERY_STALE);
+  if(backup.schema!=='confluence-sync-recovery/v1'||backup.ticket!==job.ticket||!backup.plan||!backup.profile||await digest(JSON.stringify(backup.profile))!==backup.plan.beforeHash)throw new SyncError(SYNC_RECOVERY_STALE);
+  return backup;
+}
+async function syncRecoveryValidateBackup(app,client,job) {
+  const backup=await readSyncRecoveryBackup(app,client,job);
+  if(JSON.stringify(backup.plan)!==JSON.stringify(job.plan))throw new SyncError(SYNC_RECOVERY_STALE);
 }
 async function syncRecoveryPhysical(app,client,job,guard) {
   if(typeof assertSyncIndexReady==='function')await assertSyncIndexReady(app,client.config,guard);

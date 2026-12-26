@@ -181,8 +181,9 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  let editor;
  try {
    lib.ConflictModal.prototype.onOpen=function(){editor=this;return open.call(this);};
-   check(action('Compare and merge') && action('Choose Confluence version'),'Kept note has no follow-up action');
-   action('Choose Confluence version').click();await waitIdle();
+   check(action('Compare and merge') && action('Take Confluence version') && !action('Upload my PC version'),'Kept note has no safe follow-up action');
+   action('Compare and merge').click();await waitIdle();
+   editor.chooseWhole('remote');
    check(editor?.opened && editor.text===editor.review.remote && !editor.reviewUploadButton,'Kept note editor failed: '+only.contentEl.querySelector('.cfs-resolution-options')?.textContent);
    await editor.apply(true);
    check(editor.opened && !editor.savedResult,'Download-only allowed an upload handoff');

@@ -361,11 +361,11 @@ function syncRowRevision(row) {
     row.incoming?.fingerprint??null,row.outgoing?.fingerprint??null]);
 }
 function remainingSelections(review,selected,direction) {
-  const wanted=direction==='Incoming'?'Outgoing':'Incoming';
+  const wanted=direction==='Incoming'?'Outgoing':direction==='Outgoing'?'Incoming':null;
   const proofs=new Map();
   for (const [key,row] of uniqueSyncRows(review.rows.filter(row=>selected.has(row.key)))) {
-    if (row?.group!==wanted) continue;
-    const proof=wanted==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
+    if (!['Incoming','Outgoing'].includes(row?.group) || wanted && row.group!==wanted) continue;
+    const proof=row.group==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
     if (typeof proof==='string' && proof) proofs.set(key,syncRowRevision(row));
   }
   return {proofs,target:review.target,context:review.context,mode:review.mode,
@@ -383,6 +383,17 @@ function verifiedSelections(saved,review) {
   return keys;
 }
 
+// Raised only by the pre-write comparison. Never retry a writer or treat a
+// failure after a PUT as an invitation to start another operation.
+class SelectionVersionChanged extends Error {
+  constructor(prior,row) {
+    super('The page changed during review. Check changes again.');
+    this.key=prior.key;
+    this.before=prior.incoming.version;
+    this.after=row.incoming.version;
+  }
+}
+
 function checkedSyncSelection(review, current, direction, keys) {
   if ((current.mode ?? 'both') !== (review.mode ?? 'both')) throw new SyncError('The review mode changed. Check changes again.');
   if (current.target !== review.target || current.context !== review.context || current.settingsProof!==review.settingsProof ||
@@ -393,6 +404,10 @@ function checkedSyncSelection(review, current, direction, keys) {
   return [...new Set(keys)].map(key => {
     const prior = priorRows.get(key), row = currentRows.get(key);
     if (!prior || !row || row.group !== direction || prior.group !== direction || revision(row) !== revision(prior)) {
+      if (prior?.group===direction && row && key==='page:'+prior.id && prior.id===row.id &&
+          prior.path===row.path && Number.isSafeInteger(prior.incoming?.version) &&
+          Number.isSafeInteger(row.incoming?.version) && row.incoming.version>prior.incoming.version)
+        throw new SelectionVersionChanged(prior,row);
       throw new Error("The page changed during review. Check changes again.");
     }
     return row;
@@ -618,6 +633,7 @@ class SyncChangesModal extends WorkingFolderModal {
       .addButton(button => button.setButtonText(t('Review remaining changes')).onClick(() => this.load()));
     mountReviewProgress(this, contentEl);
     renderResolutionUndo(this,contentEl);
+    if (showDownloads && !pendingReload && !profile?.pageOrder) renderPreviousPCFolders(this,contentEl,profile);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
     if (this.review.recovery) renderPCCleanup(this,contentEl,this.review.rows.map(row=>missingItem(row.recovery)).filter(Boolean),this.review.recovery);
@@ -891,6 +907,8 @@ class SyncChangesModal extends WorkingFolderModal {
     this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = this.inspectSelection = null;
     this.inspectButtons=new Map();
     const branch = changeTree(this,page);
+    if (['Recovery','Changes','All'].includes(this.group) && !this.query && !this.kindFilter && page.counts.Recovery)
+      renderFolderAlignment(this,this.rowsEl);
     if (this.group !== 'Recovery' && this.group!=='Selected' && page.counts.Recovery) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: page.counts.Recovery }))
       .addButton(button => button.setButtonText(t('Review connection changes')).setDisabled(this.busy).onClick(() => { this.group = 'Recovery'; this.userGroupChosen = true; this.renderRows(); }));
     const recovered=reviewRecoveryReports.get(this.review);
@@ -1105,6 +1123,13 @@ class SyncChangesModal extends WorkingFolderModal {
           if (groups.Both) this.group='Both';
           else if (groups.Kept) this.group='Kept';
         }
+        if (transfer.changedKey && !review.pageOrder?.pending) {
+          const row=uniqueSyncRows(review.rows).get(transfer.changedKey);
+          if (row) {
+            this.group=syncDisplayGroup(row);
+            this.restoreInspection=row.key;
+          }
+        }
         this.initialGroupChosen=true; this.userGroupChosen=false;
         const kept=counts.Kept??0;
         const remaining=review.rows.length-counts.Unchanged-kept;
@@ -1138,20 +1163,24 @@ class SyncChangesModal extends WorkingFolderModal {
   }
   applyRecovery() { return applySyncRecoveryFromModal(this); }
   resumeRecovery() { return applySyncRecoveryFromModal(this, true); }
-  async applyDirection(direction) {
+  async applyDirection(direction,only) {
     if (this.busy || !this.opened || !this.review || !["Incoming", "Outgoing"].includes(direction)) return;
-    const rows = this.selectedRows(direction);
+    if (only && (direction!=='Incoming' || only.group!=='Incoming' || only.kind==='folder' ||
+        !this.review.rows.includes(only) || this.inspectedKey!==only.key || !this.reviewPage?.rows.includes(only))) return;
+    const rows = only ? [only] : this.selectedRows(direction);
     if (!rows.length) return;
     const review = this.review;
     const pageKeys=new Set(this.reviewPage?.rows.map(row=>row.key)??[]);
     const outside=rows.filter(row=>!pageKeys.has(row.key)).length;
-    const other=this.selected.size-rows.length;
+    const remaining=new Set(this.selected);
+    for (const row of rows) remaining.delete(row.key);
+    const other=remaining.size;
     this.busy = true; this.cancelled = false; this.render();
     let started = false, completed = 0, orderResult = null, transfer=null;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming", policy = incoming ? reviewedContentBackup(this) : contentBackupPolicy();
-      const title = this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
+      const title = only ? this.t('Import just this note') : this.t(incoming ? rows.some(row => row.kind === "folder") ? "Import selected items ({count})" : "Import selected ({count})" : "Upload selected ({count})", { count: rows.length });
       const message = incoming ? "Import reviewed documents and folders into this PC folder? Unrelated files are kept." :
         "Publish {count} selected notes to {destination}?";
       const restoreCount = incoming ? workingRestorationCount(rows) : 0;
@@ -1162,6 +1191,7 @@ class SyncChangesModal extends WorkingFolderModal {
         other ? this.t('{count} selections for other actions are excluded. Only unchanged import or upload selections can be restored.',{count:other}) : '',
       ].filter(Boolean);
       const paths = [...scope,...rows.map(row=>changePath(row)||row.title)];
+      if (only) paths.push('Confluence v'+only.incoming.version);
       if (!await confirmSyncTask(this, title, confirmation + (incoming ? '' : folderMoveSummary(rows,this.t)) +
           '\n\n' + paths.join('\n'), this.t("Apply changes"))) return;
       this.guard();
@@ -1183,7 +1213,7 @@ class SyncChangesModal extends WorkingFolderModal {
         reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
         onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
-      const saved=other ? remainingSelections(review,this.selected,direction) : null;
+      const saved=other ? remainingSelections(review,remaining,only?null:direction) : null;
       this.review = null; this.selected.clear();
       this.status = this.t(incoming?'Imported {count} items':'Processed {count} upload selections',{count:incoming?count:rows.length});
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
@@ -1191,6 +1221,15 @@ class SyncChangesModal extends WorkingFolderModal {
       transfer={saved,other,message:this.status,ids:new Set(rows.map(row=>row.id).filter(Boolean))};
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
+      if (error instanceof SelectionVersionChanged && !completed && !this.cancelled && this.opened &&
+          this.connectionContext===connectionContext(this.plugin) && !this.plugin.unloaded) {
+        const otherKeys=new Set(this.selected);
+        otherKeys.delete(error.key);
+        const saved=remainingSelections(review,otherKeys,null);
+        const ids=new Set(review.rows.filter(row=>row.key===error.key || saved.proofs.has(row.key)).map(row=>row.id).filter(Boolean));
+        this.status=this.t('Confluence changed from v{before} to v{after}. Nothing was applied. Review the changed note.',error);
+        transfer={saved,other:otherKeys.size,message:this.status,ids,changedKey:error.key};
+      }
       this.review = null; this.selected.clear();
     } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened && !transfer) this.render(); }
     if (transfer && this.opened && !this.cancelled && !this.plugin.unloaded) {

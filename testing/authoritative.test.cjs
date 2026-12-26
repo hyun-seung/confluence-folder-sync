@@ -2,6 +2,55 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 const lib=new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+'\nreturn {recoverAuthoritativePublication,prepareMappingChange,applyMappingChange,validatedConfig,preparedNotes,publicationReview,publishSelection,authoritativeReview,publishAuthoritative,recoverAuthoritativeTrash,publicationTarget,digest,ApiError,Publisher,mermaidRenderers,MERMAID_RENDER_REVISION};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const {authorityFixture}=require('./authoritative-fixture.cjs');
 const mutations=f=>(f.client.stats.creates+f.client.stats.updates+f.client.stats.uploads+(f.client.stats.trashes??0));
+test('one-note overwrite backs up the exact remote body and never scans other page bodies or cleans up',async()=>{
+  const f=await authorityFixture(lib),path='Docs/One.md',other='Docs/Two.md';
+  const id=f.id(path),peer=f.id(other);
+  f.edit(path,'<p>Team edit</p>');
+  f.bodies.set(path,'Final PC version');
+  f.bodies.delete(other);
+  f.bodies.set('Docs/Unrelated.md','Stay local');
+  f.folders.add('Docs/Unrelated empty folder');
+  const read=f.client.page;
+  f.client.page=async(key,...args)=>{assert.equal(key,id);return read(key,...args);};
+  const plan=await lib.authoritativeReview(f.app,f.client,f.profile,null,{notePath:path});
+  assert.deepEqual(plan.cleanup,[]);
+  assert.deepEqual(plan.rows.map(row=>row.path),[path]);
+  await assert.rejects(f.publish(plan,[path,other]));
+  await assert.rejects(f.publish(plan,[path],['file:'+other]));
+  assert.equal(mutations(f),0);
+  const result=await f.publish(plan,[path]);
+  assert.equal(result.published,1);
+  assert.equal(result.trashed,0);
+  assert.equal(f.id(path),id);
+  assert.equal(f.id(other),peer);
+  assert.ok(f.client.records.has(peer));
+  assert.equal(f.stats.sourceWrites,0);
+  assert.equal(mutations(f),1);
+  assert.equal(JSON.parse(f.bodies.get(result.backupPaths[0])).storage,'<p>Team edit</p>');
+  assert.match(f.client.records.get(id).body.storage.value,/Final PC version/);
+});
+
+test('one-note upload rejects edits before, during and after backup without replacing the reviewed baseline',async()=>{
+  for (const scenario of ['local','team','backup race','backup corrupt','pending','read-only']) {
+    const f=await authorityFixture(lib),path='Docs/One.md';
+    f.edit(path,'<p>Server revision</p>');f.bodies.set(path,'My final text');
+    const plan=await lib.authoritativeReview(f.app,f.client,f.profile,null,{notePath:path});
+    if (scenario==='local') f.bodies.set(path,'New PC edit');
+    if (scenario==='team') f.edit(path,'<p>Later publication</p>');
+    if (scenario==='pending') f.profile.pages['file:'+path].pending={};
+    if (scenario==='read-only') f.client.readOnly=true;
+    const create=f.vault.create,baseline=structuredClone(f.profile);
+    f.vault.create=async(name,text)=>{
+      const file=await create(name,text);
+      if (scenario==='backup race') f.edit(path,'<p>Another writer</p>');
+      if (scenario==='backup corrupt') f.bodies.set(name,'truncated');
+      return file;
+    };
+    await assert.rejects(f.publish(plan,[path]),undefined,scenario);
+    assert.deepEqual(f.profile,baseline);
+    assert.equal(mutations(f),0,scenario);
+  }
+});
 test('whole-source review is read-only, remote edits use original Publisher and stable IDs after verified backups',async()=>{
  const f=await authorityFixture(lib),ids=[f.id('Docs/One.md'),f.id('Docs/Two.md')];f.edit('Docs/One.md','<p>Remote edit with attachment</p>');f.bodies.set('Docs/Three.md','New content');
  const baseline=JSON.stringify(f.profile),original=[...f.bodies],plan=await f.review();assert.equal(JSON.stringify(f.profile),baseline);assert.equal(mutations(f),0);assert.equal(f.stats.backups,0);

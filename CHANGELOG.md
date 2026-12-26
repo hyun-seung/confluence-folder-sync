@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0
+
+### Resolve team edits and follow folder moves
+
+- In **Both edited** or **PC edits kept**, choose **Upload my PC version** or **Take Confluence version** to use one complete note after confirmation. An upload backs up the previous Confluence body and shows its location. A download saves a PC restore copy. Remote backups exclude attachment binaries.
+- In **Compare and merge**, review overlapping edits first when a common baseline is verified. Compare each side with that baseline, edit sections and preview the result before saving.
+- If a teammate publishes during review, use **Compare latest version** to see what changed and refer to your previous draft. An outdated approval cannot publish the newer version.
+- Import the note you are viewing without applying other selections. Recheck remaining selections and keep those that still match.
+- Review verified location changes separately or with downloads. Review previous empty PC folders separately after a move. Files and current links stay protected.
+
+### 한국어
+
+- **양쪽 수정**이나 **PC 수정 보존**에서 **내 PC 버전으로 올리기** 또는 **Confluence 버전으로 받기**를 선택하고 문서 한 건만 확인해 적용할 수 있습니다. 올리기 전에는 Confluence 본문을 백업하고 위치를 표시합니다. 받기 전에는 PC 복구 사본을 만듭니다. 원격 본문 백업에는 첨부파일 원본이 포함되지 않습니다.
+- **비교·병합**은 공통 기준을 확인할 수 있을 때 겹치는 수정부터 보여 줍니다. 양쪽에서 바뀐 내용을 각각 비교하고 구간을 편집한 뒤 저장 결과를 미리 볼 수 있습니다.
+- 검토 중 동료가 다시 올렸다면 **최신 버전으로 다시 비교**에서 추가 변경과 이전 초안을 확인하세요. 이전 승인으로 새 버전을 덮어쓰지 않습니다.
+- 여러 문서를 선택한 상태에서도 보고 있는 문서만 가져올 수 있습니다. 나머지 선택은 다시 확인해 그대로인 항목만 유지합니다.
+- 검증된 이동은 위치만 맞추거나 최신 문서와 함께 받을 수 있습니다. 이동 후 남은 PC 빈 폴더는 따로 검토해 정리합니다. 파일과 현재 연결은 유지됩니다.
+
 ## 1.3.0
 
 ### Review conflicting edits and restore selected notes

@@ -258,7 +258,18 @@ function renderChangeDetails(modal,host,row) {
     output?.move && row.group==='Outgoing' ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
   if (action) renderResolutionActions(modal,host,action);
   else host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
-  if (row.id) host.createEl('p',{cls:'cfs-field-hint',text:'Confluence · '+row.id+(input?.version?' · v'+input.version:'')});
+  if (row.id) {
+    const info=incomingVersionInfo.get(input);
+    const version=info?.base && info.base<input.version ? 'v'+info.base+' → v'+input.version : input?.version?'v'+input.version:'';
+    host.createEl('p',{cls:'cfs-field-hint',text:['Confluence',version,info?.updatedAt,row.id].filter(Boolean).join(' · ')});
+  }
+  if (row.group==='Incoming' && row.kind!=='folder' && !input?.comparisonOnly && input?.version && typeof input.remote==='string') {
+    const single=resolutionButton(host,t('Import just this note'),()=>{
+      if (modal.opened && !modal.busy && host.contains(single)) return modal.applyDirection('Incoming',row);
+    });
+    single.addClass('cfs-import-one');
+    single.disabled=Boolean(modal.busy);
+  }
   if (row.kind==='folder') host.createEl('p',{cls:'cfs-field-hint',text:t('Folder')+
     (input?.comparison?' · '+t(input.comparison.reason)+' · '+input.comparison.actualTitle:'')});
   if (row.group==='Outgoing' && ['New','Changed'].includes(output?.status))
@@ -276,7 +287,8 @@ function renderChangeDetails(modal,host,row) {
   const local=input?.original??modal.review.newLocalText?.get(row.path);
   if (row.group==='Outgoing' && typeof local!=='string') return;
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
-    renderTextDiff(host,syncRecoveryComparable(local??''),syncRecoveryComparable(input?.remote??''),t,{
+    renderVersionReader(host,local,input?.remote,input?.version,t,{
+      peers:action?.category==='Both',
       direction:kept?'Kept':row.group,review:modal.review,view:modal,document:{plugin:modal.plugin,path:input?.path??row.path}
     });
 }

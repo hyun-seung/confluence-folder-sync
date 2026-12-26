@@ -1,3 +1,11 @@
+// Display hints come from the existing page response. Keep them outside
+// fingerprints, download reports and persisted connection settings.
+const incomingVersionInfo=new WeakMap();
+function reviewVersionTime(version) {
+  const time=version?.createdAt;
+  return typeof time==='string' && /^\d{4}-\d{2}-\d{2}T/.test(time) && Number.isFinite(Date.parse(time)) ?
+    new Date(time).toLocaleString() : '';
+}
 function workingComponent(title) {
   if (typeof title !== "string" || normalized(title) !== title || title.length > 180 ||
       new TextEncoder().encode(title).byteLength > 240 || newVaultFolderPath("", title) !== title) {
@@ -164,6 +172,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         throw new Error("The destination note already has a mapping.");
       }
       const [key, entry] = owners[0] ?? [];
+      if (!entry?.syncContentReview) incomingVersionInfo.set(row,{base:entry?.version,updatedAt:reviewVersionTime(page.version)});
       row.path = key?.startsWith("file:" + source + "/") ? key.slice(5) : undefined;
       row.interrupted = Boolean(entry?.workingImport);
       row.publishPending = Boolean(row.path && !entry?.workingImport && (mappingInterrupted(entry) || entry.renamedFrom));

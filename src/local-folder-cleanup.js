@@ -10,7 +10,7 @@ function cleanupIdentity(stat, note = false) {
   return { dev: String(stat.dev), ino: String(stat.ino) };
 }
 function cleanupSameIdentity(a, b) { return a?.dev === b?.dev && a?.ino === b?.ino; }
-async function cleanupNativeInspect(app, config, path, expected, note = false) {
+async function cleanupNativeInspect(app, config, path, expected, note = false, reviewedParents) {
   if (Platform.isDesktopApp !== true || !(app.vault.adapter instanceof FileSystemAdapter)) throw new Error("Empty-folder cleanup requires a desktop filesystem vault");
   const source = cleanupRelativePath(config.source), relative = cleanupRelativePath(path);
   if (relative === source || !relative.startsWith(source + "/")) throw new Error("Folder is outside the connection folder");
@@ -33,7 +33,7 @@ async function cleanupNativeInspect(app, config, path, expected, note = false) {
     let stat;
     try { stat = await fs.lstat(current, { bigint: true }); }
     catch (error) {
-      if (error.code !== "ENOENT" || index !== parts.length - 1) throw error;
+      if (error.code !== "ENOENT" || index !== parts.length - 1 && !reviewedParents?.has(part)) throw error;
       missing = true; break;
     }
     if (stat.isSymbolicLink() || await fs.realpath(current) !== current) throw new Error("Linked folder paths are not supported");
@@ -85,7 +85,7 @@ function cleanupValidateJournal(value, complete = false) {
   if (!keys(value, ["schema", "ticket", "target", "connectionId", "settingsProof", "reviewProof", "phase", "rows", ...(complete ? ["completedAt"] : [])]) || value.schema !== 1 || !/^[a-f0-9-]{36}$/.test(value.ticket) || typeof value.target !== "string" || typeof value.connectionId !== "string" || typeof value.settingsProof !== "string" || !/^[a-f0-9]{64}$/.test(value.reviewProof) || !["prepared", "applying", "committing"].includes(value.phase) || !Array.isArray(value.rows) || !value.rows.length || complete && typeof value.completedAt !== "string") fail();
   const paths = new Set(), ids = new Set();
   for (const row of value.rows) {
-    if (!keys(row, ["key", "path", "id", "originalMapping", "origin", "remoteProof", "userAttested", "state", "nativeProof"]) || row.key !== "dir:" + row.path || !/^\d+$/.test(row.id) || paths.has(row.path) || ids.has(row.id) || !plainRecord(row.originalMapping) || row.originalMapping.id !== row.id || !["confirmed-remote-removal", "user-attested-local-cleanup"].includes(row.origin) || !/^[a-f0-9]{64}$/.test(row.remoteProof) || typeof row.userAttested !== "boolean" || row.origin === "user-attested-local-cleanup" && !row.userAttested || !["prepared", "removed", "released", "blocked"].includes(row.state) || complete && row.state !== "released") fail();
+    if (!keys(row, ["key", "path", "id", "originalMapping", "origin", "remoteProof", "userAttested", "state", "nativeProof"]) || row.key !== "dir:" + row.path || !/^\d+$/.test(row.id) || paths.has(row.path) || ids.has(row.id) || !plainRecord(row.originalMapping) || row.originalMapping.id !== row.id || !["confirmed-remote-removal", "user-attested-local-cleanup", "moved-folder"].includes(row.origin) || !/^[a-f0-9]{64}$/.test(row.remoteProof) || typeof row.userAttested !== "boolean" || row.origin === "user-attested-local-cleanup" && !row.userAttested || !["prepared", "removed", "released", "blocked"].includes(row.state) || complete && row.state !== "released") fail();
     try { cleanupRelativePath(row.path); } catch { fail(); }
     if (!keys(row.nativeProof, ["path", "identities", "absent", "entries"]) || row.nativeProof.path !== row.path || typeof row.nativeProof.absent !== "boolean" || !Array.isArray(row.nativeProof.entries) || row.nativeProof.entries.some(item => typeof item !== "string") || !Array.isArray(row.nativeProof.identities) || !row.nativeProof.identities.length || row.nativeProof.identities.some(identity => !keys(identity, ["path", "dev", "ino"]) || typeof identity.path !== "string" || !/^\d+$/.test(identity.dev) || !/^[1-9]\d*$/.test(identity.ino))) fail();
     try { freshUnknown({ pages: {}, folders: { [row.key]: row.originalMapping } }); } catch { fail(); }
@@ -136,6 +136,85 @@ async function cleanupRemoteProof(client, id, catalogHash, catalog) {
   if (remote.status === "current") throw new SyncError("This folder is still current in Confluence. Review its location or permissions first.");
   return { origin: "confirmed-remote-removal", remoteProof: await digest(JSON.stringify([id, remote.status, String(remote.spaceId), catalogHash])) };
 }
+// A completed move no longer owns its old path. Admit only paths recorded
+// by the same-ID recovery and its verified pre-move folder inventory.
+function previousPCFolders(profile,source) {
+  const paths=profile?.lastSyncRecovery?.previousPaths;
+  return Array.isArray(paths)?paths.filter(row=>row?.kind==='folder' && row.from!==row.to &&
+    visibleSourcePath(row.from,source) && visibleSourcePath(row.to,source) && typeof row.id==='string' &&
+    profile.folders?.['dir:'+row.to]?.id===row.id && !profile.folders?.['dir:'+row.from]):[];
+}
+
+async function movedFolderEvidence(app,client,profile) {
+  const receipt=profile.lastSyncRecovery, {config}=client;
+  if (!receipt || receipt.target!==publicationTarget(config) ||
+      receipt.backup?.path!==config.inbox+'/Mappings/sync-recovery-'+receipt.ticket+'.json') throw new SyncError(CLEANUP_STALE);
+  const {plan,profile:prior,target}=await readSyncRecoveryBackup(app,client,receipt);
+  if (target!==receipt.target || plan.target!==target || plan.settingsProof!==pathSettingsProof(config)) throw new SyncError(CLEANUP_STALE);
+  const recorded=new Set(plan.manifest.filter(item=>item.kind==='folder').map(item=>config.source+item.path));
+  const moves=uniqueSyncRows(plan.rows.filter(row=>row.mode==='same-id' && row.kind==='folder' && row.selectable));
+  return {receipt,prior,recorded,moves,foldersById:syncMappingsById(profile.folders),names:new Map()};
+}
+
+function checkMovedFolderOwner(client,profile,row,evidence) {
+  const {key,path,id}=row,{config}=client;
+  const move=evidence.moves.get(key),old=evidence.prior.folders[key];
+  if (profile.lastSyncRecovery!==evidence.receipt || !move || move.from!==path || move.id!==id || move.oldId!==id ||
+      !evidence.recorded.has(path) || !freshEqual(old,row.originalMapping) || old?.remoteKind!=='folder' ||
+      !previousPCFolders(profile,config.source).some(item=>item.from===path && item.to===move.to && item.id===id))
+    throw new SyncError(CLEANUP_STALE);
+  const destination='dir:'+move.to,entry=profile.folders[destination];
+  if (!freshEqual(entry,move.nextEntry) || entry.remoteKind!=='folder') throw new SyncError(CLEANUP_STALE);
+  pathOwner(client,profile,'folder',destination,entry);
+  assertLocalPathOwnership(config,path,'folder');
+  const folded=syncPathFold(cleanupRelativePath(path));
+  if (path===config.source || !path.startsWith(config.source+'/') || id===config.folderId ||
+      [profile.pages,profile.folders,profile.retiredFolders].some(group=>Object.keys(group??{}).some(k=>
+        pathIn(syncPathFold(k.slice(k.indexOf(':')+1)),folded)))) throw new SyncError('This item has ambiguous ownership.');
+  if (isSyncExcluded(config,path+'/') || syncExclusionRules(config).some(rule=>
+    pathIn(syncPathFold(config.source+'/'+rule.replace(/\/$/,'')),folded))) throw new SyncError('Excluded paths protect this folder.');
+  return move;
+}
+
+async function movedFolderProof(app,client,profile,row,evidence,catalog) {
+  const move=checkMovedFolderOwner(client,profile,row,evidence);
+  if (catalog.catalog.get(row.id)?.type!=='folder' || !app.vault.getFolderByPath(move.to) ||
+      (await cleanupNativeInspect(app,client.config,move.to)).absent) throw new SyncError(CLEANUP_STALE);
+  const oldNames=new Set([row.originalMapping.title,row.path.split('/').at(-1)].map(syncPathFold));
+  for (const [id,item] of catalog.catalog) {
+    if (id!==row.id && String(item.parentId)===String(row.originalMapping.parent) &&
+        oldNames.has(syncPathFold(item.title))) throw new SyncError(CLEANUP_STALE);
+  }
+  const current=await syncRecoveryTarget(client,profile,catalog.catalog,row.id,
+    {foldersById:evidence.foldersById,names:evidence.names,proofOnly:true});
+  if (current.path!==move.to || current.kind!=='folder') throw new SyncError(CLEANUP_STALE);
+  return {origin:'moved-folder',remoteProof:await digest(JSON.stringify([evidence.receipt.backup.hash,catalog.hash,current.proof]))};
+}
+
+async function reviewMovedFolders(app,client,profile,catalog,rows) {
+  const moves=previousPCFolders(profile,client.config.source).filter(move=>app.vault.getFolderByPath(move.from));
+  if (!moves.length) return;
+  let evidence;
+  try { evidence=await movedFolderEvidence(app,client,profile); }
+  catch (error) { if (error.name==='AbortError') throw error; }
+  const eligible=new Set();
+  for (const move of moves.sort((a,b)=>b.from.length-a.from.length)) {
+    const row={key:'dir:'+move.from,path:move.from,id:move.id,to:move.to,origin:'moved-folder',eligible:false};
+    try {
+      await client.check?.();client.config.checkLocalPathWrite?.();
+      if (!evidence) throw new SyncError('The previous folder could not be verified. Keep it on this PC.');
+      row.originalMapping=evidence.prior.folders[row.key];
+      row.nativeProof=await cleanupNativeInspect(app,client.config,row.path);
+      if (row.nativeProof.absent || row.nativeProof.entries.some(name=>!eligible.has(row.path+'/'+name)))
+        throw new SyncError('This folder contains files or unlinked folders. Nothing will be removed.');
+      Object.assign(row,await movedFolderProof(app,client,profile,row,evidence,catalog));
+      row.eligible=true;
+      eligible.add(row.path);
+    } catch (error) { if (error.name==='AbortError') throw error; row.reason=error.message; }
+    rows.push(row);
+  }
+}
+
 async function prepareLocalFolderCleanup(app, client, profile) {
   cleanupProfileReady(profile);
   const target = publicationTarget(client.config), settingsProof = pathSettingsProof(client.config), before = JSON.stringify(profile);
@@ -160,6 +239,8 @@ async function prepareLocalFolderCleanup(app, client, profile) {
     } catch (error) { if (error.name === "AbortError") throw error; row.reason = error.message; row.eligible = false; }
     rows.push(row); reportReview(client, { phase: "revalidation", done: rows.length, total: entries.length, current: row.path });
   }
+  await client.check?.(); client.config.checkLocalPathWrite?.();
+  await reviewMovedFolders(app,client,profile,second,rows);
   await client.check?.(); client.config.checkLocalPathWrite?.();
   if (before !== JSON.stringify(profile) || settingsProof !== pathSettingsProof(client.config)) throw new SyncError(CLEANUP_STALE);
   const review = { target, context: client.config.connectionContext ?? null, connectionId: client.config.connectionId, settingsProof, catalogHash: second.hash, rows };
@@ -202,30 +283,44 @@ async function executeLocalFolderCleanup(app, client, profile, save, journal, re
   await guard();
   const one = await cleanupCatalogProof(client), two = await cleanupCatalogProof(client);
   if (one.hash !== two.hash) throw new SyncError(CLEANUP_STALE);
+  const evidence=journal.rows.some(row=>row.origin==='moved-folder' && row.state!=='released') ?
+    await movedFolderEvidence(app,client,profile) : null;
   let completed = journal.rows.filter(row => row.state === "released").length;
+  // A completed child may have disappeared along with its reviewed parent
+  // just before the final journal write. Never relax checks for a new removal.
+  const reviewedParents=resumed ? new Set(journal.rows.map(row=>row.path)) : null;
   for (const row of journal.rows) {
     if (row.state === "released") {
-      if (resumed && !(await cleanupNativeInspect(app, client.config, row.path)).absent) throw new SyncError("This folder is present after an interruption. Keep it and start a new empty-folder review.");
+      if (resumed && (!(await cleanupNativeInspect(app,client.config,row.path,row.nativeProof,false,reviewedParents)).absent ||
+          app.vault.getAbstractFileByPath(row.path))) throw new SyncError("This folder is present after an interruption. Keep it and start a new empty-folder review.");
       continue;
     }
     await guard(); await freshRootProof(client);
-    const entry = profile.folders[row.key];
-    if (!freshEqual(entry, row.originalMapping)) throw new SyncError(CLEANUP_STALE);
-    cleanupLocalOwner(client, profile, row.key, entry);
-    const remote = await cleanupRemoteProof(client, row.id, two.hash, two.catalog);
+    const moved=row.origin==='moved-folder';
+    if (!moved) {
+      const entry = profile.folders[row.key];
+      if (!freshEqual(entry, row.originalMapping)) throw new SyncError(CLEANUP_STALE);
+      cleanupLocalOwner(client, profile, row.key, entry);
+    }
+    const remote = moved ? await movedFolderProof(app,client,profile,row,evidence,two) :
+      await cleanupRemoteProof(client, row.id, two.hash, two.catalog);
     if (remote.origin !== row.origin || remote.remoteProof !== row.remoteProof) throw new SyncError(CLEANUP_STALE);
     const physical = await cleanupNativeInspect(app, client.config, row.path, row.nativeProof);
     if (!physical.absent) {
       if (resumed || row.state !== "prepared") throw new SyncError("This folder is present after an interruption. Keep it and start a new empty-folder review.");
       if (physical.entries.length) throw new SyncError("This folder contains files or unlinked folders. Nothing will be removed.");
       journal.phase = "applying"; await save(); await guard();
+      if (moved) checkMovedFolderOwner(client,profile,row,evidence);
       await cleanupNativeRemoveEmpty(app, client.config, row.path, row.nativeProof);
     }
     await guard();
     await cleanupConfirmAbsent(app, client.config, row.path, row.nativeProof, guard);
     row.state = "removed"; await save(); await guard();
-    if (!freshEqual(profile.folders[row.key], row.originalMapping)) throw new SyncError(CLEANUP_STALE);
-    delete profile.folders[row.key]; row.state = "released"; await save();
+    if (!moved) {
+      if (!freshEqual(profile.folders[row.key], row.originalMapping)) throw new SyncError(CLEANUP_STALE);
+      delete profile.folders[row.key];
+    }
+    row.state = "released"; await save();
     completed++; reportReview(client, { phase: "revalidation", done: completed, total: journal.rows.length, current: row.path });
   }
   await guard(); journal.phase = "committing"; await save();
@@ -245,7 +340,8 @@ async function endLocalFolderCleanup(app, client, profile, save, check = () => {
   // Abandon only rows whose physical state is known. Absent prepared rows may
   // have crossed rmdir before a lost response: reconcile through Resume first.
   for (const row of journal.rows.filter(row => row.state !== "released")) {
-    if (!(await cleanupNativeInspect(app, client.config, row.path)).absent && freshEqual(profile.folders[row.key], row.originalMapping)) continue;
+    if (!(await cleanupNativeInspect(app, client.config, row.path)).absent &&
+        (row.origin==='moved-folder' || freshEqual(profile.folders[row.key], row.originalMapping))) continue;
     throw new SyncError("Resume to reconcile removed folders before ending this review.");
   }
   delete profile.localFolderCleanup; await save();
