@@ -139,6 +139,14 @@ function openPCFolderReview(modal) {
   try {
     modal.checkConnection();
     const panel=new LocalFolderCleanupModal(modal.plugin);
+    const context=connectionContext(modal.plugin);
+    panel.afterCleanup=()=>{
+      if (connectionContext(modal.plugin)!==context || !modal.opened || modal.busy) return;
+      modal.downloadRemaining=[];
+      modal.plugin.downloadReport=null;
+      modal.latestResult=null;
+      modal.invalidateReview('Folder review finished. Check changes again before syncing.');
+    };
     panel.open();
     if (!activePathProfile(modal.plugin)?.localFolderCleanup) void panel.run('review');
   } catch(error) { new Notice(localizedError(error,modal.plugin.language)); }

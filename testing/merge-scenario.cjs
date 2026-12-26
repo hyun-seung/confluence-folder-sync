@@ -36,6 +36,69 @@ module.exports = async function mergeScenario(lib, plugin, options = {}) {
     ui.preparePublication = async () => { reads++; return publication('Changed'); };
   };
 
+  // A common page version with one change on each side and a shared paragraph.
+  {
+    const base='Owner\r\n\r\n## Schedule\r\n\r\nMonday\r\n\r\n## Place\r\n\r\nOffice\r\n';
+    const local=base.replace('Owner','PC owner').replace('Monday','Tuesday');
+    const remote=base.replace('Monday','Wednesday').replace('Office','Online');
+    const plan=await lib.verifiedMergePlan({workingCopy:true,remoteAttachments:[],
+      bodyHash:await lib.digest('history'),sourceHash:await lib.digest(base)},'history',base,local,remote,[]);
+    const mixed={...review,base,original:local,local,remote,category:'Both',verifiedModel:plan.model,draft:plan.draft};
+    const flow={parent:{opened:true,connectionContext:context()},index:0,total:1,onLeave(){}};
+    const panel=new lib.ConflictModal(ui,mixed,{flow});
+    panel.open();
+    const region=panel.contentEl.querySelector('.cfs-overlap');
+    const hidden=panel.contentEl.querySelector('.cfs-merge-region:not(.cfs-overlap)');
+    check(region.querySelector('.cfs-merge-choices').textContent.includes('Schedule') && !region.querySelector('.cfs-diff-marker') &&
+      panel.mergeActive===1 && panel.pendingChoices()===1 && panel.saveButton.buttonEl.disabled &&
+      panel.text===local.replace('Office','Online') && region.querySelector('pre').textContent.trim()==='Monday' &&
+      getComputedStyle(hidden).display==='none','Mixed review did not isolate the overlapping paragraph');
+    await options.onOverlap?.(panel.contentEl);
+    const preview=panel.preview.parentElement;
+    preview.open=true;preview.dispatchEvent(new Event('toggle'));
+    const tabs=preview.querySelectorAll('.cfs-version-tabs button');
+    for (const [index,expected,absent] of [[1,'Tuesday','Wednesday'],[2,'Wednesday','Tuesday'],[3,'Online','Wednesday']]) {
+      tabs[index].click();
+      check(preview.textContent.includes(expected) && !preview.textContent.includes(absent) &&
+        !reads && !saves && !remoteOperations,'Comparing snapshots mixed sides or started an operation');
+    }
+    button(panel,'Show all differences').click();
+    check(getComputedStyle(hidden).display!=='none','Could not inspect one-sided choices');
+    button(panel,'Show overlapping edits only').click();
+    region.querySelector('[data-merge-side="remote"]').click();
+    check(!preview.open,'A stale preview remained open');
+    check(panel.text===remote.replace('Owner','PC owner') && !panel.pendingChoices(),'One-sided changes lost');
+    button(panel,'Reset to suggested choices').click();
+    check(panel.pendingChoices()===1 && panel.saveButton.buttonEl.disabled,'Reset did not restore pending sections');
+    button({contentEl:region},'Edit section').click();
+    const input=region.querySelector('textarea');
+    input.value='화요일 오전\nWednesday afternoon';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new KeyboardEvent('keydown',{altKey:true,code:'Digit2',bubbles:true}));
+    await panel.apply();
+    check(!saves && panel.pendingChoices()===1 && panel.editor.disabled,'Unfinished edit was applied');
+    button({contentEl:region},'Apply section').click();
+    const combined=local.replace('Tuesday','화요일 오전\r\nWednesday afternoon').replace('Office','Online');
+    check(!panel.saveButton.buttonEl.disabled && panel.text===combined && !panel.editor.disabled &&
+      region.querySelector('.cfs-section-result').textContent.includes('화요일 오전'),'Section editor lost content or line endings');
+    panel.chooseWhole('remote');
+    check(!panel.onlyOverlaps && panel.draftStatus.textContent.includes(t('PC edits omitted in {count} sections',{count:1})),
+      'A whole version silently omitted the PC-only edits');
+    panel.undoDraft.click();
+    check(panel.text===combined && !panel.pendingChoices(),'Undo lost the custom section');
+    panel.close();
+    check(!saves && !remoteOperations && await plugin.app.vault.read(file)===left,'Preview changed a note');
+    const batch=new lib.ConflictModal(ui,{...review,category:'Both'},{flow});
+    batch.open();batch.chooseSection(0,'local');
+    check(batch.pendingChoices()===2 && !batch.takeRemaining.hidden,'Remaining sections unavailable');
+    batch.takeRemaining.click();
+    check(batch.text===right.replace('Confluence paragraph.','PC paragraph.') &&
+      !batch.pendingChoices(),'Remaining sections overwrote a choice');
+    batch.undoDraft.click();
+    check(batch.pendingChoices()===2 && !saves,'Undo did not restore pending choices');
+    batch.close();
+  }
+
   review.draft = left.replace('A-->B', 'A-->C');
   let panel = open();
   const combine = button(panel,'Merge separate edits');

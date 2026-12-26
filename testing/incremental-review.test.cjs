@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {fixture,own}=require('./local-paths-fixture.cjs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+
-  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {applySyncChanges,prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergeDraft,mergeIndependentBlocks,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
+  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {applySyncChanges,prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergePlan,threeWayMergeModel,composeMarkdownMerge,independentChoices,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
     ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 async function library(size=100) {
   const f=fixture(), counts={bodies:0,attachments:0,batches:0};
@@ -270,33 +270,70 @@ test('local activity is a refresh hint, including a rename out of scope',()=>{
 test('three-way drafts require a matching historical body, exact local baseline and unchanged attachment state',async()=>{
   const marker='---\nconfluence-sync-import: 00000000-0000-0000-0000-000000000000\n---\n\n';
   const entry={workingCopy:true,sourceHash:await lib.digest(marker+base),bodyHash:await lib.digest('old'),remoteAttachments:[]};
-  const draft=(edits={},files=[])=>lib.verifiedMergeDraft({...entry,...edits},'old',base,marker+local,remote,files);
+  const draft=async(edits={},files=[])=> (await lib.verifiedMergePlan({...entry,...edits},'old',base,marker+local,remote,files))?.draft??null;
   assert.equal(await draft(),marker+'Local\n\nMiddle\n\nRemote\n');
   for(const change of [{bodyHash:'wrong'},{sourceHash:'wrong'},{workingCopy:false},{syncContentReview:{}},{remoteAttachments:[{}]}])
     assert.equal(await draft(change),null);
   assert.equal(await draft({},[{}]),null);
 });
+const suggestedDraft=(...texts)=>lib.threeWayMergeModel(...texts)?.draft??null;
 test('overlaps, repeated fragments, moves and missing baselines keep manual review',()=>{
   for(const [before,left,right] of [[base,local,base.replace('Alpha','Other')],[base,local,'New\n\n'+base],
       [base,local,'Middle\n\nOmega\n'],['',local,remote],['A\n\nA\n\nB\n','C\n\nA\n\nB\n','A\n\nA\n\nD\n']])
-    assert.equal(lib.mergeIndependentBlocks(before,left,right),null);
+    assert.equal(suggestedDraft(before,left,right),null);
 });
 test('unique interior insertions keep both edits, line endings and Markdown blocks intact',()=>{
   const original='First\r\n\r\nAnchor one\r\n\r\nAnchor two\r\n\r\nEnd\r\n';
   const left=original.replace('First','Edited');
   const right=original.replace('Anchor two','New paragraph\r\n\r\nAnchor two');
   for (const [a,b] of [[left,right],[right,left]])
-    assert.equal(lib.mergeIndependentBlocks(original,a,b),right.replace('First','Edited'));
+    assert.equal(suggestedDraft(original,a,b),right.replace('First','Edited'));
   for (const other of [original.replace('Anchor one','Other'),original.replace('Anchor two','Other'),
     original.replace('Anchor one','Edited Anchor one'),
     original.replace('First','New paragraph'),original.replace('Anchor two','Alternative\r\n\r\nAnchor two')])
-    assert.equal(lib.mergeIndependentBlocks(original,other,right),null);
-  assert.equal(lib.mergeIndependentBlocks(original,left,right.replace('New paragraph','First')),null);
+    assert.equal(suggestedDraft(original,other,right),null);
+  assert.equal(suggestedDraft(original,left,right.replace('New paragraph','First')),null);
 });
 test('identical edits from both sides occur once in a combined draft',()=>{
   const original='Shared\n\nOne\n\nTwo\n\nThree\n\nFour\n';
   const common=original.replace('Shared','Changed');
   const a=common.replace('Two','Left'),b=common.replace('Four','Right');
-  assert.equal(lib.mergeIndependentBlocks(original,a,b),a.replace('Four','Right'));
-  assert.equal(lib.mergeIndependentBlocks(original,a,b.replace('Changed','Different')),null);
+  assert.equal(suggestedDraft(original,a,b),a.replace('Four','Right'));
+  assert.equal(suggestedDraft(original,a,b.replace('Changed','Different')),null);
+});
+
+test('a verified mixed merge isolates overlaps and round-trips each peer exactly',async()=>{
+  const before='가\r\n\r\n## B\r\n\r\nOriginal\r\n\r\n## C\r\n\r\nThird\r\n';
+  const a=before.replace('가','로컬').replace('Original','PC');
+  const b=before.replace('Third','Web').replace('Original','Confluence');
+  const entry={workingCopy:true,remoteAttachments:[],sourceHash:await lib.digest(before),bodyHash:await lib.digest('v1')};
+  const plan=await lib.verifiedMergePlan(entry,'v1',before,a,b,[]);
+  assert.equal(plan.draft,null);
+  const {model}=plan, sections=model.segments.filter(s=>s.type==='change');
+  assert.deepEqual(sections.map(s=>s.source),['local','both','remote']);
+  assert.equal(sections[1].before,'Original\r\n\r\n');
+  assert.equal(lib.composeMarkdownMerge(model),a);
+  assert.equal(lib.composeMarkdownMerge(model,new Map(sections.map(s=>[s.index,'remote']))),b);
+  const choices=lib.independentChoices(model);
+  assert.deepEqual([...choices],[[0,'local'],[2,'remote']]);
+  choices.set(1,{edited:'함께 수정\r\n\r\n'});
+  assert.equal(lib.composeMarkdownMerge(model,choices),a.replace('PC','함께 수정').replace('Third','Web'));
+  for (const change of [{bodyHash:'bad'},{sourceHash:'bad'},{structureMove:{}},{renamedFrom:'Old'},{syncContentReview:{}},{workingCopy:false},{remoteAttachments:[{}]}])
+    assert.equal(await lib.verifiedMergePlan({...entry,...change},'v1',before,a,b,[]),null);
+  assert.equal(await lib.verifiedMergePlan(entry,'v1',before,a,b,[{}]),null);
+});
+
+test('partially overlapping ranges stay together, adjacent distinct edits remain independent',()=>{
+  const before='First\n\nSecond\n\nThird\n\nFourth\n\nLast\n';
+  const left=before.replace('First','Alpha').replace('Second','Beta');
+  const right=before.replace('Second','New').replace('Third','More').replace('Last','End');
+  const {model}=lib.threeWayMergeModel(before,left,right);
+  assert.equal(model.changes,2);
+  assert.equal(model.segments[0].source,'both');
+  assert.equal(model.segments[0].before,'First\n\nSecond\n\nThird\n\n');
+  assert.equal(lib.composeMarkdownMerge(model,lib.independentChoices(model)),left.replace('Last','End'));
+  assert.equal(lib.composeMarkdownMerge(model,new Map([[0,'remote'],[1,'remote']])),right);
+  const adjacent=lib.threeWayMergeModel(before,before.replace('First','Alpha'),before.replace('Second','Beta'));
+  assert.equal(adjacent.draft,left);
+  assert.deepEqual([...lib.independentChoices(adjacent.model)],[[0,'local'],[1,'remote']]);
 });

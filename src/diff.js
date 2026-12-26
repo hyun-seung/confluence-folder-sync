@@ -159,7 +159,7 @@ function renderDiffBody(root,model,t,options,plan) {
   root.classList.toggle('cfs-doc-mode',Boolean(plan?.documentMode));
   const leftLabel=upload?'Current Confluence':kept?'PC edits kept':'PC note';
   const rightLabel=upload?'PC note to upload':kept?'Current Confluence':options.rightLabel ?? 'Confluence';
-  const sides={left:t(leftLabel),right:t(rightLabel),localOnRight:upload};
+  const sides=options.labels??{left:t(leftLabel),right:t(rightLabel),localOnRight:upload};
   let previous, position, next, toolbar, headers;
   if (!compact) {
     toolbar = root.createDiv({ cls: "cfs-diff-toolbar" });
@@ -167,7 +167,7 @@ function renderDiffBody(root,model,t,options,plan) {
     position = toolbar.createEl("span", { cls: "cfs-diff-position", attr: { role: "status", "aria-live": "polite" } });
     next = toolbar.createEl("button", { text: t("Next difference"), attr: { type: "button" } });
     headers = root.createDiv({ cls: "cfs-diff-columns" });
-    for (const label of [leftLabel, rightLabel]) headers.createEl("h3", { cls: "cfs-diff-header", text: t(label) });
+    for (const label of [sides.left,sides.right]) headers.createEl("h3", { cls: "cfs-diff-header", text: label });
   }
   const regions = root.createDiv({ cls: "cfs-diff-regions" });
   if (model.limited) {
@@ -175,8 +175,8 @@ function renderDiffBody(root,model,t,options,plan) {
     if (!compact) { position.textContent = t("Detailed comparison unavailable"); previous.disabled = true; next.disabled = true; }
     regions.createEl("p", { cls: "cfs-field-hint", text: t("Detailed highlighting is limited. Compare complete versions in the conflict editor or original documents.") });
     const columns = regions.createDiv({ cls: "cfs-diff-columns cfs-diff-fallback" });
-    for (const [label, text] of [[leftLabel, model.leftPreview], [rightLabel, model.rightPreview]]) {
-      columns.createEl("pre", { cls: "cfs-diff-preview", text, attr: { tabindex: "0", "aria-label": t(label) } });
+    for (const [label, text] of [[sides.left, model.leftPreview], [sides.right, model.rightPreview]]) {
+      columns.createEl("pre", { cls: "cfs-diff-preview", text, attr: { tabindex: "0", "aria-label": label } });
     }
     return { element: root, model };
   }
@@ -190,9 +190,9 @@ function renderDiffBody(root,model,t,options,plan) {
     column.setAttribute("role", "group");
     column.setAttribute("data-side",sides[side]);
     column.setAttribute("aria-label", t("{side}, line {number}", { side: sides[side], number: line.number }) +
-      (kind ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
+      (kind && !options.peers ? " · " + t(kind === "removed" ? "Removed" : "Added") : ""));
     column.createEl("span", { cls: "cfs-diff-number", text: String(line.number), attr: { "aria-hidden": "true" } });
-    column.createEl("span", { cls: "cfs-diff-marker", text: kind === "removed" ? "−" : kind === "added" ? "+" : " ", attr: { "aria-hidden": "true" } });
+    if (!options.peers) column.createEl("span", { cls: "cfs-diff-marker", text: kind === "removed" ? "−" : kind === "added" ? "+" : " ", attr: { "aria-hidden": "true" } });
     const text = column.createEl("span", { cls: "cfs-diff-text" });
     if (plan?.documentMode && renderDocumentLine(text,line,kind,plan.syntax[side].get(line.number))) return;
     if (line.parts) for (const part of line.parts) text.createEl("span", {
@@ -283,4 +283,42 @@ function renderDiffBody(root,model,t,options,plan) {
     navigate(0, false);
   }
   return { element: root, model };
+}
+
+// Only switch between snapshots in this review. Never fetch a newer version
+// behind a button that still refers to the original review.
+function versionSelector(host,t,views) {
+  const bar=host.createDiv({cls:'cfs-version-tabs',attr:{role:'group','aria-label':t('Compare versions')}});
+  const buttons=views.map(([label,show],index)=>{
+    const button=resolutionButton(bar,label,()=>{
+      if (button.getAttribute('aria-pressed')==='true') return;
+      for (const other of buttons) other.setAttribute('aria-pressed',String(button===other));
+      show();
+    });
+    button.setAttribute('aria-pressed',String(index===0));
+    return button;
+  });
+}
+
+function renderVersionReader(host,original,remote,version,t,options) {
+  const left=syncRecoveryComparable(original??''),right=syncRecoveryComparable(remote??'');
+  const show=text=>{
+    diff.hidden=true;
+    preview.hidden=false;
+    preview.empty();
+    if (text.length>MARKDOWN_MERGE_LIMITS.characters) {
+      preview.createEl('p',{text:t('Large document. Showing a shortened preview.')});
+      preview.createEl('pre',{text:textDiffPreview(text)});
+    } else if (text.trim()) previewResolution(preview,text,t);
+    else preview.createEl('p',{text:t('Empty document')});
+  };
+  const views=[[t('Differences'),()=>{preview.hidden=true;diff.hidden=false;}]];
+  if (typeof original==='string') views.push([t('PC note'),()=>show(left)]);
+  if (typeof remote==='string') views.push(['Confluence'+(version?' v'+version:''),()=>show(right)]);
+  const holder=host.createDiv({cls:options.peers?'cfs-compare-peers':'cfs-version-reader'});
+  if (views.length>1) versionSelector(holder,t,views);
+  const preview=holder.createDiv({cls:'cfs-resolution-preview'});
+  preview.hidden=true;
+  const diff=holder.createDiv({cls:'cfs-version-diff'});
+  renderTextDiff(diff,left,right,t,options);
 }

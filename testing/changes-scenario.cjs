@@ -96,6 +96,13 @@ config,spaceId:'300',catalog:async()=>new Map(records),
       check(view.querySelector('.cfs-link-delta')?.textContent.includes(plugin.t('Link destination changed')) &&
         view.querySelector('.cfs-diff-word-added')?.textContent.includes(ko?'매주':'week'),'Body or link edit disappeared');
       await options.onLinks?.();
+      const tabs=view.querySelectorAll('.cfs-version-tabs button');
+      for (const [index,word] of [[1,ko?'매일':'day'],[2,ko?'매주':'week']]) {
+        tabs[index].click();
+        const preview=view.querySelector('.cfs-resolution-preview');
+        check(!preview.hidden && preview.textContent.includes(word) && !writes,'Version reader mixed snapshots');
+      }
+      tabs[0].click();
       fold.open=true;fold.dispatchEvent(new Event('toggle'));
       check(fold.textContent.includes(url('501')),'Folded source missing');
       const buttons=view.querySelectorAll('.cfs-reading-modes button');
@@ -207,12 +214,12 @@ config,spaceId:'300',catalog:async()=>new Map(records),
       check(editor.nextPending.hidden,'Unresolved section remains after choosing all');
       check(editor.text===editor.review.remote && !editor.saveButton.buttonEl.disabled,'Section picks did not unlock the chosen result');
       editor.close();
-      await pick('Choose PC version');
+      await pick('Compare and merge');editor.chooseWhole('local');
       check(editor.text===before && !editor.saveButton.buttonEl.disabled && editor.reviewUploadButton,'Cannot keep the PC version');
       editor.editor.value+='Manual edit';editor.editor.dispatchEvent(new Event('input',{bubbles:true}));
       check(editor.text===before+'Manual edit','Manual edit dropped the local ticket');
       editor.close();
-      await pick('Choose Confluence version');
+      await pick('Compare and merge');editor.chooseWhole('remote');
       check(editor.text===editor.review.remote && editor.reviewUploadButton.buttonEl.disabled,'Remote choice needs no upload');
       accept=false;await editor.apply();accept=true;
       check(editor.opened && panel.opened && panel.selected.size===2 && !writes && await app.vault.read(file('503'))===before,'Declining changed the selection or a document');
@@ -256,9 +263,23 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   await panel.applyDirection('Outgoing');
   check(writes===0 && !panel.review && panel.selected.size===0,'Stale outgoing review wrote or retained old selections');
   panel.group='All';panel.query='';await panel.load();
-  panel.selected.add('page:501');panel.selected.add('page:504');
+  panel.selected.add('page:501');panel.selected.add('page:502');
+  panel.inspectedKey='page:504';panel.renderRows();
   const appliedReview=panel.review;
-  const local=await app.vault.read(file('501'));await panel.applyDirection('Incoming');
+  const local=await app.vault.read(file('501')),other=await app.vault.read(file('502'));
+  const single=async()=>{
+    const button=panel.inspector.querySelector('.cfs-import-one');
+    check(button && !button.disabled,'Missing single import action');
+    button.click();
+    for(let i=0;i<1000 && panel.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
+    check(!panel.busy,'Single import did not finish');
+  };
+  accept=false;await single();
+  check(panel.review===appliedReview && panel.selected.size===2 && !app.vault.getFileByPath(source+'/04. New remote.md'),'Declined single import changed review');
+  accept=true;await single();
+  check(panel.selected.size===2 && panel.selected.has('page:502') && other===await app.vault.read(file('502')),
+    'Single import changed other import or lost selection '+panel.status);
+  panel.selected.delete('page:502');
   check(writes===0 && profile.pages['file:'+source+'/04. New remote.md'] && await app.vault.read(file('501'))===local,'Incoming action applied the opposite direction');
   check(panel.review && panel.review!==appliedReview && panel.selected.size===1 && panel.selected.has('page:501') &&
     panel.group==='Selected' && panel.review.rows.find(row=>row.id==='504')?.group==='Unchanged',
@@ -313,11 +334,46 @@ config,spaceId:'300',catalog:async()=>new Map(records),
         {...records.get(id),version:{number:1},body:{storage:{value:'<p>Original 503</p>'}}}:prior(id);
       lib.ConflictModal.prototype.onOpen=function(){editor=this;return open.call(this);};
       panel.query=panel.kindFilter='';panel.restoreInspection='page:503';panel.showGroup('Both');
-      const pick=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Choose Confluence version'));
+      const pick=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Compare and merge'));
       check(pick,'Remote resolution unavailable');
       pick.click();
       for(let i=0;i<300 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
       check(editor?.opened,'Second comparison failed');
+      const snapshot=editor.review, live=records.get('503'), before=await app.vault.read(file('503'));
+      editor.editor.value='My draft during concurrent editing';
+      editor.editor.dispatchEvent(new Event('input',{bubbles:true}));
+      await editor.refreshComparison();
+      check(editor.review===snapshot && editor.text.includes('My draft'),'Unchanged version reset the draft');
+      live.version.number++;
+      live.version.createdAt='2026-05-02T03:04:05Z';
+      live.body.storage.value='<p>Latest teammate text</p>';
+      await editor.apply();
+      check(editor.opened && editor.outdated && editor.saveButton.buttonEl.disabled && editor.text.includes('My draft') &&
+        await app.vault.read(file('503'))===before && writes===3,'Late publication lost a draft or wrote a file');
+      editor.refreshButton.click();
+      for(let i=0;i<500 && editor.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
+      check(!editor.busy && editor.review.version===live.version.number && editor.review.updatedAt &&
+        editor.pendingChoices() && editor.saveButton.buttonEl.disabled && !editor.outdated,
+        'Old choice carried to a newer version '+editor.status);
+      const history=editor.contentEl.querySelector('.cfs-last-comparison');
+      history.open=true;history.dispatchEvent(new Event('toggle'));
+      check(history.textContent.includes('Latest') && history.textContent.includes('Remote'),'Missing delta since opening');
+      history.querySelectorAll('.cfs-version-tabs button')[1].click();
+      const reference=history.querySelector('textarea');
+      check(reference.readOnly && reference.value.includes('My draft') && !reference.value.includes('confluence-sync-import:'),
+        'Cannot recover earlier manual text');
+      editor.close();
+      const retry=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Upload my PC version'));
+      retry.click();
+      for(let i=0;i<500 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+      const latest=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Compare latest version'));
+      check(latest && !editor.opened,'Stale list accepted an obsolete whole-note action');
+      latest.click();
+      for(let i=0;i<500 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+      check(editor.opened && editor.pendingChoices() && editor.review.version===live.version.number &&
+        editor.lastComparison?.draft.text.includes('My draft') && await app.vault.read(file('503'))===before,
+        'Fresh comparison lost the prior reference or did not require a new decision');
+      editor.chooseWhole('remote');
       await editor.apply();
       for(let i=0;i<500 && panel.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
       check(!editor.opened && panel.opened && !panel.busy && panel.selected.has('page:504') &&
@@ -431,6 +487,62 @@ config,spaceId:'300',catalog:async()=>new Map(records),
       panel.load=oldLoad;lib.ConflictModal.prototype.onOpen=previousOpen;lib.ResolutionBatchModal.prototype.onOpen=previousBatch;client.page=previousPage;
     }
   }
+  // A teammate publishes between selecting Upload and the final safety read.
+  // Never retry the write. Reopen this note with fresh versions, even if hidden.
+  config.allowPublish=true;
+  await app.vault.process(file('503'),text=>text+'\nMy unpublished edit\n');
+  await app.vault.process(file('504'),text=>text+'\nSeparate edit\n');
+  await panel.load(false);
+  const previous=await app.vault.read(file('503')), current=records.get('503');
+  panel.selected.add('page:503');panel.selected.add('page:504');
+  panel.query='deliberately hidden';panel.renderRows();
+  current.version.number++;current.body.storage.value='<p>Concurrent publication</p>';
+  await panel.applyDirection('Outgoing');
+  check(panel.review && panel.inspectedKey==='page:503' && panel.group==='Both' &&
+    panel.inspector.querySelector('.cfs-resolution-options') && panel.selected.size===1 && panel.selected.has('page:504') &&
+    writes===3 && current.body.storage.value==='<p>Concurrent publication</p>' && await app.vault.read(file('503'))===previous,
+    'Late remote edit did not return to the affected note safely '+panel.status+' '+panel.group+' '+panel.inspectedKey);
+  const direct=async label=>{
+    const action=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t(label));
+    check(action && !action.disabled,'No direct action: '+label);
+    action.click();
+    for(let i=0;i<1000 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    check(!panel.busy,'Direct resolution did not settle');
+  };
+  const otherBefore=await app.vault.read(file('504')),otherRemote=records.get('504'),otherVersion=otherRemote.version.number;
+  approval='';accept=false;
+  await direct('Upload my PC version');
+  check(writes===3 && approval.includes(paths('503')) && approval.includes('v'+current.version.number),
+    'Direct upload did not confirm reviewed version '+panel.inspector.querySelector('.cfs-resolution-options')?.textContent);
+  const confirmDirect=uiPlugin.confirm;
+  uiPlugin.confirm=async()=>{
+    current.version.number++;
+    current.body.storage.value='<p>Another edit during confirmation</p>';
+    return true;
+  };
+  try { await direct('Upload my PC version'); } finally { uiPlugin.confirm=confirmDirect; }
+  check(writes===3 && panel.inspectedKey==='page:503' && panel.inspector.textContent.includes('Another edit') &&
+    panel.selected.has('page:504') && !panel.contentEl.querySelector('.cfs-remote-backup'),
+    'An edit during confirmation was overwritten or the new version stayed hidden '+panel.status);
+  const replacedVersion=current.version.number;
+  accept=true;
+  await direct('Upload my PC version');
+  check(writes===4 && current.body.storage.value.includes('My unpublished edit') && await app.vault.read(file('503'))===previous &&
+    otherRemote.version.number===otherVersion && panel.selected.has('page:504'),
+    'Direct upload scope or result '+panel.status+' '+panel.inspector?.querySelector('.cfs-resolution-options')?.textContent);
+  const backup=panel.contentEl.querySelector('.cfs-remote-backup');
+  check(backup?.querySelector('summary').textContent.includes('v'+replacedVersion) &&
+    JSON.parse(await app.vault.read(app.vault.getFileByPath(backup.querySelector('code').textContent))).storage==='<p>Another edit during confirmation</p>',
+    'Direct upload did not identify the exact pre-upload backup');
+  otherRemote.version.number++;otherRemote.body.storage.value='<p>Use team version</p>';
+  await panel.load(false);
+  panel.restoreInspection='page:504';panel.showGroup('Both');
+  accept=false;await direct('Take Confluence version');
+  check(await app.vault.read(file('504'))===otherBefore,'Cancelled restore changed note');
+  accept=true;await direct('Take Confluence version');
+  check(writes===4 && (await app.vault.read(file('504'))).includes('Use team version') && panel.resolutionReceipts?.items.length===1 &&
+    await app.vault.read(app.vault.getFileByPath(panel.resolutionReceipts.items[0].backup))===otherBefore,
+    'Direct download missing restore copy '+panel.status);
   panel.close();
   for(const close of [true,false]) {
     const pending=new lib.SyncChangesModal(uiPlugin);pending.open();
@@ -444,7 +556,7 @@ config,spaceId:'300',catalog:async()=>new Map(records),
     while(!release){if(Date.now()>deadline)throw Error('Pending catalog fixture did not start: '+pending.status);await new Promise(resolve=>setTimeout(resolve,5));}
     if(close)pending.close();else pending.cancelled=true;
     release();await loading;client.catalog=baseCatalog;
-    check(!pending.review && remoteReads===beforeReads && client.check===previousCheck && writes===3 && binaries===0,
+    check(!pending.review && remoteReads===beforeReads && client.check===previousCheck && writes===4 && binaries===0,
       'Cancelled scan continued reads or failed to restore its guard');
     if(!close)pending.close();
   }

@@ -8,7 +8,7 @@ class SyntheticAdapter {
   async list(relative) { const entries=await fsp.readdir(path.join(this.base,relative),{withFileTypes:true});return {files:entries.filter(e=>!e.isDirectory()).map(e=>relative+'/'+e.name),folders:entries.filter(e=>e.isDirectory()).map(e=>relative+'/'+e.name)}; }
 }
 const api = {Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{},Platform:{isDesktopApp:true},FileSystemAdapter:SyntheticAdapter};
-const lib = new Function('require','module',fs.readFileSync('main.js','utf8')+';return {ApiError,prepareLocalFolderCleanup,applyLocalFolderCleanup,resumeLocalFolderCleanup,endLocalFolderCleanup,cleanupValidateJournal,cleanupNativeInspect,inspectPCNote,cleanupNativeRemoveEmpty,freshUnknown,assertNoLocalPathJob,assertFreshConnectionWrite,ConfluenceFolderSync,loadPluginData};')(name=>name==='obsidian'?api:require(name),{exports:{}});
+const lib = new Function('require','module',fs.readFileSync('main.js','utf8')+';return {prepareSyncRecovery,applySyncRecovery,ApiError,prepareLocalFolderCleanup,applyLocalFolderCleanup,resumeLocalFolderCleanup,endLocalFolderCleanup,cleanupValidateJournal,cleanupNativeInspect,inspectPCNote,cleanupNativeRemoveEmpty,freshUnknown,assertNoLocalPathJob,assertFreshConnectionWrite,ConfluenceFolderSync,loadPluginData};')(name=>name==='obsidian'?api:require(name),{exports:{}});
 async function fixture(t, relatives=['Old']) {
   const f=freshFixture(['Docs',...relatives.map(p=>'Docs/'+p)]), base=await fsp.mkdtemp(path.join(os.tmpdir(),'cfs-cleanup-'));
   t.after(()=>fsp.rm(base,{recursive:true,force:true}));
@@ -108,4 +108,78 @@ test('PC note inspection rejects changed native identity, hard links and directo
   await fsp.link(file,file+'.linked');
   await assert.rejects(lib.inspectPCNote(f.app,f.config,relative));
   await assert.rejects(lib.inspectPCNote(f.app,f.config,'Docs/Old'));
+});
+
+async function movedFixture(t, nested=false) {
+  const {remote}=require('./local-paths-fixture.cjs');
+  const f=freshFixture(['Docs','Docs/Old',...(nested?['Docs/Old/Child']:[])]);
+  f.profile.folders['dir:Docs/Old']={id:'600',title:'Old',parent:'100',remoteKind:'folder'};
+  remote(f,'600','folder','New');
+  if (nested) {
+    f.profile.folders['dir:Docs/Old/Child']={id:'601',title:'Child',parent:'600',remoteKind:'folder'};
+    remote(f,'601','folder','Child','600');
+  }
+  f.config.verifySyncRecoveryPersistence=async()=>true;
+  const plan=await lib.prepareSyncRecovery(f.app,f.client,f.profile);
+  const result=await lib.applySyncRecovery(f.app,f.client,f.profile,async()=>{},plan,plan.rows.map(r=>r.key));
+  assert.equal(result.verified,true);
+  const base=await fsp.mkdtemp(path.join(os.tmpdir(),'cfs-moved-'));
+  t.after(()=>fsp.rm(base,{recursive:true,force:true}));
+  for(const dir of f.dirs) await fsp.mkdir(path.join(base,dir),{recursive:true});
+  f.vault.adapter=new SyntheticAdapter(base);
+  for (const method of ['getFolderByPath','getAbstractFileByPath']) {
+    const indexed=f.vault[method];
+    f.vault[method]=p=>fs.existsSync(path.join(base,p))?indexed(p):null;
+  }
+  f.config.prepareCleanupPersistence=()=>{f.plugin.data.freshPersistence=1;};
+  f.syncDisk();await f.plugin.exclusive(async()=>{}, {fresh:true});f.plugin.freshSavingScopes=1;
+  return {...f,base,save:()=>f.plugin.persist()};
+}
+
+test('a reviewed same-ID directory move can clean only the old empty tree and retains all current links',async t=>{
+  const f=await movedFixture(t,true),links=structuredClone(f.profile.folders);
+  const review=await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile);
+  assert.deepEqual(choose(review),['dir:Docs/Old/Child','dir:Docs/Old'],JSON.stringify(review.rows.map(r=>r.reason)));
+  assert.ok(review.rows.every(row=>row.origin==='moved-folder'));
+  await assert.rejects(lib.applyLocalFolderCleanup(f.app,f.client,f.profile,f.save,review,['dir:Docs/Old']),/child/);
+  assert.equal(await apply(f,review),2);
+  assert.deepEqual(f.profile.folders,links);
+  assert.equal(links['dir:Docs/New/Child'].id,'601');
+  assert.ok(fs.existsSync(path.join(f.base,'Docs/New/Child')));
+  assert.ok(!fs.existsSync(path.join(f.base,'Docs/Old')));
+  assert.deepEqual((await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile)).rows,[]);
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+
+test('a new remote folder reusing the old name protects the previous path',async t=>{
+  const f=await movedFixture(t);
+  require('./local-paths-fixture.cjs').remote(f,'777','folder','OLD');
+  assert.deepEqual(choose(await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile)),[]);
+  assert.ok(fs.existsSync(path.join(f.base,'Docs/Old')));
+});
+
+test('resume reconfirms absent children even when their reviewed parent is already gone',async t=>{
+  const f=await movedFixture(t,true),review=await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile);
+  const save=f.save;
+  f.save=async()=>{await save();if(f.profile.localFolderCleanup?.phase==='committing') throw Error('response lost');};
+  await assert.rejects(apply(f,review),/response lost/);
+  assert.equal(await lib.resumeLocalFolderCleanup(f.app,f.client,f.profile,save),2);
+  assert.equal(f.profile.localFolderCleanup,undefined);
+  assert.ok(fs.existsSync(path.join(f.base,'Docs/New/Child')));
+});
+
+test('moved-folder cleanup rechecks previous ownership, contents, backup, destination and remote identity',async t=>{
+  for (const mode of ['hidden','personal','new-link','foreign','backup','destination','remote']) {
+    const f=await movedFixture(t),review=await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile);
+    assert.equal(choose(review).length,1,mode);
+    if (mode==='hidden'||mode==='personal') await fsp.writeFile(path.join(f.base,'Docs/Old',mode==='hidden'?'.hidden':'personal.md'),'keep');
+    if (mode==='new-link') f.profile.pages['file:Docs/Old/Another.md']={id:'900'};
+    if (mode==='foreign') f.config.localPathConnections=()=>[{id:'other'}];
+    if (mode==='backup') f.bodies.set(f.profile.lastSyncRecovery.backup.path,'corrupt');
+    if (mode==='destination') await fsp.rmdir(path.join(f.base,'Docs/New'));
+    if (mode==='remote') f.client.records.get('600').title='Changed again';
+    await assert.rejects(apply(f,review));
+    assert.ok(fs.existsSync(path.join(f.base,'Docs/Old')),mode);
+    assert.equal(f.profile.folders['dir:Docs/New'].id,'600');
+  }
 });

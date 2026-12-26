@@ -184,7 +184,7 @@ function renderDownloadItem(modal,host,item) {
       const row=review.rows.find(row=>row.id===item.id && row.path===item.path);
       if (typeof row?.original!=='string' || typeof row.remote!=='string') throw new SyncError(LATEST_IMPORT_STALE);
       body.empty();
-      renderTextDiff(body,syncRecoveryComparable(row.original),syncRecoveryComparable(row.remote),t,{document:{plugin,path:row.path},view:modal,
+      renderVersionReader(body,row.original,row.remote,row.version,t,{peers:item.category==='Both',document:{plugin,path:row.path},view:modal,
         direction:item.category==='Kept' && row.status==='Local changes'?'Kept':'Conflict'});
     } catch(error) {body.textContent=localizedError(error,plugin.language);}
     finally {loading=false;}
@@ -253,7 +253,10 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
   mountReviewProgress(modal,host);
   const report=!job && !resetOnly && renderDownloadSummary(modal,host);
   if (!job && !resetOnly) renderDownloadPause(host,plugin,context,()=>{if(modal.opened)modal.render();},busy);
-  if (!job && !resetOnly) renderResolutionUndo(modal,host);
+  if (!job && !resetOnly) {
+    renderResolutionUndo(modal,host);
+    renderPreviousPCFolders(modal,host,activePathProfile(plugin));
+  }
   if (report) {
     if (report.cleanupScope) renderPCCleanup(modal,host,report.items.map(item=>item.missing).filter(Boolean),report.cleanupScope);
     modal.downloadRemaining=report.items;

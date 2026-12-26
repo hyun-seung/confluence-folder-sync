@@ -4,7 +4,8 @@ const {readFileSync}=require('node:fs');
 const {fixture,own}=require('./local-paths-fixture.cjs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+`
   fromStorage=async body=>body.replace(/<[^>]+>/g,'')+'\\n';
-  return {restoreReviewedResolutions,resolutionProof,finishResolution,ConflictModal,workingImportMarker,resolutionItem,prepareReviewedResolution,resolveConflict,downloadReport,ApiError,digest};
+  return {restoreReviewedResolutions,resolutionProof,finishResolution,ConflictModal,workingImportMarker,resolutionItem,prepareReviewedResolution,resolveConflict,downloadReport,ApiError,digest,
+    NewerResolutionVersion,retainedSectionChoices,threeWayMergeModel,resolutionSnapshotItem};
 `)(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 async function setup(both=true) {
   const f=fixture(), path='Docs/Compare.md', id='201';
@@ -86,6 +87,74 @@ test('local, remote or mapping edits after comparison invalidate the decision',a
     await assert.rejects(f.apply(review,review.remote));
     assert.equal(f.bodies.get(f.path),before);assert.equal(f.backups.length,0);
   }
+});
+
+test('a newer team version requires an explicit new review and is checked again at save',async()=>{
+  for(const both of [true,false]) {
+    const f=await setup(both),before=await f.open();
+    const refresh=()=>lib.prepareReviewedResolution(f.app,f.client,f.profile,before,false,true);
+    const initial=structuredClone(f.entry);
+    f.page.version.number++;
+    f.page.body.storage.value='<p>Published while reviewing</p>';
+    await assert.rejects(f.open(),lib.NewerResolutionVersion);
+    await assert.rejects(f.apply(before,before.remote),lib.NewerResolutionVersion);
+    f.reads.length=0;
+    const after=await refresh();
+    assert.equal(after.category,'Both');
+    assert.equal(after.version,before.version+1);
+    assert.equal(after.remote,'Published while reviewing\n');
+    assert.equal(after.original,before.original);
+    assert.equal(after.proof,await lib.resolutionProof(after));
+    assert.deepEqual(f.reads,[[f.item.id,undefined],[f.item.id,1]]);
+    const current=lib.resolutionSnapshotItem(after);
+    assert.equal(current.version,after.version);
+    assert.equal(current.bodyHash,after.bodyHash);
+    assert.ok(!JSON.stringify(current).includes('Published while reviewing'));
+    assert.deepEqual(f.entry,initial);
+    assert.equal(f.backups.length,0);
+    f.page.version.number++;
+    await assert.rejects(f.apply(after,after.remote),lib.NewerResolutionVersion);
+    assert.equal(f.bodies.get(f.path),before.original);
+    assert.deepEqual(f.entry,initial);
+    assert.equal(f.backups.length,0);
+  }
+});
+
+test('refresh rejects local, mapping, hierarchy, attachment and access drift without writes',async()=>{
+  for (const reason of ['local','link','moved','renamed','attachment','access','older','same-version','late local']) {
+    const f=await setup(),review=await f.open();
+    f.page.version.number++;
+    if (reason==='local') f.bodies.set(f.path,'Local change');
+    if (reason==='link') f.entry.sourceHash='different';
+    if (reason==='moved') f.page.parentId='102';
+    if (reason==='renamed') f.page.title='Renamed';
+    if (reason==='attachment') f.client.attachments=async()=>[{id:'810',title:'new.png',fileSize:1,version:{number:1}}];
+    if (reason==='access') f.client.page=async()=>{throw new lib.ApiError('GET',403);};
+    if (reason==='older') f.page.version.number=1;
+    if (reason==='same-version') { f.page.version.number--;f.page.body.storage.value='<p>Changed</p>'; }
+    if (reason==='late local') f.client.attachments=async()=>{f.bodies.set(f.path,'Later');return [];};
+    const entry=structuredClone(f.entry);
+    await assert.rejects(lib.prepareReviewedResolution(f.app,f.client,f.profile,review,false,true),undefined,reason);
+    assert.deepEqual(f.entry,entry);
+    assert.equal(f.backups.length,0);
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  }
+});
+
+test('only identical verified ranges carry decisions, even when another edit shifts section numbers',()=>{
+  const base='First\n\n## Part\n\nMiddle\n\n## Last\n\nLast\n';
+  const local=base.replace('Middle','Mine').replace('Last\n','Final\n');
+  const old=base.replace('Middle','Theirs'),next=old.replace('First','New');
+  const review=remote=>({base,original:local,verifiedModel:lib.threeWayMergeModel(base,local,remote).model});
+  const original=review(old),updated=review(next);
+  const choice={editing:false,edited:'Together\n\n'};
+  const state={mergeChoices:new Map([[0,choice],[1,'local']])};
+  assert.deepEqual([...lib.retainedSectionChoices(original,updated,state)],[[1,choice]]);
+  assert.deepEqual([...lib.retainedSectionChoices(original,review(next.replace('Theirs','Another')),state)],[]);
+  for (const change of [{manualDraft:true},{chosen:true},{mergeChoices:new Map([[0,{...choice,editing:true}]])}])
+    assert.equal(lib.retainedSectionChoices(original,updated,{...state,...change}).size,0);
+  for (const change of [{verifiedModel:null},{base:'other'},{original:'new'},{entryHash:'new'},{target:'other'}])
+    assert.equal(lib.retainedSectionChoices(original,{...updated,...change},state).size,0);
 });
 
 test('mixed choices retain exactly one internal marker, user frontmatter and line endings',async()=>{
@@ -201,4 +270,40 @@ for(const reason of ['local','mapping','remote','cancel','network']) test('stop 
   assert.equal(f.bodies.get(second),reason==='local'?'Edited afterwards':'PC 202\n');
   assert.equal(f.bodies.get(f.items[2].path),'PC 203\n');
   assert.equal(f.backups.length,1);
+});
+
+test('mixed three-way review preserves both independent edits and stops on another publication during backup',async()=>{
+  for (const publishAgain of [false,true]) {
+    const f=await setup(), {entry,item,page,path}=f;
+    const base='First\n\n## Shared\n\nOriginal\n\n## End\n\nLast\n';
+    const original=base.replace('First','My change').replace('Original','Local');
+    const remote=base.replace('Original','Server').replace('Last','Their change');
+    const history=structuredClone(page);
+    history.version.number=1;
+    history.body.storage.value=base.trimEnd();
+    entry.sourceHash=await lib.digest(base);
+    entry.bodyHash=await lib.digest(history.body.storage.value);
+    f.bodies.set(path,original);
+    page.body.storage.value=remote.trimEnd();
+    item.bodyHash=await lib.digest(page.body.storage.value);
+    item.entryHash=await lib.digest(JSON.stringify(entry));
+    item.proof=await lib.resolutionProof({original,remote,inventory:[],imageRecords:[]});
+    f.client.page=async(id,v)=>structuredClone(v===1?history:page);
+    const review=await f.open(), panel=new lib.ConflictModal(f.plugin,review);
+    panel.editor={};panel.updateMergeControls=()=>{};
+    assert.equal(panel.pendingChoices(),1);
+    assert.deepEqual(panel.overlaps,[1]);
+    panel.chooseSection(1,'remote');
+    assert.equal(panel.text,remote.replace('First','My change'));
+    const apply=()=>lib.resolveConflict(f.app,f.client,f.profile,f.save,review,panel.text,receipt=>{
+      f.backups.push(receipt);
+      if (publishAgain) page.version.number++;
+    });
+    if (publishAgain) await assert.rejects(apply(),/Confluence page changed/);
+    else await apply();
+    assert.equal(f.bodies.get(path),publishAgain?original:panel.text);
+    assert.equal(f.bodies.get(f.backups[0].backup),original);
+    assert.equal(entry.version,publishAgain?1:2);
+    assert.equal(page.body.storage.value,remote.trimEnd());
+  }
 });
