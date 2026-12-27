@@ -50,6 +50,6 @@ Windows·macOS·Linux의 Obsidian Desktop 1.14 이상과 해당 Confluence Cloud
 
 ## 자세한 사용 방법
 
-[사용 가이드](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md) · [폴더 구조 변경·다시 받기](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md#어떤-가져오기를-사용하나요) · [문제 해결](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md#문제-해결) · [최신 배포](https://github.com/hyun-seung/confluence-folder-sync/releases) · [문제 제보](https://github.com/hyun-seung/confluence-folder-sync/issues)
+[사용 가이드](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md) · [폴더 구조 변경·다시 받기](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md#어떤-가져오기를-사용하나요) · [문제 해결](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md#문제-해결) · [최신 배포](https://github.com/hyun-seung/confluence-folder-sync/releases) · [문제 제보](https://github.com/hyun-seung/confluence-folder-sync/issues/new/choose) · [기여 안내](https://github.com/hyun-seung/confluence-folder-sync/blob/main/CONTRIBUTING.ko.md) · [비공개 보안 제보](https://github.com/hyun-seung/confluence-folder-sync/blob/main/SECURITY.md)
 
 개발자 **hyunseung** · [MIT 라이선스](https://github.com/hyun-seung/confluence-folder-sync/blob/main/LICENSE) · [변경 이력](https://github.com/hyun-seung/confluence-folder-sync/blob/main/CHANGELOG.md) · [개발 로드맵](https://github.com/hyun-seung/confluence-folder-sync/blob/main/ROADMAP.ko.md)

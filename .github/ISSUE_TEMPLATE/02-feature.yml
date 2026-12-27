@@ -1,0 +1,36 @@
+name: Feature request · 기능 제안
+description: Suggest an improvement to Confluence Folder Sync. 개선할 점을 알려 주세요.
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Public issue · 공개 이슈** — [Report a vulnerability privately · 취약점 비공개 제보](https://github.com/hyun-seung/confluence-folder-sync/security/advisories/new)
+
+        Use fictional examples. Omit API tokens, emails, site URLs, page IDs, vault paths, real notes, backups or raw logs.
+        가상 예시를 사용하고 API 토큰, 이메일, 사이트 주소, 페이지 ID, 보관함 경로, 실제 노트, 백업과 원본 로그는 제외해 주세요.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? · 어떤 작업이 불편한가요?
+      description: Describe the current workflow in Obsidian or Confluence. 현재 문서 작업 흐름을 알려 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior · 원하는 동작
+      description: Give one example of a successful result. 개선된 결과를 예로 들어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Current workaround · 지금 사용하는 대안
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy · 공개 범위 확인
+      options:
+        - label: I removed secrets and private data from the text and attachments. / 본문과 첨부 자료에서 민감한 정보를 제거했습니다.
+          required: true
