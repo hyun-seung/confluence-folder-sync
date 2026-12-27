@@ -68,7 +68,7 @@ function automaticCandidates(review, profile, tree, config) {
     const entry = profile.pages["file:" + row.path];
     const note = notes.get(row.path);
     const baseline = entry?.inputHash ?? entry?.migratedInputHash;
-    return (!config || !isSyncExcluded(config, row.path)) && row.status === "Changed" && !row.formatReviewRequired && row.id && entry && note && !entry.renamedFrom &&
+    return !teamRestricted(config,row.path) && ![...(note?.assets?.keys?.()??[])].some(path=>teamRestricted(config,path)) && (!config || !isSyncExcluded(config, row.path)) && row.status === "Changed" && !row.formatReviewRequired && row.id && entry && note && !entry.renamedFrom &&
       entry.bodyHash && entry.sourceHash && !entry.requiresReview && !entry.pending && !entry.creating && !entry.workingImport && !row.dependencies.length &&
       (baseline ? baseline !== note.inputHash : entry.sourceHash !== note.sourceHash);
   }).map(row => row.path);
@@ -161,8 +161,28 @@ class AutomaticSync {
         const tree = await preparedNotes(plugin.app, client.config, () => client.check?.(), undefined, profile);
         const catalog = await client.catalog();
         const reads = new ReviewReads(client);
-        const review = await publicationReview(plugin.app, reads, profile, tree, catalog);
+        // Only advisory automatic checks can defer an empty inventory. A
+        // skipped read never extends the deadline or becomes a write proof.
+        const scope=syncCheckIdentity(plugin);
+        const fast=plugin.data.connections?.[plugin.data.activeConnectionId]?.quickChecks===true &&
+          !automaticPublicationEnabled(plugin.data.settings);
+        const now=Date.now(),last=this.emptyChecks;
+        const reuse=fast && last?.context===context && last.scope===scope &&
+          now>=last.time && now-last.time<15*60*1000;
+        const deferred=new Set();
+        const review = await publicationReview(plugin.app, reads, profile, tree, catalog,{
+          deferEmptyInventory:(page,entry,note)=>{
+            if(!reuse || last.versions.get(entry.id)!==page.version.number ||
+               entry.version!==page.version.number || entry.title!==page.title || entry.parent!==String(page.parentId) ||
+               !Array.isArray(entry.remoteAttachments) || entry.remoteAttachments.length ||
+               note.inputHash!==entry.inputHash || note.assets.size || note.diagrams.size || mappingInterrupted(entry))return false;
+            deferred.add(entry.id);return true;
+          }
+        });
         const remote = await remotePages(reads, catalog, profile);
+        if (context===connectionContext(plugin) && !this.disposed) {
+          rememberTeamPages(plugin,remote.pages);alertEditedNote(plugin,profile,remote.pages);
+        }
         const linked = new Map(Object.values(profile.pages).map(entry => [entry.id, entry]));
         const remoteChanges = new Set();
         const tracked = [];
@@ -170,14 +190,18 @@ class AutomaticSync {
           const entry = linked.get(id) ?? profile.imports[id];
           if (!entry || entry.version !== page.version.number || entry.title !== page.title ||
               entry?.parent !== String(page.parentId)) remoteChanges.add(id);
-          if (entry?.remoteAttachments) tracked.push([id, entry]);
+          if (entry?.remoteAttachments && !deferred.has(id)) tracked.push([id, entry]);
         }
+        const versions=new Map();
         await mapConcurrent(tracked, async ([id, entry]) => {
           const inventory = attachmentInventory(await reads.attachments(id));
           if (attachmentDiff(entry.remoteAttachments, inventory).length) remoteChanges.add(id);
+          else if(!inventory.length && !remoteChanges.has(id) && entry.version) versions.set(id,entry.version);
         });
         let published = 0;
-        if (automaticPublicationEnabled(plugin.data.settings) && !automaticSettingsSaving(plugin)) {
+        if(!fast) this.emptyChecks=null;
+        else if(!reuse) this.emptyChecks={context,scope,time:now,versions};
+        if (!deferred.size && automaticPublicationEnabled(plugin.data.settings) && !automaticSettingsSaving(plugin)) {
           const paths = automaticCandidates(review, profile, tree, client.config);
           if (paths.length) {
             published = await plugin.recordOperation("Automatic publish", () =>
@@ -193,13 +217,14 @@ class AutomaticSync {
               }));
           }
         }
-        return { review, remoteChanges: remoteChanges.size, published };
+        return { review, remoteChanges: remoteChanges.size, published, deferred:deferred.size };
       });
       if (context !== connectionContext(plugin) || plugin.unloaded) return;
       const counts = Object.fromEntries(["New", "Changed", "Conflict"].map(status =>
         [status, result.review.rows.filter(row => row.status === status).length]));
       const message = plugin.t("Automatic review: {new} new, {changed} changed, {conflicts} conflicts, {remote} remote changes, {published} published.",
-        { new: counts.New, changed: counts.Changed, conflicts: counts.Conflict, remote: result.remoteChanges, published: result.published });
+        { new: counts.New, changed: counts.Changed, conflicts: counts.Conflict, remote: result.remoteChanges, published: result.published })+
+        (result.deferred?' · '+plugin.t('Quick check · {count} empty attachment lists deferred up to 15 min',{count:result.deferred}):'');
       plugin.automaticStatus = new Date().toLocaleTimeString() + " · " + message;
       setSyncSummary(plugin,message);
       if ((counts.New || counts.Changed || counts.Conflict || result.remoteChanges || result.published) && message !== this.lastMessage) {

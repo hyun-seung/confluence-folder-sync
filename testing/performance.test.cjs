@@ -326,3 +326,30 @@ test('latency baseline relearns a sustained slowdown and restores parallelism',(
  for(let i=0;i<30;i++)queue.observeRead(200,i%2?100:2500,null);
  assert.equal(queue.readLimit,4);
 });
+
+test("explicit fast automatic checks defer only previously verified empty inventories, with a fixed deadline",async()=>{
+  const f=await largeFixture(lib,1000);
+  f.plugin.data.activeConnectionId='default';
+  f.plugin.data.connections={default:{quickChecks:true}};
+  const automatic=new lib.AutomaticSync(f.plugin);
+  const run=async()=>{
+    automatic.lastAttempt=0;
+    const {requests,attachments}=f.counters;
+    await automatic.run();
+    assert.match(f.plugin.automaticStatus,/0 published/);
+    return {requests:f.counters.requests-requests,attachments:f.counters.attachments-attachments};
+  };
+  const first=await run(),second=await run();
+  console.log('Synthetic fast automatic check',JSON.stringify({first,second}));
+  assert.equal(first.attachments,1000);
+  assert.equal(second.attachments,0);
+  assert.equal(first.requests-second.requests,1000);
+  assert.match(f.plugin.automaticStatus,/1000 empty attachment lists deferred/);
+  f.bodies.set(f.files[0].path,'modified note');
+  assert.equal((await run()).attachments,1);
+  automatic.emptyChecks.time-=900001;
+  assert.equal((await run()).attachments,1000);
+  f.plugin.data.connections.default.quickChecks=false;
+  assert.equal((await run()).attachments,1000);
+  assert.equal(f.counters.writes,0);
+});

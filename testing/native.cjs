@@ -41,7 +41,9 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
     "--disable-renderer-backgrounding", "--disable-background-timer-throttling");
   // The sandbox exception is limited to an unprivileged disposable Linux CI runner without real data.
   if (process.platform === "linux" && process.env.CI === "true") args.push("--no-sandbox");
-  const child = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: false });
+  // Keep home-relative CLI sockets separate from an open personal vault.
+  const env = process.platform === "darwin" ? { ...process.env, HOME: temp } : process.env;
+  const child = spawn(executable, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: false, env });
   let logs = "";
   child.stderr.on("data", data => { logs = (logs + data).slice(-16000); });
   child.on("error", error => { logs += String(error); });

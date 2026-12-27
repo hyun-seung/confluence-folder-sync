@@ -116,6 +116,8 @@ function renderChangeEntry(modal,parent,row) {
   button.createSpan({cls:'cfs-change-mark',text:mark});
   const name=button.createSpan({cls:'cfs-entry-name'});
   name.createSpan({text:title});
+  if (modal.flatList && path && parentPath(path)!==modal.plugin.data.settings.source)
+    name.createSpan({cls:'cfs-entry-from',text:parentPath(path)});
   if (from && from!==path) name.createSpan({cls:'cfs-entry-from',text:t('From {path}',{path:from.replace(modal.plugin.data.settings.source+'/','')})});
   if (row.recovery?.localEdits) name.createSpan({cls:'cfs-entry-local',text:t('Unpublished local edits are kept.')});
   const status=(row.group==='Incoming'?'↓ ':row.group==='Outgoing'?'↑ ':'')+t(label);
@@ -256,12 +258,16 @@ function renderChangeDetails(modal,host,row) {
   const action=resolutionItem(row);
   const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):
     output?.move && row.group==='Outgoing' ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
+  if (row.group==='Outgoing' && input?.status==='Local changes' && !output?.move && !output?.renamedFrom) {
+    const candidate=resolutionItem({...row,group:'Conflict'});
+    if (candidate?.proof) renderStashButton(modal,host,candidate,host,host.createDiv({attr:{role:'status'}}));
+  }
   if (action) renderResolutionActions(modal,host,action);
   else host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) {
     const info=incomingVersionInfo.get(input);
     const version=info?.base && info.base<input.version ? 'v'+info.base+' → v'+input.version : input?.version?'v'+input.version:'';
-    host.createEl('p',{cls:'cfs-field-hint',text:['Confluence',version,info?.updatedAt,row.id].filter(Boolean).join(' · ')});
+    host.createEl('p',{cls:'cfs-field-hint',text:['Confluence',version,info?.updatedAt,info?.author,row.id].filter(Boolean).join(' · ')});
   }
   if (row.group==='Incoming' && row.kind!=='folder' && !input?.comparisonOnly && input?.version && typeof input.remote==='string') {
     const single=resolutionButton(host,t('Import just this note'),()=>{
@@ -353,7 +359,7 @@ async function showPathReview(plugin,file,mode='last') {
     modal.kindFilter='';
     modal.query='path:'+path;
     modal.group='All'; modal.userGroupChosen=true;
-    await modal.load(false);
+    await modal.load(false,false,null,null,null,path);
     return;
   }
   if (!review || review!==lastPathReview(plugin) || modal.review!==review || !modal.rowsEl ||

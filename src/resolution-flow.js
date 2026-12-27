@@ -11,6 +11,7 @@ function resolutionSnapshotItem(review) {
 async function preparePCResolutionUpload(app,{client,profile},item,check) {
   if (client.config.downloadOnly || !item.proof || !['Both','Kept'].includes(item.category))
     throw new SyncError(RESOLUTION_STALE);
+  teamCheckPaths(client.config,profile,[item.path]);
   const review=await prepareReviewedResolution(app,client,profile,item,true);
   assertLocalPathWritersReady(profile);
   check();
@@ -57,7 +58,7 @@ class ResolutionFlow {
     for(let i=index+step;i>=0 && i<this.items.length;i+=step)
       if(!this.completed.some(x=>x.item.id===this.items[i].id)) return this.items[i];
   }
-  async useWholeNote(item,upload) {
+  async useWholeNote(item,upload,stash=false) {
     const {modal,context}=this,{plugin,t}=modal;
     if (modal.busy || !item.proof || upload && plugin.data.settings.downloadOnly) return;
     const check=()=>{
@@ -73,8 +74,9 @@ class ResolutionFlow {
       const plan=upload ? await plugin.withConnection(session=>preparePCResolutionUpload(modal.app,session,item,check),
         {check,readOnly:true,ephemeralProfile:true}) : null;
       check();
-      const title=t(upload?'Upload my PC version':'Take Confluence version');
+      const title=t(stash?'Stash and pull':upload?'Upload my PC version':'Take Confluence version');
       const summary=[item.path+' · Confluence v'+item.version,plan?.destination,
+        stash?t('Save my edits in Stashes before pulling. Reapply from history after review.'):null,
         t(upload?'Replace this page with the PC note? This saves a copy of the current Confluence body first. Other notes and folders stay unchanged.':
           'Replace this PC note with Confluence text? A restore copy will be saved first. Nothing is uploaded.'),
         plan?.assetCount?t('Related attachments may be uploaded ({count}). The backup covers the page body only.',{count:plan.assetCount}):'']
@@ -85,18 +87,11 @@ class ResolutionFlow {
       check();started=true;
       this.status.textContent=t(upload?'Back up and publish':'Back up and download')+' · '+item.path;
       if (upload) {
-        const result=await plugin.operation('Upload my PC version',({client,profile,save})=>
-          publishAuthoritative(modal.app,client,profile,save,plan,[item.path],[],{check,
-            beforeMutation:(kind,key)=>{
-              check();
-              if (kind!=='page' || key!=='file:'+item.path || profile.pages[key]?.id!==item.id)
-                throw new SyncError(RESOLUTION_STALE);
-            }}),{check});
-        if (result.publicationError || result.published!==1) throw new Error(result.publicationError || AUTHORITY_PENDING);
-        completed.push({item,published:true,remoteBackup:result.backupPaths[0]});
+        completed.push(await plugin.operation('Upload my PC version',session=>
+          publishPCResolution(modal.app,session,item,plan,check),{check}));
       } else {
         await plugin.operation('Resolve text conflict',session=>restoreReviewedResolutions(modal.app,session,[item],
-          receipt=>plugin.recordBackup(receipt),check,completed,()=>{}),{check,readOnly:true});
+          receipt=>plugin.recordBackup(receipt),check,completed,()=>{},stash),{check,readOnly:true});
       }
       this.status.textContent='';
     } catch (error) {
@@ -164,17 +159,31 @@ class ResolutionFlow {
 
 function renderBatchEntry(modal,host,category) {
   const items=resolutionItems(modal,category).filter(item=>item.proof);
+  if(!modal.plugin.data.settings.downloadOnly){
+    const all=resolutionItems(modal).filter(item=>item.proof);
+    if(all.length>1) resolutionButton(host,modal.t('Resolve together'),()=>{
+      if(!modal.busy && modal.opened && modal.contentEl.contains(host)) new MixedResolutionModal(modal,all).open();
+    }).disabled=Boolean(modal.busy);
+  }
   if (items.length<2) return;
-  const button=resolutionButton(host,modal.t('Restore several from Confluence'),()=>{
-    if (modal.busy || !modal.opened || !modal.contentEl.contains(button)) return;
-    new ResolutionBatchModal(modal,items).open();
-  });
-  button.disabled=Boolean(modal.busy);
+  const show=(label,choices,upload)=>{
+    const button=resolutionButton(host,modal.t(label),()=>{
+      if (modal.busy || !modal.opened || !modal.contentEl.contains(button)) return;
+      new ResolutionBatchModal(modal,choices,upload).open();
+    });
+    button.disabled=Boolean(modal.busy);
+  };
+  show('Restore several from Confluence',items,false);
+  if (!modal.plugin.data.settings.downloadOnly && !usesCurrentFolderTitles(activePathProfile(modal.plugin))) {
+    const config={...modal.plugin.data.settings,folderRules:readTeamRules(modal.plugin)};
+    const allowed=items.filter(item=>!teamRestricted(config,item.path,'pull'));
+    if (allowed.length>=2) show(TEAM_PUSH_MULTIPLE,allowed,true);
+  }
 }
 
 // Use one connection for the approved list. Do not reuse review reads across
 // writes. One stale or uncertain item stops the list and preserves prior saves.
-async function restoreReviewedResolutions(app,{client,profile,save},items,record,check,completed,progress) {
+async function restoreReviewedResolutions(app,{client,profile,save},items,record,check,completed,progress,stash=false) {
   if (!items.length || items.some(item=>!item.proof || !['Both','Kept'].includes(item.category)) ||
       new Set(items.map(item=>item.id)).size!==items.length ||
       new Set(items.map(item=>syncPathFold(item.path))).size!==items.length) throw new SyncError(RESOLUTION_STALE);
@@ -182,31 +191,72 @@ async function restoreReviewedResolutions(app,{client,profile,save},items,record
   for (const item of items) {
     check();
     progress(item);
-    const review=await prepareReviewedResolution(app,client,profile,item,true);
+    const review=await prepareReviewedResolution(app,client,profile,item,!stash);
     check();
-    const result=await resolveConflict(app,client,profile,save,review,review.remote,record,{contentBackup:true},
+    const result=await resolveConflict(app,client,profile,save,review,review.remote,stash?receipt=>recordTeamStash(app,review,receipt,record,check):record,{contentBackup:true},
       async after=>{if(!after) {check();return check;}});
     completed.push({item,result});
   }
 }
 
+async function publishPCResolution(app,{client,profile,save},item,plan,check) {
+  check();
+  if (client.config.downloadOnly || plan.notePath!==item.path) throw new SyncError(RESOLUTION_STALE);
+  teamCheckPaths(client.config,profile,[item.path]);
+  const result=await publishAuthoritative(app,client,profile,save,plan,[item.path],[],{check,
+    beforeMutation:(kind,key)=>{
+      check();
+      if (kind!=='page' || key!=='file:'+item.path || profile.pages[key]?.id!==item.id)
+        throw new SyncError(RESOLUTION_STALE);
+    }});
+  if (result.publicationError || result.published!==1) throw new Error(result.publicationError || AUTHORITY_PENDING);
+  return {item,published:true,remoteBackup:result.backupPaths[0]};
+}
+
+const TEAM_PUSH_MULTIPLE='Publish several PC versions';
+const TEAM_PUSH_WARNING='Replace the listed Confluence versions with PC text. Earlier team edits leave the current pages. Each page body is backed up. Attachments require individual review.';
+const TEAM_PUSH_BUTTON='Back up and publish {count} notes';
+const TEAM_PULL_WARNING='Only checked PC notes will be replaced. Each note gets a restore copy. Nothing is uploaded.';
+const TEAM_PULL_BUTTON='Back up and restore {count} notes';
+
 class ResolutionBatchModal extends ConnectionScopedModal {
-  constructor(parent,items) {
+  constructor(parent,items,upload=false) {
     super(parent.plugin);
     this.parent=parent;this.items=items;this.t=parent.t;
+    this.upload=upload;
+    this.heading=upload?TEAM_PUSH_MULTIPLE:'Restore several from Confluence';
+    this.warning=upload?TEAM_PUSH_WARNING:TEAM_PULL_WARNING;
+    this.submit=upload?TEAM_PUSH_BUTTON:TEAM_PULL_BUTTON;
     this.source=this.plugin.data.settings.downloadOnly ? this.plugin.downloadReport : parent.review;
   }
   onOpen() {
     this.opened=true;
     const {contentEl:host,t,items}=this;
-    host.createEl('h2',{text:t('Restore several from Confluence')});
-    host.createEl('p',{text:t('Only checked PC notes will be replaced. Each note gets a restore copy. Nothing is uploaded.')});
-    const all=resolutionButton(host,t('Select all listed notes'),()=>{
-      const select=checks.some(input=>!input.checked);
-      for (const input of checks) input.checked=select;
+    host.createEl('h2',{text:t(this.heading)});
+    host.createEl('p',{text:t(this.warning)});
+    const filters=host.createDiv({cls:'cfs-resolution-buttons cfs-restore-filters'});
+    const hint=t('Search by path, page ID or version');
+    const search=filters.createEl('input',{attr:{type:'search',placeholder:hint,'aria-label':hint}});
+    const filter=filters.createEl('select',{attr:{'aria-label':t(this.upload?TEAM_PUSH_MULTIPLE:'Filter notes to restore')}});
+    const categories=new Set(items.map(item=>item.category));
+    for (const [value,label] of [['all','All notes'],['Both','Both edited'],['Kept','PC edits kept'],['selected','Selected notes']]) {
+      if (value==='all' || value==='selected' || categories.has(value))
+        filter.createEl('option',{text:t(label)}).value=value;
+    }
+    const summary=host.createDiv({attr:{role:'status'}});
+    const actions=host.createDiv({cls:'cfs-resolution-buttons'});
+    const all=resolutionButton(actions,'',()=>{
+      const visible=checks.filter(input=>!input.parentElement.hidden);
+      const select=visible.some(input=>!input.checked);
+      for (const input of visible) input.checked=select;
       update();
     });
+    const clear=resolutionButton(actions,t('Clear all selections'),()=>{
+      for (const input of checks) input.checked=false;
+      filter.value='all';update();
+    });
     const list=host.createDiv({cls:'cfs-resolution-list'});
+    const paths=items.map(item=>syncPathFold(item.path));
     const checks=items.map(item=>{
       const row=list.createEl('label');
       const input=row.createEl('input',{attr:{type:'checkbox'}});
@@ -217,15 +267,37 @@ class ResolutionBatchModal extends ConnectionScopedModal {
     this.status=host.createDiv({attr:{role:'status'}});
     const bar=host.createDiv({cls:'cfs-resolution-buttons'});
     this.cancel=resolutionButton(bar,t('Cancel'),()=>{if(this.busy)this.cancelled=true;else this.close();});
-    const apply=resolutionButton(bar,'',()=>this.apply(items.filter((_,i)=>checks[i].checked)));
+    const apply=resolutionButton(bar,'',()=>{
+      if (checks.some(input=>input.checked && input.parentElement.hidden)) {
+        search.value='';filter.value='selected';update();list.scrollTop=0;
+        return;
+      }
+      return this.apply(items.filter((_,i)=>checks[i].checked));
+    });
     apply.addClass('mod-cta');
-    this.controls=[all,...checks,apply];
+    this.controls=[search,filter,all,clear,...checks,apply];
     const update=()=>{
-      const count=checks.filter(input=>input.checked).length;
-      all.textContent=t(count===items.length?'Clear all selections':'Select all listed notes');
-      apply.textContent=t('Back up and restore {count} notes',{count});
+      const query=syncPathFold(search.value.trim().replaceAll('\\','/'));
+      let shown=0,count=0,hidden=0;
+      checks.forEach((input,i)=>{
+        const item=items[i];
+        const match=filter.value==='all' || filter.value===item.category || (filter.value==='selected' && input.checked);
+        const visible=match && (paths[i].includes(query) || query===String(item.id) || query==='v'+item.version);
+        input.parentElement.hidden=!visible;
+        if (visible) shown++;
+        if (input.checked) {count++;if (!visible) hidden++;}
+      });
+      summary.textContent=t('Showing {shown}/{total} · Selected {count} · Hidden selections {hidden}',{shown,total:items.length,count,hidden});
+      const full=shown===items.length;
+      all.textContent=t(shown && shown===count-hidden?(full?'Clear all selections':'Deselect results'):
+        (full?'Select all listed notes':'Select results ({count})'),{count:shown});
+      all.disabled=!shown;
+      clear.hidden=!hidden;
+      apply.textContent=t(hidden?'Review all selected notes ({count})':this.submit,{count});
       apply.disabled=!count;
     };
+    search.addEventListener('input',update);
+    filter.addEventListener('change',update);
     this.update=update;update();
   }
   onClose() { this.opened=false;this.cancelled=true;this.contentEl.empty(); }
@@ -239,26 +311,49 @@ class ResolutionBatchModal extends ConnectionScopedModal {
     };
     this.busy=true;parent.busy=true;
     for(const node of this.controls) node.disabled=true;
-    let started=false,error='';
+    let started=false,error='',preparing=0;
     try {
       activateRemoteConnection(plugin,parent);check();
-      if (!await plugin.confirm(t('Restore several from Confluence'),
-        [t('Only checked PC notes will be replaced. Each note gets a restore copy. Nothing is uploaded.'),
-          ...items.map(item=>item.path+' · v'+item.version)].join('\n'),t('Back up and restore {count} notes',{count:items.length}))) return;
+      if (new Set(items.map(item=>item.id)).size!==items.length ||
+          new Set(items.map(item=>syncPathFold(item.path))).size!==items.length ||
+          items.some(item=>!this.items.includes(item))) throw new SyncError(RESOLUTION_STALE);
+      const progress=(item,i)=>{this.status.textContent=(i+1)+' / '+items.length+' · '+item.path;};
+      const plans=[];
+      if (this.upload) {
+        if (plugin.data.settings.downloadOnly) throw new SyncError(RESOLUTION_STALE);
+        await plugin.withConnection(async session=>{
+          for(const item of items) {
+            check();preparing=plans.length;progress(item,preparing);
+            const plan=await preparePCResolutionUpload(this.app,session,item,check);
+            if (plan.assetCount || plans.length && plan.target!==plans[0].target)
+              throw new SyncError('This note needs a full review. Check its links, attachments and location before uploading.');
+            plans.push(plan);
+          }
+        },{check,readOnly:true,ephemeralProfile:true});
+        check();
+      }
+      if (!await plugin.confirm(t(this.heading),
+        [t(this.warning),...(plans.length?[plans[0].destination]:[]),
+          ...items.map(item=>item.path+' · v'+item.version)].join('\n'),t(this.submit,{count:items.length}))) return;
       check();started=true;
-      await plugin.operation('Resolve text conflict',session=>restoreReviewedResolutions(this.app,session,items,
-        receipt=>plugin.recordBackup(receipt),check,completed,item=>{
-          this.status.textContent=(completed.length+1)+' / '+items.length+' · '+item.path;
-        }),{readOnly:true,check:()=>this.checkConnection()});
+      if (this.upload) {
+        for (const [i,item] of items.entries()) {
+          check();progress(item,i);
+          completed.push(await plugin.operation('Upload my PC version',session=>
+            publishPCResolution(this.app,session,item,plans[i],check),{check}));
+        }
+      } else await plugin.operation('Resolve text conflict',session=>restoreReviewedResolutions(this.app,session,items,
+        receipt=>plugin.recordBackup(receipt),check,completed,item=>progress(item,completed.length)),{readOnly:true,check:()=>this.checkConnection()});
     } catch (e) {
       const reason=this.cancelled?t('Cancelled'):localizedError(e,plugin.language);
-      error=t('Verified {done}/{total}. Recheck the rest, starting with {path}.',{done:completed.length,total:items.length,path:items[completed.length]?.path??''})+' '+reason;
+      error=t('Verified {done}/{total}. Recheck the rest, starting with {path}.',{done:completed.length,total:items.length,path:items[started?completed.length:preparing]?.path??''})+' '+reason;
       this.status.textContent=error;
     } finally {
       this.busy=false;parent.busy=false;
       if (started) {
+        const recheckId=error && !this.cancelled?items[completed.length]?.id:null;
         if (this.opened) this.close();
-        await finishResolutionFlow(parent,this.connectionContext,completed,error);
+        await finishResolutionFlow(parent,this.connectionContext,completed,error,recheckId);
       } else if (this.opened) {
         for(const node of this.controls) node.disabled=false;
         this.update();
@@ -317,8 +412,7 @@ function rememberResolutionDraft(panel) {
 function renderResolutionUndo(modal,host) {
   const receipt=modal.resolutionReceipts;
   if (!receipt || modal.busy || receipt.context!==connectionContext(modal.plugin)) return;
-  if (receipt.remoteBackup) {
-    const {path,version}=receipt.remoteBackup;
+  for (const {path,version} of receipt.remoteBackups??(receipt.remoteBackup?[receipt.remoteBackup]:[])) {
     const box=host.createEl('details',{cls:'cfs-resolution-undo cfs-remote-backup'});
     box.createEl('summary',{text:modal.t('Confluence v{version} body backup location',{version})});
     box.createEl('code',{text:path});
@@ -342,5 +436,158 @@ function renderResolutionUndo(modal,host) {
       history.open();
       void history.restore(backup);
     });
+  }
+}
+
+function mixedMergeText(review) {
+  if (!review.verifiedModel || typeof review.draft!=='string' ||
+      review.draft===review.original || review.draft===review.remote ||
+      review.verifiedModel.segments.some(part=>part.source==='both')) return null;
+  return review.draft;
+}
+const MIXED_DECISIONS={skip:'Skip for now',pull:'Take Confluence version',push:'Upload my PC version',merge:'Merge on this PC'};
+class MixedResolutionModal extends ConnectionScopedModal {
+  constructor(parent,items) {
+    super(parent.plugin);
+    this.parent=parent;this.items=items;this.source=parent.review;
+    this.choices=new Map();this.drafts=new Map();
+  }
+  onOpen() {
+    this.opened=true;
+    const {parent,plugin,contentEl:host,items}=this,{t}=parent;
+    const config={...plugin.data.settings,folderRules:readTeamRules(plugin)};
+    const canPush=item=>!config.downloadOnly && !usesCurrentFolderTitles(activePathProfile(plugin)) && !teamRestricted(config,item.path,'pull');
+    host.createEl('h2',{text:t('Resolve together')});
+    host.createEl('p',{text:t('Pick a version for each note. Merges stay on this PC. Publishing replaces the team page. Each edit is backed up.')});
+    const actions=host.createDiv({cls:'cfs-resolution-buttons'});
+    const choose=(value,match)=>{
+      if(this.busy)return;
+      for(const item of items) if(match(item)) this.choices.set(item,value);
+      draw();
+    };
+    resolutionButton(actions,t('Take Confluence version'),()=>choose('pull',()=>true));
+    if(items.some(canPush))resolutionButton(actions,t('Upload my PC version'),()=>choose('push',canPush));
+    resolutionButton(actions,t('Check for safe merges'),()=>this.run(true));
+    resolutionButton(actions,t('Clear all selections'),()=>choose('skip',()=>true));
+    const list=host.createDiv({cls:'cfs-resolution-list'});
+    this.status=host.createDiv({attr:{role:'status'}});
+    const bar=host.createDiv({cls:'cfs-resolution-buttons'});
+    this.cancel=resolutionButton(bar,t('Cancel'),()=>{if(this.busy)this.cancelled=true;else this.close();});
+    const apply=resolutionButton(bar,'',()=>this.run(false));
+    apply.addClass('mod-cta');
+    const summary=()=>{
+      const count=items.filter(item=>this.choice(item)!=='skip').length;
+      apply.disabled=this.busy||!count;
+      apply.textContent=t('Review choices ({count})',{count});
+    };
+    const draw=this.draw=()=>{
+      teamPagedList(list,items,t,(body,item)=>{
+        const row=body.createDiv({cls:'cfs-team-decision'});
+        row.createSpan({text:item.path+' · v'+item.version});
+        const select=row.createEl('select',{attr:{'aria-label':item.path}});
+        for(const [value,label] of Object.entries(MIXED_DECISIONS)){
+          if(value==='push'&&!canPush(item) || value==='merge'&&!this.drafts.has(item))continue;
+          select.createEl('option',{text:t(label)}).value=value;
+        }
+        select.value=this.choice(item);
+        select.addEventListener('change',()=>{if(!this.busy){this.choices.set(item,select.value);summary();}});
+        if(this.drafts.has(item)){
+          const draft=body.createEl('details');
+          draft.createEl('summary',{text:t('Combined draft')});
+          draft.createEl('pre',{cls:'cfs-diff',text:this.drafts.get(item)});
+        }
+      });
+      summary();
+    };
+    this.actions=actions;this.list=list;draw();
+  }
+  choice(item){return this.choices.get(item)??'skip';}
+  onClose(){this.opened=false;this.cancelled=true;this.contentEl.empty();}
+  async run(scan) {
+    const {parent,plugin,items}=this,{t}=parent;
+    if(!this.opened||this.busy||parent.busy)return;
+    const check=()=>{
+      this.checkConnection();parent.guard();
+      if(this.cancelled||!this.opened||!parent.opened||parent.review!==this.source||
+         plugin.data.settings.downloadOnly)throw new SyncError(RESOLUTION_STALE);
+    };
+    const selected=items.filter(item=>scan?item.category==='Both':this.choice(item)!=='skip');
+    if(!selected.length)return;
+    const plans=[],completed=[],held=[];
+    this.busy=parent.busy=true;
+    this.actions.inert=this.list.inert=true;
+    let started=false,error='',current;
+    try{
+      activateRemoteConnection(plugin,parent);check();
+      if(new Set(selected.map(item=>item.id)).size!==selected.length ||
+         new Set(selected.map(item=>syncPathFold(item.path))).size!==selected.length)throw new SyncError(RESOLUTION_STALE);
+      await plugin.withConnection(async session=>{
+        for(const [i,item] of selected.entries()){
+          check();current=item;
+          this.status.textContent=(i+1)+' / '+selected.length+' · '+item.path;
+          const mode=this.choice(item);
+          try{
+            if(!scan && mode==='push'){
+              const plan=await preparePCResolutionUpload(this.app,session,item,check);
+              if(plan.assetCount){held.push(item.path);continue;}
+              plans.push({item,mode,plan});
+            } else {
+              const review=await prepareReviewedResolution(this.app,session.client,session.profile,item,!scan && mode!=='merge');
+              if(scan){
+                const draft=mixedMergeText(review);
+                if(draft!==null){
+                  this.drafts.set(item,draft);
+                  if(mode==='skip')this.choices.set(item,'merge');
+                }
+              }else{
+                if(mode==='merge' && mixedMergeText(review)!==this.drafts.get(item))throw new SyncError(RESOLUTION_STALE);
+                plans.push({item,mode});
+              }
+            }
+          }catch(e){if(e instanceof NewerResolutionVersion)held.push(item.path);else throw e;}
+        }
+      },{check,readOnly:true,ephemeralProfile:true});
+      check();
+      const skipped=held.length?t('Review individually')+'\n'+held.join('\n'):'';
+      if(scan || !plans.length){
+        this.status.textContent=[scan?t('Verified merge drafts ({count})',{count:this.drafts.size}):'',skipped].filter(Boolean).join(' · ');return;
+      }
+      const summary=[t('Pick a version for each note. Merges stay on this PC. Publishing replaces the team page. Each edit is backed up.'),
+        plans.find(p=>p.plan)?.plan.destination,...plans.map(({item,mode})=>t(MIXED_DECISIONS[mode])+' · '+item.path+' · v'+item.version),skipped];
+      if(!await plugin.confirm(t('Resolve together'),summary.filter(Boolean).join('\n'),t('Apply changes')))return;
+      check();started=true;
+      for(const [i,{item,mode,plan}] of plans.entries()){
+        check();current=item;
+        this.status.textContent=(i+1)+' / '+plans.length+' · '+item.path;
+        if(mode==='push')completed.push(await plugin.operation('Upload my PC version',
+          session=>publishPCResolution(this.app,session,item,plan,check),{check}));
+        else await plugin.operation('Resolve text conflict',async session=>{
+          if(mode==='pull')return restoreReviewedResolutions(this.app,session,[item],receipt=>plugin.recordBackup(receipt),check,completed,()=>{});
+          if(mode!=='merge')throw new SyncError(RESOLUTION_STALE);
+          const {client,profile,save}=session;
+          await assertSyncIndexReady(this.app,client.config,check);
+          const review=await prepareReviewedResolution(this.app,client,profile,item);
+          const draft=mixedMergeText(review);
+          if(draft===null || draft!==this.drafts.get(item))throw new SyncError(RESOLUTION_STALE);
+          check();
+          const result=await resolveConflict(this.app,client,profile,save,review,draft,
+            receipt=>plugin.recordBackup(receipt),{contentBackup:true},async after=>{if(!after){check();return check;}});
+          completed.push({item,result});
+        },{readOnly:true,check});
+      }
+      error=skipped;
+    }catch(e){
+      error=[current?.path,localizedError(e,plugin.language)].filter(Boolean).join(' · ');
+      this.status.textContent=error;
+    }finally{
+      this.busy=parent.busy=false;
+      if(started){
+        if(this.opened)this.close();
+        await finishResolutionFlow(parent,this.connectionContext,completed,error,completed.length<plans.length?current?.id:null);
+      }else if(this.opened){
+        this.cancelled=false;
+        this.actions.inert=this.list.inert=false;this.draw();
+      }
+    }
   }
 }

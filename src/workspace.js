@@ -105,6 +105,24 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     client.bodyIds = new Set([...catalog.keys()].filter(id=>retryIds.has(id) && (!client.bodyIds || client.bodyIds.has(id))));
   }
   const remote = await remotePages(client, catalog, profile, options.partial);
+  // Outside a focused review, hold back unrelated bodies and attachment
+  // inventories even if other team members have changed those documents.
+  // Still reserve every name below and let the recovery pass verify moves.
+  const outside=new Set();
+  if (options.reviewPath && retryIds) {
+    const missingBodies=[];
+    for (const [id,page] of remote.pages) {
+      if (retryIds.has(id) || remote.nameErrors.has(id)) continue;
+      const trail=namedLogicalTrail(remote.trails.get(id),remote.logicalNames.get(id));
+      const path=client.config.source+'/'+trail.map(part=>part.title).join('/')+'.md';
+      if (!teamInPath({path},options.reviewPath)) outside.add(id);
+      else {
+        retryIds.add(id);
+        if (!quick.has(id) && typeof page.body?.storage?.value!=='string') missingBodies.push(id);
+      }
+    }
+    await client.preloadChangedBodies(missingBodies,options.partial);
+  }
   if (quick.size) {
     const changed=[];
     for (const [id,page] of remote.pages) {
@@ -119,7 +137,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     scope();
     await client.preloadChangedBodies(changed,options.partial);
   }
-  const skipped = new Set();
+  const skipped = new Set(outside);
   if (retryIds) for (const [id,page] of remote.pages) {
     const entry=quick.get(id);
     if (!retryIds.has(id) && entry && page.status==='current' && String(page.spaceId)===client.spaceId &&
@@ -172,7 +190,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         throw new Error("The destination note already has a mapping.");
       }
       const [key, entry] = owners[0] ?? [];
-      if (!entry?.syncContentReview) incomingVersionInfo.set(row,{base:entry?.version,updatedAt:reviewVersionTime(page.version)});
+      if (!entry?.syncContentReview) incomingVersionInfo.set(row,{base:entry?.version,updatedAt:reviewVersionTime(page.version),status:page.status,author:teamAuthor(page.version),timestamp:Date.parse(page.version.createdAt)||0});
       row.path = key?.startsWith("file:" + source + "/") ? key.slice(5) : undefined;
       row.interrupted = Boolean(entry?.workingImport);
       row.publishPending = Boolean(row.path && !entry?.workingImport && (mappingInterrupted(entry) || entry.renamedFrom));
@@ -231,7 +249,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       // Keep every remote name/path reservation above, including unselected pages.
       // Only selected documents need another content review before the raw writer.
       if (pageIds && !pageIds.has(id)) continue;
-      if (file && skipped.has(id)) continue;
+      if (outside.has(id) || file && skipped.has(id)) continue;
       skipped.delete(id);
       row.restoreMissing = Boolean(entry && (!file && !entry.workingImport || entry.workingImport?.restoreMissing));
       reportReview(client, { phase: 'localRead', total: null, current: row.path });

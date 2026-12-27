@@ -261,6 +261,7 @@ function renderSyncRecoveryRow(modal, item, row) {
 
 async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
   if (modal.busy || !modal.opened) return;
+  const reviewPath=modal.review?.reviewPath;
   const { plugin, t } = modal;
   const keys = resume ? null : control.routineKeys ?? modal.selectedRows('Recovery').map(row => row.recovery.key);
   if (!resume && !keys.length) return;
@@ -299,6 +300,6 @@ async function applySyncRecoveryFromModal(modal, resume = false, control = {}) {
     });
   } catch (error) { modal.status = localizedError(error, plugin.language); }
   finally { stopReviewProgress(modal); modal.busy = false; if (modal.opened) modal.render(); }
-  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load(undefined,false,null,applied);
+  if (modal.opened && applied?.verified && !activePathProfile(plugin)?.syncRecovery) await modal.load(undefined,false,null,applied,null,reviewPath);
   return applied;
 }

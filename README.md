@@ -8,7 +8,7 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 
 ![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
 
-**1.4.0 team editing** — In **Both edited**, choose **Upload my PC version** or **Take Confluence version** to back up and replace one note. Use **Compare and merge** to keep parts of each. If a teammate publishes during review, compare the latest version and refer to your previous draft.
+**2.0.0 team sync** — Review moves, downloads and uploads together in **Sync plan**. Use **Resolve together** to choose a version per note or check for verified merges. **Stash and pull** sets aside your edits before downloading. [Team guide](GUIDE.md)
 
 **1.2.0 scheduled checks and PC cleanup** — Choose local times in **More sync tools → Scheduled checks on this PC**. Review document moves before cleaning up old folders. PC copies stay in place until you approve cleanup.
 

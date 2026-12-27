@@ -2,7 +2,37 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Sync workspace in 1.1.0
+## Team workflows in 2.0.0
+
+Choose **Get latest documents** to download only. Choose **Sync plan** for a two-way review. Checked items across all pages take priority. If nothing is checked, the plan covers all tabs and pages matching the current search and type filter.
+
+1. Check paths, directions and held items. **Start step-by-step sync** asks for each applicable phase separately. Follow verified team moves, pull, then push.
+2. Changes between phases are held for review. Confirm the remaining exact matches. Changing the connection or an uncertain write stops the run. **Review unfinished plan** rechecks up to 10,000 pending pull and push selections locally. No approval is retained. New changes exposed by a move may need another review. Resolve conflicts or uncertain links separately.
+3. Use **Moves and connections** to find a previous or new path, select verified moves or inspect an individual decision. Cleanup remains separate.
+
+| Goal | Action |
+| --- | --- |
+| Narrow a review | Right-click a folder or note and choose **Review in Confluence Sync**. A scoped check can skip unrelated bodies and attachment inventories. Naming, parent paths and link validation can still require connection-wide data. |
+| Find team edits | **Team updates** searches names, dates and paths. Editor names and times appear when supplied. Automatic and scheduled checks can alert you to a newer version of the active note. |
+| Resume a selection | Name a **Work set**. After restarting, check changes again and use **Add to selection**. Only matching imports and uploads return. Up to 20 sets of 1,000 items per connection are stored locally. No transfer approval is saved. |
+| Resolve multiple notes | **Restore several from Confluence** changes PC text. **Publish several PC versions** backs up and replaces the reviewed server bodies. No notes start selected. Review uploads with attachments or diagrams separately. |
+| Set aside edits | **Stash and pull** saves local text before downloading. Use **History and backups → Stashes**. Preview the combined draft when a verified baseline supports a non-overlapping merge. Restoring the original stash replaces the complete text. |
+
+Each connection keeps the latest 100 stash records separately from ordinary restore copies. Copies live in the configured backup folder. A changed page link or newer PC text blocks direct restoration. Open a backup to copy selected edits manually.
+
+Under **More sync tools**, open **Folder rules**. Paths are relative and restrictions apply to descendants. **Manual only** skips unattended transfers. **Pull only** blocks uploads from that path and broad operations such as full publication, structure updates and remote trash on the connection. Numbered pages in unrelated folders can still be ordered. Use **Sync exclusions** to skip both directions. Saving rules disables automatic uploads and downloads. Check the rules after moving folders. These options do not change Confluence permissions.
+
+### Resolving team changes
+
+- Click a previous count on the home screen to refresh that category. **Diagnostics** groups issues by action and opens the matching inspector. Reviews started from the explorer keep their scope after a selected transfer.
+- Group **Team updates** by day, editor or change type. Opening a change from this list marks it as seen locally. The last 2,000 digests are kept.
+- **Resolve together** starts with every item skipped. Choose a direction per note or across the whole list. **Check for safe merges** selects previously skipped notes with verified non-overlapping drafts. Review the draft and directions before confirming. Merges stay on this PC until a separate upload. Review attachments separately.
+
+Optional settings start off. **Fast automatic checks** can reuse empty inventories for unchanged notes for 15 minutes after a full automatic check, with automatic publication off. Attachment-only additions can appear later. Use **Check changes** to refresh now. Uploads and downloads always use fresh verification. **Check version when opening a note** uses recent results or reads metadata after a short pause. Rapid tab switches and active operations can skip a check. **Watch folder** adds a separate alert to scheduled checks. Enable the schedule separately.
+
+Enable **Include team folder rules** in template sharing to include relative paths, exclusions, restrictions and page order preferences. Review folder names before sharing. Watch lists and automatic checks remain local.
+
+## Sync workspace
 
 Once connected, use the two-arrow ribbon icon to open the sync tab or return to your existing review. Opening the tab does not read or transfer documents. Click the connection name to switch connections.
 
@@ -117,7 +147,7 @@ Expand **Choose or edit the whole note** for whole-document actions. Editing the
 In **Both edited** and **PC edits kept**, the PC note stays on the left and Confluence stays on the right. **Preview saved result** shows headings, lists and tables without loading images or running diagrams. Check exact links and source text in the editor.
 
 1. In **Compare and merge**, choose sections and use **Save and open next note** to continue in the same category. **Skip for now** leaves the note untouched. **Previous note** returns to an earlier unresolved note. Standard connections refresh the list when you finish.
-2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Check paths and versions before confirming. Each selected note gets a restore copy. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
+2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Search by name, path, page ID or version (for example, `v3`), or filter by status. **Select results** adds only visible matches. If any selections are hidden, **Review all selected notes** shows the complete selection first. Check paths and versions before confirming. Each selected note gets a restore copy. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
 3. Use **Undo draft change** before saving. After saving, expand **Review or undo saved changes** and choose a note. If the note has changed since the save, open the backup and compare manually.
 
 Reopen the comparison and choose **Resume unsaved draft** to retrieve an unfinished edit. The review keeps up to 20 drafts in memory. Drafts are unavailable after the relevant content or connection changes, the review session ends or the app restarts.
@@ -582,7 +612,7 @@ Open **More sync tools → Recovery and new copies → Check document links** or
 
 ## History and local restoration
 
-The plugin retains the latest 100 operation records and 100 backup receipts in local plugin data; the history screen shows the latest 30 of each. Backup contents remain as Markdown under the import folder's `Backups` directory and are never automatically removed. Backups made before this version remain on disk, but have no receipt in the new history screen.
+Local plugin data keeps the last 100 operations and 100 ordinary backup receipts. Each connection also retains 100 stash receipts. History initially shows up to 30 entries per list. Backup contents remain as Markdown under the import folder's `Backups` directory and are never automatically removed. Backups made before this version remain on disk, but have no receipt in the new history screen.
 
 Restoration checks the source/destination, backup hash, current note and open editor, then applies your current-text restore-copy choice before restoring. If either the note or backup was edited, open the backup and merge it manually. Restoring a note does not roll back Confluence versions or change the accepted remote baseline.
 

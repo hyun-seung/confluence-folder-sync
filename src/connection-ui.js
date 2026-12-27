@@ -64,10 +64,15 @@ class ConnectionsModal extends ConnectionScopedModal {
       .addToggle(toggle => toggle.setValue(Boolean(this.includeTarget)).setDisabled(this.busy).onChange(value => {
         this.includeTarget = value; this.exportText = null; this.render();
       }));
+    new Setting(contentEl).setName(t('Include team folder rules'))
+      .setDesc(t('Shares relative folder names, exclusions and the page order preference. Check the preview before sharing.'))
+      .addToggle(toggle=>toggle.setValue(Boolean(this.includeRules)).setDisabled(this.busy).onChange(value=>{
+        this.includeRules=value;this.exportText=null;this.render();
+      }));
     new Setting(contentEl).addButton(button => button.setButtonText(t("Preview template")).setDisabled(this.busy).onClick(() => {
       try {
         this.checkConnection();
-        this.exportText = setupTemplate(plugin.data.settings, this.includeTarget);
+        this.exportText = setupTemplate(plugin.data.settings, this.includeTarget,this.includeRules?plugin.data.connections[plugin.data.activeConnectionId]:null);
         this.status = "";
       } catch (error) { this.exportText = null; this.status = localizedError(error, plugin.language); }
       this.render();
@@ -127,7 +132,7 @@ class ConnectionsModal extends ConnectionScopedModal {
   download() {
     try {
       this.checkConnection();
-      if (!this.exportText || this.exportText !== setupTemplate(this.plugin.data.settings, this.includeTarget)) throw new SyncError(CONNECTION_STALE);
+      if (!this.exportText || this.exportText !== setupTemplate(this.plugin.data.settings, this.includeTarget,this.includeRules?this.plugin.data.connections[this.plugin.data.activeConnectionId]:null)) throw new SyncError(CONNECTION_STALE);
       const url = URL.createObjectURL(new Blob([this.exportText], { type: "application/json" }));
       this.urls.add(url);
       const anchor = document.createElement("a");

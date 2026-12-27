@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.0
+
+### Team review and transfer
+
+- Resolve multiple conflicts with a different choice per note. Inspect verified, non-overlapping drafts before saving locally.
+- Resume matching selections without storing approvals. Group updates by editor, day or kind, and jump from diagnostics to the affected note.
+- Keep 100 stashes per connection independently from ordinary backups. Share relative folder rules only by explicit opt-in.
+- Keep focused reviews scoped after transfer, reuse identical Markdown parses and index numbered folders once per preview.
+- Optional fast automatic checks can defer empty attachment lists for up to 15 minutes. Manual checks and write verification stay fresh. Optional note-open checks and scheduled folder alerts are off by default.
+
+- Plan verified moves, downloads and uploads in one review. Confirm each step separately and recheck the remaining selection.
+- Check a note or folder from the explorer, switch between tree and list, and find team edits by path, author or time when available.
+- Save named work sets locally. Reopen matching selections after a new review without saving permission to write.
+- Stash edits before pulling. Compare a combined draft when a verified baseline permits it.
+- Select multiple reviewed PC versions for publication with per-page backups and stale-version protection. Review attachments separately.
+- Set manual or pull-only rules per folder. Existing connections start without additional restrictions.
+
+## 1.4.1
+
+- Find notes by path, page ID, version or edit status before restoring several notes from Confluence. Select matching notes together and review any hidden selections before confirmation.
+- When a restore stops because a note has changed, return to that note if it is still in the results. Previously verified saves retain their restore copies.
+
 ## 1.4.0
 
 ### Resolve team edits and follow folder moves

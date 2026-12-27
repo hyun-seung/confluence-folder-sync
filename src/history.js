@@ -213,7 +213,11 @@ class HistoryModal extends ConnectionScopedModal {
     if (this.status) contentEl.createEl("p", { text: this.status, attr: { role: "status" } });
     mountReviewProgress(this, contentEl);
     if (!this.path) this.renderActivity();
-    const receipts=connectionBackups(plugin,this.path);
+    const backups=connectionBackups(plugin,this.path);
+    if (backups.some(item=>item.stash)) {
+      resolutionButton(contentEl,t(this.stashed?'All restore copies':'Stashes'),()=>{this.stashed=!this.stashed;this.render();});
+    }
+    const receipts=this.stashed?backups.filter(item=>item.stash):backups;
     contentEl.createEl("h3", { text: t("Local note backups") });
     if (this.path) contentEl.createEl('p',{text:this.path,cls:'cfs-field-hint'});
     if (!receipts.length) { contentEl.createEl('p',{text:t('No recorded backups yet.')}); return; }
@@ -254,6 +258,16 @@ class HistoryModal extends ConnectionScopedModal {
     for (const receipt of matches.slice(0,limit)) {
       const item=list.createDiv();
       let restore;
+      if (receipt.stash) {
+        item.createEl('strong',{text:t('Stashes')+' · Confluence v'+receipt.stash.version});
+        if (receipt.stash.draft) {
+          const draft={...receipt,backup:receipt.stash.draft,backupHash:receipt.stash.hash,mergeCopy:true};
+          const bar=item.createDiv({cls:'cfs-resolution-buttons'});
+          const preview=resolutionButton(bar,t('Preview combined draft'),()=>this.compare(draft,item,apply));
+          let apply;new Setting(bar).addButton(b=>{apply=b;b.setButtonText(t('Apply combined draft')).setDisabled(true).onClick(()=>this.restore(draft));});
+          preview.disabled=!!this.busy;
+        }
+      }
       new Setting(item).setName(this.path?receipt.time:receipt.path).setDesc(this.path?'':receipt.time)
         .addButton(button=>button.setButtonText(t('Compare backup')).setDisabled(this.busy)
           .onClick(()=>this.compare(receipt,item,restore)))
@@ -301,9 +315,9 @@ class HistoryModal extends ConnectionScopedModal {
     this.render();
     try {
       this.checkConnection();
-      const policy = reviewedContentBackup(this);
+      const policy = receipt.stash?contentBackupPolicy():reviewedContentBackup(this);
       if (!await this.plugin.confirm(this.t("Restore backup"),
-        this.t("Restore {path}?", { path: receipt.path }) + (receipt.time?'\n'+receipt.time:'') + "\n" + contentBackupConfirmation(this, policy),
+        this.t(receipt.mergeCopy?'Apply the combined draft to {path}?':receipt.stash?'Replace {path} with the full stashed text?':'Restore {path}?', { path: receipt.path }) + (receipt.time?'\n'+receipt.time:'') + "\n" + contentBackupConfirmation(this, policy),
         this.t("Restore backup"))) return;
       if (this.opened===false) return;
       this.checkConnection(); startReviewProgress(this); this.progressLocalOnly = true; this.scanProgress.report({ phase: "backups" }); this.render();
@@ -311,7 +325,14 @@ class HistoryModal extends ConnectionScopedModal {
         const config = validatedConfig(this.plugin.data.settings);
         config.connectionId = this.plugin.data.activeConnectionId ?? "default";
         checkConnectionScopes(this.plugin.data, config);
-        guardMappedPath(this.plugin.data.profiles[publicationTarget(config)] ?? {}, receipt.path);
+        const profile=this.plugin.data.profiles[publicationTarget(config)] ?? {};
+        guardMappedPath(profile,receipt.path);
+        if (receipt.stash) {
+          const entry=profile.pages?.['file:'+receipt.path];
+          if (!receipt.stash.pageId || entry?.id!==receipt.stash.pageId || mappingInterrupted(entry) || entry.renamedFrom || entry.structureMove)
+            throw new SyncError(RESOLUTION_STALE);
+          assertSyncIncluded(config,receipt.path);
+        }
         return restoreNoteBackup(this.app, config, receipt, item => this.plugin.recordBackup(item), policy,()=>this.checkConnection());
       }));
       this.onRestored?.();

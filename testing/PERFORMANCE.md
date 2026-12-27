@@ -2,6 +2,14 @@
 
 [한국어 요약](#한국어-요약) · [Test guide](README.md)
 
+## Optional fast automatic checks — 2.0.0
+
+The 1,000-note, 110-folder in-memory fixture uses unchanged pages with empty attachment lists. The first automatic check made 1,272 requests including 1,000 attachment reads. With fast automatic checks enabled, a subsequent check within 15 minutes made 272 requests. Editing one local note made its next inventory read mandatory. After the deadline, all 1,000 inventories were read again. No remote writes occurred.
+
+The optimization applies only to advisory automatic checks with automatic publishing disabled. A new attachment on an otherwise unchanged page may be reported later. Manual reviews and transfer verification do not use this shortcut. These counts do not measure download time on a live site.
+
+The 84-folder ordering fixture checks one local tree traversal per preview. Writes and interrupted moves still validate current files. Reproduce both cases with `node --test testing/performance.test.cjs testing/team.test.cjs` after building.
+
 ## Incoming-review indices — 0.35.0
 
 On the same 300-document/one-folder synthetic fixture, complete page-mapping scans fell from 601 to 6 and visible-folder scans from 300 to 2. Serialized review results and client calls were identical: one catalog call, 12 current-page batches and 300 attachment inventory calls. This measures local review work, not HTTP savings or a real download duration. Reproduce the bounded scans with `node --test testing/review-index.test.cjs` after building.

@@ -139,13 +139,21 @@ function canonicalTemplateTarget(value, importing = false) {
   } catch { throw new SyncError("The setup template is invalid or unsupported."); }
 }
 
-function setupTemplate(settings, includeTarget = false) {
+function setupTemplate(settings, includeTarget = false, team=null) {
   const result = { schema: TEMPLATE_SCHEMA, version: 1,
     role: settings.connectionMode === "read-only" ? "read-only" : "publisher",
     preferences: { mermaidMode: settings.mermaidMode === "image" ? "image" : "code",
       autoMinutes: [5, 15, 60].includes(settings.autoMinutes) ? settings.autoMinutes : 5 } };
   if (includeTarget) result.target = { folderUrl: canonicalTemplateTarget(settings.folderUrl) };
-  return JSON.stringify(result, null, 2) + "\n";
+  if(team) {
+    result.version=2;
+    result.team={excludedPaths:canonicalSyncExclusions(settings.excludedPaths??''),
+      orderAfterUpload:team.orderAfterUpload!==false,
+      folderRules:(team.folderRules??[]).map(({path,mode})=>({path,mode}))};
+  }
+  const json=JSON.stringify(result, null, 2) + "\n";
+  if(team) parseSetupTemplate(json);
+  return json;
 }
 
 function parseSetupTemplate(text) {
@@ -155,11 +163,28 @@ function parseSetupTemplate(text) {
   try { value = JSON.parse(text); } catch { invalid(); }
   const keys = (object, allowed, required = allowed) => plainRecord(object) &&
     Object.keys(object).every(key => allowed.includes(key)) && required.every(key => Object.hasOwn(object, key));
-  if (!keys(value, ["schema", "version", "role", "preferences", "target"], ["schema", "version", "role", "preferences"]) ||
-      value.schema !== TEMPLATE_SCHEMA || value.version !== 1 || !["publisher", "read-only"].includes(value.role) ||
+  if (!keys(value, ["schema", "version", "role", "preferences", "target", "team"], ["schema", "version", "role", "preferences"]) ||
+      value.schema !== TEMPLATE_SCHEMA || ![1,2].includes(value.version) || (value.version===2)!==Object.hasOwn(value,"team") || !["publisher", "read-only"].includes(value.role) ||
       !keys(value.preferences, ["mermaidMode", "autoMinutes"]) ||
       !["code", "image"].includes(value.preferences.mermaidMode) || ![5, 15, 60].includes(value.preferences.autoMinutes)) invalid();
   const result = { role: value.role, preferences: { mermaidMode: value.preferences.mermaidMode, autoMinutes: value.preferences.autoMinutes } };
+  if(value.version===2) {
+    const team=value.team;
+    if(!keys(team,['excludedPaths','orderAfterUpload','folderRules']) ||
+        typeof team.excludedPaths!=='string' || typeof team.orderAfterUpload!=='boolean' ||
+        !Array.isArray(team.folderRules) || team.folderRules.length>100) invalid();
+    const seen=new Set();
+    try {
+      if(canonicalSyncExclusions(team.excludedPaths)!==team.excludedPaths) invalid();
+      for(const rule of team.folderRules) {
+        if(!keys(rule,['path','mode']) || !['manual','pull'].includes(rule.mode) ||
+            typeof rule.path!=='string' || !rule.path.endsWith('/') || rule.path.includes('\n') ||
+            canonicalSyncExclusions(rule.path)!==rule.path || seen.has(syncPathFold(rule.path))) invalid();
+        seen.add(syncPathFold(rule.path));
+      }
+    } catch { invalid(); }
+    result.team=team;
+  }
   if (Object.hasOwn(value, "target")) {
     if (!keys(value.target, ["folderUrl"])) invalid();
     result.target = { folderUrl: canonicalTemplateTarget(value.target.folderUrl, true) };
@@ -196,7 +221,9 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
       nextId = crypto.randomUUID();
       const nextSettings = connectionSettings({ ...localizedConnectionDefaults(plugin.language), connectionMode: template?.role ?? "read-only",
         ...(template?.preferences ?? {}), folderUrl: template?.target?.folderUrl ?? "" });
-      book[nextId] = { name, settings: nextSettings };
+      if(template?.team) nextSettings.excludedPaths=template.team.excludedPaths;
+      book[nextId] = { name, settings: nextSettings, ...(template?.team?
+        {folderRules:template.team.folderRules,orderAfterUpload:template.team.orderAfterUpload}:{}) };
       settings = { ...settings, ...nextSettings };
       result = nextId;
     } else if (action.kind === "switch") {

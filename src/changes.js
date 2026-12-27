@@ -44,7 +44,7 @@ function renderSyncConflictHelp(modal, host, row) {
         if (modal.selected.size && !await confirmSyncTask(modal,modal.t('Recheck access'),modal.t('Refresh and clear the current selection?'),modal.t('Recheck access'))) return;
         if (modal.opened && !modal.busy && modal.review===prior && host.contains(button.buttonEl)) {
           modal.query=modal.kindFilter='';modal.userGroupChosen=false;modal.initialGroupChosen=false;
-          await modal.load(modal.incomingOnly);
+          await modal.load(modal.incomingOnly,false,null,null,null,prior.reviewPath);
         }
       }));
   }
@@ -166,7 +166,7 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
 }
 
 function syncExecutionSettings(config) {
-  return (config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config);
+  return (config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config)+(config.folderRules?.length?JSON.stringify(config.folderRules):'');
 }
 
 async function prepareSyncChanges(app, client, profile, check = () => {}, progress, options = {}) {
@@ -180,10 +180,20 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     if (profile.pageOrder) return { rows: [], pageOrder: { scope: remoteItemsScope(client.config), plans: [], pending: structuredClone(profile.pageOrder) } };
     await assertSyncIndexReady(app, client.config, () => client.check?.());
     const reads = new ReviewReads(client);
+    // Preserve all title and hierarchy reservations. Narrow expensive content checks only.
+    if (options.reviewPath && options.reviewPath!==client.config.source) {
+      const path=options.reviewPath;
+      if (!pathIn(syncPathFold(path),syncPathFold(client.config.source)) || vaultPath(path)!==normalized(path)) throw new SyncError(CONNECTION_STALE);
+      const ids=new Set();
+      for (const [key,entry] of Object.entries(profile.pages)) {
+        if (key.startsWith('file:') && teamInPath({path:key.slice(5),outgoing:{renamedFrom:entry.renamedFrom??entry.structureMove?.from}},path)) ids.add(entry.id);
+      }
+      options={...options,recheckIds:ids};
+    }
     const incoming = await reviewWorkingFolder(app, reads, profile, false, {
       prefetchAttachments: true, partial: options.incomingOnly === true, quick: options.quick !== false,
       verifyIds:options.verifyIds, retryIds:options.incomingOnly && client.config.downloadOnly ? options.retryIds : null,
-      recheckIds:options.recheckIds });
+      recheckIds:options.recheckIds, reviewPath:options.reviewPath });
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
@@ -198,7 +208,11 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     const idle=downloadPaths?.size===0 && downloadRecovery &&
       !downloadRecovery.deferReason && !downloadRecovery.rows.length &&
       incoming.rows.every(row=>row.status==='Unchanged') && incoming.folderRows.every(row=>row.status==='Unchanged');
-    const tree = root && !idle ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event)) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
+    const localScope=!options.incomingOnly && options.reviewPath && options.recheckIds ? path=>{
+      const entry=profile.pages['file:'+path];
+      return teamInPath({path},options.reviewPath) || options.recheckIds.has(entry?.id);
+    } : null;
+    const tree = root && !idle ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event),localScope) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
     const publication = options.incomingOnly && (idle || client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
@@ -234,6 +248,16 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       merged.pageOrder = {plans:[]};
     } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
     if (settingsProof!==syncExecutionSettings(client.config)) throw new SyncError(CONNECTION_STALE);
+    if (options.reviewPath && options.reviewPath!==client.config.source) {
+      merged.reviewPath=options.reviewPath;
+      merged.publication.scoped=true;
+      merged.rows=merged.rows.filter(row=>teamInPath(row,options.reviewPath));
+    }
+    if (client.config.folderRules?.length) for(const row of merged.rows) {
+      if (row.group==='Outgoing' && [row.path,row.outgoing?.renamedFrom,row.outgoing?.from,profile.pages['file:'+row.path]?.renamedFrom].some(path=>teamRestricted(client.config,path,'pull'))) {
+        row.group='Conflict';row.blocker='pull-only';row.reason=TEAM_PROTECTED;
+      }
+    }
     merged.settingsProof=settingsProof;
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
@@ -606,6 +630,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (showDownloads && !pendingReload && !profile?.pageOrder) {
       renderInterruptedReview(this,contentEl);
       void renderPreviousSyncChecks(this,contentEl);
+      void renderTeamResume(this,contentEl);
     }
     if (profile?.localPathOperation) {
       renderLocalPathEntries(contentEl,this.plugin,this.busy,()=>{this.checkConnection();this.close();});
@@ -714,6 +739,12 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       this.searchInput.inputEl.after(select);
     }
+    const layout=controls.createEl('button',{attr:{type:'button'}});
+    const layoutLabel=()=>{layout.textContent=t(this.flatList?'Folder tree':'Flat list');};
+    layoutLabel();
+    layout.addEventListener('click',()=>{
+      if (!this.busy) {this.flatList=!this.flatList;layoutLabel();this.renderRows();}
+    });
     const fold=this.foldButton=controls.createEl('button',{cls:'cfs-fold-all',attr:{type:'button'}});
     fold.addEventListener('click',()=>{
       if (this.busy || this.foldButton!==fold) return;
@@ -732,6 +763,7 @@ class SyncChangesModal extends WorkingFolderModal {
     while (contentEl.firstElementChild!==top) top.appendChild(contentEl.firstElementChild);
     const bench=contentEl.createDiv({cls:'cfs-workbench'});
     const main=renderSyncNavigation(this,bench);
+    renderTeamTools(this,top);
     bench.addEventListener('keydown',event=>{
       if (this.busy || event.isComposing || event.defaultPrevented || event.shiftKey ||
           event.target.closest('input,textarea,select,[contenteditable=true]')) return;
@@ -884,7 +916,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.pageKind=this.kindFilter;
     if (this.kindSelect) this.kindSelect.value=this.kindFilter||'';
     this.clearPathButton.hidden=!this.query && !this.kindFilter;
-    this.clearPathButton.textContent=t(/^path:.+/i.test(this.query.trim())?'Show all changes':this.kindFilter?'Clear filters':'Clear search');
+    this.clearPathButton.textContent=t(this.review.reviewPath?'Clear filters':/^path:.+/i.test(this.query.trim())?'Show all changes':this.kindFilter?'Clear filters':'Clear search');
     this.allMatchingButton=this.matchingEligible=null;
     if (changed) {
       this.rowPage=0; this.inspectorClosed=false; this.rowsEl.scrollTop=0;
@@ -906,7 +938,8 @@ class SyncChangesModal extends WorkingFolderModal {
     this.rowsEl.empty();
     this.inspector.empty(); this.inspector.hidden = true; this.inspectButton = this.inspectSelection = null;
     this.inspectButtons=new Map();
-    const branch = changeTree(this,page);
+    const treeBranch = changeTree(this,page);
+    const branch=this.flatList ? ()=>this.rowsEl : treeBranch;
     if (['Recovery','Changes','All'].includes(this.group) && !this.query && !this.kindFilter && page.counts.Recovery)
       renderFolderAlignment(this,this.rowsEl);
     if (this.group !== 'Recovery' && this.group!=='Selected' && page.counts.Recovery) new Setting(this.rowsEl).setName(t('Connection and location changes found: {count}', { count: page.counts.Recovery }))
@@ -1087,8 +1120,9 @@ class SyncChangesModal extends WorkingFolderModal {
     this.reviewSelectionButton.hidden=!hidden || this.group==='Selected' && !this.query && !this.kindFilter;
     this.reviewSelectionButton.disabled=Boolean(this.busy);
   }
-  async load(incomingOnly,fullContent=false,inspectAfterLoad=null,recovered=null,transfer=null) {
+  async load(incomingOnly,fullContent=false,inspectAfterLoad=null,recovered=null,transfer=null,reviewPath=null) {
     if (this.busy || !this.opened) return;
+    if (!reviewPath && (transfer || recovered || inspectAfterLoad) && this.review?.reviewPath) reviewPath=this.review.reviewPath;
     this.advancedOpen=false; this.clearedSelection=null;
     if (!transfer?.afterResolution) this.resolutionReceipts=null;
     this.latestResult=null; this.inspectedKey=null; this.restoreInspection=null;
@@ -1098,7 +1132,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.incomingOnly = this.plugin.data.settings.downloadOnly === true || incomingOnly === true;
     (this.plugin.syncReviewModes ??= new Map()).set(syncReviewModeKey(this.plugin), this.incomingOnly);
     if (this.workspaceView && this.connectionContext !== connectionContext(this.plugin)) {
-      this.connectionContext = connectionContext(this.plugin);
+      this.connectionContext = connectionContext(this.plugin);this.orderAfterUpload=undefined;
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
     }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
@@ -1107,13 +1141,15 @@ class SyncChangesModal extends WorkingFolderModal {
       activateRemoteConnection(this.plugin, this); this.guard();
       await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => syncReadBoundary(this),
-        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent, verifyIds:transfer?.ids }), {
+        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent, verifyIds:transfer?.ids, reviewPath }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       await syncReadBoundary(this);
       const counts=syncSummaryCounts(review);
-      if (!review.pageOrder?.pending) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
+      if (!review.pageOrder?.pending && !review.reviewPath) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
       this.guard(); this.review = review; this.status = "";
+      if (!review.reviewPath && !review.pageOrder?.pending) rememberTeamVersions(this.plugin,review);
+      if (this.orderAfterUpload===undefined) this.orderAfterUpload=this.plugin.data.connections?.[this.plugin.data.activeConnectionId]?.orderAfterUpload!==false;
       if (transfer) {
         const keys=verifiedSelections(transfer.saved,review);
         for (const key of keys) this.selected.add(key);
@@ -1143,7 +1179,7 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       if (inspectAfterLoad && review.rows.some(row=>row.group==='Recovery' && row.key===inspectAfterLoad))
         this.restoreInspection=inspectAfterLoad;
-      reviewExplorer(this.plugin,review.rows);
+      if (!review.reviewPath) reviewExplorer(this.plugin,review.rows);
       const count=group=>counts[group]??0;
       setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
         {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
@@ -1176,7 +1212,7 @@ class SyncChangesModal extends WorkingFolderModal {
     for (const row of rows) remaining.delete(row.key);
     const other=remaining.size;
     this.busy = true; this.cancelled = false; this.render();
-    let started = false, completed = 0, orderResult = null, transfer=null;
+    let started = false, completed = 0, orderResult = null, transfer=null, applied=false;
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
       const incoming = direction === "Incoming", policy = incoming ? reviewedContentBackup(this) : contentBackupPolicy();
@@ -1187,6 +1223,7 @@ class SyncChangesModal extends WorkingFolderModal {
       const confirmation = this.t(message, { count: rows.length, destination: review.publication.destination }) + (!incoming && this.orderAfterUpload !== false && review.pageOrder?.plans.some(plan => !plan.reason && plan.notes.some(note => rows.some(row => row.path === note.path))) ? "\n" + this.t("Reviewed numbered page orders for these uploads will also be applied.") : "") + (incoming ? "\n" + contentBackupConfirmation(this, policy) : "") +
         (restoreCount ? "\n\n" + this.t("Recreate {count} missing local notes at their original paths using the latest reviewed Confluence content and links.", { count: restoreCount }) : "");
       const scope=[
+        this.planHeld?this.t('Changed since review · {count} held for recheck',{count:this.planHeld}):'',
         outside ? this.t('Includes {count} selections outside this page.',{count:outside}) : '',
         other ? this.t('{count} selections for other actions are excluded. Only unchanged import or upload selections can be restored.',{count:other}) : '',
       ].filter(Boolean);
@@ -1218,6 +1255,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.status = this.t(incoming?'Imported {count} items':'Processed {count} upload selections',{count:incoming?count:rows.length});
       if (orderResult) this.status += " " + this.t("Page order verified: {folders} folders, {moves} moves.", { folders: orderResult.ordered, moves: orderResult.moved }) + (orderResult.deferred ? " " + this.t("Some orders need the remaining document uploads. Check changes again.") : "");
       if (!incoming && folderMoveGroups(rows).length) this.status += ' ' + this.t('Previous folder kept in Confluence. Review cleanup separately after moving documents.');
+      applied=true;
       transfer={saved,other,message:this.status,ids:new Set(rows.map(row=>row.id).filter(Boolean))};
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
@@ -1234,7 +1272,8 @@ class SyncChangesModal extends WorkingFolderModal {
     } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened && !transfer) this.render(); }
     if (transfer && this.opened && !this.cancelled && !this.plugin.unloaded) {
       this.query='';this.kindFilter='';this.group='Changes';
-      await this.load(this.incomingOnly,false,null,null,transfer);
+      await this.load(this.incomingOnly,false,null,null,transfer,review.reviewPath);
+      return applied && !!this.review && !this.review.pageOrder?.pending;
     }
   }
 }

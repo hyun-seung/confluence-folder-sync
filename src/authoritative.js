@@ -247,6 +247,8 @@ async function publishAuthoritative(app, client, profile, save, review, paths, c
   const result = { published: 0, trashed: 0, remaining: [], publicationRemaining: [], backupPaths: [] };
   try {
     assertRemoteWrite(client);
+    teamCheckPaths(client.config,profile,paths);
+    if (cleanupKeys.length || !review.notePath) teamCheckGlobal(client.config);
     await check();
     control.stage?.({ phase: 'revalidation', total: null });
     const current = await authoritativeReview(app, client, profile, control.stage, options), chosen = authoritySelected(review, current, paths, cleanupKeys);
