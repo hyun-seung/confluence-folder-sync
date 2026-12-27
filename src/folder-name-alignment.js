@@ -129,7 +129,7 @@ async function verifyNameJob(app, client, profile, job) {
   assertNameLocal(app,client,profile,job); return record;
 }
 async function prepareFolderNames(plugin, client, profile, save, review, selected, check = () => {}) {
-  assertRemoteWrite(client);
+  assertRemoteWrite(client); teamCheckGlobal(client.config);
   const fresh = await reviewFolderNames(plugin.app,client,profile);
   if (fresh.fingerprint !== review.fingerprint) throw new SyncError(FOLDER_NAMES_STALE);
   const rows = namePlanRows(fresh,selected), plan = { ...fresh, rows };
@@ -174,7 +174,7 @@ async function observeNameRow(client, profile, job, row) {
 }
 async function checkFolderNames(app, client, profile, save, { reconcile = false, check = () => {} } = {}) {
   const job = profile.folderNameOperation; if (!job) throw new SyncError(FOLDER_NAMES_STALE);
-  if (reconcile) assertRemoteWrite(client);
+  if (reconcile) { assertRemoteWrite(client); teamCheckGlobal(client.config); }
   return nameBoundary(app,client,profile,job,async boundary=>{
     await verifyNameJob(app,client,profile,job);
     for (let index=0;index<job.rows.length;index++) {

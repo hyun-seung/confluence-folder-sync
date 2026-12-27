@@ -223,6 +223,11 @@ class ConfluenceFolderSync extends Plugin {
       this.registerEvent(this.app.vault.on(event, file => { this.automatic.changed(file); noteLocalActivity(this,file); }));
     }
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => { this.automatic.changed(file, oldPath); noteLocalActivity(this,file,oldPath); }));
+    if (this.app.workspace.on) this.registerEvent(this.app.workspace.on('file-open',file=>{
+      clearTimeout(this.teamOpenTimer);
+      if (file?.extension==='md') this.teamOpenTimer=setTimeout(()=>void checkTeamFile(this,file),450);
+    }));
+    this.register(()=>clearTimeout(this.teamOpenTimer));
     this.register(() => this.automatic.dispose());
     this.app.workspace.onLayoutReady(() => this.automatic.configure());
   }
@@ -232,6 +237,7 @@ class ConfluenceFolderSync extends Plugin {
   }
 
   onunload() {
+    localSyntaxCaches.delete(this.app);
     this.reviewTextCache?.clear(); this.reviewTextCache = null;
     this.unloaded = true;
     disposeSyncChangesWorkspace(this);
@@ -483,6 +489,8 @@ class ConfluenceFolderSync extends Plugin {
       const context = connectionContext(this);
       config.connectionContext = context;
       config.connectionId = this.data.activeConnectionId;
+      const teamRules=readTeamRules(this);
+      if (teamRules.length) config.folderRules=structuredClone(teamRules);
       config.checkPreparation = () => {
         assertConnection(this, context);
         if (this.unloaded) {
@@ -516,7 +524,7 @@ class ConfluenceFolderSync extends Plugin {
           new Notice(this.t("Confluence is busy. Waiting {seconds} seconds before retrying a read.", { seconds: Math.ceil(milliseconds / 1000) }), 5000);
         },
       });
-      if (this.reviewTextContext !== context) { this.reviewTextCache?.clear(); this.reviewTextCache = new ReviewTextCache(); this.reviewTextContext = context; }
+      if (this.reviewTextContext !== context) { localSyntaxCaches.delete(this.app);this.reviewTextCache?.clear(); this.reviewTextCache = new ReviewTextCache(); this.reviewTextContext = context; }
       client.reviewTextCache = this.reviewTextCache;
       const checkLocalPathWrite = () => {
         options.check?.(); config.checkPreparation();
@@ -662,7 +670,7 @@ class ConfluenceFolderSync extends Plugin {
 
   async recordBackup(receipt) {
     this.data.backups.push(receipt);
-    this.data.backups = this.data.backups.slice(-100);
+    this.data.backups = retainedRestoreCopies(this.data.backups);
     await this.persist();
   }
 

@@ -135,6 +135,17 @@ async function runClockCheck(owner, clock, now=new Date()) {
       if (!client.readOnly) throw new SyncError(CONNECTION_STALE);
       const review=await prepareSyncChanges(app,client,profile,check,undefined,{incomingOnly});
       check();
+      rememberTeamVersions(plugin,review);
+      const watched=plugin.data.connections?.[plugin.data.activeConnectionId]?.watchedFolders;
+      if(Array.isArray(watched) && watched.length) {
+        const paths=watched.filter(x=>typeof x==='string'&&x.endsWith('/')).map(x=>plugin.data.settings.source+'/'+x.slice(0,-1));
+        const changed=review.rows.filter(row=>['Incoming','Both','Recovery'].includes(syncDisplayGroup(row)) &&
+          row.recovery?.mode!=='local-move' && paths.some(path=>teamInPath(row,path)));
+        if(changed.length)new Notice(plugin.t('Watched folders · {count} team changes',{count:changed.length}),10000);
+      }
+      const active=plugin.app.workspace?.getActiveFile?.();
+      const current=active && review.rows.find(row=>row.path===active.path && row.incoming?.version);
+      if (current) alertEditedNote(plugin,profile,new Map([[current.id,{id:current.id,status:incomingVersionInfo.get(current.incoming)?.status,version:{number:current.incoming.version}}]]));
       const counts=syncSummaryCounts(review);
       if (review.pageOrder?.pending) counts.Conflict++;
       return counts;

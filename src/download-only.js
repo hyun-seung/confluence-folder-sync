@@ -151,7 +151,7 @@ function renderDownloadSummary(modal,host) {
   return report;
 }
 
-function renderDownloadItem(modal,host,item) {
+function renderDownloadItem(modal,host,item,focus=false) {
   const {plugin,t}=modal, context=connectionContext(plugin);
   const path=item.path||item.title;
   const setting=new Setting(host).setName(item.to && item.to!==path ? path+' → '+item.to : path)
@@ -166,6 +166,10 @@ function renderDownloadItem(modal,host,item) {
   if (item.url) setting.addButton(button=>button.setButtonText(t('Open current connection')).onClick(()=>{
     if (context===connectionContext(plugin)) window.open(item.url,'_blank','noopener');
   }));
+  if (focus && setting.settingEl.isConnected) {
+    setting.settingEl.tabIndex=-1;
+    setting.settingEl.focus();
+  }
   if (!item.compare) return;
   // The report retains no document bodies. Read both versions on demand.
   const diff=host.createEl('details');
@@ -273,12 +277,14 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
       if (!items.length) continue;
       const details = host.createEl('details');
       details.createEl('summary',{text:t(label,{count:items.length})});
+      const target=modal.restoreDownloadId && items.find(item=>item.resolution?.id===modal.restoreDownloadId);
+      if (target) details.open=true;
       details.addEventListener('toggle',()=>{
         if (!details.open || details.dataset.loaded) return;
         details.dataset.loaded='true';
         for (const item of items) {
           if (typeof item==='string') details.createEl('p',{text:item});
-          else renderDownloadItem(modal,details,item);
+          else renderDownloadItem(modal,details,item,item===target);
         }
       });
     }

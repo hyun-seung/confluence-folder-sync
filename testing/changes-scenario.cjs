@@ -442,10 +442,27 @@ config,spaceId:'300',catalog:async()=>new Map(records),
         'Expected a single final recheck for two saves');
       await setup('batch');
       button(panel.inspector,'Restore several from Confluence').click();
+      const stale=batch.items[1].id;
+      batch.contentEl.querySelectorAll('input[type=checkbox]')[1].click();
+      records.get(stale).version.number++;
+      batch.contentEl.querySelector('.mod-cta').click();await idle();
+      check(!batch.opened && panel.inspectedKey==='page:'+stale && receipts.length===2 &&
+        (await app.vault.read(file(stale))).includes('My edit batch'),'Stale restore lost its place or wrote content: '+panel.status);
+      button(panel.inspector,'Restore several from Confluence').click();
       const inputs=batch.contentEl.querySelectorAll('input[type=checkbox]');
       check(inputs.length===2 && ![...inputs].some(node=>node.checked),'Unexpected batch selection');
-      inputs[0].click();
       const selected=batch.items[0].id,other=batch.items[1].id,original=await app.vault.read(file(other));
+      const search=batch.contentEl.querySelector('input[type=search]');
+      const find=value=>{search.value=value;search.dispatchEvent(new Event('input',{bubbles:true}));};
+      const visible=i=>!inputs[i].parentElement.hidden;
+      find(paths(selected).toUpperCase().replaceAll('/','\\'));
+      check(visible(0) && !visible(1),'Windows-style search did not isolate the selected note');
+      batch.contentEl.querySelector('.cfs-restore-filters + div + div button').click();
+      find(other);
+      check(!visible(0) && visible(1) && inputs[0].checked && !inputs[1].checked,'Filtering lost or expanded the selection');
+      batch.contentEl.querySelector('.mod-cta').click();await idle();
+      check(batch.opened && visible(0) && !visible(1) && !search.value && receipts.length===2,
+        'Hidden notes were not shown for review before writing');
       accept=false;batch.contentEl.querySelector('.mod-cta').click();await idle();
       check(receipts.length===2 && batch.opened,'Cancelled restore wrote content');
       accept=true;batch.contentEl.querySelector('.mod-cta').click();await idle();
@@ -477,6 +494,10 @@ config,spaceId:'300',catalog:async()=>new Map(records),
         const restoreAll=button(panel.contentEl,'Restore several from Confluence');
         check(restoreAll,'No combined restore for download-only local and two-sided edits');
         restoreAll.click();
+        const category=batch.contentEl.querySelector('select');
+        category.value='Kept';category.dispatchEvent(new Event('change'));
+        check(batch.contentEl.querySelectorAll('label:not([hidden])').length===1,'Download-only category filter failed');
+        category.value='all';category.dispatchEvent(new Event('change'));
         button(batch.contentEl,'Select all listed notes').click();
         batch.contentEl.querySelector('.mod-cta').click();await idle();
         check(!batch.opened && !panel.downloadRemaining.length && receipts.length===6 && writes===3 &&
@@ -601,6 +622,126 @@ config:recoveryConfig,spaceId:'300',catalog:async()=>new Map(remote),
     await lib.applySyncChanges(app,recoveryClient,recoveryProfile,recoverySave,review,'Outgoing',[row.key],()=>{});
     check(creates===1&&updates===1&&recoveryProfile.pages['file:'+recoveryPath].id==='601'&&
       await app.vault.read(app.vault.getFileByPath(recoveryPath))==='# Recoverable\nOriginal local content\n','Create recovery duplicated a page or changed the source');
+  }
+  // Independent two-PC team scenario. The simulated server rejects creation.
+  {
+    const root='Docs/Team-'+plugin.language;
+    await app.vault.createFolder(root);
+    const settings={...config,source:root,downloadOnly:false,connectionMode:'publisher',allowPublish:true};
+    const entries=new Map(['701','702','703','704'].map(id=>[id,{id,title:'Team '+id,type:'page',status:'current',spaceId:'300',parentId:'100',
+      version:{number:1},body:{storage:{value:'<p>Before '+id+'</p>'}}}]));
+    const state={pages:{},folders:{},imports:{}},copies=[],published=[],seen=[],memory=new Map();
+    const session={...client,config:settings,catalog:async()=>structuredClone(entries),
+      page:async id=>structuredClone(entries.get(id)),currentPages:async ids=>new Map(ids.map(id=>[id,structuredClone(entries.get(id))])),
+      pageTitles:async title=>[...entries.values()].filter(row=>row.title===title),attachments:async id=>{seen.push(id);return [];},
+      update:async(page,body,message)=>{published.push(page.id);const row=entries.get(page.id);row.version={number:row.version.number+1,message};row.body.storage.value=body;return structuredClone(row);}};
+    await lib.applyWorkingFolder(app,session,state,save,await lib.reviewWorkingFolder(app,session,state),[...entries.keys()],()=>{});
+    const path=id=>root+'/Team '+id+'.md',note=id=>app.vault.getFileByPath(path(id));
+    const peer=Object.create(uiPlugin);
+    const isolated=Object.create(app);
+    isolated.loadLocalStorage=key=>memory.get(key);isolated.saveLocalStorage=(key,value)=>memory.set(key,structuredClone(value));
+    peer.app=isolated;
+    peer.data={...uiPlugin.data,settings,profiles:{[lib.publicationTarget(settings)]:state},backups:copies};
+    peer.withConnection=async task=>task({client:session,config:settings,profile:state,save});
+    peer.operation=async(action,task)=>peer.withConnection(task);
+    peer.recordBackup=async receipt=>copies.push(receipt);
+    const approvals=[];
+    peer.confirm=async(title)=>{approvals.push(title);return true;};
+    const team=new lib.SyncChangesModal(peer);team.open();
+    try {
+      await app.vault.process(note('701'),text=>text+'\nPC edit\n');
+      const changed=entries.get('702');
+      changed.version={number:2,author:{displayName:'Demo Editor'},createdAt:'2026-11-05T01:00:00Z'};
+      changed.body.storage.value='<p>Team edit</p>';
+      const other=entries.get('704');
+      other.version.number++;
+      seen.length=0;
+      const scoped=await lib.prepareSyncChanges(isolated,session,state,()=>{},undefined,{reviewPath:path('702')});
+      check(scoped.rows.length===1 && scoped.rows[0].id==='702' && !seen.includes('704'),'Scoped review read an unrelated inventory: '+seen);
+      other.version.number--;
+      await team.load(false);
+      check(team.review?.rows && team.contentEl.querySelector('.cfs-team-tools'),'Missing collaboration tools '+team.status);
+      const plan=lib.teamPlan(team);
+      check(plan.incoming.length===1 && plan.outgoing.length===1 && !plan.held.length,'Wrong sync plan');
+      const dialog=new lib.TeamPlanModal(team);dialog.open();
+      check(dialog.contentEl.textContent.includes('Team 701') && dialog.contentEl.textContent.includes('Team 702'),'Missing paths in plan');
+      dialog.close();
+      const updates=new lib.TeamUpdatesModal(team);updates.open();
+      check(updates.contentEl.textContent.includes('Demo Editor'),'Missing editor from page version');updates.close();
+      team.selected.add('page:701');
+      const sets=new lib.TeamSetsModal(team);sets.open();
+      const wait=async()=>{for(let i=0;i<300 && sets.running;i++)await new Promise(r=>setTimeout(r,10));};
+      await wait();
+      const name=sets.contentEl.querySelector('input');
+      check(name,'Cannot create work set '+sets.status.textContent);name.value='Demo';
+      sets.contentEl.querySelector('button').click();await wait();
+      const again=[...sets.contentEl.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Add to selection'));
+      check(again && !JSON.stringify([...memory]).includes('PC edit'),'Work set missing or stored content '+sets.status.textContent);
+      team.selected.clear();again.click();await wait();
+      check(team.selected.has('page:701') && !published.length,'Work set failed to restore a selection');
+      team.selected.clear();team.showGroup('Changes');
+      await lib.runTeamPlan(team,team.review,lib.teamPlan(team));
+      check(approvals.length===2 && published.join(',')==='701' && entries.get('701').body.storage.value.includes('PC edit') &&
+        (await app.vault.read(note('702'))).includes('Team edit') && team.review,'Team transfer failed '+team.status);
+      await app.vault.process(note('703'),text=>text+'\nPrivate draft\n');await team.load(false);
+      team.showGroup('Outgoing');
+      const stash=[...team.inspector.querySelectorAll('button')].find(button=>button.textContent===plugin.t('Stash and pull'));
+      check(stash,'Missing stash action '+team.inspector.textContent);stash.click();
+      for(let i=0;i<600 && team.busy;i++)await new Promise(r=>setTimeout(r,10));
+      check(copies.at(-1)?.stash && (await app.vault.read(app.vault.getFileByPath(copies.at(-1).backup))).includes('Private draft') &&
+        !(await app.vault.read(note('703'))).includes('Private draft') && published.length===1,'Stash failed '+team.status);
+      for(const id of ['703','704']) {
+        await app.vault.process(note(id),text=>text+'\nReviewed PC '+id+'\n');
+        const row=entries.get(id);row.version.number++;row.body.storage.value='<p>Reviewed team '+id+'</p>';
+      }
+      await team.load(false);team.showGroup('Both');
+      const openBatch=lib.ResolutionBatchModal.prototype.onOpen;
+      let batch;
+      try {
+        lib.ResolutionBatchModal.prototype.onOpen=function(){batch=this;return openBatch.call(this);};
+        const open=()=>{
+          const action=[...team.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Publish several PC versions'));
+          check(action,'Missing batch publication '+team.status);action.click();
+          check(batch.upload && batch.items.length===2 && batch.contentEl.querySelector('.mod-cta').disabled,'Unsafe initial batch selection');
+        };
+        open();
+        const second=batch.items[1].id;
+        peer.confirm=async()=>{entries.get(second).version.number++;return true;};
+        await batch.apply(batch.items);
+        check(published.length===2 && published.at(-1)!==second && entries.get(second).body.storage.value.includes('Reviewed team') &&
+          team.inspectedKey==='page:'+second && team.contentEl.querySelector('.cfs-remote-backup'),'Late batch edit was lost '+team.status);
+        check(team.review.rows.filter(row=>row.group==='Conflict').length===1,'Unexpected remaining conflicts');
+        peer.confirm=async()=>true;
+        await app.vault.process(note('702'),text=>text+'\nSecond PC edit\n');
+        entries.get('702').version.number++;entries.get('702').body.storage.value='<p>New server edit</p>';
+        await team.load(false);team.showGroup('Both');
+        const diagnosis=new lib.TeamDiagnosticsModal(team);diagnosis.open();
+        check(diagnosis.contentEl.textContent.includes('Team 702'),'Diagnostics omitted a conflict');
+        diagnosis.close();
+        const mixed=new lib.MixedResolutionModal(team,lib.resolutionItems(team).filter(item=>item.proof));
+        mixed.open();
+        try {
+          const controls=[...mixed.contentEl.querySelectorAll('.cfs-team-decision select')];
+          check(controls.length===2 && controls.every(select=>select.value==='skip'),'Mixed batch must start unselected');
+          for(const select of controls) {
+            select.value=select.getAttribute('aria-label')===path('702')?'push':'pull';
+            select.dispatchEvent(new Event('change'));
+          }
+          await mixed.run(false);
+          check(entries.get('702').body.storage.value.includes('Second PC edit') &&
+            (await app.vault.read(note(second))).includes('Reviewed team') && published.length===3 &&
+            team.review && !team.review.rows.some(row=>row.group==='Conflict'),'Mixed batch failed '+team.status+' '+mixed.status.textContent);
+        } finally {if(mixed.opened)mixed.close();}
+        entries.get('702').version.number++;entries.get('702').body.storage.value='<p>Scoped follow-up</p>';
+        await team.load(false,false,null,null,null,path('702'));
+        team.selected.add('page:702');
+        await team.applyDirection('Incoming');
+        check(team.review?.reviewPath===path('702') && (await app.vault.read(note('702'))).includes('Scoped follow-up'),
+          'Scope lost after pull '+team.status);
+      } finally {
+        if (batch?.opened)batch.close();lib.ResolutionBatchModal.prototype.onOpen=openBatch;
+      }
+    } finally {team.close();}
   }
   return {mixedDirections:true,selectionIsolation:true,staleReview:true,binaryConflict:true,closedScan:true,cancelStopsReads:true,initialCreateRecovery:true,partialCancellation:true,pendingResume:true,binaryDownloads:0};
 };

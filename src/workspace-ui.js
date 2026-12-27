@@ -73,9 +73,16 @@ function renderSyncActions(modal, allowTransfers) {
       button.buttonEl.setAttribute('aria-description',modal.t(hint));
     }
   });
-  action('Check changes','refresh-cw','Compare this folder with Confluence.',()=>modal.load(false),true);
+  action('Check changes','refresh-cw','Compare this folder with Confluence.',()=>modal.load(false,false,null,null,null,modal.review?.reviewPath),true);
   if (!allowTransfers) return;
   modal.canReviewUploads = true;
+  if (home && !modal.plugin.data.settings.downloadOnly)
+    action('Sync plan','arrow-right-left','Check both directions, then review each step.',async()=>{
+      const context=connectionContext(modal.plugin);
+      await modal.load(false);
+      if (modal.opened && !modal.backgrounded && modal.review && !modal.review.pageOrder?.pending &&
+          !modal.busy && context===connectionContext(modal.plugin)) new TeamPlanModal(modal).open();
+    });
   action('Review latest download','arrow-down-to-line','Review team edits and moves.',()=>applyLatestImportFromModal(modal));
   action('Review uploads','arrow-up-from-line','Choose local changes to publish.',()=>modal.reviewUploads());
 }
@@ -109,6 +116,8 @@ function renderSyncTools(modal,{showDownloads,pendingReload,titleOnly}) {
     .setDesc(t('Check downloads to skip upload preparation. Check all content if a normal review missed an edit.'))
     .addButton(action('Check downloads',()=>modal.load(true)))
     .addButton(action('Check all content',()=>modal.load(false,true)));
+  if (plugin.data.connections?.[plugin.data.activeConnectionId])
+    new Setting(scope).setName(t('Folder rules')).addButton(action('Folder rules',()=>new FolderRulesModal(modal).open()));
   new Setting(scope).setName(t('Excluded rules: {count}',{count:syncExclusionRules(plugin.data.settings).length})).addButton(action('Sync exclusions',()=>modal.openExclusions()));
   new Setting(scope).setName(t('Connection and access')).addButton(action('Open access details',open(()=>new AccessModal(plugin).open())));
 

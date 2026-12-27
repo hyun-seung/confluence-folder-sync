@@ -9,12 +9,21 @@ function pageNumber(title) {
 function comparePageNumbers(a, b) { return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0); }
 function pageOrderEqual(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 
+function pageOrderIndex(app,config,profile,paths) {
+  const root=app.vault.getFolderByPath(config.source);
+  if(!root)throw new SyncError(PAGE_ORDER_STALE);
+  const index=new Map([...paths].map(path=>[path,[]]));
+  for(const file of sourceMarkdownFiles(root,config.source,config)){
+    const notes=index.get(parentPath(file.path));
+    if(!notes)continue;
+    const title=normalized(file.basename??file.path.split('/').at(-1).replace(/\.md$/i,''));
+    if(pageNumber(title)!==null)notes.push({path:file.path,title,id:profile.pages['file:'+file.path]?.id??null});
+  }
+  for(const notes of index.values())notes.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  return index;
+}
 function pageOrderLocal(app, config, profile, path) {
-  const root = app.vault.getFolderByPath(config.source);
-  if (!root) throw new SyncError(PAGE_ORDER_STALE);
-  return sourceMarkdownFiles(root, config.source, config).filter(file => parentPath(file.path) === path && pageNumber(file.basename ?? file.path.split('/').at(-1).replace(/\.md$/i, '')) !== null)
-    .map(file => ({ path: file.path, title: normalized(file.basename ?? file.path.split('/').at(-1).replace(/\.md$/i, '')), id: profile.pages['file:' + file.path]?.id ?? null }))
-    .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  return pageOrderIndex(app,config,profile,[path]).get(path);
 }
 function pageOrderParent(profile, config, path) {
   if (path === config.source) return { id: config.folderId, type: 'folder' };
@@ -132,20 +141,27 @@ async function preparePageOrder(app, client, profile, tree, publication, catalog
   const review = { scope: remoteItemsScope(client.config), plans: [], pending: profile.pageOrder ? structuredClone(profile.pageOrder) : null };
   if (review.pending || typeof client.directChildren !== 'function') return review;
   const paths = [...new Set(tree.notes.filter(note => pageNumber(note.title) !== null).map(note => parentPath(note.path)))];
+  if(!paths.length)return review;
+  // A single index for the read-only preview. Execution and resume always
+  // rebuild their local proof immediately before attempting a move.
+  const local=pageOrderIndex(app,client.config,profile,paths);
+  const rows=uniqueSyncRows(publication.rows,row=>row.path);
+  const mappings=syncMappingsById(profile.pages);
   for (const path of paths) {
-    const notes = pageOrderLocal(app, client.config, profile, path); if (notes.length < 2) continue;
+    if (teamRestricted(client.config,path,'pull',true)) continue;
+    const notes = local.get(path); if (notes.length < 2) continue;
     const parent = pageOrderParent(profile, client.config, path);
     const plan = { key: path, path, parent, notes, before: [], target: [], trail: [], ready: false, reason: null };
     try {
       if (!parent) throw new SyncError('Publish this folder first, then check changes to review its page order.');
       if (profile.syncRecovery || remoteItemsBlocker(profile)) throw new SyncError('Finish pending connection or folder changes before ordering pages.');
       plan.trail = pageOrderTrail(client, catalog, parent);
-      pageOrderCheckLocal(app, client, profile, plan);
+      pageOrderCheckLocal(app, client, profile, plan,{local,mappings});
       plan.before = await pageOrderChildren(client, parent);
       const numbered = notes.map(note => pageNumber(note.title));
       if (new Set(numbered).size !== numbered.length) throw new SyncError('Duplicate document numbers in this folder. Review the filenames before ordering.');
       for (const note of notes) {
-        const row = publication.rows.find(row => row.path === note.path), entry = profile.pages['file:' + note.path];
+        const row = rows.get(note.path), entry = profile.pages['file:' + note.path];
         if (!row || row.status === 'Conflict' || entry?.syncContentReview || note.id && (row.parent !== parent.id || !plan.before.some(item => item.id === note.id))) throw new SyncError('Review document connections and locations before ordering this folder.');
         if (client.config.pendingRemoteItem?.(note.id)) throw new SyncError(PAGE_ORDER_PENDING);
       }
@@ -163,14 +179,16 @@ async function preparePageOrder(app, client, profile, tree, publication, catalog
   return review;
 }
 
-function pageOrderCheckLocal(app, client, profile, plan) {
+function pageOrderCheckLocal(app, client, profile, plan, preview) {
+  if (teamRestricted(client.config,plan.path,'pull',true)) throw new SyncError(TEAM_PROTECTED);
+  teamCheckPaths(client.config,profile,plan.notes.map(note=>note.path));
   if (plan.path !== client.config.source && !visibleSourcePath(plan.path, client.config.source)) throw new SyncError(PAGE_ORDER_STALE);
   if (!pageOrderEqual(pageOrderParent(profile, client.config, plan.path), plan.parent) ||
-      !pageOrderEqual(pageOrderLocal(app, client.config, profile, plan.path), plan.notes)) throw new SyncError(PAGE_ORDER_STALE);
+      !pageOrderEqual(preview?.local.get(plan.path)??pageOrderLocal(app, client.config, profile, plan.path), plan.notes)) throw new SyncError(PAGE_ORDER_STALE);
   for (const note of plan.notes) if (note.id) {
     const owners = client.config.workingOwners?.(note.id) ?? [];
     if (owners.some(owner => owner.target !== publicationTarget(client.config) || owner.path !== 'file:' + note.path) ||
-        Object.entries(profile.pages).some(([key, entry]) => entry.id === note.id && key !== 'file:' + note.path) ||
+        (preview ? (preview.mappings.get(String(note.id))??[]) : Object.entries(profile.pages)).some(([key, entry]) => entry.id === note.id && key !== 'file:' + note.path) ||
         client.config.pendingRemoteItem?.(note.id)) throw new SyncError('Another saved connection owns this Confluence item.');
   }
 }

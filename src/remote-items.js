@@ -239,7 +239,7 @@ async function remoteTrashRevalidate(app, client, profile, job) {
 // REST DELETE has no documented conditional version/atomic emptiness guard.
 // Rechecks reduce stale actions but cannot lock out an editor after the last read.
 async function applyRemoteTrash(app, client, profile, save, plan, control = {}) {
-  assertRemoteWrite(client);
+  assertRemoteWrite(client); teamCheckGlobal(client.config);
   if (client.config.connectionMode === 'read-only') throw new SyncError('This connection is read-only.');
   const blocker = remoteItemsBlocker(profile); if (blocker) throw new SyncError(blocker);
   remoteItemsCheckScope(client.config, plan);

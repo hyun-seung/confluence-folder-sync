@@ -82,11 +82,13 @@ function renderResolutionActions(modal,host,item) {
   };
   add('Compare and merge');
   const downloadOnly=modal.plugin.data.settings.downloadOnly;
-  if (item.proof && !downloadOnly && !usesCurrentFolderTitles(activePathProfile(modal.plugin)))
+  const protectedPath=teamRestricted({...modal.plugin.data.settings,folderRules:readTeamRules(modal.plugin)},item.path,'pull');
+  if (item.proof && !downloadOnly && !protectedPath && !usesCurrentFolderTitles(activePathProfile(modal.plugin)))
     quick('Upload my PC version',true);
   else if (!kept || !downloadOnly) add('Choose PC version','local');
   if (item.proof) quick('Take Confluence version',false);
   else add('Choose Confluence version','remote');
+  if (item.proof) renderStashButton(modal,actions,item,box,status);
   if (!modal.plugin.data.settings.downloadOnly) renderBatchEntry(modal,actions,
     ['Both','Kept'].includes(modal.group)?item.category:undefined);
 }
@@ -118,17 +120,22 @@ function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
   const outcome=!last?'':last.published?t('Published {count} selected notes.',{count:1}):
     t(last.result.matchesRemote?'PC now matches Confluence.':plugin.data.settings.downloadOnly?
       'PC edits kept. Future downloads will protect these edits.':'Saved on this PC. Review an upload to share these edits.');
-  const message=[completed.length>1?t('Saved {count} notes on this PC',{count:completed.length}):'',
-    last?note+' · '+outcome:'',error].filter(Boolean).join(' · ');
+  const uploads=completed.filter(x=>x.published),local=completed.length-uploads.length;
+  const message=[completed.length>1 && local?t('Saved {count} notes on this PC',{count:local}):'',
+    completed.length>1 && uploads.length?t('Published {count} selected notes.',{count:uploads.length}):'',
+    last && !(last.published && completed.length>1)?note+' · '+outcome:'',error].filter(Boolean).join(' · ');
   setSyncSummary(plugin,message);
   modal.resolutionReceipts={context,items:completed.filter(x=>x.result?.backup && x.result.afterHash && !x.published).map(x=>x.result)};
+  if (completed.length>1 && uploads.length) modal.resolutionReceipts.remoteBackups=uploads.map(entry=>({path:entry.remoteBackup,version:entry.item.version}));
   if (last?.published && last.remoteBackup)
     modal.resolutionReceipts.remoteBackup={path:last.remoteBackup,version:last.item.version};
   if (!modal.opened || modal.busy || modal.connectionContext!==context) return;
   modal.status=message;
   if (plugin.data.settings.downloadOnly) {
     modal.downloadRemaining=report?.items??[];
+    modal.restoreDownloadId=recheckId;
     modal.render();
+    modal.restoreDownloadId=null;
     return;
   }
   if (!modal.review) return;

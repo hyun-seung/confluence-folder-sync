@@ -158,7 +158,31 @@ async function saveNoteMermaidPreference(plugin, path, mode, expected, confirmed
   });
 }
 
-async function preparedNotes(app, config, check, onlyPaths, profile, limits, progress = () => {}) {
+// Cache only Markdown syntax for identical input. Resolve links, assets and
+// renderer settings afresh. Never share a rendered diagram or a write plan.
+const localSyntaxCaches=new WeakMap();
+function localSyntax(app,path,source) {
+  let cache=localSyntaxCaches.get(app);
+  if(!cache){cache={items:new Map(),size:0};localSyntaxCaches.set(app,cache);}
+  let value=cache.items.get(path);
+  if(value){cache.items.delete(path);cache.size-=value.size;}
+  if(!value || source!==value.source){
+    const references=[];
+    const units=markdownLines(source,ref=>references.push(ref));
+    const size=source.length*4+units.reduce((n,token)=>n+384*(1+(token.children?.length??0)),0);
+    value={source,units,references,size};
+  }
+  const limit=16*1024*1024;
+  if(value.size<=limit){
+    while(cache.items.size>=1024 || cache.size+value.size>limit){
+      const oldest=cache.items.keys().next().value;
+      cache.size-=cache.items.get(oldest).size;cache.items.delete(oldest);
+    }
+    cache.items.set(path,value);cache.size+=value.size;
+  }
+  return {units:value.units.map(token=>token.type==='fence'?{...token}:token),references:value.references};
+}
+async function preparedNotes(app, config, check, onlyPaths, profile, limits, progress = () => {}, localScope=null) {
   const exclusionKey = syncExclusionKey(config), scope = syncExclusionGuard(config, exclusionKey);
   const guard = async () => { scope(); config.checkPreparation?.(); await check?.(); scope(); };
   await guard();
@@ -171,7 +195,14 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   const titles = new Map();
   const binaries = new Map();
   let binaryBytes = 0;
-  const files = sourceMarkdownFiles(folder, config.source, config).filter(file => !onlyPaths || onlyPaths.has(file.path));
+  const files = sourceMarkdownFiles(folder, config.source, config).filter(file => {
+    if (onlyPaths && !onlyPaths.has(file.path)) return false;
+    if (!localScope || localScope(file.path)) return true;
+    // Reserve every title, even when skipping Markdown and binary conversion.
+    const key=normalized(file.basename).toLowerCase();
+    titles.set(key,(titles.get(key)??0)+1);
+    return false;
+  });
   progress({ phase: "local", done: 0, total: files.length });
   for (const file of files.sort((a, b) => a.path.localeCompare(b.path))) {
     await guard();
@@ -192,8 +223,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     const assets = new Map();
     const diagrams = new Map();
-    const references = [];
-    const units = markdownLines(source, reference => references.push(reference));
+    const {references,units}=localSyntax(app,path,source);
     const mermaidMode = noteMermaidMode(config, profile, path);
     const mermaidCount = units.filter(token => token.type === "fence" && token.info.trim().split(/\s+/)[0].toLowerCase() === "mermaid").length;
     if (limits && mermaidMode === "image" && mermaidCount > limits.maxDiagrams) throw new SyncError("This document's attachments exceed the preview limit.");
@@ -547,6 +577,8 @@ class Publisher {
     for (const note of tree.notes) if (note.problem) throw note.problem;
     this.sourceHierarchy = tree.hierarchy;
     const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
+    teamCheckPaths(this.client.config,this.profile,tree.notes.flatMap(note=>[note.path,...note.assets.keys()]));
+    if (tree.folders.some(path=>teamRestricted(this.client.config,path,'pull'))) throw new SyncError(TEAM_PROTECTED);
     const scopedNamespaceError = publicationNamespaceForTree(namespaceError, tree);
     if (scopedNamespaceError) throw scopedNamespaceError;
     this.folderNames = tree.folderNames;

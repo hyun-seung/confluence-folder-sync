@@ -73,7 +73,7 @@ async function reviewFolderCreation(app, client, profile, tree, catalog) {
 }
 
 async function publishFolderStructure(app, client, profile, save, review, check = () => {}) {
-  assertRemoteWrite(client);
+  assertRemoteWrite(client); teamCheckGlobal(client.config);
   await client.check?.(); await check();
   const tree = await preparedNotes(app, client.config, check, undefined, profile);
   const catalog = await client.catalog(), rows = await reviewFolderCreation(app, client, profile, tree, catalog);

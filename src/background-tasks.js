@@ -117,6 +117,22 @@ async function renderPreviousSyncChecks(modal,host) {
   if (!checks.length || modal.busy || modal.review || plugin.unloaded || context!==connectionContext(plugin) ||
       parent.parentElement!==host) return;
   parent.addClass('cfs-previous-checks');
+  const {record:latest,mode:kind}=checks[0];
+  if(!plugin.data.settings.downloadOnly && typeof modal.load==='function') {
+    const tiles=parent.createDiv({cls:'cfs-team-stats'});
+    for(const [key,label,icon] of [['Incoming','Incoming','arrow-down'],['Outgoing','Outgoing','arrow-up'],
+      ['Recovery','Moves and connections','folder-sync'],['Conflict','Diagnostics','list-checks']]) {
+      if(kind==='download' && key==='Outgoing') continue;
+      const btn=syncTool(modal,tiles,label,icon,async()=>{
+        await modal.load(false);
+        if(!modal.opened || modal.busy || context!==connectionContext(plugin) || !modal.review || modal.review.pageOrder?.pending) return;
+        if(key==='Conflict') {
+          if(modal.review.rows.some(row=>row.group==='Conflict')) new TeamDiagnosticsModal(modal).open();
+        } else if(modal.review.rows.some(row=>row.group===key)) modal.showGroup(key);
+      },t(label));
+      btn.createEl('strong',{text:String(latest[key])});
+    }
+  }
   for (const {mode,record} of checks) {
     const time=new Date(record.time).toLocaleString();
     parent.createEl('p',{cls:'cfs-field-hint',text:t(mode==='full' ?

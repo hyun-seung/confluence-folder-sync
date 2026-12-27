@@ -462,7 +462,10 @@
 .cfs-mode { padding: 4px 8px; border-radius: 6px; font-size: var(--font-ui-small, 13px); }
 .cfs-changes .cfs-start-actions { margin: 14px 0; flex-direction: column; align-items: stretch; background: transparent; box-shadow: none; }
 .cfs-start-actions .setting-item-info { display: none; }
-.cfs-changes .cfs-start-actions .setting-item-control { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+.cfs-changes .cfs-start-actions .setting-item-control { flex: 1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); align-items: stretch; gap: 10px; }
+@container cfs-review (min-width:721px) and (max-width:875px) {
+  .cfs-changes .cfs-start-actions .setting-item-control {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
 .cfs-changes .cfs-start-actions button {
   flex-direction: column; align-items: flex-start; height: auto; padding: 18px; gap: 8px;
   white-space: normal; text-align: start; font-weight: 600; font-size: var(--font-ui-medium, 15px);
@@ -872,6 +875,11 @@
   text-align: start;
 }
 .cfs-resolution-list label:hover { background: var(--background-modifier-hover); }
+.cfs-resolution-list label[hidden], .cfs-resolution-buttons button[hidden] { display: none; }
+.cfs-restore-filters { margin-bottom: var(--size-4-2); }
+.cfs-restore-filters input { flex: 1 1 18rem; min-width: 0; }
+.cfs-restore-filters select { max-width: 100%; }
+.cfs-restore-filters + [role=status] { margin-block: var(--size-4-2); font-size: var(--font-ui-small); }
 .cfs-resolution-list input { flex-shrink: 0; }
 .cfs-resolution-undo summary, details.cfs-download-result summary { cursor: pointer; }
 .cfs-resolution-undo summary { color: var(--text-accent); }
@@ -890,3 +898,46 @@
 .cfs-version-diff[hidden], .cfs-resolution-preview[hidden] { display: none; }
 .cfs-resolution-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cfs-import-one { margin-bottom: 4px; }
+
+.cfs-review-top > .cfs-team-tools {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: var(--font-ui-small);
+  overflow-wrap: anywhere;
+}
+.cfs-team-tools button { font-size: var(--font-ui-small); padding-inline: 8px; }
+.cfs-team-tools button:first-child { font-weight: var(--font-semibold); }
+.cfs-team-step { border-top: 1px solid var(--background-modifier-border); padding-block: 10px; }
+.cfs-team-step summary { cursor: pointer; font-weight: var(--font-semibold); }
+.cfs-team-step .cfs-resolution-list { margin: 6px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.cfs-team-search { width: 100%; }
+.cfs-resolution-list button[hidden] { display: none; }
+.cfs-resolution-list label select { margin-inline-start: auto; max-width: 55%; }
+.cfs-resolution-list label span { min-width: 0; }
+.cfs-resolution-list .cfs-team-move {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 6px;
+  justify-items: start;
+}
+.cfs-team-move small { color: var(--text-muted); }
+
+.confluence-folder-sync .cfs-team-stats,.cfs-previous-checks .cfs-team-stats {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:8px 0;
+}
+.cfs-team-stats button.cfs-tool {display:flex;align-items:center;min-height:44px;gap:6px;white-space:normal;height:auto;text-align:left;padding:8px;}
+.cfs-team-stats button strong {margin-inline-start:auto;color:var(--text-accent);font-size:1.24em;}
+.cfs-resolution-list .cfs-team-decision {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--background-modifier-border);}
+.cfs-team-decision span {overflow-wrap:anywhere;}
+.cfs-team-decision select {max-width:100%;}
+@media(max-width:540px){.cfs-resolution-list .cfs-team-decision{grid-template-columns:1fr;}}
+
+.cfs-team-rule {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--background-modifier-border);}
+.cfs-team-rule > span {flex:1 1 150px;overflow-wrap:anywhere;}
+.cfs-team-rule label {display:flex;align-items:center;gap:4px;}
+.cfs-team-stats .cfs-ui-icon {color:var(--text-muted);}
+.cfs-team-step .cfs-team-move {height:auto;white-space:normal;text-align:start;overflow-wrap:anywhere;}

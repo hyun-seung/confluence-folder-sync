@@ -105,7 +105,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       }
       row.version = page?.version.number ?? null;
       row.parent = page ? String(page.parentId) : null;
-      if (page && entry.remoteAttachments) {
+      if (page && entry.remoteAttachments && !options.deferEmptyInventory?.(page,entry,note)) {
         const files = await client.attachments(page.id);
         row.inventoryHash = await digest(JSON.stringify(attachmentInventory(files)));
         if (attachmentsConflict(entry, note, files)) {
@@ -158,7 +158,7 @@ function checkedSelection(review, current, paths) {
   const selected = new Set(paths);
   if (!selected.size) throw new Error("Select at least one eligible note.");
   if (!!review.selectedFoldersOnly !== !!current.selectedFoldersOnly) throw new SyncError(FOLDER_NAME_STALE);
-  const wholeFolder = !current.selectedFoldersOnly && selected.size === review.rows.length;
+  const wholeFolder = !review.scoped && !current.selectedFoldersOnly && selected.size === review.rows.length;
   const selectedParents = new Set([...selected].flatMap(path => ancestors(path, review.source)));
   const folderProof = plan => (plan.folderRows ?? []).filter(row => wholeFolder || selectedParents.has(row.path));
   const hierarchy = plan => (plan.folderHierarchy ?? (plan.folderRows ?? []).map(row => row.path)).filter(path => wholeFolder || selectedParents.has(path));
@@ -227,6 +227,7 @@ async function publishSelection(app, client, profile, save, review, paths, contr
 
 async function publishReviewedSelection(app, client, profile, save, review, paths, control) {
   assertRemoteWrite(client);
+  teamCheckPaths(client.config,profile,paths);
   control.stage?.({ phase: "revalidation", total: null });
   const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
   tree.source = client.config.source;
@@ -235,7 +236,7 @@ async function publishReviewedSelection(app, client, profile, save, review, path
     structure: control.structure === true, selectedPaths:new Set(paths),
   });
   const selected = checkedSelection(review, current, paths);
-  const subset = selectionTree(tree, selected, { wholeFolder: !current.selectedFoldersOnly && selected.size === review.rows.length });
+  const subset = selectionTree(tree, selected, { wholeFolder: !review.scoped && !current.selectedFoldersOnly && selected.size === review.rows.length });
   // Re-read after remote preflight. A modal can stay open while local files change.
   for (const note of subset.notes) {
     await checkPublicationInput(app, note, client.config.source, client.config, profile);

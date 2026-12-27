@@ -12,7 +12,8 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
     new Set([...reviewIds,...[...retry].map(key=>key.slice(5))]) : null;
   const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, retryIds });
   if (profile.syncRecovery || review.pageOrder?.pending) throw new SyncError(SYNC_RECOVERY_PENDING);
-  const wanted = row=>!retry || retry.has(row.key);
+  const manual=row=>[row.path,row.recovery?.from,row.recovery?.to].some(path=>teamRestricted(client.config,path,'manual',row.kind==='folder'));
+  const wanted = row=>(!retry || retry.has(row.key)) && (!automatic || !manual(row));
   let locations = routineRemoteLocationRows(review,wanted);
   let keys = locations.map(row => row.recovery.key);
   // The full preview already contains link rewrites for all selectable
@@ -23,7 +24,7 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
     recovery=keys.length===review.recovery.rows.filter(row=>row.selectable).length ? review.recovery :
       await prepareSyncRecovery(app, client, profile, { selectedKeys: keys, incomingOnly: true });
   }
-  if (automatic && recovery?.rewrites.some(item=>profile.pages['file:'+item.path]?.sourceHash!==item.beforeHash)) {
+  if (automatic && recovery?.rewrites.some(item=>teamRestricted(client.config,item.path,'manual') || profile.pages['file:'+item.path]?.sourceHash!==item.beforeHash)) {
     // A location update would also edit an unrelated or unpublished note.
     recovery=null; locations=[]; keys=[];
   }
@@ -66,7 +67,7 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
   return { ...syncRecoveryScope(client.config), review, recovery, keys, documents, deferred, retryIds,
     folders: incoming.filter(row => row.kind === 'folder').map(row => ({key:row.key, path:row.path})),
     incomingKeys: incoming.map(row => row.key), locations: locations.map(row => row.recovery),
-    attention: review.rows.filter(row => row.group === 'Conflict' || row.group === 'Recovery' && !keys.includes(row.recovery.key)).length - deferred.length };
+    attention: review.rows.filter(row => automatic && row.group==='Incoming' && manual(row) || row.group === 'Conflict' || row.group === 'Recovery' && !keys.includes(row.recovery.key)).length - deferred.length };
 }
 
 async function applyLatestImport(app, client, profile, save, plan, recordBackup, control = {}) {
