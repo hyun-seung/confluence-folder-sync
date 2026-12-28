@@ -42,7 +42,7 @@ function syncRecoveryDestinations(source,manifest) {
     if(item&&(source+item.path!==path||item.kind!==kind))throw new SyncError('A file or folder already uses that name.');
   };
 }
-async function syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById,proofOnly=false}) {
+async function syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById,mappedIds,proofOnly=false}) {
   const config=reads.config,trail=authorityTrail(catalog,id,config.folderId),ancestors=[];
   if([...(config.workingOwners?.(String(id))??[]),...(config.folderOwners?.(String(id))??[])].some(owner=>owner.target!==publicationTarget(config)||owner.retired))throw new SyncError('Another saved connection owns this Confluence item.');
   let directory=config.source;
@@ -68,6 +68,10 @@ async function syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById,pr
   const listed=trail.at(-1);if(!['page','folder'].includes(listed.type))throw new SyncError(SYNC_RECOVERY_STALE);
   const page=listed.type==='page'?await reads.page(id,undefined,true):await reads.get(API+'/folders/'+id);confirmParent(listed.type,page,{id},String(listed.parentId),normalized(listed.title),reads.spaceId);
   let leafName=page.title,leafLogical=null;
+  if (listed.type==='page') {
+    const owners=mappedIds.get(String(id));
+    if (owners?.length===1 && owners[0][1].localName) leafName=mappedPageName(owners[0][1],page);
+  }
   if(listed.type==='folder'){
     const owned=foldersById.get(String(id))??[];
     if(owned.length>1)throw new SyncError('This item has ambiguous ownership.');
@@ -135,8 +139,8 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
   }
   const names=new Map(),targetCache=new Map(),folderRows=new Map(),foldersById=syncMappingsById(profile.folders);
   const checkDestination=syncRecoveryDestinations(config.source,manifest);
-  const target=id=>{if(!targetCache.has(id))targetCache.set(id,syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById}));return targetCache.get(id);};
   const mappedIds=syncMappingsById(profile.pages);
+  const target=id=>{if(!targetCache.has(id))targetCache.set(id,syncRecoveryTarget(reads,profile,catalog,id,{names,foldersById,mappedIds}));return targetCache.get(id);};
   for(const [key,entry] of Object.entries(profile.pages??{})) {
     if(syncRecoveryDeferred(entry))continue;
     const from=key.slice(5),item=catalog.get(String(entry.id)),file=app.vault.getFileByPath(from);
@@ -377,8 +381,9 @@ async function syncRecoveryRemote(client,profile,job) {
   // Never reuse an earlier proof. The write guard needs a fresh body hash
   // and attachment inventory, but no Markdown preview.
   const foldersById=syncMappingsById(profile.folders);
+  const mappedIds=syncMappingsById(profile.pages);
   await mapConcurrent(pages,async row=>{
-    const actual=await syncRecoveryTarget(reads,profile,catalog,row.id,{names,foldersById,proofOnly:true});
+    const actual=await syncRecoveryTarget(reads,profile,catalog,row.id,{names,foldersById,mappedIds,proofOnly:true});
     if(JSON.stringify(actual.proof)!==JSON.stringify(row.remoteProof))throw new SyncError(SYNC_RECOVERY_STALE);
   });
   for(const row of job.plan.rows.filter(row=>row.mode==='replace-id'))if(JSON.stringify(await syncRecoveryOldProof(reads,row.oldId))!==JSON.stringify(row.oldRemoteProof))throw new SyncError(SYNC_RECOVERY_STALE);

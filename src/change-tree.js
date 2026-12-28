@@ -9,6 +9,8 @@ function changeKind(row) {
   if (syncDisplayGroup(row)==='Kept') return ['✓','PC edits kept'];
   if (syncDisplayGroup(row)==='Both') return ['!','Both edited'];
   if (syncDisplayGroup(row)==='Unavailable') return ['?', 'Unable to verify'];
+  if (row.group==='Conflict' && (duplicateNotes.has(row) || row.outgoing?.blocker==='local-only' && !row.blocker && !row.incoming?.blocker))
+    return ['!',attentionStep(row)[0]];
   if (row.group === 'Conflict') return ['!', 'Needs attention'];
   if (row.group==='Unchanged') return ['=','Unchanged'];
   if (row.incoming?.restoreMissing) return ['D', 'Local copy missing'];
@@ -22,6 +24,7 @@ function changeKind(row) {
   if (row.group === 'Recovery' || row.outgoing?.move || row.outgoing?.renamedFrom) return ['R','Move or reconnect'];
   if (row.outgoing?.status === 'New' || row.incoming?.original === null ||
       row.incoming?.status === 'New remote folder') return ['A','Added'];
+  if (row.group==='Outgoing' && row.outgoing?.diagramReview) return ['≈','Unchanged source · Check diagram'];
   return ['M','Modified'];
 }
 function changeFolders(rows, source) {
@@ -59,7 +62,7 @@ function changeTree(modal, page) {
     const summary = branch.createEl('summary');
     summary.createSpan({text:path.split('/').at(-1),attr:{title:path}});
     summary.createSpan({cls:'cfs-branch-count',text:String(members.length)});
-    const eligible = members.filter(row=>modal.eligible(row));
+    const eligible = members.filter(row=>bulkSyncEligible(modal,row));
     if (eligible.length) {
       const button = summary.createEl('button',{cls:'cfs-branch-select',attr:{type:'button'}});
       button.disabled = Boolean(modal.busy);
@@ -186,6 +189,9 @@ function inspectChange(modal,row,explicit=false) {
     button.setAttribute('aria-pressed','false');button.focus();
   });
   host.createEl('h3',{cls:'cfs-item-title',text:changePath(row).split('/').at(-1)||row.title});
+  const hold=modal.review.holds?.reasons.get(row.key);
+  if (hold && !modal.selected.has(row.key)) host.createEl('p',{cls:'cfs-selection-reason',text:hold});
+  if (row.group==='Recovery' && !row.recovery.selectable && !missingItem(row.recovery)) renderAttention(modal,host,row);
   if (row.group==='Recovery') renderSyncRecoveryRow(modal,host,row);
   else renderChangeDetails(modal,host,row);
   renderPathOptions(modal,host,row);
@@ -262,10 +268,22 @@ function renderChangeDetails(modal,host,row) {
     const candidate=resolutionItem({...row,group:'Conflict'});
     if (candidate?.proof) renderStashButton(modal,host,candidate,host,host.createDiv({attr:{role:'status'}}));
   }
+  if (!action && row.group==='Conflict') renderAttention(modal,host,row);
+  if (row.outgoing && row.path && row.outgoing.title && row.outgoing.title!==normalized(row.path.split('/').at(-1).replace(/\.md$/i,''))) {
+    host.createEl('p',{cls:'cfs-page-title',text:t('Confluence title · {title}',{title:row.outgoing.title})});
+    if (row.group==='Outgoing' && duplicateNotes.has(row)) {
+      const edit=host.createEl('details');
+      edit.createEl('summary',{text:t('Review Confluence titles')});
+      renderDuplicateHelp(modal,edit,row);
+    }
+  }
   if (action) renderResolutionActions(modal,host,action);
-  else host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
+  else if (row.group!=='Conflict' || detail && detail!==t(row.group) && !duplicateNotes.has(row))
+    host.createEl('p',{cls:'cfs-sync-direction',text:[t(kept?'PC edits kept':row.group),detail].filter(Boolean).join(' · ')});
   if (row.id) {
     const info=incomingVersionInfo.get(input);
+    if (row.kind!=='folder' && /^\d+$/.test(row.id) && info?.status==='current')
+      resolutionButton(host,t('View edit history'),event=>host.contains(event.currentTarget) && openNoteTimeline(modal,row)).disabled=Boolean(modal.busy);
     const version=info?.base && info.base<input.version ? 'v'+info.base+' → v'+input.version : input?.version?'v'+input.version:'';
     host.createEl('p',{cls:'cfs-field-hint',text:['Confluence',version,info?.updatedAt,info?.author,row.id].filter(Boolean).join(' · ')});
   }
@@ -282,7 +300,7 @@ function renderChangeDetails(modal,host,row) {
     new Setting(host).addButton(button=>button.setButtonText(t('Preview conversion')).setDisabled(modal.busy)
       .onClick(()=>openPublicationPreview(modal,modal.review.publication,row.path)));
   if (row.group==='Conflict') {
-    renderSyncConflictHelp(modal,host,row);
+    if (duplicateNotes.has(row)) return;
     if (row.blocker==='ambiguous-links' || row.blocker==='review-changed') return;
     if (!action && ['Conflict','Remote changes','Formatting update'].includes(input?.status) && input.path && input.original!==undefined && typeof input.body==='string')
       new Setting(host).addButton(button=>button.setButtonText(t('Resolve text conflict')).setDisabled(modal.busy).onClick(()=>modal.resolve(row.id)));
@@ -409,7 +427,7 @@ function explorerScope(plugin) {
   return JSON.stringify([connectionContext(plugin),syncReviewModeKey(plugin),settings.excludedPaths,settings.downloadOnly]);
 }
 
-function explorerMarks(entries,source) {
+function explorerMarks(entries,source,checkedFolders) {
   const marks = new Map();
   for (const [path,mark] of entries) {
     if (!visibleSourcePath(path,source)) continue;
@@ -422,21 +440,30 @@ function explorerMarks(entries,source) {
       }
     }
   }
+  for (const path of checkedFolders??[]) if (!marks.has(path)) marks.set(path,{mark:'=',count:0});
   return marks;
 }
 
 function reviewExplorer(plugin,rows) {
   const state = plugin.explorerHints;
   if (state?.owner !== plugin) return;
-  const entries = new Map();
+  const entries = new Map(),checkedFolders=new Set(),source=plugin.data.settings.source;
+  let complete=true;
   for (const row of rows) {
-    if (row.group === 'Unchanged') continue;
     const path = row.recovery?.from || changePath(row);
-    if (!visibleSourcePath(path,plugin.data.settings.source) || isSyncExcluded(plugin.data.settings,path)) continue;
+    if (!visibleSourcePath(path,source)) { if(row.group!=='Unchanged') complete=false; continue; }
+    if (isSyncExcluded(plugin.data.settings,path+(row.kind==='folder'?'/':''))) continue;
+    if (row.group === 'Unchanged') {
+      if(row.kind==='folder') checkedFolders.add(path);
+      for(const folder of ancestors(path,source)) checkedFolders.add(folder);
+      checkedFolders.add(source);
+      continue;
+    }
     const mark = syncDisplayGroup(row)==='Kept'?'✓':row.group==='Conflict' || row.group==='Recovery' && !row.recovery?.selectable ? '!' :
       row.group==='Recovery' ? 'R' : row.group==='Incoming' ? '↓' : '↑';
     entries.set(path,entries.has(path) && entries.get(path)!==mark ? '!' : mark);
   }
+  state.checkedFolders=complete?checkedFolders:null;
   state.scope=explorerScope(plugin); state.entries=entries; state.reviewed=new WeakSet([rows]);
   state.dirty=false; state.schedule(true);
 }
@@ -455,7 +482,7 @@ function dirtyExplorer(plugin,file,oldPath) {
     }
     if (state.entries.get(path)!=='·') { state.entries.set(path,'·'); changed=true; }
   }
-  if (changed) { state.dirty=true; state.schedule(true); }
+  if (changed) { state.checkedFolders=null; state.dirty=true; state.schedule(true); }
 }
 
 function bindExplorerMark(plugin,badge,row,path,scope) {
@@ -467,7 +494,7 @@ function bindExplorerMark(plugin,badge,row,path,scope) {
     if (event.repeat || plugin.unloaded || !badge.isConnected || badge.parentElement!==row ||
         row.getAttribute('data-path')!==path || explorerScope(plugin)!==scope) return;
     const file=plugin.app.vault.getAbstractFileByPath(path);
-    if (canReviewPath(plugin,file)) void showPathReview(plugin,file,'changes');
+    if (canReviewPath(plugin,file)) void showPathReview(plugin,file,badge.dataset.kind==='='?'last':'changes');
   };
   badge.addEventListener('mousedown',event=>event.stopPropagation());
   badge.addEventListener('click',activate);
@@ -476,7 +503,7 @@ function bindExplorerMark(plugin,badge,row,path,scope) {
 
 function paintExplorer(root,marks,plugin,bindings) {
   const scope=explorerScope(plugin), t=key=>plugin.t(key);
-  const labels={'✓':'PC edits kept','↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
+  const labels={'=':'No changes at last check','✓':'PC edits kept','↓':'To import','↑':'To upload','R':'Move or reconnect','!':'Needs attention',
     '·':'Local changes detected · Refresh','•':'Changed items'};
   for (const row of root.querySelectorAll('.nav-file-title[data-path], .nav-folder-title[data-path]')) {
     const path=row.getAttribute('data-path'),mark=marks.get(path);
@@ -495,7 +522,7 @@ function paintExplorer(root,marks,plugin,bindings) {
     const text=mark.mark+(mark.count>1 ? ' '+mark.count : '');
     if (badge.textContent!==text) badge.textContent=text;
     if (badge.dataset.kind!==mark.mark) badge.dataset.kind=mark.mark;
-    const title='Confluence · '+t(labels[mark.mark])+' ('+mark.count+')'+
+    const title='Confluence · '+t(labels[mark.mark])+(mark.count?' ('+mark.count+')':'')+
       (badge.tabIndex===0?' · '+t('Open changes for this path'):'');
     if (badge.title!==title) { badge.title=title; badge.setAttribute('aria-label',title); }
   }
@@ -516,10 +543,10 @@ function registerExplorerHints(plugin) {
     if (disposed || plugin.unloaded) return;
     const scope=explorerScope(plugin);
     if (state.scope!==scope) {
-      state.scope=scope; state.entries.clear(); state.reviewed=null; dirty=true;
+      state.scope=scope; state.entries.clear(); state.checkedFolders=null; state.reviewed=null; dirty=true;
       updateSyncTaskStatus(plugin);
     }
-    if (dirty) { marks=explorerMarks(state.entries,plugin.data.settings.source); dirty=false; }
+    if (dirty) { marks=explorerMarks(state.entries,plugin.data.settings.source,state.checkedFolders); dirty=false; }
     const roots=new Set(marks.size ? workspace.getLeavesOfType('file-explorer').map(leaf=>leaf.view?.containerEl).filter(Boolean) : []);
     for (const root of observers.keys()) if (!roots.has(root)) remove(root);
     for (const root of roots) {

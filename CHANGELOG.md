@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.0
+
+### Publishing titles and guided review
+
+- Keep the same local filename in different folders. Review editable Confluence titles suggested from the parent folder, including several groups in one confirmation. Saving titles does not upload documents.
+- Existing links, download-only paths and local-only notes stay protected. When the saved page ID and title still match, downloads and full resets retain the local filename. A new PC without that mapping uses the Confluence title.
+- Open the relevant action from **Needs attention**. Check a saved link, inspect access, review a move or resolve a title collision. A matching title never establishes ownership.
+- Keep matching selections after a recheck and see which items need review. Check remaining conflicts after resolving a note.
+- Reduce repeated title scans and attachment reads during focused checks. Partial checks are labeled and a full check remains available.
+- Mark a note with `confluence-sync-publish: false` in frontmatter to prevent publication. This does not exclude downloads.
+
 ## 2.0.0
 
 ### Team review and transfer

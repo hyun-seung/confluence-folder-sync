@@ -116,3 +116,11 @@ test('copied timing reports allow only finite counters and known stage names',()
   phases:{localRead:250,conversion:1000},activity:{readWait:10,retryWait:0,other:0}});
  assert.ok(!/Private|private|token|https/.test(text));
 });
+
+test('only explicit sequential saves contribute to folder time and paths stay out of copied reports',()=>{
+ const p=new lib.ReviewProgress();
+ p.report({phase:'localRead',current:'Unrelated/Note.md'});
+ for (const [savedFolder,duration] of [['A',10],['B',11],['A',8]]) p.report({savedFolder:'Private/'+savedFolder,duration});
+ assert.deepEqual(p.slowest,{path:'Private/A',ms:18});
+ assert.doesNotMatch(lib.reviewTimingReport(p.timingSummary()),/Private|Unrelated/);
+});

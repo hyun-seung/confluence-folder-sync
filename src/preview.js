@@ -34,7 +34,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
   if (tree.notes.length !== 1 || note.file !== file || initialStamp !== stamp(file)) changed();
   // Duplicate titles are a folder-wide publication rule, even for a one-note preview.
   const sourceFiles = sourceMarkdownFiles(app.vault.getFolderByPath(config.source), config.source, config);
-  if (sourceFiles.filter(item => normalized(item.basename).toLowerCase() === note.title.toLowerCase()).length !== 1) changed();
+  if (sourceFiles.filter(item => sourcePageTitle(profile,item).toLowerCase() === note.title.toLowerCase()).length !== 1) changed();
   const inputs = [file, ...Array.from(note.assets.values(), asset => asset.file)];
   const paths = inputs.map(input => input.path), revisions = inputs.map(stamp);
   const verifyLocal = () => {

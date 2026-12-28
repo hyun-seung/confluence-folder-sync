@@ -199,7 +199,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     if (onlyPaths && !onlyPaths.has(file.path)) return false;
     if (!localScope || localScope(file.path)) return true;
     // Reserve every title, even when skipping Markdown and binary conversion.
-    const key=normalized(file.basename).toLowerCase();
+    const key=sourcePageTitle(profile,file).toLowerCase();
     titles.set(key,(titles.get(key)??0)+1);
     return false;
   });
@@ -211,7 +211,7 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     const path = file.path;
     assertSyncIncluded(config, path);
     if (!visibleSourcePath(path, config.source)) throw new Error("The source folder hierarchy changed. Reload the review.");
-    const title = normalized(file.basename);
+    const title = sourcePageTitle(profile,file);
     titles.set(title.toLowerCase(), (titles.get(title.toLowerCase()) ?? 0) + 1);
     let problem = title.length > 255 ? new SyncError("A source title exceeds the Confluence maximum: {title}", { title: title.slice(0, 100) }) : null;
     let source;
@@ -306,10 +306,13 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     if (!unchangedSourcePaths(note, config.source)) throw new Error("The source folder hierarchy changed. Reload the review.");
     if (titles.get(note.title.toLowerCase()) > 1) {
       note.problem = new SyncError("Duplicate page title in the source folder: {title}", { title: note.title });
+      note.problem.publicationBlocker = 'duplicate-title';
     }
   }
   await guard();
-  return { notes, namingNotes: sourceMarkdownFiles(folder, config.source, config).map(file => normalized(file.basename)), exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
+  const indexed=sourceMarkdownFiles(folder,config.source,config);
+  const namespaceNotes=localScope ? indexed.map(file=>({path:file.path,title:sourcePageTitle(profile,file)})) : undefined;
+  return { notes, namespaceNotes, namingNotes: indexed.map(file => sourcePageTitle(profile,file)), exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
 }
 
 function resolvedStorage(note, app, client, ids) {
@@ -485,6 +488,7 @@ class Publisher {
       assertSyncIncluded(this.client.config, note.path);
       for (const path of note.assets.keys()) assertSyncIncluded(this.client.config, path);
       if (note.problem) throw note.problem;
+      checkPublicationOptOut(note);
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
     const nameError = await publicationNamespace(this.client, tree, catalog, this.profile);
@@ -505,6 +509,8 @@ class Publisher {
   }
 
   async claim(kind, entries, key, title, parent, catalog, check) {
+    if (kind==='page' && entries===this.profile.pages && this.profile.pageTitles?.[key]!==undefined &&
+        this.profile.pageTitles[key]!==title) throw new SyncError(TITLE_REVIEW_STALE);
     const originalCheck = check;
     check = async () => { if (this.sourceHierarchy && JSON.stringify(sourceFolderPaths(this.app.vault.getFolderByPath(this.client.config.source), this.client.config.source, this.client.config)) !== JSON.stringify(this.sourceHierarchy)) throw new SyncError(AUTHORITY_STALE); assertSyncExclusionKey(this.client.config, this.exclusionKey); assertSyncIncluded(this.client.config, key.slice(kind === "page" ? 5 : 4) + (kind === "folder" ? "/" : "")); await originalCheck?.(); assertSyncExclusionKey(this.client.config, this.exclusionKey); };
     let remote = await this.inspect(kind, entries, key, title, parent, catalog);
@@ -542,6 +548,7 @@ class Publisher {
       if (kind === "page") {
         entry.version = remote.version.number;
         entry.title = title;
+        if (entries===this.profile.pages) claimPageTitle(this.profile,key,entry);
         entry.parent = parent;
       }
       if (kind === "folder") { entry.title = title; entry.parent = parent; }
@@ -574,7 +581,10 @@ class Publisher {
   async publish(tree, catalog, control = {}) {
     assertNoLocalPathJob(this.profile);
     if (pendingFolderImports(this.profile) || this.profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
-    for (const note of tree.notes) if (note.problem) throw note.problem;
+    for (const note of tree.notes) {
+      if (note.problem) throw note.problem;
+      checkPublicationOptOut(note);
+    }
     this.sourceHierarchy = tree.hierarchy;
     const namespaceError = await publicationNamespace(this.client, tree, catalog, this.profile);
     teamCheckPaths(this.client.config,this.profile,tree.notes.flatMap(note=>[note.path,...note.assets.keys()]));
@@ -776,6 +786,7 @@ class Publisher {
       entry.sourceHash = note.sourceHash;
       delete entry.uploadIntents;
       entry.inputHash = note.inputHash;
+      if (entry.localName && normalized(note.file.basename)!==entry.localName) delete entry.localName;
       entry.title = note.title;
       entry.parent = parent;
       delete entry.pending;

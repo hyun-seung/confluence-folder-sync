@@ -208,10 +208,12 @@ function freshUnknown(profile) {
   const fail=()=>{throw new SyncError('Resolve unknown or external pending operations before a new download.');};
   const keys=(value,allowed)=>plainRecord(value)&&Object.keys(value).every(k=>allowed.includes(k));
   const ticket=value=>typeof value==='string'&&/^[a-f0-9-]{36}$/.test(value);
-  const top=['pages','folders','imports','retiredFolders','localPathOperation','workingRootImport','lastLocalPathOperation','lastReconnect','lastLinkRepair','lastFolderNameOperation','structureRuns','trashed','localFolderCleanup','lastLocalFolderCleanup'];
+  const top=['pageTitles','pages','folders','imports','retiredFolders','localPathOperation','workingRootImport','lastLocalPathOperation','lastReconnect','lastLinkRepair','lastFolderNameOperation','structureRuns','trashed','localFolderCleanup','lastLocalFolderCleanup'];
   if(profile.localFolderCleanup)cleanupValidateJournal(profile.localFolderCleanup);
   if(profile.lastLocalFolderCleanup)cleanupValidateJournal(profile.lastLocalFolderCleanup,true);
   if(!keys(profile,top))fail();
+  if (profile.pageTitles!==undefined && (!plainRecord(profile.pageTitles) || Object.entries(profile.pageTitles)
+    .some(([key,value])=>!key.startsWith('file:') || !/\.md$/i.test(key) || vaultPath(key.slice(5))!==key.slice(5) || typeof value!=='string' || checkedPageTitle(value)!==value))) fail();
   const receipts={lastLocalPathOperation:['ticket','kind','backup','completedAt'],lastReconnect:['ticket','target','backup','completedAt','count'],lastLinkRepair:['state','ticket','backup','before','changes','reservations','after'],lastFolderNameOperation:['ticket','backup','result','completed','total','completedAt']};
   for(const [name,allowed] of Object.entries(receipts))if(profile[name]){
     const value=profile[name];if(!keys(value,allowed)||!ticket(value.ticket))fail();
@@ -310,6 +312,20 @@ async function freshDestination(plugin, config, admission, destination) {
   }
   return freshEmpty(plugin.app,destination);
 }
+// A reset stages a clean profile. Carry only unambiguous, previously published
+// filenames, never pending titles, paths, or ownership from the old profile.
+const resetPageNames=new WeakMap();
+function rememberPageNames(config,profile) {
+  const names=new Map();
+  for (const [id,owners] of syncMappingsById(profile?.pages)) {
+    if (owners.length!==1) continue;
+    const [key,entry]=owners[0];
+    if (entry.localName && key.startsWith('file:') && key.split('/').at(-1)===entry.localName+'.md')
+      names.set(id,{id,title:entry.title,localName:entry.localName});
+  }
+  if (names.size) resetPageNames.set(config,names);
+}
+
 async function prepareFreshFolder(plugin, client, destination, recoveryTicket, reset = false) {
   client = client instanceof ReviewReads ? client.client : client;
   if(freshPending(plugin.data)) throw new SyncError(FRESH_PENDING);
@@ -317,7 +333,10 @@ async function prepareFreshFolder(plugin, client, destination, recoveryTicket, r
   const admission=reset ? rebuildAdmission(plugin,client) : await freshAdmission(plugin,client,recoveryTicket);
   const state=JSON.stringify(plugin.data),destinationState=await freshDestination(plugin,client.config,admission,destination);
   const profiles=freshOwnerProfiles(plugin.data.profiles,admission.target),projected=freshClient(client,destination,profiles,admission.target),profile={pages:{},folders:{},imports:{}};
-  if (reset) REBUILD_NAME_READS.add(projected.config);
+  if (reset) {
+    REBUILD_NAME_READS.add(projected.config);
+    rememberPageNames(projected.config,plugin.data.profiles[admission.target]);
+  }
   const review=await reviewWorkingFolder(plugin.app,projected,profile,true,{prefetchAttachments:true});
   const blockers=[...review.folderRows,...review.rows].filter(r=>r.status==='Conflict');
   if (blockers.length) {

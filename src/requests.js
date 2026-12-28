@@ -50,7 +50,7 @@ class RequestQueue {
     this.active = 0;
     this.activeReads = 0;
     this.readLimit = REQUEST_CONCURRENCY;
-    this.fastReads = 0; this.slowReads = 0;
+    this.fastReads = 0; this.slowReads = 0; this.transientReads = 0;
     this.readLatencies = []; this.latencyBaseline = 0;
     this.queue = [];
     this.blockedUntil = 0;
@@ -70,7 +70,12 @@ class RequestQueue {
       const ordered = [...this.readLatencies].sort((a,b)=>a-b), middle = Math.floor(ordered.length / 2);
       this.latencyBaseline = ordered.length % 2 ? ordered[middle] : (ordered[middle-1]+ordered[middle])/2;
     }
-    if (status === 429 || status === 503 && retryAfter !== null) {
+    // A single gateway error can be page-specific. Back off on consecutive
+    // failures even when the upstream does not supply a retry interval.
+    const transient = status === 502 || status === 503 || status === 504;
+    this.transientReads = transient ? this.transientReads + 1 : 0;
+    if (status === 429 || status === 503 && retryAfter !== null || this.transientReads >= 2) {
+      this.transientReads = 0;
       this.readLimit = Math.max(1, Math.floor(this.readLimit / 2));
       this.fastReads = 0; this.slowReads = 0;
     } else if (status < 200 || status >= 300) {

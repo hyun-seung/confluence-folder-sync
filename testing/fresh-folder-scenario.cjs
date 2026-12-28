@@ -134,6 +134,10 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
    'Download-only workspace offers publication or remote cleanup');
  check(action('Page versions and snapshots') && action('Review reload') && action('Sync exclusions'),
    'Download-only workspace lost safe backup, repair or exclusion tools');
+ const disclosure=only.contentEl.querySelector('.cfs-reader-reset');
+ check(disclosure&&!disclosure.open&&disclosure.contains(action('Reset and download again'))&&!disclosure.contains(action('Sync latest changes')),'reader recovery is not separate from normal sync');
+ disclosure.querySelector('summary').click();
+ check(disclosure.open,'reader recovery did not expand');
  check(backupControl()&&!backupControl().checked&&!backupControl().classList.contains('is-enabled')&&!only.keepFolderBackup,'folder backup should default off');
  backupControl().click();check(only.keepFolderBackup,'backup switch ignored');
  backupControl().click();check(!only.keepFolderBackup,'backup switch did not turn off');
@@ -144,6 +148,14 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  const s=ui.data.settings;
  ui.data.downloadSchedule={minutes:15,scope:JSON.stringify([ui.data.activeConnectionId,s.folderUrl,s.source,s.inbox,s.email,s.secretId,s.excludedPaths,s.mermaidMode])};
  await ui.persist();only.render();
+ const prefs=new lib.FolderRulesModal(only);prefs.open();
+ const fast=prefs.contentEl.querySelector('input[type=checkbox],.checkbox-container');
+ check(fast,'missing reader settings');
+ fast.click();
+ const saveRules=[...prefs.contentEl.querySelectorAll('button')].find(b=>b.textContent===ui.t('Save folder rules'));
+ saveRules.click();
+ for(let i=0;i<200&&prefs.opened;i++)await new Promise(r=>setTimeout(r,10));
+ check(!prefs.opened&&disk.connections.default.quickChecks&&disk.downloadSchedule?.minutes===15,'reader preference lost automatic schedule: '+prefs.contentEl.textContent);
  for(const paused of [true,false]){
    action(paused?'Pause automatic downloads':'Resume automatic downloads').click();
    for(let i=0;i<200&&disk.downloadSchedule?.paused!==paused;i++)await new Promise(r=>setTimeout(r,10));
@@ -173,6 +185,20 @@ module.exports=async function freshFolderScenario(lib,plugin,options={}) {
  needsReview.click();
  for(let i=0;i<100&&!action('Open local document');i++)await new Promise(r=>setTimeout(r,10));
  check(action('Open local document'),'missing local document action');
+ const openVersions=lib.SyncDashboard.prototype.onOpen;
+ let history;
+ try {
+   client.pageVersions=async()=>[{number:1,author:{displayName:'Test Editor'},createdAt:'2024-02-01T00:00:00Z'}];
+   lib.SyncDashboard.prototype.onOpen=function(){history=this;return openVersions.call(this);};
+   check(action('View edit history'),'missing history shortcut');
+   action('View edit history').click();
+   for(let i=0;i<250&&history?.busy;i++)await new Promise(r=>setTimeout(r,10));
+   const compare=history?.contentEl.querySelector('.cfs-version-list button');
+   check(compare&&history.contentEl.textContent.includes('Test Editor')&&client.readOnly,'history unavailable: '+history?.status);
+   compare.click();
+   for(let i=0;i<250&&history.busy;i++)await new Promise(r=>setTimeout(r,10));
+   check(history.difference&&client.readOnly&&history.before===1,'history comparison failed: '+history.status);
+ } finally { history?.close();lib.SyncDashboard.prototype.onOpen=openVersions;delete client.pageVersions; }
  const differences=[...only.contentEl.querySelectorAll('summary')].find(node=>node.textContent===ui.t('Version differences'));
  check(differences,'missing differences action');differences.click();
  for(let i=0;i<250&&!only.contentEl.querySelector('.cfs-text-diff');i++)await new Promise(r=>setTimeout(r,10));

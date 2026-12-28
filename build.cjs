@@ -1,6 +1,6 @@
 const { readFileSync, writeFileSync, existsSync, readdirSync } = require("node:fs");
 const { join, dirname, relative } = require("node:path");
-const { buildSync } = require("esbuild");
+const { buildSync, transformSync } = require("esbuild");
 const root = __dirname;
 const common = { absWorkingDir: root, bundle: true, write: false, platform: "browser", target: "chrome120",
   format: "iife", legalComments: "inline", minifyWhitespace: true, metafile: true, logLevel: "warning" };
@@ -34,10 +34,15 @@ for (const file of [...Object.keys(parser.metafile.inputs), ...Object.keys(inven
 packages.set("tiny", `@mermaid-js/tiny@${tinyPackage.version} (MIT; same upstream monorepo)\n${readFileSync(join(root, "node_modules/mermaid/LICENSE"), "utf8").trim()}`);
 const notices = "Third-party software notices for main.js and the matching Mermaid upstream dependency inventory. Some optional upstream features are not shipped by Tiny. Inline prebundled notices are also preserved.\n\n" + [...packages.values()].sort().join("\n\n--------------------\n\n") + "\n";
 writeFileSync(join(root, "THIRD_PARTY_NOTICES.txt"), notices);
-const modules = ["i18n.js", "requests.js", "progress.js", "confluence.js", "exclusions.js", "connections.js", "reads.js", "mermaid.js", "markdown.js", "sync.js", "folder-names.js", "alias-recovery.js", "hierarchy.js", "review.js", "publication.js", "preview-renderer.js", "preview.js", "content-diff.js", "diff.js", "merge.js", "conflicts.js", "resolution-actions.js", "resolution-flow.js", "renames.js", "history.js", "access.js", "access-ui.js", "authoritative.js", "authoritative-ui.js", "structure.js", "sync-publishing.js", "structure-ui.js", "check-schedule.js", "automatic.js", "management.js", "link-repair.js", "folder-picker.js", "setup.js", "onboarding.js", "workspace.js", "local-paths.js", "local-paths-ui.js", "fresh-folder.js", "local-folder-cleanup.js", "pc-cleanup.js", "local-folder-cleanup-ui.js", "fresh-folder-ui.js", "folder-name-alignment.js", "folder-name-alignment-ui.js", "reconnect.js", "sync-recovery-links.js", "sync-recovery.js", "sync-recovery-ui.js", "latest-import.js", "download-only.js", "rebuild.js", "remote-items.js", "remote-link-release.js", "remote-link-release-ui.js", "remote-items-ui.js", "page-order.js", "page-order-ui.js", "change-tree.js", "workspace-ui.js", "team.js", "changes.js", "background-tasks.js", "changes-view.js", "connection-ui.js", "dashboard.js", "exclusions-ui.js", "plugin.js"];
+const modules = ["i18n.js", "requests.js", "progress.js", "confluence.js", "exclusions.js", "connections.js", "reads.js", "mermaid.js", "markdown.js", "sync.js", "folder-names.js", "alias-recovery.js", "hierarchy.js", "review.js", "publication.js", "preview-renderer.js", "preview.js", "content-diff.js", "diff.js", "merge.js", "conflicts.js", "resolution-actions.js", "resolution-flow.js", "renames.js", "history.js", "access.js", "access-ui.js", "authoritative.js", "authoritative-ui.js", "structure.js", "sync-publishing.js", "structure-ui.js", "check-schedule.js", "automatic.js", "management.js", "link-repair.js", "folder-picker.js", "setup.js", "onboarding.js", "workspace.js", "local-paths.js", "local-paths-ui.js", "fresh-folder.js", "local-folder-cleanup.js", "pc-cleanup.js", "local-folder-cleanup-ui.js", "fresh-folder-ui.js", "folder-name-alignment.js", "folder-name-alignment-ui.js", "reconnect.js", "sync-recovery-links.js", "sync-recovery.js", "sync-recovery-ui.js", "latest-import.js", "download-only.js", "rebuild.js", "remote-items.js", "remote-link-release.js", "remote-link-release-ui.js", "remote-items-ui.js", "page-order.js", "page-order-ui.js", "change-tree.js", "workspace-ui.js", "team.js", "attention.js", "changes.js", "background-tasks.js", "changes-view.js", "connection-ui.js", "dashboard.js", "exclusions-ui.js", "plugin.js"];
 const source = modules.map(name => readFileSync(join(root, "src", name), "utf8").trimEnd());
+// Keep module boundaries readable in stack traces and top-level bindings intact.
+const runtime = source.map((code, i) => transformSync(code, {
+  sourcefile: modules[i], target: common.target, charset: 'utf8', legalComments: 'inline',
+  minifyWhitespace: true, treeShaking: false,
+}).code).join('');
 const output = '\"use strict\";\n/*\n' + notices.replace(/\*\//g, "* /") +
   "*/\n" + parser.outputFiles[0].text + "\n" + mermaidInput.outputFiles[0].text + "\nconst MERMAID_FRAME_SOURCE = " + JSON.stringify(tiny + "\n" + frame.outputFiles[0].text) +
-  ";\n" + source.join("\n\n") + "\n";
+  ";\n" + runtime;
 if (Buffer.byteLength(output) > 5_000_000) throw new Error("Runtime exceeds the 5 MB Obsidian Sync compatibility budget");
 writeFileSync(join(root, "main.js"), output);

@@ -16,16 +16,17 @@ async function mappingInventory(app, client, profile) {
   const catalog = await client.catalog();
   assertSyncExclusionKey(client.config, tree.exclusionKey ?? "");
   const visible = pageTrails(catalog, client.config.folderId);
-  const paths = new Set(tree.notes.map(note => note.path));
+  const localPaths = new Set(tree.notes.map(note => note.path));
+  const paths = new Set(localPaths);
   for (const key of Object.keys(profile.pages)) {
     if (key.startsWith("file:" + client.config.source + "/")) paths.add(key.slice(5));
   }
-  const ids = Object.values(profile.pages).map(entry => entry.id).filter(Boolean);
+  const ids = syncMappingsById(profile.pages);
   const rows = Array.from(paths).sort().map(path => {
     const entry = profile.pages["file:" + path];
-    const local = tree.notes.some(note => note.path === path);
+    const local = localPaths.has(path);
     const conflict = profile.renameConflicts?.some(item => pathIn(path, item.from) || pathIn(path, item.to)) ||
-      (entry?.id && ids.filter(id => id === entry.id).length > 1);
+      (entry?.id && ids.get(String(entry.id))?.length > 1);
     const status = isSyncExcluded(client.config, path) ? "Excluded" : conflict ? "Mapping conflict" : !local ? "Local file missing" : !entry ? "Unlinked" :
       mappingInterrupted(entry) ? "Interrupted publication" : !visible.has(entry.id) ? "Unavailable" : "Linked";
     return { path, id: entry?.id ?? "", status };
@@ -74,7 +75,7 @@ function mappingPreparationProfile(data, config, request, profile) {
     if (prior) pages["file:" + request.path] = prior;
   }
   // Preferences are read through a temporary path projection; ownership is validated separately below.
-  return { pages };
+  return { pages, pageTitles:profile.pageTitles };
 }
 
 async function prepareMappingChange(app, client, data, request) {
@@ -185,6 +186,7 @@ async function prepareMappingChange(app, client, data, request) {
         remoteAttachments: remote.inventory, requiresReview: true };
       changes.push(note.path + " ↔ " + request.id);
     }
+    claimPageTitle(destination,key,destination.pages[key]);
   } else if (request.action === "recover") {
     const note = noteAt(request.path);
     const key = "file:" + note.path;
@@ -201,6 +203,7 @@ async function prepareMappingChange(app, client, data, request) {
         throw new Error("The create result cannot be proved. Keep the recovery marker and inspect Confluence.");
       }
       Object.assign(entry, { id: String(remote.page.id), version: 1, title: note.title, parent, requiresReview: true });
+      claimPageTitle(destination,key,entry);
       delete entry.creating;
       changes.push(note.path + " ↔ " + entry.id);
     } else {
@@ -403,11 +406,18 @@ class MappingModal extends ConnectionScopedModal {
     finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
 
-  load() {
+  load(focusPath) {
     return this.perform(async () => {
       this.review = null;
       await this.plugin.withConnection(modalProgressTask(this, async ({ client, profile }) => {
         this.inventory = await mappingInventory(this.app, client, profile);
+        // Prefill the local side only. A matching title cannot identify the remote owner.
+        const focus=focusPath && this.inventory.rows.find(row=>row.path===focusPath);
+        if (focus && ['Unlinked','Interrupted publication'].includes(focus.status)) {
+          this.path=focus.path;
+          this.action=focus.status==='Unlinked'?'reconnect':'recover';
+          this.from=this.id='';
+        }
         this.sources = Object.entries(this.plugin.data.profiles).filter(([key, entry]) => {
           const parts = mappingProfileKey(key);
           return parts && parts[0] === client.config.origin && parts[1] === client.config.folderId &&

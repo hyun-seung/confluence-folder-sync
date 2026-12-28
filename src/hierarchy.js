@@ -14,19 +14,27 @@ function sourceFolderPaths(folder, source, config) {
 
 function publicationNameError(tree, catalog = new Map(), profile = { pages: {}, folders: {} }) {
   const names = new Map(), issues = [];
-  const add = (paths, template, values) => issues.push({ paths, template, values });
+  // Index once for the review. Multiple matches remain a collision, never proof of ownership.
+  const byTitle=new Map();
+  for (const remote of catalog.values()) {
+    const key=normalized(remote.title).toLowerCase();
+    if (!byTitle.has(key)) byTitle.set(key,[]);
+    byTitle.get(key).push(remote);
+  }
+  const add = (paths, template, values, titlePath) => issues.push({ paths, template, values, titlePath });
   for (const [kind, path, title] of [...tree.folders.map(path => ['folder', path, tree.folderNames?.[path]?.title ?? normalized(path.split('/').at(-1))]),
-    ...tree.notes.map(note => ['page', note.path, note.title])]) {
+    ...(tree.namespaceNotes ?? tree.notes).map(note => ['page', note.path, note.title])]) {
     const key = title.toLowerCase(), previous = names.get(key);
     const owned = (kind === 'page' ? profile.pages : profile.folders)[(kind === 'page' ? 'file:' : 'dir:') + path] ?? (kind === 'folder' ? profile.retiredFolders?.['dir:' + path] : null);
     const established = owned?.id && catalog.has(owned.id) && normalized(catalog.get(owned.id).title).toLowerCase() === key;
     // Existing duplicate-page diagnostics remain attached to their note rows.
     if (previous && !(established && previous.established) && (kind === 'folder' || previous.kind === 'folder') && !(profile.folders['dir:' + (kind === 'folder' ? path : previous.path)]?.remoteKind === 'page' && profile.folders['dir:' + (kind === 'folder' ? path : previous.path)]?.id === profile.pages['file:' + (kind === 'page' ? path : previous.path)]?.id)) add([previous.path, path],
-      'Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nAdd a short topic or module name to the duplicate document titles, then review again. Nothing was uploaded.',
-      { title, paths: previous.path + '\n' + path });
+      'Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nIn Check changes, choose Review duplicate titles to set distinct Confluence titles while keeping local filenames. Nothing was uploaded.',
+      { title, paths: previous.path + '\n' + path },kind==='page'?path:previous.path);
     names.set(key, { kind, path, established });
-    if (!established) for (const remote of catalog.values()) if (normalized(remote.title).toLowerCase() === key && String(remote.id) !== owned?.id && !(kind === 'page' && owned?.creating && owned.ticket && remote.type === 'page')) {
-      add([path], 'A Confluence item already uses the name {title}.\nLocal path: {path}\nGive the document a distinct topic name, or review its existing connection. Nothing was uploaded.', { title, path });
+    if (!established) for (const remote of byTitle.get(key)??[]) if (String(remote.id) !== owned?.id && !(kind === 'page' && owned?.creating && owned.ticket && remote.type === 'page')) {
+      add([path], 'A Confluence item already uses the name {title}.\nLocal path: {path}\nGive the document a distinct topic name, or review its existing connection. Nothing was uploaded.', { title, path },kind==='page'?path:undefined);
+      break;
     }
   }
   return publicationNamespaceError(issues);
@@ -45,14 +53,20 @@ function publicationNamespaceForPath(error, path) {
   if (!error) return null;
   if (!error.namespaceIssues) return error;
   const issue = error.namespaceIssues.find(issue => issue.paths.some(affected => affected === path || path.startsWith(affected + '/')));
-  return issue ? new SyncError(issue.template, issue.values) : null;
+  if (!issue) return null;
+  const result=new SyncError(issue.template,issue.values);
+  if (issue.titlePath===path) result.publicationBlocker='reserved-title';
+  return result;
 }
 
-async function reviewFolderCreation(app, client, profile, tree, catalog) {
+async function reviewFolderCreation(app, client, profile, tree, catalog, nameError) {
   const rows = [], publisher = new Publisher(client, app, profile, async () => {});
   const parents = new Map([[client.config.source, client.config.folderId]]);
-  let nameError;
-  try { nameError = await publicationNamespace(client, tree, catalog, profile); } catch (error) { if (error.name === "AbortError") throw error; nameError = error; }
+  // The combined review has already checked this exact tree and catalog.
+  if (nameError===undefined) {
+    try { nameError = await publicationNamespace(client, tree, catalog, profile); }
+    catch (error) { if (error.name === "AbortError") throw error; nameError = error; }
+  }
   for (const path of tree.folders) {
     const row = { path, localName: folderLocalName(path), title: tree.folderNames?.[path]?.title ?? normalized(path.split('/').at(-1)), status: 'Conflict' };
     try {
@@ -108,7 +122,7 @@ async function publicationNamespace(client, tree, catalog, profile) {
     else issues.push({ paths: tree.folders, template: 'Existing names could not be checked for {paths}. {reason}', values: { paths: tree.folders.join('\n'), reason: localizedError(error, client.config.language) } });
   }
   const all = new Map(catalog);
-  const pendingNotes = tree.notes.filter(note => { const entry = profile.pages['file:' + note.path]; return !entry?.id || entry.title !== note.title; });
+  const pendingNotes = (tree.namespaceNotes ?? tree.notes).filter(note => { const entry = profile.pages['file:' + note.path]; return !entry?.id || entry.title !== note.title; });
   if (client.readOnly !== true && pendingNotes.length) {
     try { for (const item of await client.contentTitles(pendingNotes.map(note => note.title))) all.set(String(item.id), item); }
     catch (error) { if (error.name === 'AbortError') throw error; issues.push({ paths: pendingNotes.map(note => note.path), template: 'Existing names could not be checked for {paths}. {reason}', values: { paths: pendingNotes.map(note => note.path).join('\n'), reason: localizedError(error, client.config.language) } }); }

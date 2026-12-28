@@ -14,6 +14,7 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     autoCheck: false, autoPublish: false, allowPublish: false, connectionMode: 'read-only', mermaidMode: 'code', excludedPaths: '', language: options.language ?? plugin.language };
   Object.defineProperty(settings, 'verifySyncRecoveryPersistence', {value: async () => true});
   Object.defineProperties(settings, {
+    connectionId: {value:'default'},
     expectedSyncRename: {value: (from, to, ticket) => {
       assert(profile.syncRecovery?.ticket === ticket, 'Unexpected synthetic recovery rename');
       plugin.expectedPathRenames.push({from, to, ticket});
@@ -322,10 +323,40 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
       await app.vault.read(note)===original,'Approved download lost the verified upload selection: '+panel.status);
     await app.vault.modify(note,original+'\nNewer local edit\n');
     await lib.applyLatestImportFromModal(panel);
-    assert(panel.review && !panel.selected.size && !panel.incomingOnly && panel.group==='Changes' &&
-      panel.status.includes(panel.t('{count} selections could not be verified. Review changed items and select again.',{count:1})) &&
+    assert(panel.review && !panel.selected.size && !panel.incomingOnly && panel.group==='Recheck' &&
+      panel.inspector.querySelector('.cfs-selection-reason') &&
+      panel.status.includes(panel.t('Previous selections on hold · {count}',{count:1})) &&
       !panel.status.includes('0/1') && panel.visibleRows().some(row=>row.key===outgoing.key) &&
       (await app.vault.read(note)).includes('Newer local edit'),'Changed local edit inherited stale selection: '+panel.status);
+    // A fresh comparison must only restore unchanged selections, without authorizing a transfer.
+    const peer=app.vault.getFileByPath(source+'/02. New 2.md'),priorPeer=await app.vault.read(peer);
+    await app.vault.modify(peer,priorPeer+'\nPeer edit\n');
+    await panel.load(false);
+    panel.showGroup('Outgoing');
+    panel.selectVisibleButton.buttonEl.click();
+    assert(panel.selected.has(outgoing.key) && panel.selected.has('page:1002'),'Two upload choices missing');
+    const beforeRecheck=confirmations,online=plugin.withConnection;
+    plugin.withConnection=async()=>{throw new Error('Offline during selection check');};
+    try {await panel.recheck();} finally {plugin.withConnection=online;}
+    const retry=[...panel.contentEl.querySelectorAll('button')].find(b=>b.textContent===panel.t('Retry selection check'));
+    assert(retry && !panel.selected.size && !panel.review && confirmations===beforeRecheck,'Failed check left a stale action or lost its retry');
+    await app.vault.modify(peer,priorPeer+'\nChanged since review\n');
+    retry.click();await wait(()=>!panel.busy);
+    assert(!panel.retrySelection && panel.review,'Selection check did not recover '+panel.status);
+    assert(panel.group==='Recheck' && panel.reviewPage.rows.length===1 && panel.inspectedKey==='page:1002' &&
+      panel.selected.size===1 && panel.selected.has(outgoing.key) && confirmations===beforeRecheck,
+      'Recheck failed to separate changed selection: '+panel.status);
+    await app.vault.modify(peer,priorPeer);
+    panel.selected.clear();await panel.load(false);
+    const actual=panel.review, priorReads=reads;
+    panel.review={rows:[{id:'1001',key:'page:1001',path:note.path,title:note.basename,group:'Unchanged'}],
+      publication:{rows:[]},pageOrder:{plans:[]}};
+    panel.group='Changes';panel.query='';panel.render();
+    const reveal=panel.contentEl.querySelector('.cfs-quiet-summary button');
+    assert(reveal && panel.contentEl.classList.contains('cfs-clean'),'No simplified clean view');
+    reveal.click();
+    assert(panel.group==='All' && !panel.contentEl.classList.contains('cfs-clean') && reads===priorReads,'Showing checked notes caused reads');
+    panel.review=actual;
     // Large lists stay local to the existing review; only current-page rows mount.
     const actualReview = panel.review, readsBeforePaging = reads;
     panel.review = { rows: Array.from({length:101}, (_,i) => ({key:'page:paging-'+i,id:'paging-'+i,
@@ -376,6 +407,21 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     await options.capture?.('pagination',panel,options.width??1280);
     assert(reads===readsBeforePaging,'Paging or searching repeated remote reads');
     click('Clear all selections');
+    const diagram=panel.review.rows[1];
+    diagram.group='Outgoing'; diagram.outgoing={diagramReview:true,status:'Changed',path:diagram.path};
+    for(const item of panel.review.rows.slice(0,2)) item.path=source+'/Sub/'+item.title+'.md';
+    panel.group='All';panel.rowPage=0;panel.flatList=false;panel.render();
+    assert(panel.tabButtons.has('Diagrams') && panel.reviewPage.counts.Changes===100,'Diagram was not separated');
+    panel.rowsEl.querySelector('.cfs-branch-select').click();
+    assert(panel.selected.size===1 && !panel.selected.has(diagram.key),'Folder selected diagram implicitly');
+    click('Select this page');
+    assert(panel.selected.size===49 && !panel.selected.has(diagram.key),'Page selected diagram implicitly');
+    click('Select all matching changes ({count})',{count:100});
+    assert(panel.selected.size===100 && !panel.selected.has(diagram.key),'All results included diagram');
+    panel.showGroup('Diagrams');
+    assert(panel.reviewPage.rows.length===1 && panel.selectVisibleButton.buttonEl.hidden,'Unexpected diagram bulk selection');
+    panel.rowToggles.get(diagram.key).click();
+    assert(panel.selected.has(diagram.key) && panel.selected.size===101,'Explicit diagram selection failed');
     panel.review=actualReview; panel.selected.clear(); panel.query=''; panel.render();
     assert(!panel.clearedSelection,'Undo carried selections across different reviews');
     // The disposable Vault uses real Obsidian trash. The cloud is synthetic.
@@ -406,6 +452,51 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
       'Failed approved PC-only cleanup: '+panel.status);
     assert(app.vault.getFileByPath(held) && profile.pages['file:'+held],'Open document lost its PC link');
     openLeaf.detach();
+    // Several unlinked notes with one local name must remain at their old paths.
+    const dupFiles=[];
+    for(const name of ['01. Alpha','02. Beta','03. Gamma']){
+      const dir=source+'/'+name;
+      await app.vault.createFolder(dir);
+      dupFiles.push(await app.vault.create(dir+'/00. 개요.md','Example '+name));
+    }
+    const extra=await app.vault.create(source+'/01. Alpha/01. Guide.md','Separate document');
+    const contentTitles=client.contentTitles;
+    client.contentTitles=async titles=>[...await contentTitles(titles),
+      ...(titles.includes('01. Guide')?[{id:'88888',title:'01. Guide',type:'page'}]:[])];
+    const originals=dupFiles.map(file=>file.path);
+    await panel.load(false);
+    const solve=panel.contentEl.querySelector('.cfs-name-alert button');
+    assert(solve && solve.textContent.includes('3'),'No duplicate title shortcut');
+    solve.click();
+    const form=panel.inspector.querySelector('.cfs-title-form');
+    assert(form && form.querySelectorAll('input').length===3,'Missing title choices '+panel.status+' '+panel.inspector.textContent.slice(0,240));
+    assert([...form.querySelectorAll('input')].some(input=>input.value==='00. Alpha 개요'),'Missing module prefix');
+    const titleButton=form.querySelector('button.mod-cta');
+    const more=form.querySelector('.cfs-more-titles');
+    assert(more,'No additional group for remote name conflict');
+    more.click();
+    const remoteField=[...form.querySelectorAll('input')].at(-1);
+    assert(remoteField.value==='01. Alpha Guide','No publishing suggestion for a space-wide collision');
+    more.click();
+    assert(remoteField.closest('[hidden]'),'Other titles still included after closing group');
+    more.click();
+    remoteField.value='00. Alpha 개요';
+    titleButton.click();
+    assert(remoteField.getAttribute('aria-invalid')==='true' && remoteField.nextElementSibling.textContent &&
+      !profile.pageTitles,'Missing inline collision guidance');
+    remoteField.value='01. Alpha Guide';
+    remoteField.dispatchEvent(new Event('input'));
+    assert(!remoteField.hasAttribute('aria-invalid'),'Corrected title still blocked');
+    plugin.confirm=async()=>false;
+    titleButton.click();await wait(()=>!titleButton.disabled);
+    assert(!profile.pageTitles,'Declining suggested names changed the profile');
+    plugin.confirm=async()=>true;
+    titleButton.click();await wait(()=>!titleButton.disabled && !panel.busy);
+    assert(profile.pageTitles?.['file:'+originals[0]]==='00. Alpha 개요' &&
+      profile.pageTitles['file:'+extra.path]==='01. Alpha Guide' &&
+      originals.every((path,i)=>app.vault.getFileByPath(path)===dupFiles[i]) &&
+      panel.review?.rows.filter(row=>originals.includes(row.path) && row.group==='Outgoing').length===3,
+      'Confluence-only title choice failed '+form.textContent.slice(-300)+' '+panel.status);
     // Explicit cancellation still rejects late responses and stops progress.
     let cancelRelease; gateReached = false; gate = new Promise(resolve => { cancelRelease = resolve; unblock.push(resolve); });
     const cancelled = panel.load(); await wait(() => gateReached); panel.close();

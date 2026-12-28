@@ -3,7 +3,7 @@ const {performanceFixture}=require('./fresh-performance-fixture.cjs');
 test('an ordinary import of 58 pages in 43 folders does not poll remote names during local traversal',async()=>{
  const {measure}=require('./benchmark-download.cjs');
  const result=await measure('ordinary',58,43,0);
- assert.ok(result.total<=2595,JSON.stringify(result));
+ assert.ok(result.total<=2087,JSON.stringify(result));
  assert.equal(result.attachments,232);
  assert.equal(result.pageBody,58);
  assert.equal(result.remoteWrites,0);

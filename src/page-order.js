@@ -16,7 +16,7 @@ function pageOrderIndex(app,config,profile,paths) {
   for(const file of sourceMarkdownFiles(root,config.source,config)){
     const notes=index.get(parentPath(file.path));
     if(!notes)continue;
-    const title=normalized(file.basename??file.path.split('/').at(-1).replace(/\.md$/i,''));
+    const title=sourcePageTitle(profile,file);
     if(pageNumber(title)!==null)notes.push({path:file.path,title,id:profile.pages['file:'+file.path]?.id??null});
   }
   for(const notes of index.values())notes.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);

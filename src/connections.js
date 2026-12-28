@@ -156,15 +156,18 @@ function setupTemplate(settings, includeTarget = false, team=null) {
   return json;
 }
 
+const TEAM_TEMPLATE_LIMIT = 256 * 1024;
 function parseSetupTemplate(text) {
   const invalid = () => { throw new SyncError("The setup template is invalid or unsupported."); };
-  if (typeof text !== "string" || new TextEncoder().encode(text).byteLength > 8192) invalid();
+  if (typeof text !== "string" || text.length > TEAM_TEMPLATE_LIMIT) invalid();
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes > TEAM_TEMPLATE_LIMIT) invalid();
   let value;
   try { value = JSON.parse(text); } catch { invalid(); }
   const keys = (object, allowed, required = allowed) => plainRecord(object) &&
     Object.keys(object).every(key => allowed.includes(key)) && required.every(key => Object.hasOwn(object, key));
   if (!keys(value, ["schema", "version", "role", "preferences", "target", "team"], ["schema", "version", "role", "preferences"]) ||
-      value.schema !== TEMPLATE_SCHEMA || ![1,2].includes(value.version) || (value.version===2)!==Object.hasOwn(value,"team") || !["publisher", "read-only"].includes(value.role) ||
+      value.schema !== TEMPLATE_SCHEMA || (value.version===1 && bytes>8192) || ![1,2].includes(value.version) || (value.version===2)!==Object.hasOwn(value,"team") || !["publisher", "read-only"].includes(value.role) ||
       !keys(value.preferences, ["mermaidMode", "autoMinutes"]) ||
       !["code", "image"].includes(value.preferences.mermaidMode) || ![5, 15, 60].includes(value.preferences.autoMinutes)) invalid();
   const result = { role: value.role, preferences: { mermaidMode: value.preferences.mermaidMode, autoMinutes: value.preferences.autoMinutes } };

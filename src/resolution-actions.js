@@ -113,6 +113,13 @@ function finishResolution(modal,item,context,result,published) {
 function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
   const {plugin,t}=modal;
   if (plugin.unloaded || context!==connectionContext(plugin)) return;
+  // Focus only the next reviewed conflict. Never open a writer or choose a side.
+  let next;
+  if (!error && !recheckId && completed.length===1 && completed[0].item.category==='Both') {
+    const list=resolutionItems(modal,'Both');
+    const index=list.findIndex(item=>item.id===completed[0].item.id);
+    if (index>=0 && list.length>1) next=list[(index+1)%list.length].id;
+  }
   for (const {item,result} of completed) updateResolutionReport(plugin,item,context,result);
   const last=completed.at(-1);
   const report=plugin.downloadReport;
@@ -133,7 +140,7 @@ function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
   modal.status=message;
   if (plugin.data.settings.downloadOnly) {
     modal.downloadRemaining=report?.items??[];
-    modal.restoreDownloadId=recheckId;
+    modal.restoreDownloadId=recheckId || next;
     modal.render();
     modal.restoreDownloadId=null;
     return;
@@ -146,5 +153,5 @@ function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
   if (recheckId) ids.add(recheckId);
   modal.query=modal.kindFilter='';
   return modal.load(modal.incomingOnly,false,null,null,{saved,ids,other:modal.selected.size,message,afterResolution:true,
-    changedKey:recheckId?'page:'+recheckId:null});
+    nextConflict:!!next,changedKey:recheckId || next?'page:'+(recheckId || next):null});
 }

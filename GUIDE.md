@@ -2,7 +2,7 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Team workflows in 2.0.0
+## Team workflows in 2.1.0
 
 Choose **Get latest documents** to download only. Choose **Sync plan** for a two-way review. Checked items across all pages take priority. If nothing is checked, the plan covers all tabs and pages matching the current search and type filter.
 
@@ -20,17 +20,49 @@ Choose **Get latest documents** to download only. Choose **Sync plan** for a two
 
 Each connection keeps the latest 100 stash records separately from ordinary restore copies. Copies live in the configured backup folder. A changed page link or newer PC text blocks direct restoration. Open a backup to copy selected edits manually.
 
-Under **More sync tools**, open **Folder rules**. Paths are relative and restrictions apply to descendants. **Manual only** skips unattended transfers. **Pull only** blocks uploads from that path and broad operations such as full publication, structure updates and remote trash on the connection. Numbered pages in unrelated folders can still be ordered. Use **Sync exclusions** to skip both directions. Saving rules disables automatic uploads and downloads. Check the rules after moving folders. These options do not change Confluence permissions.
+Under **More sync tools**, open **Folder rules**. Paths are relative and restrictions apply to descendants. **Manual only** skips unattended transfers. **Pull only** blocks uploads from that path and broad operations such as full publication, structure updates and remote trash on the connection. Numbered pages in unrelated folders can still be ordered. Use **Sync exclusions** to skip both directions. Changing a folder’s transfer rule disables automatic uploads and downloads. Changing watches, fast checks, on-open checks or ordering alone keeps automatic transfers configured. Check the rules after moving folders. These options do not change Confluence permissions.
 
 ### Resolving team changes
 
-- Click a previous count on the home screen to refresh that category. **Diagnostics** groups issues by action and opens the matching inspector. Reviews started from the explorer keep their scope after a selected transfer.
+- Click a previous count on the home screen to refresh that category. **Diagnostics** groups issues by action and opens the matching inspector. Reviews started from the explorer keep their scope through **Get latest documents** and the follow-up check. Choose **Check entire folder** for moves or link updates outside that path.
+- After a full check, `=` on a folder means the last review found no changes. `↓` marks downloads, `↑` uploads, `!` items needing attention and `·` local activity since the check.
+- Choose **View edit history** in a note’s details to see available editor names and dates. Compare a revision with the previous available revision without changing either copy.
 - Group **Team updates** by day, editor or change type. Opening a change from this list marks it as seen locally. The last 2,000 digests are kept.
 - **Resolve together** starts with every item skipped. Choose a direction per note or across the whole list. **Check for safe merges** selects previously skipped notes with verified non-overlapping drafts. Review the draft and directions before confirming. Merges stay on this PC until a separate upload. Review attachments separately.
 
 Optional settings start off. **Fast automatic checks** can reuse empty inventories for unchanged notes for 15 minutes after a full automatic check, with automatic publication off. Attachment-only additions can appear later. Use **Check changes** to refresh now. Uploads and downloads always use fresh verification. **Check version when opening a note** uses recent results or reads metadata after a short pause. Rapid tab switches and active operations can skip a check. **Watch folder** adds a separate alert to scheduled checks. Enable the schedule separately.
 
 Enable **Include team folder rules** in template sharing to include relative paths, exclusions, restrictions and page order preferences. Review folder names before sharing. Watch lists and automatic checks remain local.
+
+### Review unchanged notes with diagrams
+
+**Unchanged source · Check diagram** flags unchanged Markdown with a previous Mermaid image and different conversion inputs. Rendering can vary across PCs and links may also have changed. Open **Review diagrams** to inspect them separately. The changed items and upload lists omit them. Page, folder and search-result bulk selection, automatic uploads and sync plans started without a selection skip them. Check a note individually to upload it.
+
+### Recheck a selection
+
+Run **Check changes** again in the same connection, scope and mode to retain verified import and upload selections. If the initial comparison before applying detects changes, the batch stops before writing and refreshes the review. **Review again** shows previously selected items that need another look. Missing items and changed identities are never selected automatically. Check your choices and confirm again.
+
+If the refresh fails, choose **Retry selection check** in the same review session. This repeats the comparison in the same scope and mode. It never repeats a completed transfer. Ending the review session or switching connections discards the temporary selection information.
+
+For ordinary edits to existing pages, the pre-apply check focuses content conversion and attachment inventory reads on the selected notes for both import and upload, including reviews opened from the file explorer. Names and paths across the folder still participate in collision and link checks. Moves, unpublished dependencies and page ordering can require a broader comparison.
+
+When importing updates to existing notes, the plugin fetches the page body and attachment list in parallel. It checks for changes before saving a backup and again just before replacing the local file. The final check also runs when backups are off.
+
+### Keep local filenames and use distinct Confluence titles
+
+1. Choose **Check changes → Review duplicate titles** or open a **Duplicate document title** item in **Needs attention**. The review groups paths that share a title.
+2. For example, `01. Alpha/00. Overview.md` suggests `00. Alpha Overview`. If that title is taken, the suggestion can include another parent folder. Edit the suggestions as needed. Linked pages, local-only notes and notes in download-only folders keep their titles. Choose **Check entire folder** if the review covers only some paths.
+3. Choose **Include other duplicate titles** to edit several groups at once. Choose **Review this title only** to exclude those groups from the save. An invalid title shows a reason under its field.
+4. Turn off automatic publication if enabled. Choose **Review Confluence titles → Save titles and recheck**. This saves the preference for this connection on this PC. Local filenames, content and links stay unchanged.
+5. Review the publishing titles, select the notes to upload and approve the upload.
+
+**Publishing title already in use** can appear even with a single local note if Confluence already uses that title. Choose a new publishing title for a separate document. If the existing page is the same document, choose **Review saved document links** to compare the path and page. When a file already occupies the same path, review its connection first. Even if the local note is preselected, you must choose and review the remote page yourself.
+
+Downloads and full resets keep the local filename when the saved page ID and published title still match. A new PC without this mapping uses the Confluence title as its filename.
+
+### Keep private notes out of uploads
+
+Set `confluence-sync-publish: false` in a note's frontmatter or add `<!-- cfs:local-only -->` to its body to hold the whole note back from publication. Use **Sync exclusions** to skip downloads as well. Existing remote content stays in place.
 
 ## Sync workspace
 
@@ -87,7 +119,7 @@ The existing **Check documents to upload** shortcut opens the **To upload** tab 
 
 In **Changed items**, click a filename to see paths, connection details and available text differences. These appear on the right in a wide window. In a narrow window, choose **Back to list** to return. With a filename focused, press ↑ or ↓ to browse and Space to toggle selection.
 
-**PC edits kept** lists local-only edits that were preserved. **Both edited** identifies changes to both bodies. **Could not check** means the lookup failed. Check access, then use **Recheck access**. The app asks before clearing an existing selection.
+**PC edits kept** lists local-only edits that were preserved. **Both edited** identifies changes to both bodies. **Could not check** means the lookup failed. Check access, then use **Recheck access**. If the note is still in the list, the review opens its details. The app keeps only import and upload selections it can verify are unchanged. Select any newly accessible notes yourself.
 
 Use **All types** to filter additions, edits, moves or renames. **Collapse folders** and **Expand folders** affect this page. Drag the divider in a wide pane or focus it and use the arrow keys. Double-click or press Enter to reset it. The pane remembers the width and comparison mode during the session.
 
@@ -218,6 +250,8 @@ Choose **Sync tab → Get latest documents** to update notes and verified locati
 
 ### Download-only connections
 
+Use **Get latest documents** for daily updates. To replace the whole folder, expand **Reset and download again** and review the backup option before starting.
+
 - Enable **Download only** in settings to disable uploads. Replacing local edits manually requires confirmation and a verified restore copy.
 - **Automatic downloads** are off by default. After connecting, select 5, 15, 30 or 60 minutes and confirm. The plugin checks at startup and at that interval while Obsidian is open. Edited notes, missing local notes and uncertain links wait for review.
 - **Pause automatic downloads** keeps the interval and stays paused after restart. Use **Resume automatic downloads** on the same connection when ready. Wait for an active download to finish before changing its schedule.
@@ -236,6 +270,8 @@ After approval, the existing recovery writer updates locations and links. A fres
 The final comparison remains in the review with location/import/remaining counts. Each connection target's last full/download review mode is saved across app restarts, without changing permissions or automatic publication. A new remote target or local source without a remembered mode uses the default; no review, selection or write approval is restored. Exceptional tools share **Advanced tools → Recovery and new copies**. Conflict rows explain known causes and offer the local document alongside existing text comparison and connection review.
 
 Fresh imports no longer scan all saved files at every network poll. Start, actual write boundaries, row commits and completion retain disk verification. A bounded memory cache reuses only conversions with identical inputs between reviews; remote bodies, attachment inventories and access are still read afresh. Read concurrency stays at most four and decreases on throttling or repeated slow responses.
+
+**More sync tools → Last automatic check** shows the longest stage of the last successful automatic run. For completed saves, the slowest folder by total save time appears locally. Parallel reads are excluded from folder totals.
 
 **Time breakdown** shows phase durations and a separate, non-overlapping read-wait/retry-wait/other breakdown of the same elapsed time. Do not add the two breakdowns. Other time is not measured CPU time. Use **Copy timing report** to share numeric elapsed time, phase durations and GET response counts after a slow run. The report excludes document names, paths, URLs, content and credentials; clipboard denial leaves it uncopied and shows an explanation. Only numeric summaries remain in memory after completion. Synthetic measurements are not live-server timing guarantees.
 
@@ -298,7 +334,7 @@ Choose **More sync tools → Check scope and exclusions → Check downloads** in
 
 When applying downloads, the final content and attachment review is limited to selected documents. Names, locations and folder dependencies still include unselected pages so destination collision checks remain in place.
 
-Large reviews display 50 items per page and retain selections across pages. **Select this page** and **Deselect this page** affect eligible items on the current page, including collapsed folders. **Select all matching changes** includes every eligible item matching the current search and category across pages. Choose **Review selection** in the footer to check selections outside this page. Import and upload confirmations count off-page items included in this action separately from selections for other actions. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
+Large reviews display 50 items per page and retain selections across pages. **Select this page** and **Deselect this page** affect eligible items on the current page, including collapsed folders. **Select all matching changes** includes every eligible item matching the current search and category across pages. Page and folder toggles and bulk selection leave individual diagram review checkboxes as they are. Choose **Review selection** in the footer to check selections outside this page. Import and upload confirmations count off-page items included in this action separately from selections for other actions. Changing the search or category returns to the first page without querying the server. Reopening the same task retains its last tab or separate-window host, page and selections.
 
 Attachment inventories are read with at most four concurrent requests and reused within that review. Fresh checks before writes remain mandatory. This reduces serial waiting and conversion work; it does not promise fewer requests or a fixed completion time. Local edits, changed assets, occupied paths and uncertain connections remain protected.
 
@@ -707,7 +743,7 @@ Supported internal-page links import as Confluence URLs with page IDs, not vault
 
 ### Folder names and offline moves
 
-Local folders can share names at different depths. Confluence Folder Sync automatically distinguishes new Confluence folder titles and stores the original basename with the official folder-properties API. Ordinary publication keeps existing linked Confluence titles stable; use the separate guided name cleanup below to change them. Note downloads and snapshots restore the original local folder names; duplicate page titles still need distinct note names. These metadata calls use the existing `read:folder:confluence` and `write:folder:confluence` scopes.
+Local folders can share names at different depths. Confluence Folder Sync automatically distinguishes new Confluence folder titles and stores the original basename with the official folder-properties API. Ordinary publication keeps existing linked Confluence titles stable; use the separate guided name cleanup below to change them. Note downloads and snapshots restore the original local folder names; use **Review duplicate titles** to give same-named notes distinct publishing titles. These metadata calls use the existing `read:folder:confluence` and `write:folder:confluence` scopes.
 
 Use **Publish entire folder from this PC → Apply folder structure only** to apply empty folders and name metadata without sending document bodies. Expand **Confluence folder names** to inspect local and remote names. To import remote-only empty folders, open **Sync tab → To import items**, select the folder items and choose **Import selected items**. Backup snapshots remain page-based.
 

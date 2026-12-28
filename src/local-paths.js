@@ -214,7 +214,8 @@ async function prepareStructureRecovery(app, client, profile) {
         const trail = trails.get(entry.id), item = trail?.at(-1);
         if (!item || item.type !== (entry.remoteKind ?? kind)) throw new SyncError('The linked item is unavailable in this Confluence folder. Review its connection.');
         const logical = await folderNames(trail);
-        const to = config.source + '/' + trail.map(part => workingComponent(logical.find(name => name.id === String(part.id))?.localName ?? part.title)).join('/') + (kind === 'page' ? '.md' : '');
+        const to = config.source + '/' + trail.map(part => kind==='page' && String(part.id)===entry.id ?
+          mappedPageName(entry,part) : workingComponent(logical.find(name => name.id === String(part.id))?.localName ?? part.title)).join('/') + (kind === 'page' ? '.md' : '');
         row.to = to; assertLocalPathOwnership(config, to, kind);
         assertSyncIncluded(config, from + (kind === 'folder' ? '/' : '')); assertSyncIncluded(config, to + (kind === 'folder' ? '/' : ''));
         assertRemoteSyncIncluded(config, entry.id, trail, profile, logical);
@@ -374,8 +375,8 @@ async function applyStructureRecovery(app, client, profile, save, review, check 
 }
 function transferProfile(profile, from, to) {
   const next = structuredClone(profile);
-  for (const group of ['pages', 'folders']) {
-    const prefix = group === 'pages' ? 'file:' : 'dir:', entries = {};
+  for (const group of ['pages', 'folders', ...(next.pageTitles?['pageTitles']:[])]) {
+    const prefix = group === 'folders' ? 'dir:' : 'file:', entries = {};
     for (const [key, entry] of Object.entries(next[group] ?? {})) {
       if (!key.startsWith(prefix + from + '/')) throw new SyncError(LOCAL_PATH_STALE);
       entries[prefix + to + key.slice(prefix.length + from.length)] = entry;
@@ -660,11 +661,11 @@ function folderDependencyReady(profile, row, id, source) { return folderPageDepe
 async function applyWorkingFolderRow(app, client, profile, save, approved, check) {
   const config = client.config, isRoot = approved.remoteKind === 'root', key = 'dir:' + approved.path;
   const getIntent = () => isRoot ? profile.workingRootImport : profile.folders[key]?.workingFolderImport;
-  const guard = async () => {
+  const guard = async (remote=true) => {
     await client.check?.(); await check(); assertNoLocalPathJob(profile);
     assertLocalPathOwnership(config, approved.path, 'folder');
     workingDestination(app.vault, approved.path, true);
-    if (!isRoot && !FRESH_WRITES.has(client)) {
+    if (remote && !isRoot && !FRESH_WRITES.has(client)) {
       assertSyncIncluded(config, approved.path + '/');
       const trails = contentTrails(await client.catalog(), config.folderId), trail = trails.get(approved.id);
       if (!trail || JSON.stringify(trail.map(item => [String(item.id), item.type, item.title, String(item.parentId)])) !== JSON.stringify(approved.ancestors.map(item => [item.id, item.remoteKind, item.title, item.parent]))) throw new SyncError(LOCAL_PATH_STALE);
@@ -708,7 +709,11 @@ async function applyWorkingFolderRow(app, client, profile, save, approved, check
     }
   };
   const boundary = async () => { indexedState = readIndex(); await guard(); if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE); };
-  await boundary();
+  // This intermediate step can only prepare the creation journal. Both
+  // creating and committing still require a fresh hierarchy and alias check.
+  indexedState = readIndex();
+  await guard(false);
+  if (JSON.stringify(getIntent()) !== fingerprint) throw new SyncError(LOCAL_PATH_STALE);
   const existing = app.vault.getFolderByPath(approved.path);
   if (!intent.reuse && existing && (intent.phase !== 'creating' || existing.children.length)) throw new SyncError('The folder appeared or changed during import. Keep it and review its connection.');
   if (!existing) {

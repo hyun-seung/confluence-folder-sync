@@ -67,7 +67,22 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   let stopTimer;try{await Promise.race([pendingReview,new Promise((_,reject)=>{stopTimer=setTimeout(()=>reject(Error('Read cancellation did not stop promptly')),1500);})]);}finally{clearTimeout(stopTimer);}
   check(heldRequests===1,'Cancelled read scheduled another request');releaseConnection({status:200,json:{cloudId:'12345678-1234-1234-1234-123456789abc'}});await new Promise(resolve=>setTimeout(resolve,0));uiPlugin.withConnection=regularConnection;
   check(!panel.busy && !panel.scanProgress && panel.scanTimer===undefined && !panel.contentEl.querySelector('.cfs-scan-progress') && remoteReads===readsBeforeWait,'Cancelled connection leaked a timer or continued document reads');
-  await panel.load();
+  {
+    const current=client.currentPages;
+    client.currentPages=async ids=>current(ids.filter(id=>id!=='504'));
+    try {await panel.load(true);} finally {client.currentPages=current;}
+    check(panel.review?.rows.some(row=>row.id==='504' && row.blocker==='unavailable'),'Missing unavailable page');
+    panel.selected.add('page:502');panel.showGroup('Unavailable');
+    const retry=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Recheck access'));
+    check(retry,'Missing access check button');
+    retry.click();
+    for(let i=0;i<1000 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    check(!panel.busy && panel.review && !approval && !writes && panel.group==='Incoming' &&
+      panel.inspectedKey==='page:504' && panel.selected.size===1 && panel.selected.has('page:502'),
+      'Access recheck lost its focus or existing selection: '+panel.status+' '+panel.group+' '+panel.inspectedKey);
+    panel.initialGroupChosen=panel.userGroupChosen=false;panel.group='All';
+  }
+  await panel.load(false);
   check(panel.review?.rows.length===4,'Unified review did not merge page IDs into four rows: '+panel.status);
   check(panel.review.rows.filter(row=>row.group==='Incoming').length===2 && panel.review.rows.some(row=>row.group==='Outgoing') && panel.review.rows.some(row=>row.group==='Conflict'),'Mixed directions were misclassified');
   await options.onLoaded?.(panel.contentEl);
@@ -284,6 +299,7 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(panel.review && panel.review!==appliedReview && panel.selected.size===1 && panel.selected.has('page:501') &&
     panel.group==='Selected' && panel.review.rows.find(row=>row.id==='504')?.group==='Unchanged',
     'Refresh lost verified upload or reused completed import '+panel.status);
+  panel.selected.add('page:502');
   const connected=uiPlugin.withConnection;
   uiPlugin.withConnection=async()=>{throw new Error('Synthetic post-transfer read failure');};
   await panel.applyDirection('Outgoing');
@@ -291,6 +307,12 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(!panel.review && !panel.selected.size && panel.status.includes(plugin.t('Processed {count} upload selections',{count:1})) &&
     panel.status.includes(plugin.t('Refresh incomplete. Check remaining changes before retrying.')),
     'A refresh failure lost the completed transfer or left an actionable stale selection');
+  const retryCheck=[...panel.contentEl.querySelectorAll('button')].find(b=>b.textContent===plugin.t('Retry selection check'));
+  check(retryCheck && panel.retrySelection && !panel.selected.size,'Missing read-only retry after a completed upload');
+  retryCheck.click();
+  for(let i=0;i<1000 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  check(panel.review && panel.selected.size===1 && panel.selected.has('page:502') && !panel.retrySelection &&
+    await app.vault.read(file('502'))===other,'Retry did not restore only the remaining import: '+panel.status);
   check(writes===1 && records.get('501').body.storage.value.includes('Late local edit'),'Unified outgoing did not use the existing same-ID writer');
   await app.vault.createBinary(source+'/asset.png',new Uint8Array([1,2]).buffer);
   await app.vault.process(file('501'),text=>text+'\n![[asset.png]]\n');
@@ -514,13 +536,22 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   await app.vault.process(file('503'),text=>text+'\nMy unpublished edit\n');
   await app.vault.process(file('504'),text=>text+'\nSeparate edit\n');
   await panel.load(false);
+  panel.selected.add('page:503'); panel.selected.add('page:504');
+  await app.vault.process(file('503'),text=>text+'Another draft edit\n');
+  await panel.applyDirection('Outgoing');
+  check(panel.review && panel.group==='Recheck' && panel.inspectedKey==='page:503' && panel.visibleRows().length===1 &&
+    panel.selected.size===1 && panel.selected.has('page:504') && writes===3 &&
+    (await app.vault.read(file('503'))).includes('Another draft edit'),
+    'A late local edit was not isolated before writing: '+panel.status);
   const previous=await app.vault.read(file('503')), current=records.get('503');
   panel.selected.add('page:503');panel.selected.add('page:504');
   panel.query='deliberately hidden';panel.renderRows();
   current.version.number++;current.body.storage.value='<p>Concurrent publication</p>';
   await panel.applyDirection('Outgoing');
-  check(panel.review && panel.inspectedKey==='page:503' && panel.group==='Both' &&
-    panel.inspector.querySelector('.cfs-resolution-options') && panel.selected.size===1 && panel.selected.has('page:504') &&
+  check(panel.review && panel.inspectedKey==='page:503' && panel.group==='Recheck' &&
+    panel.visibleRows().length===1 && panel.visibleRows()[0].incoming?.blocker==='both-changed' && panel.tabButtons.has('Both') &&
+    panel.inspector.querySelector('.cfs-resolution-options') && panel.inspector.querySelector('.cfs-selection-reason')?.textContent.includes('v'+current.version.number) &&
+    panel.contentEl.querySelector('.cfs-outcome-actions') && panel.selected.size===1 && panel.selected.has('page:504') &&
     writes===3 && current.body.storage.value==='<p>Concurrent publication</p>' && await app.vault.read(file('503'))===previous,
     'Late remote edit did not return to the affected note safely '+panel.status+' '+panel.group+' '+panel.inspectedKey);
   const direct=async label=>{
@@ -564,6 +595,21 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   check(writes===4 && (await app.vault.read(file('504'))).includes('Use team version') && panel.resolutionReceipts?.items.length===1 &&
     await app.vault.read(app.vault.getFileByPath(panel.resolutionReceipts.items[0].backup))===otherBefore,
     'Direct download missing restore copy '+panel.status);
+  {
+    const current=client.currentPages;
+    client.currentPages=async ids=>current(ids.filter(id=>id!=='503'));
+    try {await panel.load(true);} finally {client.currentPages=current;}
+    panel.restoreInspection='page:503';panel.showGroup('Unavailable');
+    await direct('Recheck access');
+    check(panel.review?.accessSkipped?.has('504') && panel.contentEl.querySelector('.cfs-access-scope') &&
+      !panel.contentEl.querySelector('.cfs-quiet-summary') && writes===4,'Partial review appeared complete '+panel.status);
+    const full=[...panel.contentEl.querySelectorAll('.cfs-team-tools button')].find(b=>b.textContent===plugin.t('Check entire folder'));
+    check(full,'No way back to full review');
+    full.click();
+    for(let i=0;i<1000 && panel.busy;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    check(!panel.busy && !panel.review?.accessSkipped && panel.review?.rows.some(row=>row.id==='504') && panel.incomingOnly && writes===4,
+      'Full review failed to restore scope or changed mode '+panel.status);
+  }
   panel.close();
   for(const close of [true,false]) {
     const pending=new lib.SyncChangesModal(uiPlugin);pending.open();

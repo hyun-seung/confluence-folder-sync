@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+`
-return {reviewExplorer,explorerMarks,dirtyExplorer,syncReadBoundary,syncDocumentBoundary,cancelSyncTask,
+return {downloadBookmark,reviewExplorer,explorerMarks,dirtyExplorer,syncReadBoundary,syncDocumentBoundary,cancelSyncTask,
   reviewActiveNote,lastPathReview,showPathReview,canReviewPath,connectionContext,showStatusSelection,statusSelection,
   setOpener:opener=>{openSyncChanges=opener;},
   toggleSyncPause,stopReviewProgress,reviewBookmark,bookmarkScope,interruptedReview,restoreReviewSelection,
@@ -151,4 +151,23 @@ test('restart hints survive interrupted history saves, contain no content or acc
   assert.equal(modal.selected.size,0);
   await record('Import selected changes',async()=>1,structuredClone(bookmark));
   assert.equal(lib.interruptedReview(plugin),undefined);
+});
+
+test('clean folders never mask changed descendants and local activity retires clean marks',()=>{
+ const plugin=instance(),state=plugin.explorerHints;
+ lib.reviewExplorer(plugin,[{group:'Unchanged',path:'Docs/Team/One.md'},{group:'Conflict',path:'Docs/Two.md'}]);
+ const marks=lib.explorerMarks(state.entries,'Docs',state.checkedFolders);
+ assert.equal(marks.get('Docs/Team').mark,'=');
+ assert.equal(marks.get('Docs').mark,'!');
+ lib.dirtyExplorer(plugin,{path:'Docs/Team/Two.md'});
+ assert.ok(!state.checkedFolders);
+ assert.equal(lib.explorerMarks(state.entries,'Docs',state.checkedFolders).get('Docs/Team').mark,'·');
+});
+test('a focused download retry retains the prior scope and skips incomplete scope records',async()=>{
+ const p=instance(),hint=lib.downloadBookmark(p,{review:{reviewPath:'Docs/A'},incomingKeys:['page:1'],documents:[],deferred:[],keys:[]});
+ hint.scope=await lib.bookmarkScope(p);
+ p.data.history=[{connectionId:p.data.activeConnectionId,status:'Cancelled',reviewBookmark:hint}];
+ assert.equal(lib.interruptedReview(p).reviewPath,'Docs/A');
+ hint.reviewPath='';
+ assert.equal(lib.interruptedReview(p),undefined);
 });
