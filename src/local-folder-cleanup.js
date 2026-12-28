@@ -215,8 +215,11 @@ async function reviewMovedFolders(app,client,profile,catalog,rows) {
   }
 }
 
-async function prepareLocalFolderCleanup(app, client, profile) {
+async function prepareLocalFolderCleanup(app, client, profile, afterNotes) {
   cleanupProfileReady(profile);
+  // Preview only. The writer always rebuilds with the real mappings and directory entries.
+  const projected=afterNotes?.size ? {...profile,pages:Object.fromEntries(Object.entries(profile.pages)
+    .filter(([key])=>!afterNotes.has(key.slice(5))))} : profile;
   const target = publicationTarget(client.config), settingsProof = pathSettingsProof(client.config), before = JSON.stringify(profile);
   reportReview(client, { phase: "catalog" });
   const first = await cleanupCatalogProof(client), second = await cleanupCatalogProof(client);
@@ -227,12 +230,13 @@ async function prepareLocalFolderCleanup(app, client, profile) {
     const row = { key, path: key.slice(4), id: entry.id, originalMapping: structuredClone(entry) };
     try {
       await client.check?.(); client.config.checkLocalPathWrite?.();
-      cleanupLocalOwner(client, profile, key, entry);
+      cleanupLocalOwner(client, projected, key, entry);
       Object.assign(row, await cleanupRemoteProof(client, entry.id, second.hash, second.catalog));
       row.nativeProof = await cleanupNativeInspect(app, client.config, row.path);
       const indexed = app.vault.getAbstractFileByPath(row.path);
       if (row.nativeProof.absent && indexed || !row.nativeProof.absent && !app.vault.getFolderByPath(row.path)) throw new SyncError("Wait for Obsidian's file list to update, then review again.");
       // Child directories can be admitted only by an explicit complete selection.
+      if (afterNotes?.size) row.nativeProof.entries=row.nativeProof.entries.filter(name=>!afterNotes.has(row.path+'/'+name));
       const physical = row.nativeProof.entries;
       if (physical.some(name => !profile.folders?.["dir:" + row.path + "/" + name])) throw new SyncError("This folder contains files or unlinked folders. Nothing will be removed.");
       row.eligible = true;
@@ -261,6 +265,11 @@ async function applyLocalFolderCleanup(app, client, profile, save, review, selec
   if (!Array.isArray(selected) || !selected.length || new Set(selected).size !== selected.length || !Array.isArray(attestations)) throw new SyncError(CLEANUP_STALE);
   const fresh = await prepareLocalFolderCleanup(app, client, profile);
   if (fresh.fingerprint !== review.fingerprint) throw new SyncError(CLEANUP_STALE);
+  return commitLocalFolderCleanup(app,client,profile,save,fresh,selected,attestations,check);
+}
+// Both callers have just verified a fresh, non-projected directory inventory.
+// The journal and the per-directory checks below are shared by both flows.
+async function commitLocalFolderCleanup(app,client,profile,save,fresh,selected,attestations,check,onReleased) {
   const rows = selected.map(key => { const row = fresh.rows.find(row => row.key === key); if (!row?.eligible || row.origin === "user-attested-local-cleanup" && !attestations.includes(key)) throw new SyncError("Confirm the unproven local cleanup before selecting this folder."); return row; });
   for (const row of rows) if (row.nativeProof.entries.some(name => !rows.some(child => child.path === row.path + "/" + name))) throw new SyncError("Select each linked child folder too, or keep the parent folder.");
   rows.sort((a, b) => b.path.split("/").length - a.path.split("/").length || a.path.localeCompare(b.path));
@@ -270,9 +279,9 @@ async function applyLocalFolderCleanup(app, client, profile, save, review, selec
   client.config.prepareCleanupPersistence();
   cleanupValidateJournal(journal); profile.localFolderCleanup = journal;
   await save(); // Required freshPersist disk readback, before any filesystem removal.
-  return executeLocalFolderCleanup(app, client, profile, save, journal, false, check);
+  return executeLocalFolderCleanup(app, client, profile, save, journal, false, check, onReleased);
 }
-async function executeLocalFolderCleanup(app, client, profile, save, journal, resumed, check = () => {}) {
+async function executeLocalFolderCleanup(app, client, profile, save, journal, resumed, check = () => {}, onReleased) {
   cleanupValidateJournal(journal); cleanupProfileReady(profile, true);
   if(typeof client.config.prepareCleanupPersistence!=="function")throw new SyncError(FRESH_HOLD);
   client.config.prepareCleanupPersistence();
@@ -321,7 +330,7 @@ async function executeLocalFolderCleanup(app, client, profile, save, journal, re
       delete profile.folders[row.key];
     }
     row.state = "released"; await save();
-    completed++; reportReview(client, { phase: "revalidation", done: completed, total: journal.rows.length, current: row.path });
+    completed++; onReleased?.(completed); reportReview(client, { phase: "revalidation", done: completed, total: journal.rows.length, current: row.path });
   }
   await guard(); journal.phase = "committing"; await save();
   profile.lastLocalFolderCleanup = { ...structuredClone(journal), completedAt: new Date().toISOString() };

@@ -88,15 +88,18 @@ function renderAttention(modal,host,row) {
       window.open(origin+'/wiki/pages/viewpage.action?pageId='+row.id,'_blank','noopener');
     });
   const retry=kind==='access'?'Recheck access':'Recheck this item';
-  action(retry,async button=>{
-    if ((modal.mermaidDrafts.size || modal.orderSelection?.size || modal.selectedRows('Recovery').length) &&
-        !await confirmSyncTask(modal,t(retry),t('Refresh and discard unsaved diagram settings, move and ordering choices?'),t(retry))) return;
-    if (!button.isConnected || !modal.opened || modal.busy || !modal.review?.rows.includes(row)) return;
-    assertConnection(plugin,modal.connectionContext);
-    modal.query=modal.kindFilter='';modal.userGroupChosen=false;modal.initialGroupChosen=false;
-    await modal.recheck(false,modal.incomingOnly,row);
-  });
+  action(retry,button=>recheckAttention(modal,row,button,retry));
   box.appendChild(controls);
+}
+
+async function recheckAttention(modal,row,button,retry) {
+  const {t,plugin}=modal;
+  if ((modal.mermaidDrafts.size || modal.orderSelection?.size || modal.selectedRows('Recovery').length) &&
+      !await confirmSyncTask(modal,t(retry),t('Refresh and discard unsaved diagram settings, move and ordering choices?'),t(retry))) return;
+  if (!button.isConnected || !modal.opened || modal.busy || !modal.review?.rows.includes(row)) return;
+  assertConnection(plugin,modal.connectionContext);
+  modal.query=modal.kindFilter='';modal.userGroupChosen=false;modal.initialGroupChosen=false;
+  await modal.recheck(false,modal.incomingOnly,row);
 }
 
 const TITLE_REVIEW_STALE='The note, duplicate paths or connection changed. Check changes again before saving titles.';

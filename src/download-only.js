@@ -19,7 +19,7 @@ function downloadReport(plugin,result,client) {
     items,kept:items.filter(item=>item.category==='Kept').length,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
 }
 
-async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false,progress,confirmRetry,readCheck=check}) {
+async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false,progress,confirmRetry,confirmCleanup,readCheck=check}) {
   const {app} = plugin, {config} = client;
   if (!config.downloadOnly || freshPending(plugin.data)) throw new SyncError(CONNECTION_STALE);
   const started=Date.now(), failures=new Set(), counts={created:0,updated:0,matched:0,folders:0};
@@ -30,8 +30,8 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     if (Object.values(profile.pages).some(entry=>entry.workingImport))
       await freshJournalObservation(plugin,profile,publicationTarget(config));
   }
-  const plan = await prepareLatestImport(app,client,profile,readCheck,stage,{retry,automatic,reviewIds});
-  await onPlan?.(plan);
+  const plan = await prepareLatestImport(app,client,profile,readCheck,stage,{retry,automatic,reviewIds,includeCleanup:!!confirmCleanup});
+  await onPlan?.(plan,counts);
   const backup = async receipt => {
     const file = app.vault.getFileByPath(receipt.backup);
     if (!file || await digest(await app.vault.read(file)) !== receipt.backupHash)
@@ -39,14 +39,15 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     await check();
     await plugin.recordBackup(receipt);
   };
-  const hasChanges=plan.keys.length || plan.incomingKeys.length;
+  if (plan.cleanup && !await confirmCleanup(plan)) return null;
+  const hasChanges=plan.keys.length || plan.incomingKeys.length || plan.cleanupSelection?.size;
   if (hasChanges && confirmRetry && !await confirmRetry(plan)) return null;
   await check();
   const apply=()=>applyLatestImport(app,client,profile,save,plan,backup,{check,stage,progress,
-    immediate:!confirmRetry,counts,failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic}});
+    immediate:!confirmRetry && !plan.cleanup,counts,cleanupPlugin:plugin,failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic}});
   const track=record && !automatic && typeof plugin.recordOperation==='function';
   let {review,locations,imported} = !hasChanges ? {review:plan.review,locations:0,imported:0} :
-    track ? await plugin.recordOperation('Import latest reviewed changes',apply,downloadBookmark(plugin,plan)) : await apply();
+    track ? await plugin.recordOperation('Import latest reviewed changes',apply,plan.keys.length || plan.incomingKeys.length ? downloadBookmark(plugin,plan) : undefined) : await apply();
   const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
     (localEditOnly(row) || row.blocker === 'both-changed')).map(row=>row.incoming);
   if (!automatic && !retry && edits.length && await confirm?.(edits)) {
@@ -137,7 +138,7 @@ function renderDownloadSummary(modal,host) {
   if (modal.busy || !report || report.context!==connectionContext(plugin) || report.scope!==downloadScheduleScope(plugin)) return;
   const review=report.remaining!=null?report.remaining-(report.kept??0):report.items.filter(item=>!item.retryable && item.category!=='Kept').length;
   const summary=t('New {created} · Updated {updated} · Folders {folders} · Moves {locations} · Failed {failed} · Review {review}',{
-    ...report.counts,locations:report.locations,failed:report.failed,review});
+    ...report.counts,locations:report.locations,failed:report.failed,review})+latestCleanupSummary(t,report.counts);
   const retry=report.items?.filter(item=>item.retryable).length??0;
   const total=review+retry;
   const heading=total?t('Check {count} remaining items',{count:total}):report.review?.reviewPath?t('Selected path checked'):report.scoped?t('Retry complete'):
@@ -158,7 +159,7 @@ function renderDownloadItem(modal,host,item,focus=false) {
   const setting=new Setting(host).setName(item.to && item.to!==path ? path+' → '+item.to : path)
     .setDesc(item.resolution?'':t(item.missing?missingLabel(item.missing):item.reason));
   if (item.resolution) renderResolutionActions(modal,host,item.resolution);
-  if (item.missing) renderMissingAdvice(modal,host,item.missing);
+  if (item.missing) renderMissingAdvice(modal,host,item.missing,plugin.downloadReport);
   if (item.path && plugin.app.vault.getFileByPath(item.path)) setting.addButton(button=>button
     .setButtonText(t('Open local document')).onClick(()=>{
       if (context===connectionContext(plugin) && plugin.app.vault.getFileByPath(item.path))
@@ -306,7 +307,7 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
   const {plugin,t} = modal, job = plugin.data.folderRebuild;
   const fresh = plugin.data.freshFolderImport;
   const keepBackup = modal.keepFolderBackup === true;
-  let resetApproved = false;
+  let resetApproved = false, downloadCounts;
   const retry=action==='retry'?(restoredKeys??modal.retryKeys):null;
   modal.latestResult=null;modal.resolutionReceipts=null;
   const reviewIds=retry ? (modal.downloadRemaining??[]).filter(item=>!item.retryable && item.id).map(item=>item.id) : [];
@@ -340,7 +341,14 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
     activateRemoteConnection(plugin,modal); check();
     if (action === 'latest' || action==='retry') {
       if (action==='retry' && !retry?.size) throw new SyncError(CONNECTION_STALE);
+      options.latestCleanup=action==='latest';
       const result = await plugin.withConnection(context=>syncDownloadOnly(plugin,context,{check,stage,retry,reviewIds,record:true,
+        confirmCleanup:plan=>confirmLatestDownload(modal,plan,[
+          ...plan.locations.map(row=>syncRecoverySummary(t,row)),...plan.folders.map(row=>row.path),
+          ...plan.documents.map(row=>row.path),...plan.deferred.map(row=>row.path),
+          ...(plan.recovery?.rewrites??[]).map(row=>t('Local link update')+' · '+row.path),
+          t('Local edits and uncertain removals stay on this PC.')
+        ].join('\n')),
         progress:(done,total)=>syncDocumentBoundary(modal,done,total),
         confirmRetry:restoredKeys ? plan=>confirmSyncTask(modal,t('Bring this folder up to date?'),[
           ...plan.locations.map(row=>syncRecoverySummary(t,row)),...plan.folders.map(row=>row.path),
@@ -349,7 +357,8 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
           t('Uncertain connections and local edits stay for separate review. No remote pages or old folders are deleted.')
         ].join('\n'),t('Apply reviewed download')) : undefined,
         readCheck:()=>syncReadBoundary(modal),
-        onPlan:async plan=>{
+        onPlan:async (plan,counts)=>{
+          downloadCounts=counts;
           modal.retryKeys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),...plan.keys.map(key=>'recovery:'+key)]);
           await finishPausableRead(modal);
         },
@@ -357,7 +366,7 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
           ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
       if (!result) return;
       const kept=result.pending.filter(row=>!row.failed && !row.retryable && syncDisplayGroup(row)==='Kept').length;
-      modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{...result,remaining:result.remaining-kept})+
+      modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{...result,remaining:result.remaining-kept})+latestCleanupSummary(t,result.counts)+
         (kept?' · '+t('PC edits kept ({count})',{count:kept}):'');
       if (plugin.downloadReport) plugin.downloadReport.status=modal.status;
       setSyncSummary(plugin,modal.status);
@@ -412,7 +421,7 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
     }
     modal.status=error?.template === FRESH_CHANGED && plugin.data.folderRebuild?.phase === 'downloading'
       ? t('Confluence changed. The working folder is unchanged. Choose Reset and download again for a new preview. Temporary files are kept.')
-      : localizedError(error,plugin.language);
+      : localizedError(error,plugin.language)+latestCleanupSummary(t,downloadCounts);
   } finally {
     if (job || resetApproved) {
       modal.review=null; modal.pageReview=null; modal.selected.clear(); modal.recoveryChoices={}; modal.localRecoveryChoices={};

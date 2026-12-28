@@ -8,7 +8,7 @@ class SyntheticAdapter {
   async list(relative) { const entries=await fsp.readdir(path.join(this.base,relative),{withFileTypes:true});return {files:entries.filter(e=>!e.isDirectory()).map(e=>relative+'/'+e.name),folders:entries.filter(e=>e.isDirectory()).map(e=>relative+'/'+e.name)}; }
 }
 const api = {Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{},Platform:{isDesktopApp:true},FileSystemAdapter:SyntheticAdapter};
-const lib = new Function('require','module',fs.readFileSync('main.js','utf8')+';return {prepareSyncRecovery,applySyncRecovery,ApiError,prepareLocalFolderCleanup,applyLocalFolderCleanup,resumeLocalFolderCleanup,endLocalFolderCleanup,cleanupValidateJournal,cleanupNativeInspect,inspectPCNote,cleanupNativeRemoveEmpty,freshUnknown,assertNoLocalPathJob,assertFreshConnectionWrite,ConfluenceFolderSync,loadPluginData};')(name=>name==='obsidian'?api:require(name),{exports:{}});
+const lib = new Function('require','module',fs.readFileSync('main.js','utf8')+';return {syncRecoveryScope,prepareLatestCleanup,applyLatestCleanup,prepareSyncRecovery,applySyncRecovery,ApiError,prepareLocalFolderCleanup,applyLocalFolderCleanup,resumeLocalFolderCleanup,endLocalFolderCleanup,cleanupValidateJournal,cleanupNativeInspect,inspectPCNote,cleanupNativeRemoveEmpty,freshUnknown,assertNoLocalPathJob,assertFreshConnectionWrite,ConfluenceFolderSync,loadPluginData};')(name=>name==='obsidian'?api:require(name),{exports:{}});
 async function fixture(t, relatives=['Old']) {
   const f=freshFixture(['Docs',...relatives.map(p=>'Docs/'+p)]), base=await fsp.mkdtemp(path.join(os.tmpdir(),'cfs-cleanup-'));
   t.after(()=>fsp.rm(base,{recursive:true,force:true}));
@@ -182,4 +182,61 @@ test('moved-folder cleanup rechecks previous ownership, contents, backup, destin
     assert.ok(fs.existsSync(path.join(f.base,'Docs/Old')),mode);
     assert.equal(f.profile.folders['dir:Docs/New'].id,'600');
   }
+});
+
+async function cleanupDownloadFixture(t,relatives) {
+ const f=await fixture(t,relatives),get=f.client.get;
+ f.client.readOnly=true;
+ f.client.get=async route=>route.endsWith('/folders/100')?get(route):
+   {id:route.split('/').at(-1),type:'folder',spaceId:'300',status:'trashed'};
+ const scope=lib.syncRecoveryScope(f.config);
+ const plan={...scope,
+   review:{recovery:scope,rows:Object.entries(f.profile.folders).map(([key,e])=>({recovery:{missingFolder:true,from:key.slice(4),id:e.id}}))}};
+ f.prepare=async()=>{plan.cleanup=await lib.prepareLatestCleanup(f.app,f.client,f.profile,plan);return plan.cleanup;};
+ f.completed={};f.plan=plan;
+ f.apply=paths=>{plan.cleanupSelection=new Set(paths);return lib.applyLatestCleanup(f.plugin,f,plan,plan.review,{counts:f.completed});};
+ return f;
+}
+test('latest download can remove a verified empty subtree only after selecting every child',async t=>{
+ const f=await cleanupDownloadFixture(t,['Old','Old/Child']);
+ const choices=await f.prepare();
+ assert.deepEqual(choices?.folders.map(({row})=>row.path),['Docs/Old/Child','Docs/Old']);
+ await assert.rejects(f.apply(['Docs/Old']));
+ assert.ok(fs.existsSync(path.join(f.base,'Docs/Old/Child')));
+ await f.apply(['Docs/Old','Docs/Old/Child']);
+ assert.equal(f.completed.cleanedFolders,2);
+ assert.equal(fs.existsSync(path.join(f.base,'Docs/Old')),false);
+ assert.deepEqual(f.profile.folders,{});
+});
+test('latest download does not admit a 404 folder or remove folders with a new hidden file',async t=>{
+ const f=await cleanupDownloadFixture(t,['Old']);
+ const get=f.client.get;
+ f.client.get=async route=>{if(route.endsWith('/folders/100'))return get(route);throw new lib.ApiError('GET',404);};
+ assert.equal(await f.prepare(),undefined);
+ f.client.get=get;
+ assert.equal((await f.prepare()).folders.length,1);
+ await fsp.writeFile(path.join(f.base,'Docs/Old/.hidden'),'personal');
+ await assert.rejects(f.apply(['Docs/Old']));
+ assert.equal(await fsp.readFile(path.join(f.base,'Docs/Old/.hidden'),'utf8'),'personal');
+ assert.ok(f.profile.folders['dir:Docs/Old']);
+});
+test('folder preview requires every approved note and never relaxes the physical empty check',async t=>{
+ const f=await cleanupDownloadFixture(t,['Old']);
+ const note='Docs/Old/Note.md';
+ await fsp.writeFile(path.join(f.base,note),'Base');
+ f.profile.pages['file:'+note]={id:'701'};
+ f.plan.review.rows.push({recovery:{kind:'page',from:note,oldId:'701',missingPage:true,removalProof:'test',
+   oldRemoteProof:{kind:'non-current',id:'701',status:'trashed'},localText:'Base'}});
+ const choices=await f.prepare();
+ assert.deepEqual(choices.folders[0].requires,[note]);
+ await assert.rejects(f.apply(['Docs/Old']));
+ const actual=await lib.prepareLocalFolderCleanup(f.app,f.client,f.profile);
+ assert.equal(choose(actual).length,0);
+ assert.equal(await fsp.readFile(path.join(f.base,note),'utf8'),'Base');
+ f.plan.review.rows.pop();
+ f.plan.locations=[{kind:'page',mode:'same-id',from:note,to:'Docs/Note.md'}];
+ assert.equal((await f.prepare()).folders.length,1);
+ await assert.rejects(f.apply(['Docs/Old']));
+ f.plan.locations[0].to='Docs/Old/Renamed.md';
+ assert.equal(await f.prepare(),undefined);
 });

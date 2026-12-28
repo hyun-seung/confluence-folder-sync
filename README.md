@@ -8,7 +8,9 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 
 ![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
 
-**2.1.0 publishing titles** — Keep identical filenames in different folders. Choose **Check changes → Review duplicate titles** to review Confluence titles suggested from folder names. Save them on this PC and approve the upload separately. [User guide](GUIDE.md)
+**2.2.0 PC cleanup** — In **Check changes**, back up an unchanged note and move it to Obsidian trash when Confluence confirms its removal. To review several notes and empty folders together, use **Get latest documents → Optional PC cleanup**. All copies are kept by default.
+
+**Publishing titles** — Keep identical filenames in different folders. Choose **Check changes → Review duplicate titles** to review Confluence titles suggested from folder names. Save them on this PC and approve the upload separately. [User guide](GUIDE.md)
 
 **2.0.0 team sync** — Review moves, downloads and uploads together in **Sync plan**. Use **Resolve together** to choose a version per note or check for verified merges. **Stash and pull** sets aside your edits before downloading. [Team guide](GUIDE.md)
 
@@ -43,7 +45,7 @@ Open **Import / upload → Reset and download again** on a standard or download-
 If **Use current names and download** leaves an alias warning, open **Check changes → Folder links** to see the paths and reasons. Choose **Confirm folder links on this PC** to update verified links together without downloading your documents again. You can upload selected documents in unaffected folders immediately. Automatic uploads, whole-folder publication, reordering and remote cleanup remain restricted while any folder uses a fallback name.
 
 - **Reset and download again** verifies a new copy in a temporary folder before replacing the working folder at the same path. If the working folder is missing, reset creates it and any missing parents at the configured path. A new occupant after preview stops installation. An empty remote result stops the reset before creating or replacing the working folder. After an interruption, choose **Resume reset**, **Restore previous folder**, or **Reset and download again**. Starting over ends the previous reset and restores the original folder before a new preview. Temporary files stay at the displayed path.
-- **Import / upload → Get latest documents** brings in changed documents and verified moves. Standard connections show a review. **Download only** asks before replacing local edits and offers **Retry remaining downloads** for pending items.
+- **Import / upload → Get latest documents** brings in changed documents and verified moves. Standard connections show a review. **Download only** shows optional cleanup when eligible items exist, asks separately before replacing local edits and offers **Retry remaining downloads** for pending items.
 - **Download only** disables uploads. **Automatic downloads** are off by default. Pause and resume without losing the interval. Choose 5, 15, 30 or 60 minutes to download changes while Obsidian is open. Local edits and uncertain links wait for review.
 
 If an operation is running, cancel it and wait for it to stop. You can then reset without resolving individual conflicts. Reset skips old moves, uploads and cleanup requests. On successful replacement it archives interrupted work under `Mappings` in the backup folder and disables automatic uploads. Previous changes already made in Confluence remain in place.

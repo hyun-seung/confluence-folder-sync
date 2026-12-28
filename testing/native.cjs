@@ -250,7 +250,7 @@ const timings = require("./scenario-timing.cjs").scenarioTiming();
   } catch (error) { timings.finish("failed"); throw error; } finally {
     timings.stage("native-cleanup");
     if (browser) {
-      if (ownedInstance) await browser.close().catch(() => {});
+      if (ownedInstance) await Promise.race([browser.close().catch(() => {}),delay(5000,undefined,{ref:false})]);
       else browser.disconnect();
     }
     if (process.platform === "win32" && child.exitCode === null) {

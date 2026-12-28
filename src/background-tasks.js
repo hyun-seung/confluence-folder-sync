@@ -243,11 +243,11 @@ function startSyncTaskProgress(controller) {
   updateSyncTaskStatus(controller.plugin);
 }
 
-async function confirmSyncTask(controller, title, summary, button) {
-  if (!controller.taskOwned || !controller.backgrounded) return controller.plugin.confirm(title, summary, button);
+async function confirmSyncTask(controller, title, summary, button, renderOptions) {
+  if (!controller.taskOwned || !controller.backgrounded) return controller.plugin.confirm(title, summary, button, renderOptions);
   syncTaskGuard(controller);
   return new Promise(resolve => {
-    const request = { title, summary, button, resolve, settled: false, showing: false };
+    const request = { title, summary, button, renderOptions, resolve, settled: false, showing: false };
     controller.pendingTaskConfirmation = request; updateSyncTaskStatus(controller.plugin);
   });
 }
@@ -267,7 +267,7 @@ function renderSyncTaskControls(controller, host, showWindow = true) {
       pending.showing = true;
       try {
         syncTaskGuard(controller);
-        const accepted = await controller.plugin.confirm(pending.title, pending.summary, pending.button);
+        const accepted = await controller.plugin.confirm(pending.title, pending.summary, pending.button, pending.renderOptions);
         if (pending.settled || controller.pendingTaskConfirmation !== pending) return;
         syncTaskGuard(controller);
         pending.settled = true; controller.pendingTaskConfirmation = null; pending.resolve(accepted);
