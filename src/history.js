@@ -1,22 +1,31 @@
-// A content-copy choice belongs to one reviewed operation, never a global mode.
+// Freeze the policy on approval. A subsequent preference change must not
+// change an approved operation or an interrupted reload.
 function contentBackupPolicy(options = {}) {
   if (!plainRecord(options) || Object.keys(options).some(key => key !== "contentBackup") || options.contentBackup !== undefined && typeof options.contentBackup !== "boolean") throw new Error("Unknown local backup policy; review again");
   return Object.freeze({ contentBackup: options.contentBackup !== false });
 }
 function resetContentBackupChoice(owner, pendingReload) {
-  const policy = contentBackupPolicy(pendingReload ? { contentBackup: pendingReload.contentBackup } : {});
-  owner.contentBackup = policy.contentBackup; owner.noCopyAcknowledged = false;
+  const mode=pcBackupMode(owner.plugin);
+  const defaultOn=mode==='standard' || mode==='edits' && !(owner instanceof WorkingFolderModal);
+  const policy=contentBackupPolicy({contentBackup:pendingReload?pendingReload.contentBackup:defaultOn});
+  owner.contentBackup=policy.contentBackup;
+  owner.noCopyAcknowledged=false;
+  owner.savedNoCopy=!pendingReload && !policy.contentBackup ? {context:connectionContext(owner.plugin),mode} : null;
 }
 function renderContentBackupChoice(owner, parent, needed = true) {
   if (!needed) return;
   const t = owner.t;
   new Setting(parent).setName(t("Keep a restore copy before replacing PC text"))
     .addToggle(toggle => toggle.setValue(owner.contentBackup !== false).setDisabled(owner.busy).onChange(value => { owner.contentBackup = value; owner.noCopyAcknowledged = false; owner.render(); }));
-  if (owner.contentBackup === false) new Setting(parent).setName(t("I accept replacing PC text without a restore copy"))
+  if (owner.contentBackup === false && !usesSavedNoCopy(owner)) new Setting(parent).setName(t("I accept replacing PC text without a restore copy"))
     .addToggle(toggle => toggle.setValue(Boolean(owner.noCopyAcknowledged)).setDisabled(owner.busy).onChange(value => { owner.noCopyAcknowledged = value; }));
 }
+function usesSavedNoCopy(owner) {
+  return owner.savedNoCopy && owner.savedNoCopy.context===connectionContext(owner.plugin) &&
+    owner.savedNoCopy.mode===pcBackupMode(owner.plugin);
+}
 function reviewedContentBackup(owner) {
-  if (owner.contentBackup === false && !owner.noCopyAcknowledged) throw new Error("Confirm that no restore copy will be kept before continuing.");
+  if (owner.contentBackup === false && !owner.noCopyAcknowledged && !usesSavedNoCopy(owner)) throw new Error("Confirm that no restore copy will be kept before continuing.");
   return contentBackupPolicy({ contentBackup: owner.contentBackup !== false });
 }
 function contentBackupConfirmation(owner, policy) {
@@ -192,6 +201,42 @@ function historyBackupConfig(plugin) {
   return config;
 }
 
+async function saveManualNoteCopy(plugin,path,check) {
+  const {app}=plugin,config=historyBackupConfig(plugin);
+  check();assertFreshConnectionWrite(plugin);
+  if (!visibleSourcePath(path,config.source) || isSyncExcluded(plugin.data.settings,path)) throw new SyncError(CONNECTION_STALE);
+  const file=app.vault.getFileByPath(path);
+  if (!file || file.extension!=='md') throw new SyncError(RESOLUTION_STALE);
+  const original=await app.vault.read(file);
+  const verify=()=>{
+    check();
+    if (file.path!==path || app.vault.getFileByPath(path)!==file || !editorMatches(app,path,original))
+      throw new SyncError(RESOLUTION_STALE);
+  };
+  verify();
+  const hash=await digest(original);
+  const pageId=activePathProfile(plugin)?.pages?.['file:'+path]?.id??null;
+  for (const prior of connectionBackups(plugin,path)) {
+    if (prior.manual!==true || prior.pageId!==pageId || prior.backupHash!==hash || prior.target!==publicationTarget(config)) continue;
+    if (!prior.backup?.startsWith(config.inbox+'/Backups/')) continue;
+    checkNoteReceipt(config,prior);
+    const saved=app.vault.getFileByPath(prior.backup);
+    if (saved && await app.vault.read(saved)===original && saved.path===prior.backup && editorMatches(app,prior.backup,original)) {
+      verify();
+      return {existing:true,receipt:prior};
+    }
+  }
+  verify();
+  const receipt=await saveNoteBackup(app,config,path,original,original,async entry=>{
+    const saved=app.vault.getFileByPath(entry.backup);
+    if (!saved || await app.vault.read(saved)!==original || await app.vault.read(file)!==original) throw new SyncError(RESOLUTION_STALE);
+    verify();
+    entry.manual=true;entry.pageId=pageId;
+    await plugin.recordBackup(entry);
+  });
+  return {existing:false,receipt};
+}
+
 class HistoryModal extends ConnectionScopedModal {
   constructor(plugin,path=null,onRestored=null) {
     super(plugin);
@@ -214,12 +259,24 @@ class HistoryModal extends ConnectionScopedModal {
     mountReviewProgress(this, contentEl);
     if (!this.path) this.renderActivity();
     const backups=connectionBackups(plugin,this.path);
-    if (backups.some(item=>item.stash)) {
-      resolutionButton(contentEl,t(this.stashed?'All restore copies':'Stashes'),()=>{this.stashed=!this.stashed;this.render();});
+    const filters=[['stash','Stashes'],['manual','Manual backups']].filter(([kind])=>backups.some(item=>item[kind]));
+    if (!filters.some(([kind])=>kind===this.backupFilter)) this.backupFilter=null;
+    if (filters.length) {
+      const bar=contentEl.createDiv({cls:'cfs-resolution-buttons'});
+      for (const [kind,label] of [[null,'All restore copies'],...filters]) {
+        const button=resolutionButton(bar,t(label),()=>{this.backupFilter=kind;this.render();});
+        button.disabled=Boolean(this.busy || this.backupFilter===kind);
+        button.setAttribute('aria-pressed',String(this.backupFilter===kind));
+      }
     }
-    const receipts=this.stashed?backups.filter(item=>item.stash):backups;
+    const receipts=this.backupFilter?backups.filter(item=>item[this.backupFilter]):backups;
     contentEl.createEl("h3", { text: t("Local note backups") });
-    if (this.path) contentEl.createEl('p',{text:this.path,cls:'cfs-field-hint'});
+    if (this.path) {
+      contentEl.createEl('p',{text:this.path,cls:'cfs-field-hint'});
+      if (this.app.vault.getFileByPath(this.path)?.extension==='md' && !isSyncExcluded(plugin.data.settings,this.path))
+        new Setting(contentEl).setName(t('Save a copy of the current PC text')).addButton(button=>button
+          .setButtonText(t('Back up now')).setDisabled(this.busy || plugin.running).onClick(()=>this.backUpNow()));
+    }
     if (!receipts.length) { contentEl.createEl('p',{text:t('No recorded backups yet.')}); return; }
     renderContentBackupChoice(this,contentEl);
     if (!this.path) new Setting(contentEl).setName(t('Find a backup by path')).addText(input=>{
@@ -228,6 +285,18 @@ class HistoryModal extends ConnectionScopedModal {
     });
     this.list=contentEl.createDiv({cls:'cfs-backup-list'});
     this.renderBackups(receipts);
+  }
+
+  async backUpNow() {
+    if (this.busy || !this.path || !this.opened) return;
+    this.busy=true;this.render();
+    const check=()=>{this.checkConnection();if (!this.opened) throw new SyncError(CONNECTION_STALE);};
+    try {
+      const result=await this.plugin.exclusive(()=>saveManualNoteCopy(this.plugin,this.path,check));
+      this.backupFilter='manual';
+      this.status=this.t(result.existing?'An identical manual backup already exists.':'PC text backed up.')+' · '+result.receipt.time;
+    } catch(error) {this.status=localizedError(error,this.plugin.language);}
+    finally {this.busy=false;if (this.opened) this.render();}
   }
 
   renderActivity() {
@@ -251,6 +320,7 @@ class HistoryModal extends ConnectionScopedModal {
 
   renderBackups(receipts,limit=30) {
     const {list,plugin,t}=this;
+    this.manualRestore=null;
     list.empty();
     const query=syncPathFold(this.query.trim());
     const matches=receipts.filter(item=>!query || syncPathFold(item.path).includes(query));
@@ -258,6 +328,7 @@ class HistoryModal extends ConnectionScopedModal {
     for (const receipt of matches.slice(0,limit)) {
       const item=list.createDiv();
       let restore;
+      if (receipt.manual) item.createEl('strong',{text:t('Manual backup · Compare before restoring')});
       if (receipt.stash) {
         item.createEl('strong',{text:t('Stashes')+' · Confluence v'+receipt.stash.version});
         if (receipt.stash.draft) {
@@ -278,8 +349,8 @@ class HistoryModal extends ConnectionScopedModal {
           if (file) await this.app.workspace.getLeaf("tab").openFile(file);
           this.close();
         }))
-        .addButton(button => (restore=button).setButtonText(t("Restore backup")).setDisabled(this.busy || plugin.running)
-          .onClick(() => this.restore(receipt)));
+        .addButton(button => (restore=button).setButtonText(t("Restore backup")).setDisabled(this.busy || plugin.running || !!receipt.manual)
+          .onClick(() => this.restore(receipt,restore.manualReview)));
     }
     if (limit<matches.length) new Setting(list).addButton(button=>button.setButtonText(t('More backups ({count})',{count:matches.length-limit}))
       .onClick(()=>this.renderBackups(receipts,limit+30)));
@@ -287,6 +358,8 @@ class HistoryModal extends ConnectionScopedModal {
 
   async compare(receipt,item,restore) {
     if (this.busy || !this.opened) return;
+    this.manualRestore?.setDisabled(true);
+    this.manualRestore=null;
     this.list.querySelector('.cfs-backup-preview')?.remove();
     const host=item.createDiv({cls:'cfs-backup-preview',attr:{role:'region','aria-label':this.t('Compare backup')}});
     const check=()=>{
@@ -298,8 +371,13 @@ class HistoryModal extends ConnectionScopedModal {
       const config=historyBackupConfig(this.plugin);
       const {original,text,canRestore}=await compareNoteBackup(this.app,config,receipt,check);
       check();
-      restore.setDisabled(!canRestore || this.plugin.running);
-      if (!canRestore) host.createEl('p',{text:this.t('This note has newer edits. Compare or open the backup to copy the parts you need.')});
+      if (receipt.manual) {
+        restore.manualReview={host,hash:await digest(original)};
+        check();
+        this.manualRestore=restore;
+        restore.setDisabled(original===text || this.plugin.running);
+      } else restore.setDisabled(!canRestore || this.plugin.running);
+      if (!canRestore && !receipt.manual) host.createEl('p',{text:this.t('This note has newer edits. Compare or open the backup to copy the parts you need.')});
       renderTextDiff(host,original,text,this.t,{rightLabel:'Local backup'});
     } catch(error) {
       if (!this.opened || !this.contentEl.contains(host)) return;
@@ -308,9 +386,11 @@ class HistoryModal extends ConnectionScopedModal {
     }
   }
 
-  async restore(receipt) {
+  async restore(receipt,manualReview) {
     if (this.busy || this.opened === false) return;
+    if (receipt.manual && (!manualReview?.hash || !this.contentEl.contains(manualReview.host))) return;
     receipt={...receipt};
+    if (receipt.manual) receipt.afterHash=manualReview.hash;
     this.busy = true;
     this.render();
     try {
@@ -327,6 +407,10 @@ class HistoryModal extends ConnectionScopedModal {
         checkConnectionScopes(this.plugin.data, config);
         const profile=this.plugin.data.profiles[publicationTarget(config)] ?? {};
         guardMappedPath(profile,receipt.path);
+        if (receipt.manual) {
+          assertSyncIncluded(config,receipt.path);
+          if ((profile.pages?.['file:'+receipt.path]?.id??null)!==receipt.pageId) throw new SyncError(RESOLUTION_STALE);
+        }
         if (receipt.stash) {
           const entry=profile.pages?.['file:'+receipt.path];
           if (!receipt.stash.pageId || entry?.id!==receipt.stash.pageId || mappingInterrupted(entry) || entry.renamedFrom || entry.structureMove)
@@ -348,4 +432,48 @@ class HistoryModal extends ConnectionScopedModal {
   onClose() {
     this.opened = false; stopReviewProgress(this); this.contentEl.empty();
   }
+}
+
+// The default belongs to this connection on this PC, never to a shared template.
+function pcBackupMode(plugin) {
+  const mode=plugin?.data?.connections?.[plugin.data.activeConnectionId]?.pcBackupMode;
+  return ['manual','edits'].includes(mode)?mode:'standard';
+}
+async function setPCBackupMode(plugin,context,mode) {
+  if (!['standard','edits','manual'].includes(mode)) throw new SyncError(CONNECTION_STALE);
+  return plugin.exclusive(async()=>{
+    assertConnection(plugin,context);
+    assertFreshConnectionWrite(plugin);
+    const entry=plugin.data.connections?.[plugin.data.activeConnectionId];
+    if (!entry) throw new SyncError(CONNECTION_STALE);
+    const previous=entry.pcBackupMode;
+    entry.pcBackupMode=mode;
+    try {await plugin.persist();}
+    catch(error) {
+      if (previous===undefined) delete entry.pcBackupMode;
+      else entry.pcBackupMode=previous;
+      try {await plugin.persist();} catch {plugin.persistenceHold=true;}
+      throw error;
+    }
+  });
+}
+
+async function confirmConflictDownload(modal,title,summary,accept,count,uploads=0) {
+  const {plugin,t}=modal;
+  let enabled=pcBackupMode(plugin)!=='manual';
+  const label=()=>uploads ? t(enabled?'Back up and apply · PC {count} · Publish {uploads}':
+    'Apply without PC backups · PC {count} · Publish {uploads}',{count,uploads}) :
+    enabled?t(accept,{count}):t('Replace without backup ({count})',{count});
+  const approved=await confirmSyncTask(modal,title,summary,label(),(host,button)=>{
+    const setting=new Setting(host).setName(t('Keep a restore copy before replacing PC text'));
+    const update=()=>{
+      setting.setDesc(t(enabled?'A restore copy of replaced PC text will be saved.':
+        'No restore copy. You cannot undo these replacements from plugin history.'));
+      button.setButtonText(label());
+      button.buttonEl?.classList.toggle('mod-warning',!enabled);
+    };
+    setting.addToggle(toggle=>toggle.setValue(enabled).onChange(value=>{enabled=value;update();}));
+    update();
+  });
+  return approved ? contentBackupPolicy({contentBackup:enabled}) : null;
 }

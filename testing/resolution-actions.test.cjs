@@ -4,7 +4,7 @@ const {readFileSync}=require('node:fs');
 const {fixture,own}=require('./local-paths-fixture.cjs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+`
   fromStorage=async body=>body.replace(/<[^>]+>/g,'')+'\\n';
-  return {restoreReviewedResolutions,resolutionProof,finishResolution,ConflictModal,workingImportMarker,resolutionItem,prepareReviewedResolution,resolveConflict,downloadReport,ApiError,digest,
+  return {rollbackItem,restoreReviewedResolutions,resolutionProof,finishResolution,ConflictModal,workingImportMarker,resolutionItem,prepareReviewedResolution,resolveConflict,downloadReport,ApiError,digest,
     NewerResolutionVersion,retainedSectionChoices,threeWayMergeModel,resolutionSnapshotItem};
 `)(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 async function setup(both=true) {
@@ -54,6 +54,20 @@ test('kept note review avoids a redundant history read and report contains no dr
   assert.equal(f.backups.length,0);
   await f.apply(review,review.remote);
   assert.equal(f.bodies.get(f.path),'Base\n');
+});
+
+test('outgoing rollback needs a verified text change at the linked location',async()=>{
+  const {row}=await setup(false);
+  const incoming={...row.incoming,resolutionProof:await lib.resolutionProof(row.incoming)};
+  const outgoing={status:'Changed',id:row.id,path:row.path};
+  const changed={...row,group:'Outgoing',incoming,outgoing};
+  assert.equal(lib.rollbackItem(changed)?.rollback,true);
+  for(const overrides of [{status:'New'},{move:true},{renamedFrom:'Docs/Old.md'},{diagramReview:true},{blocker:'unavailable'}])
+    assert.equal(lib.rollbackItem({...changed,outgoing:{...outgoing,...overrides}}),undefined);
+  for(const overrides of [{resolutionProof:null},{proposedPath:'Docs/Other.md'},{id:'202'},{remote:incoming.original},
+      {publishPending:true},{interrupted:true},{status:'Conflict',blocker:'both-changed'}])
+    assert.equal(lib.rollbackItem({...changed,incoming:{...incoming,...overrides}}),undefined);
+  assert.equal(lib.rollbackItem({...changed,kind:'folder'}),undefined);
 });
 
 test('no resolution for stale, ambiguous, interrupted, unavailable or unrelated items',async()=>{
@@ -322,4 +336,38 @@ test('mixed three-way review preserves both independent edits and stops on anoth
     assert.equal(entry.version,publishAgain?1:2);
     assert.equal(page.body.storage.value,remote.trimEnd());
   }
+});
+test('manual conflict pull skips copies only when requested and preserves late edits',async()=>{
+ const f=await batchFixture();
+ const apply=items=>lib.restoreReviewedResolutions(f.app,f,items,r=>f.backups.push(r),()=>{},f.completed,()=>{},false,{contentBackup:false});
+ await apply(f.items.slice(0,2));
+ assert.equal(f.backups.length,0);
+ assert.deepEqual(f.reads,['201','201','202','202']);
+ assert.ok(f.completed.every(c=>c.result.matchesRemote && !c.result.backup));
+ assert.equal(f.bodies.get(f.items[0].path),'Cloud 201\n');
+ f.bodies.set(f.items[2].path,'Edited after review');
+ await assert.rejects(apply(f.items.slice(2)));
+ assert.equal(f.bodies.get(f.items[2].path),'Edited after review');
+});
+test('no-copy restore rechecks the remote page before each write and stops at a late publication',async()=>{
+ const f=await batchFixture();
+ const read=f.client.page;
+ f.client.page=async(id,...args)=>{
+   if (id==='202' && f.reads.includes(id)) f.client.records.get(id).version.number++;
+   return read(id,...args);
+ };
+ await assert.rejects(lib.restoreReviewedResolutions(f.app,f,f.items,r=>f.backups.push(r),()=>{},f.completed,()=>{},false,
+   {contentBackup:false}),lib.NewerResolutionVersion);
+ assert.deepEqual(f.reads,['201','201','202','202']);
+ assert.deepEqual(f.completed.map(c=>c.item.id),['201']);
+ assert.equal(f.backups.length,0);
+ assert.equal(f.bodies.get('Docs/202.md'),'PC 202\n');
+ assert.equal(f.bodies.get('Docs/203.md'),'PC 203\n');
+});
+test('a stash always retains a restore copy with manual backup defaults',async()=>{
+ const f=await batchFixture(),current=f.client.page;
+ f.client.page=async(id,version)=>version===1?{...await current(id),version:{number:1},body:{storage:{value:'<p>Base</p>'}}}:current(id,version);
+ await lib.restoreReviewedResolutions(f.app,f,[f.items[0]],r=>f.backups.push(r),()=>{},f.completed,()=>{},true,{contentBackup:false});
+ assert.equal(f.backups[0].stash.pageId,'201');
+ assert.equal(f.bodies.get(f.backups[0].backup),'PC 201\n');
 });

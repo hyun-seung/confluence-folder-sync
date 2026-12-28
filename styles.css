@@ -977,3 +977,11 @@
 .cfs-confirm-options .setting-item-info { min-width: 0; }
 .cfs-confirm-options .setting-item-control { flex-wrap: wrap; }
 .cfs-confirm-options [role=status] { color: var(--text-muted); margin-block: 8px; }
+.cfs-conflict-select, .cfs-resolution-progress {
+  align-items: center;
+  padding-block: var(--size-4-2);
+  font-size: var(--font-ui-small);
+}
+.cfs-conflict-select .cfs-resolution-buttons { align-items: center; }
+.cfs-conflict-select .cfs-resolution-buttons[hidden] { display: none; }
+.cfs-resolution-progress { justify-content: space-between; color: var(--text-muted); }

@@ -109,7 +109,10 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
     }
     await checkReviewedLogicalRead(client, review, profile);
   };
-  if (!review.workingAncestors || policy.contentBackup) {
+  // A proven selection was just read by prepareReviewedResolution. Without
+  // a backup there is no intervening write. Keep the final live check below.
+  const provenSelection=review.category && review.proof;
+  if (policy.contentBackup || (!review.workingAncestors && !provenSelection)) {
     await checkRemote();
     await client.check?.();
     scope();

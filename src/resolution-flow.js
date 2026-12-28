@@ -74,24 +74,27 @@ class ResolutionFlow {
       const plan=upload ? await plugin.withConnection(session=>preparePCResolutionUpload(modal.app,session,item,check),
         {check,readOnly:true,ephemeralProfile:true}) : null;
       check();
-      const title=t(stash?'Stash and pull':upload?'Upload my PC version':'Take Confluence version');
+      const title=t(stash?'Stash and pull':upload?'Upload my PC version':item.rollback?'Revert to Confluence version':'Take Confluence version');
       const summary=[item.path+' · Confluence v'+item.version,plan?.destination,
         stash?t('Save my edits in Stashes before pulling. Reapply from history after review.'):null,
         t(upload?'Replace this page with the PC note? This saves a copy of the current Confluence body first. Other notes and folders stay unchanged.':
-          'Replace this PC note with Confluence text? A restore copy will be saved first. Nothing is uploaded.'),
+          'Replace this PC note with Confluence text? Nothing is uploaded.'),
         plan?.assetCount?t('Related attachments may be uploaded ({count}). The backup covers the page body only.',{count:plan.assetCount}):'']
         .filter(Boolean).join('\n\n');
-      if (!await plugin.confirm(title,summary,t(upload?'Back up and publish':'Back up and download'))) {
+      const policy=upload || stash ?
+        (await plugin.confirm(title,summary,t(upload?'Back up and publish':'Back up and download'))?contentBackupPolicy():null) :
+        await confirmConflictDownload(modal,title,summary,'Back up and download',1);
+      if (!policy) {
         this.status.textContent='';return;
       }
       check();started=true;
-      this.status.textContent=t(upload?'Back up and publish':'Back up and download')+' · '+item.path;
+      this.status.textContent=t(upload?'Back up and publish':policy.contentBackup?'Back up and download':'Replace without backup ({count})',{count:1})+' · '+item.path;
       if (upload) {
         completed.push(await plugin.operation('Upload my PC version',session=>
           publishPCResolution(modal.app,session,item,plan,check),{check}));
       } else {
         await plugin.operation('Resolve text conflict',session=>restoreReviewedResolutions(modal.app,session,[item],
-          receipt=>plugin.recordBackup(receipt),check,completed,()=>{},stash),{check,readOnly:true});
+          receipt=>plugin.recordBackup(receipt),check,completed,()=>{},stash,policy),{check,readOnly:true});
       }
       this.status.textContent='';
     } catch (error) {
@@ -104,7 +107,7 @@ class ResolutionFlow {
     } finally {
       modal.busy=false;
       if (completed.length || started && !plugin.data.settings.downloadOnly)
-        await finishResolutionFlow(modal,context,completed,failure,failure?item.id:null);
+        await finishResolutionFlow(modal,context,completed,failure,failure?item.id:null,true);
     }
   }
   async open(item,side,refresh=false) {
@@ -183,7 +186,8 @@ function renderBatchEntry(modal,host,category) {
 
 // Use one connection for the approved list. Do not reuse review reads across
 // writes. One stale or uncertain item stops the list and preserves prior saves.
-async function restoreReviewedResolutions(app,{client,profile,save},items,record,check,completed,progress,stash=false) {
+async function restoreReviewedResolutions(app,{client,profile,save},items,record,check,completed,progress,stash=false,options={}) {
+  const policy=contentBackupPolicy(stash?{}:options);
   if (!items.length || items.some(item=>!item.proof || !['Both','Kept'].includes(item.category)) ||
       new Set(items.map(item=>item.id)).size!==items.length ||
       new Set(items.map(item=>syncPathFold(item.path))).size!==items.length) throw new SyncError(RESOLUTION_STALE);
@@ -193,7 +197,7 @@ async function restoreReviewedResolutions(app,{client,profile,save},items,record
     progress(item);
     const review=await prepareReviewedResolution(app,client,profile,item,!stash);
     check();
-    const result=await resolveConflict(app,client,profile,save,review,review.remote,stash?receipt=>recordTeamStash(app,review,receipt,record,check):record,{contentBackup:true},
+    const result=await resolveConflict(app,client,profile,save,review,review.remote,stash?receipt=>recordTeamStash(app,review,receipt,record,check):record,policy,
       async after=>{if(!after) {check();return check;}});
     completed.push({item,result});
   }
@@ -216,17 +220,18 @@ async function publishPCResolution(app,{client,profile,save},item,plan,check) {
 const TEAM_PUSH_MULTIPLE='Publish several PC versions';
 const TEAM_PUSH_WARNING='Replace the listed Confluence versions with PC text. Earlier team edits leave the current pages. Each page body is backed up. Attachments require individual review.';
 const TEAM_PUSH_BUTTON='Back up and publish {count} notes';
-const TEAM_PULL_WARNING='Only checked PC notes will be replaced. Each note gets a restore copy. Nothing is uploaded.';
+const TEAM_PULL_WARNING='Only checked PC notes will be replaced. Nothing is uploaded.';
 const TEAM_PULL_BUTTON='Back up and restore {count} notes';
 
 class ResolutionBatchModal extends ConnectionScopedModal {
-  constructor(parent,items,upload=false) {
+  constructor(parent,items,upload=false,preselected=false) {
     super(parent.plugin);
     this.parent=parent;this.items=items;this.t=parent.t;
     this.upload=upload;
+    this.preselected=preselected;
     this.heading=upload?TEAM_PUSH_MULTIPLE:'Restore several from Confluence';
     this.warning=upload?TEAM_PUSH_WARNING:TEAM_PULL_WARNING;
-    this.submit=upload?TEAM_PUSH_BUTTON:TEAM_PULL_BUTTON;
+    this.submit=upload?TEAM_PUSH_BUTTON:'Review choices ({count})';
     this.source=this.plugin.data.settings.downloadOnly ? this.plugin.downloadReport : parent.review;
   }
   onOpen() {
@@ -261,6 +266,7 @@ class ResolutionBatchModal extends ConnectionScopedModal {
       const row=list.createEl('label');
       const input=row.createEl('input',{attr:{type:'checkbox'}});
       row.createSpan({text:item.path+' · '+t(item.category==='Both'?'Both edited':'PC edits kept')+' · v'+item.version});
+      input.checked=this.preselected;
       input.addEventListener('change',()=>update());
       return input;
     });
@@ -332,9 +338,11 @@ class ResolutionBatchModal extends ConnectionScopedModal {
         },{check,readOnly:true,ephemeralProfile:true});
         check();
       }
-      if (!await plugin.confirm(t(this.heading),
-        [t(this.warning),...(plans.length?[plans[0].destination]:[]),
-          ...items.map(item=>item.path+' · v'+item.version)].join('\n'),t(this.submit,{count:items.length}))) return;
+      const summary=[t(this.warning),...(plans.length?[plans[0].destination]:[]),
+        ...items.map(item=>item.path+' · v'+item.version)].join('\n');
+      const policy=this.upload ? await plugin.confirm(t(this.heading),summary,t(this.submit,{count:items.length})) :
+        await confirmConflictDownload(parent,t(this.heading),summary,TEAM_PULL_BUTTON,items.length);
+      if (!policy) return;
       check();started=true;
       if (this.upload) {
         for (const [i,item] of items.entries()) {
@@ -343,7 +351,7 @@ class ResolutionBatchModal extends ConnectionScopedModal {
             publishPCResolution(this.app,session,item,plans[i],check),{check}));
         }
       } else await plugin.operation('Resolve text conflict',session=>restoreReviewedResolutions(this.app,session,items,
-        receipt=>plugin.recordBackup(receipt),check,completed,item=>progress(item,completed.length)),{readOnly:true,check:()=>this.checkConnection()});
+        receipt=>plugin.recordBackup(receipt),check,completed,item=>progress(item,completed.length),false,policy),{readOnly:true,check:()=>this.checkConnection()});
     } catch (e) {
       const reason=this.cancelled?t('Cancelled'):localizedError(e,plugin.language);
       error=t('Verified {done}/{total}. Recheck the rest, starting with {path}.',{done:completed.length,total:items.length,path:items[started?completed.length:preparing]?.path??''})+' '+reason;
@@ -458,7 +466,7 @@ class MixedResolutionModal extends ConnectionScopedModal {
     const config={...plugin.data.settings,folderRules:readTeamRules(plugin)};
     const canPush=item=>!config.downloadOnly && !usesCurrentFolderTitles(activePathProfile(plugin)) && !teamRestricted(config,item.path,'pull');
     host.createEl('h2',{text:t('Resolve together')});
-    host.createEl('p',{text:t('Pick a version for each note. Merges stay on this PC. Publishing replaces the team page. Each edit is backed up.')});
+    host.createEl('p',{text:t('Pick a version for each note. Merges stay on this PC. Uploads always back up the Confluence text.')});
     const actions=host.createDiv({cls:'cfs-resolution-buttons'});
     const choose=(value,match)=>{
       if(this.busy)return;
@@ -552,9 +560,13 @@ class MixedResolutionModal extends ConnectionScopedModal {
       if(scan || !plans.length){
         this.status.textContent=[scan?t('Verified merge drafts ({count})',{count:this.drafts.size}):'',skipped].filter(Boolean).join(' · ');return;
       }
-      const summary=[t('Pick a version for each note. Merges stay on this PC. Publishing replaces the team page. Each edit is backed up.'),
+      const summary=[t('Pick a version for each note. Merges stay on this PC. Uploads always back up the Confluence text.'),
         plans.find(p=>p.plan)?.plan.destination,...plans.map(({item,mode})=>t(MIXED_DECISIONS[mode])+' · '+item.path+' · v'+item.version),skipped];
-      if(!await plugin.confirm(t('Resolve together'),summary.filter(Boolean).join('\n'),t('Apply changes')))return;
+      const pulling=plans.filter(plan=>plan.mode!=='push').length;
+      const message=summary.filter(Boolean).join('\n');
+      const policy=pulling ? await confirmConflictDownload(parent,t('Resolve together'),message,'Apply changes',pulling,plans.length-pulling) :
+        await plugin.confirm(t('Resolve together'),message,t('Apply changes'));
+      if (!policy) return;
       check();started=true;
       for(const [i,{item,mode,plan}] of plans.entries()){
         check();current=item;
@@ -562,7 +574,7 @@ class MixedResolutionModal extends ConnectionScopedModal {
         if(mode==='push')completed.push(await plugin.operation('Upload my PC version',
           session=>publishPCResolution(this.app,session,item,plan,check),{check}));
         else await plugin.operation('Resolve text conflict',async session=>{
-          if(mode==='pull')return restoreReviewedResolutions(this.app,session,[item],receipt=>plugin.recordBackup(receipt),check,completed,()=>{});
+          if(mode==='pull')return restoreReviewedResolutions(this.app,session,[item],receipt=>plugin.recordBackup(receipt),check,completed,()=>{},false,policy);
           if(mode!=='merge')throw new SyncError(RESOLUTION_STALE);
           const {client,profile,save}=session;
           await assertSyncIndexReady(this.app,client.config,check);
@@ -571,7 +583,7 @@ class MixedResolutionModal extends ConnectionScopedModal {
           if(draft===null || draft!==this.drafts.get(item))throw new SyncError(RESOLUTION_STALE);
           check();
           const result=await resolveConflict(this.app,client,profile,save,review,draft,
-            receipt=>plugin.recordBackup(receipt),{contentBackup:true},async after=>{if(!after){check();return check;}});
+            receipt=>plugin.recordBackup(receipt),policy,async after=>{if(!after){check();return check;}});
           completed.push({item,result});
         },{readOnly:true,check});
       }

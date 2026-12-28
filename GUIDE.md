@@ -148,7 +148,7 @@ In **Check changes**, open a note under **Both edited** or **PC edits kept**. If
 | Goal | Action | Result after confirmation |
 | --- | --- | --- |
 | Share my note with the team | **Upload my PC version → Back up and publish** | Back up the current Confluence body and publish to the same page ID. |
-| Use the team version | **Take Confluence version → Back up and download** | Save a restore copy and replace just this PC note. |
+| Use the team version | **Take Confluence version** | Check the backup option and replace just this PC note. |
 | Keep parts of each | **Compare and merge** | Review the draft, save it locally and approve any upload separately. |
 
 Check the path and version before confirming. Other checked notes are excluded. Uploading replaces any teammate edits missing from your copy. The remote body backup goes under `Remote backups` in the configured backup folder. Related attachments may be uploaded. The backup excludes attachment binaries. Download-only connections cannot publish. Resolve pending moves, mapping issues and unpublished dependencies in the regular review first.
@@ -176,11 +176,15 @@ Expand **Choose or edit the whole note** for whole-document actions. Editing the
 
 ### Review or restore several notes
 
+- On a standard connection, **Take Confluence version** or **Upload my PC version** advances to the next eligible note in the same filtered list. Each action checks the note again before applying. Remaining rows come from the last check. The list refreshes at the end or when you choose **Finish and recheck**. Pending ordering or held items can require an earlier refresh.
+- In **Both edited** or **PC edits kept**, check multiple notes to resolve together. Changing tabs or filters clears these choices. Regular upload selections are separate.
+- In **To upload**, use **Revert to Confluence version** or **Revert several PC edits** to discard local text edits without uploading. These actions require a verified link and exclude new notes, moves and renames.
+
 In **Both edited** and **PC edits kept**, the PC note stays on the left and Confluence stays on the right. **Preview saved result** shows headings, lists and tables without loading images or running diagrams. Check exact links and source text in the editor.
 
 1. In **Compare and merge**, choose sections and use **Save and open next note** to continue in the same category. **Skip for now** leaves the note untouched. **Previous note** returns to an earlier unresolved note. Standard connections refresh the list when you finish.
-2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Search by name, path, page ID or version (for example, `v3`), or filter by status. **Select results** adds only visible matches. If any selections are hidden, **Review all selected notes** shows the complete selection first. Check paths and versions before confirming. Each selected note gets a restore copy. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
-3. Use **Undo draft change** before saving. After saving, expand **Review or undo saved changes** and choose a note. If the note has changed since the save, open the backup and compare manually.
+2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Search by name, path, page ID or version (for example, `v3`), or filter by status. **Select results** adds only visible matches. If any selections are hidden, **Review all selected notes** shows the complete selection first. Check paths and versions before confirming. Check the backup option. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
+3. Use **Undo draft change** before saving. If you kept a backup, expand **Review or undo saved changes** and choose a note. If the note has changed since the save, open the backup and compare manually.
 
 Reopen the comparison and choose **Resume unsaved draft** to retrieve an unfinished edit. The review keeps up to 20 drafts in memory. Drafts are unavailable after the relevant content or connection changes, the review session ends or the app restarts.
 
@@ -252,7 +256,7 @@ Choose **Sync tab → Get latest documents** to update notes and verified locati
 
 Use **Get latest documents** for daily updates. To replace the whole folder, expand **Reset and download again** and review the backup option before starting.
 
-- Enable **Download only** in settings to disable uploads. Replacing local edits manually requires confirmation and a verified restore copy.
+- Enable **Download only** in settings to disable uploads. Review the backup option before confirming replacement of local edits. Scheduled downloads leave local edits in place.
 - **Automatic downloads** are off by default. After connecting, select 5, 15, 30 or 60 minutes and confirm. The plugin checks at startup and at that interval while Obsidian is open. Edited notes, missing local notes and uncertain links wait for review.
 - **Pause automatic downloads** keeps the interval and stays paused after restart. Use **Resume automatic downloads** on the same connection when ready. Wait for an active download to finish before changing its schedule.
 - If automatic saving fails, independent notes can still download when the new file is absent or the existing text is unchanged. The failed note and its descendants wait. An uncertain write or changed connection stops the operation.
@@ -794,7 +798,21 @@ Ordinary **Import** restores or updates documents and creates folders; it does n
 
 Only empty, uniquely linked folders inside the current PC folder qualify. Files (including hidden files), unlinked child folders, linked-document parents, excluded/shared paths, incomplete catalogs and permission errors protect the folder. Select each managed child before a parent. Already absent folders only release their obsolete connection record. Interrupted cleanup preserves progress: **Reconcile removed folders** confirms absent paths; present folders require **End this review**, then a new review. No file or Confluence content is removed by this action. Empty directory removal has no system-trash restoration copy.
 
-Before replacing local text, **Keep a restore copy before replacing PC text** defaults on for that operation. Turn it off and acknowledge if you accept replacing text without a restore copy; the final confirmation repeats the choice. This applies to imports, conflicts, selected text changes, reloads and restoring an older backup. A skipped copy creates no backup file, history receipt or restore button. Failed requested copy storage stops before replacement. **Connection recovery records** and snapshots that prove approved remote changes remain required; they are not ordinary document copies. Interrupted reloads keep their original choice.
+### PC text backups
+
+Choose a default for this connection on this PC under **Settings → Confluence Folder Sync → PC text backups**.
+
+| Choice | Behavior |
+| --- | --- |
+| **Keep existing defaults** | New and existing connections keep the previous behavior for each operation. |
+| **Only PC edits** | Regular and scheduled downloads skip copies of unedited PC text. Conflict resolution and reverting PC edits still start with backups on. |
+| **Back up manually** | Optional copies start off, including when resolving conflicts or reverting edits. Turn on the backup switch in the confirmation to keep a copy for that operation. |
+
+In a note’s details, open **Back up this note** or **Note backups**, then choose **Back up now**. If a matching manual backup for this note and connection is still in history, the plugin verifies and reuses the file. Choose **Manual backups** to show only manually saved copies for this connection. Choose **Compare backup** to review differences before restoring.
+
+History keeps the most recent 100 manual records per connection separately from automatic copies. Large downloads cannot push them out of the list. Older files stay in place even when records reach the limit or you change the setting.
+
+You cannot undo replacements from history without a copy. If a requested copy fails, replacement stops. Required backups for stashes, trash and remote overwrites remain in place. A full reset has a separate folder backup option. **Connection recovery records** and snapshots that prove approved remote changes remain required; they are not ordinary document copies. Interrupted reloads keep their original choice.
 
 If **Download to a new folder → Preview download** points to your current connection folder, a local explanation offers **Check changes in current folder**. Clicking Preview does not connect or navigate; the explicit action opens an idle review. Choose **Check changes**, then import missing documents. A valid interrupted fresh download still resumes normally.
 

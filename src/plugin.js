@@ -90,6 +90,19 @@ class SyncSettings extends PluginSettingTab {
       .addToggle(toggle => toggle.setValue(settings.downloadOnly === true).onChange(async enabled => {
         await configure('downloadOnly', enabled); this.display();
       }));
+    if (ready) new Setting(containerEl).setName(t('PC text backups'))
+      .setDesc(t('Choose when to save PC text before downloading. Manual mode also skips automatic copies during conflict resolution. Stashes, trash and remote replacements still require backups.'))
+      .addDropdown(input=>input.addOption('standard',t('Keep existing defaults')).addOption('edits',t('Only PC edits'))
+        .addOption('manual',t('Back up manually')).setValue(pcBackupMode(plugin)).onChange(async mode=>{
+          input.setDisabled(true);
+          try {
+            if (mode!=='standard' && !await plugin.confirm(t('PC text backups'),
+                t(mode==='manual'?'Skip optional PC restore copies on this connection, including local edits? You can still make a backup before replacing text.':
+                'Skip restore copies for unchanged PC files during manual and scheduled downloads? Local edits still get a backup.'),t('Apply changes'))) return;
+            await setPCBackupMode(plugin,context,mode);
+          } catch(error) {new Notice(localizedError(error,plugin.language));}
+          finally {this.display();}
+        }));
     if (ready && !settings.downloadOnly) {
       const profile=activePathProfile(plugin);
       const advanced=containerEl.createEl('details',{cls:'cfs-settings-tools'});

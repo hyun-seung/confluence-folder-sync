@@ -113,6 +113,7 @@ function renderChangeEntry(modal,parent,row) {
     });
     modal.rowToggles.set(row.key,toggle);
   }
+  else modal.resolutionSelection?.add(item,row);
   const button=item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
     title:location||title,'aria-label':[t('Inspect change'),location||title,t(modal.groupLabels[syncDisplayGroup(row)]??row.group),t(label)].join(' · ')}});
   modal.inspectButtons.set(row.key,button);
@@ -214,7 +215,8 @@ function reviewExclusionRules(source,row) {
 function renderPathOptions(modal,host,row) {
   const path=row.recovery?.from || row.path,t=modal.t;
   const count=path && row.kind!=='folder' ? connectionBackups(modal.plugin,path).length : 0;
-  if (count) new Setting(host).addButton(button=>button.setButtonText(t('Note backups ({count})',{count}))
+  if (count || path && row.kind!=='folder' && modal.app.vault.getFileByPath(path)?.extension==='md')
+    new Setting(host).addButton(button=>button.setButtonText(count?t('Note backups ({count})',{count}):t('Back up this note'))
     .setDisabled(modal.busy).onClick(()=>modal.openHistory(path)));
   const rules=reviewExclusionRules(modal.plugin.data.settings.source,row);
   if (!rules.length) return;
@@ -265,8 +267,12 @@ function renderChangeDetails(modal,host,row) {
   const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):
     output?.move && row.group==='Outgoing' ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
   if (row.group==='Outgoing' && input?.status==='Local changes' && !output?.move && !output?.renamedFrom) {
-    const candidate=resolutionItem({...row,group:'Conflict'});
-    if (candidate?.proof) renderStashButton(modal,host,candidate,host,host.createDiv({attr:{role:'status'}}));
+    const rollback=rollbackItem(row);
+    if (rollback) renderRollback(modal,host,rollback);
+    else {
+      const candidate=resolutionItem({...row,group:'Conflict'});
+      if (candidate?.proof) renderStashButton(modal,host,candidate,host,host.createDiv({attr:{role:'status'}}));
+    }
   }
   if (!action && row.group==='Conflict') renderAttention(modal,host,row);
   if (row.outgoing && row.path && row.outgoing.title && row.outgoing.title!==normalized(row.path.split('/').at(-1).replace(/\.md$/i,''))) {

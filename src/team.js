@@ -570,10 +570,11 @@ class TeamStructureModal extends ConnectionScopedModal {
 // Retention affects index entries only, never the backup files in the vault.
 function retainedRestoreCopies(records) {
   let regular=0;
-  const counts=new Map(),keep=[];
+  const stashes=new Map(),manual=new Map(),keep=[];
   for(let i=records.length-1;i>=0;i--) {
     const receipt=records[i];
-    if (receipt?.stash) {
+    if (receipt?.stash || receipt?.manual===true) {
+      const counts=receipt.stash?stashes:manual;
       const id=receipt.connectionId??'default', count=counts.get(id)??0;
       if(count>=100) continue;
       counts.set(id,count+1);
