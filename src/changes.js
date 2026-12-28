@@ -26,36 +26,6 @@ async function rememberSyncReviewMode(plugin, incomingOnly, check = () => {}) {
   }, { fresh: true });
 }
 
-function renderSyncConflictHelp(modal, host, row) {
-  const blocker = row.blocker ?? row.incoming?.blocker;
-  const label = blocker === 'occupied-local-path' ? 'A different file occupies the download path. Keep it and review its location.' :
-    blocker === 'both-changed' ? 'Both document bodies changed. Compare the two versions below.' :
-    blocker === 'remote-structure' ? 'This document moved remotely. Review its connection and location first.' :
-    blocker === 'local-assets' ? 'Local attachments or conversion settings changed. Keep them until reviewed.' :
-    blocker === 'missing-baseline' ? 'The comparison baseline is missing. Review the existing connection before replacing text.' : null;
-  if (label && !resolutionItem(row)) host.createEl('p', {cls:'cfs-field-hint', text:modal.t(label)});
-  if (blocker==='unavailable') {
-    const note=host.createEl('p',{cls:'cfs-field-hint',text:modal.t('Check access and try again. An unavailable page may still exist.')});
-    if (row.id && /^\d+$/.test(row.id)) note.append(' · ID '+row.id);
-    new Setting(host).addButton(button=>button.setButtonText(modal.t('Recheck access')).setDisabled(modal.busy)
-      .onClick(async()=>{
-        if (modal.busy || !modal.opened || !host.contains(button.buttonEl)) return;
-        const prior=modal.review;
-        if (modal.selected.size && !await confirmSyncTask(modal,modal.t('Recheck access'),modal.t('Refresh and clear the current selection?'),modal.t('Recheck access'))) return;
-        if (modal.opened && !modal.busy && modal.review===prior && host.contains(button.buttonEl)) {
-          modal.query=modal.kindFilter='';modal.userGroupChosen=false;modal.initialGroupChosen=false;
-          await modal.load(modal.incomingOnly,false,null,null,null,prior.reviewPath);
-        }
-      }));
-  }
-  if (row.path && modal.app.vault.getFileByPath(row.path)) new Setting(host)
-    .addButton(button => button.setButtonText(modal.t('Open local document')).setDisabled(modal.busy)
-      .onClick(() => { if (modal.app.vault.getFileByPath(row.path)) void modal.app.workspace.openLinkText(row.path, '', true); }));
-  if (blocker === 'remote-structure' && modal.review.rows.some(item => item.group === 'Recovery')) new Setting(host)
-    .addButton(button => button.setButtonText(modal.t('Review connection changes')).setDisabled(modal.busy)
-      .onClick(() => { modal.group = 'Recovery'; modal.userGroupChosen = true; modal.renderRows(); }));
-}
-
 function folderMoveGroups(rows) {
   const groups = new Map();
   for (const row of rows) {
@@ -184,16 +154,22 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     if (options.reviewPath && options.reviewPath!==client.config.source) {
       const path=options.reviewPath;
       if (!pathIn(syncPathFold(path),syncPathFold(client.config.source)) || vaultPath(path)!==normalized(path)) throw new SyncError(CONNECTION_STALE);
-      const ids=new Set();
-      for (const [key,entry] of Object.entries(profile.pages)) {
-        if (key.startsWith('file:') && teamInPath({path:key.slice(5),outgoing:{renamedFrom:entry.renamedFrom??entry.structureMove?.from}},path)) ids.add(entry.id);
+      // The explorer folder scopes discovery, never expands an approved selection.
+      if (!options.selectedPaths) {
+        const ids=new Set();
+        for (const [key,entry] of Object.entries(profile.pages)) {
+          if (key.startsWith('file:') && teamInPath({path:key.slice(5),outgoing:{renamedFrom:entry.renamedFrom??entry.structureMove?.from}},path)) ids.add(entry.id);
+        }
+        options={...options,recheckIds:ids};
       }
-      options={...options,recheckIds:ids};
     }
+    // Only an explicit access retry may omit previously unchanged notes.
+    // Never copy old rows into the new review or treat it as a full check.
+    const accessSkip = !options.reviewPath && options.quick !== false && options.accessSkip;
     const incoming = await reviewWorkingFolder(app, reads, profile, false, {
       prefetchAttachments: true, partial: options.incomingOnly === true, quick: options.quick !== false,
-      verifyIds:options.verifyIds, retryIds:options.incomingOnly && client.config.downloadOnly ? options.retryIds : null,
-      recheckIds:options.recheckIds, reviewPath:options.reviewPath });
+      accessSkip, verifyIds:options.verifyIds, retryIds:options.incomingOnly && client.config.downloadOnly ? options.retryIds : null,
+      recheckIds:options.recheckIds, reviewPath:options.reviewPath, selectionOnly:!!options.selectedPaths });
     // A deleted working root can be restored from reviewed remote pages. Publication
     // still uses preparedNotes' strict existing-root guard in every actual writer.
     const root = workingDestination(app.vault, client.config.source, true);
@@ -208,15 +184,21 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     const idle=downloadPaths?.size===0 && downloadRecovery &&
       !downloadRecovery.deferReason && !downloadRecovery.rows.length &&
       incoming.rows.every(row=>row.status==='Unchanged') && incoming.folderRows.every(row=>row.status==='Unchanged');
-    const localScope=!options.incomingOnly && options.reviewPath && options.recheckIds ? path=>{
+    const accessSkipped=accessSkip?.size && incoming.deferredContent?.size ? incoming.deferredContent : null;
+    const localScope=options.incomingOnly ? null : accessSkipped ?
+      path=>!accessSkipped.has(profile.pages['file:'+path]?.id) :
+      options.recheckIds && (options.reviewPath || options.selectedPaths) ? path=>{
       const entry=profile.pages['file:'+path];
-      return teamInPath({path},options.reviewPath) || options.recheckIds.has(entry?.id);
+      return options.recheckIds.has(entry?.id) || (options.selectedPaths ? options.selectedPaths.has(path) :
+        teamInPath({path},options.reviewPath));
     } : null;
     const tree = root && !idle ? await preparedNotes(app, client.config, () => client.check?.(), downloadPaths, profile, undefined, event => reportReview(client, event),localScope) : { notes: [], folders: [], exclusionKey: syncExclusionKey(client.config) };
     await client.check();
-    const publication = options.incomingOnly && (idle || client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
+    const catalog = options.incomingOnly && (idle || client.config.downloadOnly === true || usesCurrentFolderTitles(profile)) ?
+      null : await reads.catalog();
+    const publication = !catalog ?
       { target: incoming.target, connectionContext: incoming.context, exclusionKey: incoming.exclusionKey, rows: [] } :
-      await prepareSyncPublication(app, reads, profile, tree, await reads.catalog(), incoming.deferredContent);
+      await prepareSyncPublication(app, reads, profile, tree, catalog, incoming.deferredContent);
     const localInputs = new Map(tree.notes.map(note => {
       const entry = profile.pages["file:" + note.path];
       const baseline = entry?.migratedInputHash ?? entry?.inputHash;
@@ -241,12 +223,12 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
     }
     if (options.incomingOnly) {
       restrictToDownloads(merged);
-    } else if (options.recheckIds) {
+    } else if (options.recheckIds || accessSkipped) {
       merged.pageOrder = {plans:[]};
     } else if (usesCurrentFolderTitles(profile)) {
       merged.aliasLinks = await reviewAliasLinks(app,reads,profile);
       merged.pageOrder = {plans:[]};
-    } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, await reads.catalog());
+    } else merged.pageOrder = await preparePageOrder(app, reads, profile, tree, publication, catalog);
     if (settingsProof!==syncExecutionSettings(client.config)) throw new SyncError(CONNECTION_STALE);
     if (options.reviewPath && options.reviewPath!==client.config.source) {
       merged.reviewPath=options.reviewPath;
@@ -254,10 +236,16 @@ async function prepareSyncChanges(app, client, profile, check = () => {}, progre
       merged.rows=merged.rows.filter(row=>teamInPath(row,options.reviewPath));
     }
     if (client.config.folderRules?.length) for(const row of merged.rows) {
-      if (row.group==='Outgoing' && [row.path,row.outgoing?.renamedFrom,row.outgoing?.from,profile.pages['file:'+row.path]?.renamedFrom].some(path=>teamRestricted(client.config,path,'pull'))) {
+      if ((row.group==='Outgoing' || row.group==='Conflict' && !row.incoming && !row.id && titleBlocker(row)) &&
+          [row.path,row.outgoing?.renamedFrom,row.outgoing?.from,profile.pages['file:'+row.path]?.renamedFrom].some(path=>teamRestricted(client.config,path,'pull'))) {
         row.group='Conflict';row.blocker='pull-only';row.reason=TEAM_PROTECTED;
       }
     }
+    if (accessSkipped) {
+      merged.accessSkipped=accessSkipped;
+      merged.publication.scoped=true;
+    }
+    if (!options.incomingOnly) indexDuplicateTitles(merged,tree,profile,catalog);
     merged.settingsProof=settingsProof;
     return merged;
   } finally { client.check = previous; client.reviewProgress = previousProgress; }
@@ -336,7 +324,11 @@ function restrictToDownloads(review) {
 
 // UI categories never grant write access. Keep the original group for
 // execution, interruption journals and final revalidation.
+function bulkSyncEligible(modal,row) {
+  return modal.eligible(row) && syncDisplayGroup(row)!=='Diagrams';
+}
 function syncDisplayGroup(row) {
+  if (row.group==='Outgoing' && row.outgoing?.diagramReview) return 'Diagrams';
   if (row.group!=='Conflict') return row.group;
   const blocker=row.blocker??row.incoming?.blocker;
   if (blocker==='unavailable') return 'Unavailable';
@@ -346,9 +338,9 @@ function syncDisplayGroup(row) {
 }
 function syncDisplayCounts(rows) {
   const counts=syncReviewCounts({rows});
-  for (const row of rows) if (row.group==='Conflict') {
+  for (const row of rows) {
     const key=syncDisplayGroup(row);
-    if (key!=='Conflict') {counts.Conflict--;counts[key]=(counts[key]??0)+1;}
+    if (key!==row.group) {counts[row.group]--;counts[key]=(counts[key]??0)+1;}
   }
   return counts;
 }
@@ -357,22 +349,24 @@ function syncSummaryCounts(review) {
   counts.Conflict+=(counts.Both??0)+(counts.Unavailable??0);
   return counts;
 }
-function syncRowsInGroup(rows,group,selected) {
+function syncRowsInGroup(rows,group,selected,review) {
+  if (group==='Recheck') return rows.filter(row=>review.recheckKeys?.has(row.key));
   return rows.filter(row=>group==='All' || (group==='Selected' ? selected?.has(row.key) :
-    group==='Changes' ? row.group!=='Unchanged' : syncDisplayGroup(row)===group));
+    group==='Changes' ? row.group!=='Unchanged' && syncDisplayGroup(row)!=='Diagrams' : syncDisplayGroup(row)===group));
 }
 
 function visibleSyncRows(review,group,query,selected) {
-  return syncRowsInGroup(searchSyncRows(review,query),group,selected);
+  return syncRowsInGroup(searchSyncRows(review,query),group,selected,review);
 }
 
 const SYNC_REVIEW_PAGE_SIZE = 50;
 function syncReviewPage(review, group, query, page = 0, selected, kind) {
   const results=filterSyncRows(review,query,kind);
-  const matching=syncRowsInGroup(results,group,selected);
+  const matching=syncRowsInGroup(results,group,selected,review);
   const counts=syncDisplayCounts(results);
+  if (review.recheckKeys) counts.Recheck=results.filter(row=>review.recheckKeys.has(row.key)).length;
   counts.All=results.length;
-  counts.Changes=results.length-counts.Unchanged;
+  counts.Changes=results.length-counts.Unchanged-(counts.Diagrams??0);
   // Opening Selected always clears the search to expose the full transfer scope.
   counts.Selected=selected?.size??0;
   const index = Math.max(0, Math.min(Number.isInteger(page) ? page : 0, Math.ceil(matching.length / SYNC_REVIEW_PAGE_SIZE) - 1));
@@ -386,18 +380,40 @@ function syncRowRevision(row) {
 }
 function remainingSelections(review,selected,direction) {
   const wanted=direction==='Incoming'?'Outgoing':direction==='Outgoing'?'Incoming':null;
-  const proofs=new Map();
+  const proofs=new Map(), hints=new Map();
   for (const [key,row] of uniqueSyncRows(review.rows.filter(row=>selected.has(row.key)))) {
-    if (!['Incoming','Outgoing'].includes(row?.group) || wanted && row.group!==wanted) continue;
+    if (!row || wanted && row.group!==wanted) continue;
+    hints.set(key,{path:row.path,group:row.group,version:row.incoming?.version,inputHash:row.outgoing?.inputHash});
+    if (!['Incoming','Outgoing'].includes(row.group)) continue;
     const proof=row.group==='Incoming'?row.incoming?.fingerprint:row.outgoing?.fingerprint;
     if (typeof proof==='string' && proof) proofs.set(key,syncRowRevision(row));
   }
-  return {proofs,target:review.target,context:review.context,mode:review.mode,
+  return {proofs,hints,target:review.target,context:review.context,mode:review.mode,path:review.reviewPath,
     settings:review.settingsProof,excluded:review.exclusionKey};
+}
+function selectionHolds(saved,review,selected,t) {
+  const reasons=new Map(), missing=[];
+  if (!saved?.hints?.size) return {reasons,missing};
+  const current=uniqueSyncRows(review.rows);
+  for (const [key,old] of saved.hints) {
+    if (selected.has(key)) continue;
+    const row=current.get(key);
+    if (!row) { missing.push(old.path || key); continue; }
+    const version=row.incoming?.version;
+    reasons.set(key,row.group==='Unchanged'?t('Already up to date. No action needed.'):
+      row.path!==old.path?t('Location changed from {path}. Review the new location.',{path:old.path}):
+      Number.isSafeInteger(old.version) && Number.isSafeInteger(version) && version!==old.version?
+        t('Version changed from v{before} to v{after}. Compare again.',{before:old.version,after:version}):
+      old.inputHash && row.outgoing?.inputHash && old.inputHash!==row.outgoing.inputHash?
+        t('PC content or attachments changed. Compare again.'):
+      row.group!==old.group?t('Sync action changed. Review the new action.'):
+        t('The previous selection could not be verified. Review the note and its connection.'));
+  }
+  return {reasons,missing};
 }
 function verifiedSelections(saved,review) {
   if (!saved || !review?.target || saved.target!==review.target || saved.context!==review.context ||
-      saved.settings!==review.settingsProof || saved.mode!==review.mode || saved.excluded!==review.exclusionKey ||
+      saved.path!==review.reviewPath || saved.settings!==review.settingsProof || saved.mode!==review.mode || saved.excluded!==review.exclusionKey ||
       !saved.proofs.size || review.pageOrder?.pending) return [];
   const fresh=uniqueSyncRows(review.rows.filter(row=>saved.proofs.has(row.key))), keys=[];
   for (const [key,revision] of saved.proofs) {
@@ -409,13 +425,25 @@ function verifiedSelections(saved,review) {
 
 // Raised only by the pre-write comparison. Never retry a writer or treat a
 // failure after a PUT as an invitation to start another operation.
-class SelectionVersionChanged extends Error {
-  constructor(prior,row) {
+class SelectionChanged extends Error {
+  constructor(keys,prior,row) {
     super('The page changed during review. Check changes again.');
-    this.key=prior.key;
-    this.before=prior.incoming.version;
-    this.after=row.incoming.version;
+    this.keys=keys;
+    if (row && prior.key==='page:'+prior.id && prior.id===row.id && prior.path===row.path &&
+        Number.isSafeInteger(prior.incoming?.version) && Number.isSafeInteger(row.incoming?.version) &&
+        row.incoming.version>prior.incoming.version) {
+      this.before=prior.incoming.version;
+      this.after=row.incoming.version;
+    }
   }
+}
+
+function selectionRecheck(review,selected,message,changed=[]) {
+  const wanted=new Set([...selected,...changed]);
+  const saved=remainingSelections(review,wanted,null);
+  for (const key of changed) saved.proofs.delete(key);
+  const ids=new Set(review.rows.filter(row=>wanted.has(row.key)).map(row=>row.id).filter(Boolean));
+  return {saved,other:wanted.size,ids,message,wanted};
 }
 
 function checkedSyncSelection(review, current, direction, keys) {
@@ -425,17 +453,15 @@ function checkedSyncSelection(review, current, direction, keys) {
   if (!["Incoming", "Outgoing"].includes(direction) || !keys.length) throw new Error("Select at least one eligible note.");
   const revision = syncRowRevision;
   const priorRows = uniqueSyncRows(review.rows), currentRows = uniqueSyncRows(current.rows);
-  return [...new Set(keys)].map(key => {
-    const prior = priorRows.get(key), row = currentRows.get(key);
-    if (!prior || !row || row.group !== direction || prior.group !== direction || revision(row) !== revision(prior)) {
-      if (prior?.group===direction && row && key==='page:'+prior.id && prior.id===row.id &&
-          prior.path===row.path && Number.isSafeInteger(prior.incoming?.version) &&
-          Number.isSafeInteger(row.incoming?.version) && row.incoming.version>prior.incoming.version)
-        throw new SelectionVersionChanged(prior,row);
-      throw new Error("The page changed during review. Check changes again.");
-    }
-    return row;
-  });
+  const changed=[], rows=[];
+  for (const key of new Set(keys)) {
+    const prior=priorRows.get(key),row=currentRows.get(key);
+    if (prior?.group!==direction) throw new Error("The page changed during review. Check changes again.");
+    if (row?.group!==direction || revision(row)!==revision(prior)) changed.push(key);
+    else rows.push(row);
+  }
+  if (changed.length) throw new SelectionChanged(changed,priorRows.get(changed[0]),currentRows.get(changed[0]));
+  return rows;
 }
 
 // One preflight for selected transfers and the latest-download plan. Only a
@@ -451,17 +477,20 @@ async function revalidateSyncExecution(app,client,profile,review,direction,keys,
   const moving=latest?.keys.length>0;
   const pageOnly=keys.length && keys.every(key=>/^page:\d+$/.test(key));
   let narrow=direction==='Incoming' && pageOnly && !moving && !latest?.deferred?.length;
-  if (direction==='Outgoing' && pageOnly && !review.pageOrder?.plans.length && !review.publication?.selectedFoldersOnly) {
+  if (direction==='Outgoing' && pageOnly && !review.publication?.selectedFoldersOnly) {
     const selected=uniqueSyncRows(review.rows);
+    const ordered=new Set(control.orderAfterUpload===false?[]:review.pageOrder?.plans.flatMap(plan=>plan.reason?[]:plan.notes.map(note=>note.path)));
     narrow=keys.every(key=>{
       const row=selected.get(key),output=row?.outgoing;
-      return row?.group==='Outgoing' && output?.status==='Changed' && !output.move &&
+      return row?.group==='Outgoing' && !ordered.has(row.path) && output?.status==='Changed' && !output.move &&
         !output.renamedFrom && !output.recovery && !output.dependencies?.length;
     });
   }
   const recheckIds=narrow?new Set(keys.map(key=>key.slice(5))):null;
+  const selectedPaths=narrow && !latest && Array.isArray(review.rows) ?
+    new Set(review.rows.filter(row=>recheckIds.has(row.id)).map(row=>row.path)) : null;
   const current=latest && control.immediate===true && !moving ? review :
-    await prepareSyncChanges(app,client,profile,check,control.stage,{incomingOnly:review.mode==='incoming',recheckIds});
+    await prepareSyncChanges(app,client,profile,check,control.stage,{incomingOnly:review.mode==='incoming',recheckIds,selectedPaths,reviewPath:review.reviewPath});
   if (direction==='Outgoing' && !!review.publication?.selectedFoldersOnly !== !!current.publication?.selectedFoldersOnly)
     throw new SyncError(FOLDER_NAME_STALE);
   const rows=latest && !keys.length ? [] : checkedSyncSelection(review,current,direction,keys);
@@ -512,8 +541,12 @@ async function applySyncDownload(app,client,profile,save,current,selected,record
   if ([...updates.values()].includes(null)) throw new SyncError(LATEST_IMPORT_STALE);
   const verifyLocalInputs=await syncDownloadInputGuards(app,client,profile,scope,updates,control.check);
   await control.check();
-  return applyWorkingFolder(app,client,profile,save,current.incoming,selected,recordBackup,
-    control.check,control.progress,policy,{verifyLocalInputs,failures:control.failures,counts:control.counts});
+  const previous=client.reviewProgress;
+  if (control.stage) client.reviewProgress=control.stage;
+  try {
+    return await applyWorkingFolder(app,client,profile,save,current.incoming,selected,recordBackup,
+      control.check,control.progress,policy,{verifyLocalInputs,failures:control.failures,counts:control.counts});
+  } finally {client.reviewProgress=previous;}
 }
 
 async function applySyncChanges(app, client, profile, save, review, direction, keys, recordBackup, control = {}) {
@@ -553,7 +586,7 @@ function initialSyncGroup(review) {
   const groups = new Set(review.rows.map(syncDisplayGroup));
   if (groups.has("Incoming") !== groups.has("Outgoing")) return groups.has("Incoming") ? "Incoming" : "Outgoing";
   if (!groups.has("Incoming") && !groups.has("Outgoing"))
-    for (const key of ['Both','Conflict','Unavailable','Kept']) if (groups.has(key)) return key;
+    for (const key of ['Both','Conflict','Unavailable','Kept','Diagrams']) if (groups.has(key)) return key;
   return "Changes";
 }
 
@@ -563,10 +596,12 @@ class SyncChangesModal extends WorkingFolderModal {
   onClose() {
     if (this.transferringToView) return;
     this.cancelled = true; stopReviewProgress(this); this.review = null; this.pageReview = null;
-    this.resolutionDrafts?.clear(); this.clearedSelection=null; this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
+    this.resolutionDrafts?.clear(); this.clearedSelection=this.retrySelection=null; this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
   }
   releaseTree() {
     this.canReviewUploads=false;
+    this.quietSummary?.parentElement?.classList.remove('cfs-clean');
+    this.quietSummary=null;
     this.kindSelect=this.foldButton=null;
     this.navObserver?.disconnect();
     this.navObserver = this.checkStamp = null;
@@ -590,6 +625,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const { contentEl, t } = this;
     this.releaseTree();
     if (this.clearedSelection?.review!==this.review) this.clearedSelection=null;
+    if (this.retrySelection && (this.review || this.retrySelection.scope!==explorerScope(this.plugin))) this.retrySelection=null;
     contentEl.empty();
     const ready = !this.plugin.data.folderRebuild && (!this.workspaceView || connectionReadiness(this.plugin).ready);
     if (ready) renderSyncHeader(this);
@@ -654,7 +690,11 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status || Boolean(this.review) && this.latestResult?.review===this.review &&
       this.latestResult.status===this.status;
-    if (!this.review && this.status && !this.busy && !interruptedReview(this.plugin)) new Setting(contentEl)
+    const retry=this.retrySelection;
+    if (!this.review && !this.busy && retry) new Setting(contentEl)
+      .setDesc(t('Recheck the previous selection. Completed items are skipped. Changes need fresh confirmation.'))
+      .addButton(button=>button.setButtonText(t('Retry selection check')).onClick(()=>this.retryCheck(retry)));
+    else if (!this.review && this.status && !this.busy && !interruptedReview(this.plugin)) new Setting(contentEl)
       .addButton(button => button.setButtonText(t('Review remaining changes')).onClick(() => this.load()));
     mountReviewProgress(this, contentEl);
     renderResolutionUndo(this,contentEl);
@@ -664,14 +704,27 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.review.recovery) renderPCCleanup(this,contentEl,this.review.rows.map(row=>missingItem(row.recovery)).filter(Boolean),this.review.recovery);
     contentEl.createEl('p', { cls: 'cfs-field-hint', text: t('Documents: {notes} · Folders: {folders}', { notes: this.review.rows.filter(row => row.kind !== 'folder').length, folders: this.review.rows.filter(row => row.kind === 'folder').length }) });
     if (this.review.aliasLinks) renderAliasLinks(this,contentEl,this.review.aliasLinks,t);
-    if (this.review.publication?.nameIssue && !this.review.recovery?.rows.length) contentEl.createEl("p", { cls: "cfs-name-alert", text: this.review.publication.nameIssue, attr: { role: "alert" } });
+    const titleIssue=this.review.rows.find(row=>row.group==='Conflict' && !row.id && !row.incoming && duplicateNotes.has(row));
+    const showNameIssue=this.review.publication?.nameIssue && !this.review.recovery?.rows.length;
+    const focus=titleIssue || showNameIssue && this.review.rows.find(row=>row.blocker==='occupied-local-path' && titleBlocker(row));
+    if (focus) {
+      const banner=contentEl.createDiv({cls:'cfs-name-alert',attr:{role:'alert'}});
+      const label=titleIssue?'Review duplicate titles ({count})':'Review saved document links';
+      banner.createSpan({text:t(attentionStep(focus)[0])+' · '+(titleIssue?focus.outgoing.title:focus.path)+' '});
+      attentionButton(this,banner,label,()=>{
+        this.query=this.kindFilter='';this.searchInput?.setValue('');
+        this.restoreInspection=focus.key;this.showGroup(syncDisplayGroup(focus));
+      },{count:duplicateNotes.get(focus)?.peers.length});
+    } else if (showNameIssue) {
+      contentEl.createEl('p',{cls:'cfs-name-alert',text:this.review.publication.nameIssue,attr:{role:'alert'}});
+    }
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
-    const labels = this.groupLabels = { Changes:"Changed items", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Kept:'PC edits kept', Both:'Both edited', Unavailable:'Could not check', Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
+    const labels = this.groupLabels = { Changes:"Changed items", Recheck:"Review again", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Diagrams:"Review diagrams", Kept:'PC edits kept', Both:'Both edited', Unavailable:'Could not check', Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
     if (this.review!==this.pageReview) this.kindFilter='';
     const display=syncDisplayCounts(this.review.rows);
-    const groups = ["Changes","Selected",...(display.Recovery?["Recovery"]:[]),"Incoming","Outgoing",
-      ...['Kept','Both','Unavailable'].filter(key=>display[key]),"Conflict","All","Unchanged"];
+    const groups = ["Changes","Selected",...(this.review.recheckKeys?.size?["Recheck"]:[]),...(display.Recovery?["Recovery"]:[]),"Incoming","Outgoing",
+      ...['Diagrams','Kept','Both','Unavailable'].filter(key=>display[key]),"Conflict","All","Unchanged"];
     if (!groups.includes(this.group)) this.group=initialSyncGroup(this.review);
     for (const group of groups) {
       const tab = this.tabsEl.createEl("button", { cls: "cfs-sync-tab", attr: { type: "button", role: "tab", "data-group": group } });
@@ -713,7 +766,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.selectVisibleButton=button;
       button.onClick(()=>{
         if (this.busy || this.selectVisibleButton!==button || !this.reviewPage) return;
-        const rows=this.reviewPage.rows.filter(row=>this.eligible(row));
+        const rows=this.reviewPage.rows.filter(row=>bulkSyncEligible(this,row));
         this.setReviewRows(rows,!rows.every(row=>this.selected.has(row.key)));
       });
     }).addButton(button=>{
@@ -764,6 +817,7 @@ class SyncChangesModal extends WorkingFolderModal {
     const bench=contentEl.createDiv({cls:'cfs-workbench'});
     const main=renderSyncNavigation(this,bench);
     renderTeamTools(this,top);
+    renderReviewOutcome(this,top,bench,display);
     bench.addEventListener('keydown',event=>{
       if (this.busy || event.isComposing || event.defaultPrevented || event.shiftKey ||
           event.target.closest('input,textarea,select,[contenteditable=true]')) return;
@@ -812,7 +866,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (!this.canReviewUploads || this.busy || !this.opened || this.requestedImportIds ||
         this.plugin.unloaded || this.plugin.data.settings.downloadOnly) return;
     const context=connectionContext(this.plugin),review=this.review;
-    if (!review || this.incomingOnly || this.plugin.explorerHints?.dirty || this.plugin.syncSummary?.dirty) {
+    if (!review || review.accessSkipped || this.incomingOnly || this.plugin.explorerHints?.dirty || this.plugin.syncSummary?.dirty) {
       if (this.selected.size || this.mermaidDrafts.size || this.orderSelection?.size) {
         this.busy=true;
         try {
@@ -820,7 +874,7 @@ class SyncChangesModal extends WorkingFolderModal {
           if (!this.opened || this.plugin.unloaded || context!==connectionContext(this.plugin) || this.review!==review) return;
         } finally { this.busy=false; }
       }
-      await this.load(false);
+      await this.load(false,false,null,null,null,review?.reviewPath);
     }
     if (this.review && this.rowsEl && !this.incomingOnly && this.opened && context===connectionContext(this.plugin)) {
       this.showGroup('Outgoing');
@@ -912,6 +966,12 @@ class SyncChangesModal extends WorkingFolderModal {
   renderRows(edge) {
     if (!this.rowsEl || !this.review) return;
     const { t } = this;
+    if (this.quietSummary && (this.group!=='Changes' || this.query || this.kindFilter)) {
+      if (this.checkStamp) this.tabsEl.parentElement?.appendChild(this.checkStamp);
+      this.quietSummary.remove();
+      this.quietSummary=null;
+      this.contentEl.classList.remove('cfs-clean');
+    }
     const changed=this.pageReview !== this.review || this.pageGroup !== this.group || this.pageQuery !== this.query || this.pageKind!==this.kindFilter;
     this.pageKind=this.kindFilter;
     if (this.kindSelect) this.kindSelect.value=this.kindFilter||'';
@@ -961,6 +1021,15 @@ class SyncChangesModal extends WorkingFolderModal {
     this.rowsEl.setAttribute("aria-label", t(this.groupLabels[this.group]));
     revealSyncTab(this);
     const rows = page.rows;
+    if (page.counts.Diagrams && ['Changes','Outgoing','All','Diagrams'].includes(this.group)) {
+      const hint=this.rowsEl.createDiv({cls:'cfs-field-hint'});
+      hint.createSpan({text:t('Unchanged Markdown in {count} notes. Check diagrams and links separately. Bulk selection skips these notes.',{count:page.counts.Diagrams})});
+      if (this.group!=='Diagrams') {
+        const button=hint.createEl('button',{text:t('Review diagrams'),attr:{type:'button'}});
+        button.disabled=this.busy;
+        button.addEventListener('click',()=>{if (!this.busy && this.reviewPage===page) this.showGroup('Diagrams');});
+      }
+    }
     const displayed = new Set(rows);
     for (const move of folderMoveGroups(page.matching)) {
       if (!move.rows.some(row => displayed.has(row))) continue;
@@ -985,7 +1054,7 @@ class SyncChangesModal extends WorkingFolderModal {
       turn(-1,'Previous page',!page.index);
       nav.createSpan({text:t('Page {current} of {pages}',{current:page.index+1,pages:Math.ceil(page.matching.length/SYNC_REVIEW_PAGE_SIZE)})});
       turn(1,'Next page',page.start+rows.length>=page.matching.length);
-      const eligible=page.matching.filter(row=>this.eligible(row));
+      const eligible=page.matching.filter(row=>bulkSyncEligible(this,row));
       if (eligible.length && this.group!=='Selected') {
         this.matchingEligible=eligible;
         const button=this.allMatchingButton=pager.createEl('button',{text:t('Select all matching changes ({count})',{count:eligible.length}),attr:{type:'button'}});
@@ -998,7 +1067,7 @@ class SyncChangesModal extends WorkingFolderModal {
       const other=this.rowsEl.createEl('button',{cls:'cfs-other-results',text:t('Show results in all groups ({count})',{count:page.counts.All}),attr:{type:'button'}});
       other.disabled=this.busy;
       other.addEventListener('click',()=>{this.showGroup('All');this.rowsEl.focus();});
-    } else if (!rows.length) this.rowsEl.createEl("p", { cls:'cfs-list-empty',text:t(this.group==='Selected' && !this.query && !this.kindFilter ?
+    } else if (!rows.length && !(page.counts.Diagrams && ['Changes','Outgoing'].includes(this.group))) this.rowsEl.createEl("p", { cls:'cfs-list-empty',text:t(this.group==='Selected' && !this.query && !this.kindFilter ?
       'No items selected. Select changes in the other tabs to review them here.' :
       this.group==='Changes' && !this.query && !this.kindFilter ? 'No changes to apply.' : "No documents match this view.") });
     // Folder grouping can bring non-adjacent results together on the same page.
@@ -1089,10 +1158,10 @@ class SyncChangesModal extends WorkingFolderModal {
     this.incomingButton.buttonEl.hidden = !incoming;
     this.outgoingButton.buttonEl.hidden = !outgoing;
     if (this.recoveryButton) this.recoveryButton.buttonEl.hidden=!recovery;
-    const eligible=page.rows.filter(row=>this.eligible(row));
-    const onPage=eligible.filter(row=>this.selected.has(row.key)).length;
+    const eligible=page.rows.filter(row=>bulkSyncEligible(this,row));
+    const onPage=page.rows.filter(row=>this.selected.has(row.key)).length;
     const hidden=Math.max(0,total-onPage);
-    const complete=eligible.length>0 && onPage===eligible.length;
+    const complete=eligible.length>0 && eligible.every(row=>this.selected.has(row.key));
     this.selectVisibleButton.setButtonText(t(complete?'Deselect this page':'Select this page'))
       .setDisabled(this.busy || !eligible.length);
     this.selectVisibleButton.buttonEl.hidden=!eligible.length;
@@ -1120,8 +1189,34 @@ class SyncChangesModal extends WorkingFolderModal {
     this.reviewSelectionButton.hidden=!hidden || this.group==='Selected' && !this.query && !this.kindFilter;
     this.reviewSelectionButton.disabled=Boolean(this.busy);
   }
+  retryCheck(retry) {
+    if (!retry || this.retrySelection!==retry || this.busy || !this.opened || this.review ||
+        this.plugin.unloaded || retry.scope!==explorerScope(this.plugin)) return;
+    this.query=this.kindFilter='';
+    return this.load(retry.incoming,retry.full,null,null,retry.transfer,retry.path);
+  }
+  recheck(full=false,incoming=false,focus=null) {
+    if (!this.review && this.retrySelection?.incoming===incoming && !this.retrySelection.path && !full &&
+        this.retrySelection.scope===explorerScope(this.plugin))
+      return this.retryCheck(this.retrySelection);
+    const transfer=this.review && (this.selected.size || focus) && this.incomingOnly===incoming &&
+      this.connectionContext===connectionContext(this.plugin) ?
+      selectionRecheck(this.review,this.selected,this.t(focus?'Recheck access':'Review selection')):null;
+    if (transfer && focus && this.review.rows.includes(focus)) {
+      transfer.changedKey=focus.key;
+      if (focus.id) transfer.ids.add(focus.id);
+      if (!full && !this.review.reviewPath && !this.review.pageOrder?.plans?.length && !this.review.aliasLinks) {
+        const skip=new Set(this.review.accessSkipped);
+        for (const row of this.review.rows) if (row.id && row.kind!=='folder' && row.group==='Unchanged') skip.add(row.id);
+        if (skip.size) transfer.accessSkip=skip;
+      }
+    }
+    if (transfer) this.query=this.kindFilter='';
+    return this.load(incoming,full,null,null,transfer,this.review?.reviewPath);
+  }
   async load(incomingOnly,fullContent=false,inspectAfterLoad=null,recovered=null,transfer=null,reviewPath=null) {
     if (this.busy || !this.opened) return;
+    this.retrySelection=null;
     if (!reviewPath && (transfer || recovered || inspectAfterLoad) && this.review?.reviewPath) reviewPath=this.review.reviewPath;
     this.advancedOpen=false; this.clearedSelection=null;
     if (!transfer?.afterResolution) this.resolutionReceipts=null;
@@ -1141,19 +1236,29 @@ class SyncChangesModal extends WorkingFolderModal {
       activateRemoteConnection(this.plugin, this); this.guard();
       await this.plugin.rememberSyncReviewMode?.(this.incomingOnly, () => this.guard());
       const review = await this.plugin.withConnection(({ client, profile }) => prepareSyncChanges(this.app, client, profile, () => syncReadBoundary(this),
-        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent, verifyIds:transfer?.ids, reviewPath }), {
+        event => { this.scanProgress?.report(event); updateReviewProgress(this); }, { choices: this.recoveryChoices, localChoices: this.localRecoveryChoices, incomingOnly: this.incomingOnly, quick: !fullContent, verifyIds:transfer?.ids, accessSkip:transfer?.accessSkip, reviewPath }), {
           syncRecovery: true, pageOrder: true, readOnly: true, ephemeralProfile: true, check: () => this.guard(), onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); },
         });
       await syncReadBoundary(this);
       const counts=syncSummaryCounts(review);
-      if (!review.pageOrder?.pending && !review.reviewPath) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
+      const wholeFolder=!review.reviewPath && !review.accessSkipped && !review.pageOrder?.pending;
+      if (wholeFolder) await rememberSyncCheck(this.plugin,counts,this.incomingOnly,()=>this.guard());
       this.guard(); this.review = review; this.status = "";
-      if (!review.reviewPath && !review.pageOrder?.pending) rememberTeamVersions(this.plugin,review);
+      if (wholeFolder) rememberTeamVersions(this.plugin,review);
       if (this.orderAfterUpload===undefined) this.orderAfterUpload=this.plugin.data.connections?.[this.plugin.data.activeConnectionId]?.orderAfterUpload!==false;
       if (transfer) {
+        review.rechecked=true;
         const keys=verifiedSelections(transfer.saved,review);
         for (const key of keys) this.selected.add(key);
         this.group=keys.length?'Selected':transfer.other && counts.Unchanged!==review.rows.length?'Changes':initialSyncGroup(review);
+        if (transfer.saved?.hints?.size && !review.pageOrder?.pending) {
+          review.holds=selectionHolds(transfer.saved,review,this.selected,this.t);
+          review.recheckKeys=new Set(review.holds.reasons.keys());
+          if (review.recheckKeys.size) {
+            this.group='Recheck';
+            this.restoreInspection=review.recheckKeys.values().next().value;
+          }
+        }
         if (transfer.afterResolution) {
           const groups=syncDisplayCounts(review.rows);
           if (groups.Both) this.group='Both';
@@ -1161,7 +1266,7 @@ class SyncChangesModal extends WorkingFolderModal {
         }
         if (transfer.changedKey && !review.pageOrder?.pending) {
           const row=uniqueSyncRows(review.rows).get(transfer.changedKey);
-          if (row) {
+          if (row && (!transfer.nextConflict || resolutionItem(row)?.category==='Both')) {
             this.group=syncDisplayGroup(row);
             this.restoreInspection=row.key;
           }
@@ -1171,7 +1276,7 @@ class SyncChangesModal extends WorkingFolderModal {
         const remaining=review.rows.length-counts.Unchanged-kept;
         this.status=[transfer.message,this.t('Rechecked · Remaining {count} · PC edits kept {kept}',{count:remaining,kept}),
           keys.length?this.t('Selections restored {restored}/{total} · Confirm again before applying',{restored:keys.length,total:transfer.other}):'',
-          transfer.other>keys.length?this.t('{count} selections could not be verified. Review changed items and select again.',{count:transfer.other-keys.length}):''].filter(Boolean).join(' · ');
+          transfer.other>keys.length?this.t('Previous selections on hold · {count}',{count:transfer.other-keys.length}):''].filter(Boolean).join(' · ');
       }
       reviewTimes.set(review,new Date().toLocaleTimeString());
       if (recovered?.verified) reviewRecoveryReports.set(review,{
@@ -1179,9 +1284,9 @@ class SyncChangesModal extends WorkingFolderModal {
       });
       if (inspectAfterLoad && review.rows.some(row=>row.group==='Recovery' && row.key===inspectAfterLoad))
         this.restoreInspection=inspectAfterLoad;
-      if (!review.reviewPath) reviewExplorer(this.plugin,review.rows);
+      if (wholeFolder) reviewExplorer(this.plugin,review.rows);
       const count=group=>counts[group]??0;
-      setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
+      if (wholeFolder) setSyncSummary(this.plugin,this.t('↓ {incoming} · ↑ {outgoing} · Review {attention}',
         {incoming:count('Incoming'),outgoing:this.incomingOnly?'–':count('Outgoing'),attention:count('Conflict')+count('Recovery')+(review.pageOrder?.pending?1:0)}));
       if (this.requestedImportIds) {
         this.group = 'Incoming'; this.initialGroupChosen = true;
@@ -1194,6 +1299,13 @@ class SyncChangesModal extends WorkingFolderModal {
         this.group = 'Outgoing';
     } catch (error) {
       const failure=localizedError(error,this.plugin.language);
+      // Keep only review evidence in memory. A retry can only run another read.
+      if (!this.review && (transfer?.saved?.proofs.size || transfer?.wanted?.size || transfer?.changedKey && transfer?.wanted) && !this.cancelled &&
+          error.name!=='AbortError' && this.opened && !this.plugin.unloaded && this.connectionContext===connectionContext(this.plugin)) {
+        const {saved,wanted,other,ids,message,changedKey}=transfer;
+        this.retrySelection={scope:explorerScope(this.plugin),incoming:this.incomingOnly,full:fullContent,
+          path:reviewPath,transfer:{saved,wanted,other,ids,message,changedKey,accessSkip:transfer.accessSkip,nextConflict:transfer.nextConflict}};
+      }
       this.status=transfer ? transfer.message+' · '+this.t('Refresh incomplete. Check remaining changes before retrying.')+' '+failure : failure;
     } finally { stopReviewProgress(this); this.busy = false; if (this.opened) this.render(); }
   }
@@ -1247,7 +1359,7 @@ class SyncChangesModal extends WorkingFolderModal {
             backupOptions: policy, check: () => this.guard(), progress, stage: event => { this.scanProgress?.report(event); updateReviewProgress(this); },
           });
       }, { reviewedUpload: !incoming, check: () => this.guard(),
-        reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint}))),
+        reviewBookmark:reviewBookmark(this.plugin,direction,rows.map(row=>({key:row.key,proof:incoming?row.incoming?.fingerprint:row.outgoing?.fingerprint})),review.reviewPath),
         onActivity: event => { this.scanProgress?.network(event); updateReviewProgress(this); } });
       this.guard();
       const saved=other ? remainingSelections(review,remaining,only?null:direction) : null;
@@ -1259,14 +1371,11 @@ class SyncChangesModal extends WorkingFolderModal {
       transfer={saved,other,message:this.status,ids:new Set(rows.map(row=>row.id).filter(Boolean))};
     } catch (error) {
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
-      if (error instanceof SelectionVersionChanged && !completed && !this.cancelled && this.opened &&
+      if (error instanceof SelectionChanged && !completed && !this.cancelled && this.opened &&
           this.connectionContext===connectionContext(this.plugin) && !this.plugin.unloaded) {
-        const otherKeys=new Set(this.selected);
-        otherKeys.delete(error.key);
-        const saved=remainingSelections(review,otherKeys,null);
-        const ids=new Set(review.rows.filter(row=>row.key===error.key || saved.proofs.has(row.key)).map(row=>row.id).filter(Boolean));
-        this.status=this.t('Confluence changed from v{before} to v{after}. Nothing was applied. Review the changed note.',error);
-        transfer={saved,other:otherKeys.size,message:this.status,ids,changedKey:error.key};
+        this.status=this.t(error.after?'Confluence changed from v{before} to v{after}. Nothing was applied. Review the changed note.':
+          'The selection changed during review. Nothing was applied.',error);
+        transfer=selectionRecheck(review,this.selected,this.status,error.keys);
       }
       this.review = null; this.selected.clear();
     } finally { stopReviewProgress(this); this.busy = false; if (!this.review) resetContentBackupChoice(this); if (this.opened && !transfer) this.render(); }

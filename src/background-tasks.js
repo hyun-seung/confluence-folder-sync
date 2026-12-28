@@ -327,10 +327,10 @@ async function finishPausableRead(modal) {
 
 // Remember identifiers and comparison fingerprints only. A bookmark is a
 // filter for a new review. It cannot restore consent or bypass a journal.
-function reviewBookmark(plugin,kind,items) {
+function reviewBookmark(plugin,kind,items,reviewPath) {
   if (!items.length || items.length>10000) return;
   return {version:1,kind,target:syncReviewModeKey(plugin),excluded:syncExclusionKey(plugin.data.settings),
-    downloadOnly:plugin.data.settings.downloadOnly===true,items};
+    downloadOnly:plugin.data.settings.downloadOnly===true,items,...(reviewPath?{reviewPath}:{})};
 }
 
 function bookmarkScope(plugin) {
@@ -343,7 +343,7 @@ function downloadBookmark(plugin,plan) {
     ...plan.keys.map(key=>'recovery:'+key)]);
   // A committed move may now need only its remaining content download.
   for (const doc of plan.documents) if (doc.moved) keys.add('page:'+doc.id);
-  return reviewBookmark(plugin,'Latest',[...keys].map(key=>({key})));
+  return reviewBookmark(plugin,'Latest',[...keys].map(key=>({key})),plan.review?.reviewPath);
 }
 
 function interruptedReview(plugin) {
@@ -353,6 +353,8 @@ function interruptedReview(plugin) {
   if (!hint || !['Running','Failed','Cancelled'].includes(item.status) || hint.version!==1 || !/^[a-f0-9]{64}$/.test(hint.scope) ||
       !['Latest','Incoming','Outgoing'].includes(hint.kind) || hint.target!==syncReviewModeKey(plugin) ||
       hint.excluded!==syncExclusionKey(plugin.data.settings) || hint.downloadOnly!==(plugin.data.settings.downloadOnly===true) ||
+      hint.reviewPath!==undefined && (hint.downloadOnly || typeof hint.reviewPath!=='string' ||
+        !hint.reviewPath || hint.reviewPath.length>8192) ||
       hint.downloadOnly && hint.kind!=='Latest' || !Array.isArray(hint.items) ||
       !hint.items.length || hint.items.length>10000 || !hint.items.every(i=>typeof i?.key==='string' && i.key.length<=8192)) return;
   return hint;
@@ -384,10 +386,10 @@ function renderInterruptedReview(modal,host) {
       if (hint.kind==='Latest') {
         const retry=new Set(hint.items.map(item=>item.key));
         if (hint.downloadOnly) return runDownloadAction(modal,'retry',undefined,retry);
-        return applyLatestImportFromModal(modal,retry);
+        return applyLatestImportFromModal(modal,retry,hint.reviewPath);
       }
       modal.query='';modal.userGroupChosen=false;
-      await modal.load(false);
+      await modal.load(false,false,null,null,null,hint.reviewPath);
       if (!modal.opened || !modal.review || modal.busy || context!==connectionContext(plugin) || interruptedReview(plugin)!==hint) return;
       restoreReviewSelection(modal,hint);modal.render();
     }))

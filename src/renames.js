@@ -65,6 +65,10 @@ function rekeySource(profile, oldPath, newPath) {
       throw error;
     }
   }
+  const titleMoves=Object.entries(profile.pageTitles??{}).filter(([key])=>pathIn(key.slice(5),oldPath))
+    .map(([key,title])=>({key,title,next:'file:'+newPath+key.slice(5+oldPath.length)}));
+  for (const {key,next} of titleMoves) if (next!==key && (profile.pageTitles[next] || profile.pages[next])) blocked();
+  for (const item of moves) if (profile.pageTitles?.[item.next]) blocked();
   for (const item of moves) delete profile.pages[item.key];
   for (const item of moves) {
     const cancelMove = undo || partialReturn && stillOriginal(item);
@@ -74,6 +78,10 @@ function rekeySource(profile, oldPath, newPath) {
       delete item.entry.renamedFrom;
       if (item.entry.structureMove?.from === item.next.slice(5)) delete item.entry.structureMove;
     } else if (aliasMoves.some(alias => alias.entry.id === item.entry.id)) item.entry.structureMove ??= { from: item.key.slice(5) };
+  }
+  for (const {key,title,next} of titleMoves) {
+    delete profile.pageTitles[key];
+    if (key.split('/').at(-1)===next.split('/').at(-1)) profile.pageTitles[next]=title;
   }
   if (exactConflict) profile.renameConflicts = profile.renameConflicts.filter(item => item !== conflict);
   for (const item of profile.renameConflicts ?? []) {

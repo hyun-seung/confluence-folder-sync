@@ -121,7 +121,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
     }
     plugin.downloadReport=downloadReport(plugin,result,client);
     if (!retry) {
-      reviewExplorer(plugin,pending);
+      reviewExplorer(plugin,review.rows);
       await rememberSyncCheck(plugin,syncSummaryCounts(review),true,check);
     }
   }
@@ -140,14 +140,15 @@ function renderDownloadSummary(modal,host) {
     ...report.counts,locations:report.locations,failed:report.failed,review});
   const retry=report.items?.filter(item=>item.retryable).length??0;
   const total=review+retry;
-  const heading=total?t('Check {count} remaining items',{count:total}):report.scoped?t('Retry complete'):
+  const heading=total?t('Check {count} remaining items',{count:total}):report.review?.reviewPath?t('Selected path checked'):report.scoped?t('Retry complete'):
     report.kept?t('PC edits kept. No action needed.'):t('Download complete');
   const details=host.createEl('details',{cls:'cfs-download-result'});
   details.createEl('summary',{text:heading+' · '+t('Download details')});
   details.createEl('p',{text:summary});
   details.createEl('p',{cls:'cfs-field-hint',text:t('Checked {time} · {seconds} s · Baseline only {matched}',{
     time:new Date(report.time).toLocaleTimeString(),seconds:(report.elapsed/1000).toFixed(1),matched:report.counts.matched})});
-  if (report.scoped) host.createEl('p',{cls:'cfs-field-hint',text:t('Retry checked selected documents. Use Get latest documents for a full check.')});
+  if (report.review?.reviewPath) host.createEl('p',{cls:'cfs-field-hint',text:t('Selected path checked')+' · '+report.review.reviewPath});
+  else if (report.scoped) host.createEl('p',{cls:'cfs-field-hint',text:t('Retry checked selected documents. Use Get latest documents for a full check.')});
   return report;
 }
 
@@ -163,6 +164,8 @@ function renderDownloadItem(modal,host,item,focus=false) {
       if (context===connectionContext(plugin) && plugin.app.vault.getFileByPath(item.path))
         void plugin.app.workspace.openLinkText(item.path,'',true);
     }));
+  if (item.url && !item.retryable && !item.missing) setting.addButton(button=>button.setButtonText(t('View edit history'))
+    .setDisabled(Boolean(modal.busy)).onClick(()=>{if(context===connectionContext(plugin) && host.contains(setting.settingEl)) return openNoteTimeline(modal,item);}));
   if (item.url) setting.addButton(button=>button.setButtonText(t('Open current connection')).onClick(()=>{
     if (context===connectionContext(plugin)) window.open(item.url,'_blank','noopener');
   }));
@@ -244,11 +247,18 @@ function renderDownloadControls(modal, {recovery=null,resetOnly=false,inline=fal
       primary.settingEl.addClass('cfs-download-primary');
       syncIcon(primary.settingEl.querySelector('button'),'arrow-down-to-line');
     }
-    new Setting(host).setName(t(recovery ? 'Start over from Confluence' : 'Rebuild in the same folder'))
+    const reset=!recovery && !resetOnly && plugin.data.settings.downloadOnly ?
+      host.createEl('details',{cls:'cfs-reader-reset'}) : host;
+    if (reset!==host) {
+      reset.createEl('summary',{text:t('Reset and download again')});
+      reset.open=modal.resetExpanded===true;
+      reset.addEventListener('toggle',()=>{if(host.contains(reset)) modal.resetExpanded=reset.open;});
+    }
+    new Setting(reset).setName(t(recovery ? 'Start over from Confluence' : 'Rebuild in the same folder'))
       .setDesc(t(recovery ? 'Skip the remaining moves. The interrupted task is retired only after the new copy is verified.' :
         'Download and verify a new copy before replacing this folder.'))
       .addButton(button('Reset and download again','reset'));
-    new Setting(host).setName(t('Keep a backup of the previous folder'))
+    new Setting(reset).setName(t('Keep a backup of the previous folder'))
       .setDesc(t('Off by default. Local edits, personal files and unverified items are kept separately.'))
       .addToggle(backup);
   }

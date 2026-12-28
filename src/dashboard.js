@@ -1,3 +1,19 @@
+function versionCaption(entry,t) {
+  return ['v'+entry.number,teamAuthor(entry)||t('Editor unavailable'),reviewVersionTime(entry)].filter(Boolean).join(' · ');
+}
+
+function openNoteTimeline(modal,row) {
+  if (!modal.opened || modal.busy || !/^\d+$/.test(row.id) || row.kind==='folder') return;
+  try {
+    activateRemoteConnection(modal.plugin,modal);
+    const dialog=new SyncDashboard(modal.plugin,{versionsOnly:true});
+    dialog.historyPage=String(row.id);
+    dialog.pageId=dialog.historyPage;
+    dialog.open();
+    return dialog.loadVersions();
+  } catch(error) {new Notice(localizedError(error,modal.plugin.language));}
+}
+
 class SyncDashboard extends ConnectionScopedModal {
   constructor(plugin, {versionsOnly=false}={}) {
     super(plugin);
@@ -26,6 +42,7 @@ class SyncDashboard extends ConnectionScopedModal {
     if (!this.opened) return;
     this.connectionContext=connectionContext(this.plugin);
     // A page or diff selected in one space must never follow a switch.
+    if (this.historyPage) { this.close(); return; }
     this.pages=[]; this.versions=[]; this.pageId=''; this.filter=''; this.status='';
     this.before=this.after=this.difference=this.review=this.backup=null;
     this.pageDropdown=this.applyButton=null;
@@ -51,6 +68,10 @@ class SyncDashboard extends ConnectionScopedModal {
       mountReviewProgress(this,contentEl);
       if (!ready || this.connectionContext!==connectionContext(this.plugin)) {
         contentEl.createEl('p',{text:t(CONNECTION_STALE)}); return;
+      }
+      if (this.historyPage) {
+        if (!this.versions.length) new Setting(contentEl).addButton(button('Load versions',()=>this.loadVersions()));
+        return this.renderTimeline(contentEl,button);
       }
       return this.renderVersions(contentEl,button);
     }
@@ -142,13 +163,17 @@ class SyncDashboard extends ConnectionScopedModal {
       .addButton(button("Download text-only copy", () => this.saveSnapshot(this.pageId, "text-only"), !this.pageId));
     if (!this.plugin.data.settings.downloadOnly) new Setting(toolsEl).setName(t("Conflict resolution"))
       .addButton(button("Resolve text conflict", () => this.resolveConflict(), !this.pageId));
+    this.renderTimeline(toolsEl,button);
+  }
+
+  renderTimeline(toolsEl,button) {
+    const {t}=this;
     if (this.versions.length > 1) {
       const version = (field, name) => dropdown => {
         dropdown.setDisabled(this.busy);
         dropdown.selectEl.setAttribute("aria-label", name);
         for (const entry of this.versions) {
-          const date = entry.createdAt ? " · " + entry.createdAt.slice(0, 10) : "";
-          dropdown.addOption(String(entry.number), "v" + entry.number + date);
+          dropdown.addOption(String(entry.number),versionCaption(entry,t));
         }
         dropdown.setValue(String(this[field])).onChange(value => { this[field] = Number(value); });
       };
@@ -160,6 +185,19 @@ class SyncDashboard extends ConnectionScopedModal {
     if (this.difference) {
       toolsEl.createEl("h3", { text: this.difference.title });
       this.renderDiff(toolsEl, this.difference.text.split("\n"), t("Version differences"));
+    }
+    if (this.versions.length) {
+      const list=toolsEl.createDiv({cls:'cfs-version-list'});
+      teamPagedList(list,this.versions,t,(host,entry)=>{
+        const item=host.createDiv({cls:'cfs-team-rule'});
+        item.createSpan({text:versionCaption(entry,t)});
+        const previous=this.previousVersions.get(entry.number);
+        if (previous) resolutionButton(item,t('Compare with v{version}',{version:previous}),()=>{
+          if (!this.opened || this.busy || !list.contains(item) || this.connectionContext!==connectionContext(this.plugin)) return;
+          this.before=previous; this.after=entry.number;
+          return this.compareVersions();
+        }).disabled=Boolean(this.busy);
+      });
     }
     if (this.review?.hunks.length) {
       const { path, baseVersion, version, hunks } = this.review;
@@ -224,7 +262,10 @@ class SyncDashboard extends ConnectionScopedModal {
     startReviewProgress(this); this.render();
     try {
       activateRemoteConnection(this.plugin, this);
-      await this.plugin.operation(message, modalProgressTask(this, task), modalProgressOptions(this));
+      if (this.historyPage) {
+        const check=()=>{this.checkConnection();if(!this.opened)throw new SyncError(CONNECTION_STALE);};
+        await this.plugin.withConnection(modalProgressTask(this,task),modalProgressOptions(this,{readOnly:true,ephemeralProfile:true,check}));
+      } else await this.plugin.operation(message, modalProgressTask(this, task), modalProgressOptions(this));
     } catch (error) {
       this.status = localizedError(error, this.plugin.language);
     } finally {
@@ -252,7 +293,11 @@ class SyncDashboard extends ConnectionScopedModal {
   selected(message, task) {
     const id = this.pageId;
     return this.perform(message, async ({ client, profile }) => {
-      const remote = await remotePages(client, await client.catalog());
+      const catalog=await client.catalog();
+      const trail=this.historyPage && pageTrails(catalog,client.config.folderId).get(id);
+      const remote=await remotePages(client,this.historyPage ?
+        new Map((trail??[]).map(item=>[String(item.id),item])) : catalog,profile);
+      if (remote.nameErrors.has(id)) throw remote.nameErrors.get(id);
       const page = remote.pages.get(id);
       if (!page) throw new Error("The selected page is no longer in this Confluence folder.");
       await task(client, page, profile);
@@ -264,9 +309,10 @@ class SyncDashboard extends ConnectionScopedModal {
       const current = page.version;
       const versions = new Map([[current.number, current]]);
       for (const entry of await client.pageVersions(page.id)) {
-        if (Number.isInteger(entry.number) && entry.number > 0) versions.set(entry.number, entry);
+        if (Number.isSafeInteger(entry.number) && entry.number > 0) versions.set(entry.number, {...versions.get(entry.number),...entry});
       }
       this.versions = Array.from(versions.values()).sort((a, b) => b.number - a.number);
+      this.previousVersions=new Map(this.versions.map((entry,index)=>[entry.number,this.versions[index+1]?.number]));
       this.after = this.versions[0].number;
       this.before = this.versions[1]?.number;
       this.difference = null;

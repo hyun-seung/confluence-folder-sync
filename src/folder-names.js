@@ -260,7 +260,8 @@ async function prepareLogicalPageRead(client, page, profile) {
 async function checkReviewedLogicalRead(client, review, profile) {
   assertLocalPathWritersReady(profile);
   if (profile?.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
-  await checkLogicalNames(client, review.nameProofs);
+  if (review.workingAncestors) await checkWorkingAncestors(client,review.workingAncestors,review.nameProofs);
+  else await checkLogicalNames(client, review.nameProofs);
   assertRemoteSyncIncluded(client.config, review.id, review.exclusionTrail, profile, review.nameProofs);
 }
 async function folderNamingPlan(app, client, profile, tree, catalog) {
@@ -357,7 +358,7 @@ async function projectMissingLogicalLinks(app, client, profile, catalog) {
     const from = key.slice(5), trail = remote.trails.get(entry.id), names = remote.logicalNames.get(entry.id) ?? [];
     if (remote.nameErrors.has(entry.id)) continue; // Normal incoming rows show the branch error.
     if (!names.some(name => name.proof)) continue;
-    const to = client.config.source + '/' + namedLogicalTrail(trail, names).map(item => workingComponent(item.title)).join('/') + '.md';
+    const to = client.config.source + '/' + namedLogicalTrail(trail, names).map(item => String(item.id)===entry.id ? mappedPageName(entry,item) : workingComponent(item.title)).join('/') + '.md';
     if (from === to) continue;
     const currentPage = remote.pages.get(entry.id);
     if (currentPage.title !== entry.title || String(currentPage.parentId) !== entry.parent) throw new SyncError(FOLDER_NAME_STALE);

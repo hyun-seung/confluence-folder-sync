@@ -181,6 +181,22 @@ test('mixed choices retain exactly one internal marker, user frontmatter and lin
   assert.equal(panel.text,marker+local);
 });
 
+for (const downloadOnly of [true,false]) test('single conflict save focuses another conflict without choosing a side · '+downloadOnly,async()=>{
+  const f=await setup(), plugin=f.plugin;
+  plugin.data.settings.downloadOnly=downloadOnly;
+  const other={...f.row,key:'page:202',id:'202',path:'Docs/Other.md',incoming:{...f.row.incoming,id:'202',path:'Docs/Other.md'}};
+  const rows=[other,{...f.row,key:'page:201'}];
+  const report=plugin.downloadReport=lib.downloadReport(plugin,{pending:rows},f.client);
+  let next;
+  const modal={plugin,t:text=>text,connectionContext:report.context,opened:true,review:{rows},selected:new Set(),
+    query:'',downloadRemaining:report.items,render(){next=this.restoreDownloadId;},
+    async load(mode,full,inspect,recovery,transfer){next=transfer.changedKey;assert.equal(transfer.nextConflict,true);}};
+  await lib.finishResolution(modal,f.item,report.context,{matchesRemote:true},false);
+  assert.equal(next,downloadOnly?'202':'page:202');
+  assert.equal(modal.selected.size,0);
+  assert.equal(f.reads.length,0);
+});
+
 test('download results retain remaining notes and allow restoring a merged PC draft',async()=>{
   const f=await setup(), plugin=f.plugin;
   plugin.data.settings.downloadOnly=true;

@@ -28,6 +28,30 @@ function selectionTree(tree, paths, options = {}) {
   return { ...tree, notes, folders: tree.folders.filter(path => wholeFolder || folders.has(path)) };
 }
 
+// Only an explicit opt-out changes publication eligibility. Keep the local comparison intact.
+function checkPublicationOptOut(note) {
+  if (typeof note.original!=='string') return;
+  const text=note.original.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+  const front=text.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/);
+  const properties=front?.[1]??(/^---[ \t]*\n/.test(text)?text:'');
+  if (/^[ \t]*["']?confluence-sync-publish["']?[ \t]*:[ \t]*["']?false["']?[ \t]*(?:#.*)?$/im.test(properties) ||
+      /<!--[ \t]*cfs:local-only[ \t]*-->/i.test(text)) {
+    const error=new SyncError('This note is marked local only. Keep it on this PC or review its publication flag.');
+    error.publicationBlocker='local-only';
+    throw error;
+  }
+}
+
+// A renderer can produce different PNG bytes for the same Markdown on
+// another PC. This is a review hint only. Links may also have changed.
+function reviewDiagramOutput(note,entry,row) {
+  return Boolean(row.status==='Changed' && !row.move && !row.renamedFrom && !row.recovery &&
+    entry?.id && !mappingInterrupted(entry) && !entry.structureMove && !entry.requiresReview &&
+    entry.inputHash && entry.inputHash!==note.inputHash && entry.sourceHash && entry.sourceHash===note.sourceHash &&
+    note.diagrams?.size && !note.assets?.size &&
+    entry.remoteAttachments?.some(item=>/^cfs-[a-f0-9]{24}-mermaid\.png$/.test(item.title)));
+}
+
 async function publicationReview(app, client, profile, tree, catalog, options = {}) {
   const exclusionKey = syncExclusionKey(client.config), scope = syncExclusionGuard(client.config, exclusionKey);
   let nameError;
@@ -86,6 +110,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         configurable: Boolean(entry?.id && !mappingInterrupted(entry) && !entry.renamedFrom) };
     }
     try {
+      // Never offer a publishing title for an unlinked, opted-out note.
+      if (!entry) checkPublicationOptOut(note);
       const noteNameError = publicationNamespaceForPath(nameError, note.path);
       if (noteNameError) throw noteNameError;
       if (note.problem) throw note.problem;
@@ -122,6 +148,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         page.title !== note.title || String(page.parentId) !== parent?.id ? "Changed" :
         preservePublishedBody(entry, note) ||
         row.outputHash === (entry.outputHash ?? entry.bodyHash) ? "Unchanged" : "Changed";
+      if (entry && (row.status!=='Unchanged' || entry.renamedFrom || entry.structureMove)) checkPublicationOptOut(note);
       if (options.structure === true) {
         row.dependencies = structureDependencies(profile, row);
         row.move = Boolean(entry?.renamedFrom || entry?.structureMove);
@@ -130,6 +157,10 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
         if (row.move && row.status === 'Unchanged') row.status = 'Changed';
         row.content = row.status !== 'Unchanged' && (!row.move ||
           !preservePublishedBody(entry,note) && row.outputHash !== (entry?.outputHash ?? entry?.bodyHash));
+      }
+      if (reviewDiagramOutput(note,entry,row)) {
+        row.diagramReview=true;
+        row.reason=translate(config.language,'Markdown is unchanged. Review the rendered diagram and links before choosing to upload.');
       }
     } catch (error) {
       if (error.name === "AbortError") throw error;
@@ -141,10 +172,10 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
     return row;
   });
   const titles=uniqueSyncRows(tree.notes,note=>note.title.toLowerCase());
-  const duplicate = tree.notes.find(note => titles.get(note.title.toLowerCase())===null);
-  const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nAdd a short topic or module name to the duplicate document titles, then review again. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
+  const duplicate = rows.find(row => row.blocker==='duplicate-title' && titles.get(row.title.toLowerCase())===null);
+  const duplicateNotice = duplicate ? new SyncError('Confluence requires unique names within a space, even in different folders. Duplicate name: {title}\n{paths}\nIn Check changes, choose Review duplicate titles to set distinct Confluence titles while keeping local filenames. Nothing was uploaded.', { title: duplicate.title, paths: tree.notes.filter(note => note.title.toLowerCase() === duplicate.title.toLowerCase()).map(note => note.path).join('\n') }) : null;
   const nameIssue = nameError || duplicateNotice;
-  const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog);
+  const folderRows = await reviewFolderCreation(app, client, profile, tree, catalog, nameError);
   scope();
   for (const row of rows) row.fingerprint = await digest(JSON.stringify(row));
   return { selectedFoldersOnly: usesCurrentFolderTitles(profile), target: publicationTarget(config), exclusionKey, connectionContext: config.connectionContext ?? null, rows, folderRows, folderHierarchy: tree.hierarchy ?? tree.folders, nameIssue: nameIssue ? localizedError(nameIssue, config.language) : null, source: config.source,
@@ -229,11 +260,13 @@ async function publishReviewedSelection(app, client, profile, save, review, path
   assertRemoteWrite(client);
   teamCheckPaths(client.config,profile,paths);
   control.stage?.({ phase: "revalidation", total: null });
-  const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage);
+  const selectedPaths=new Set(paths);
+  const tree = await preparedNotes(app, client.config, () => client.check?.(), undefined, profile, undefined, control.stage,
+    path=>selectedPaths.has(path));
   tree.source = client.config.source;
   const catalog = await client.catalog();
   const current = await publicationReview(app, client, profile, tree, catalog, {
-    structure: control.structure === true, selectedPaths:new Set(paths),
+    structure: control.structure === true, selectedPaths,
   });
   const selected = checkedSelection(review, current, paths);
   const subset = selectionTree(tree, selected, { wholeFolder: !review.scoped && !current.selectedFoldersOnly && selected.size === review.rows.length });
@@ -316,7 +349,7 @@ class PublicationModal extends ConnectionScopedModal {
     const controls = new Setting(contentEl);
     if (!this.scopePath) controls.addButton(button => button.setButtonText(t("Select eligible notes")).setDisabled(this.busy)
       .onClick(() => {
-        this.noteSelection = new Set(this.scopedRows().filter(row => this.eligible(row)).map(row => row.path));
+        this.noteSelection = new Set(this.scopedRows().filter(row => this.eligible(row) && !row.diagramReview).map(row => row.path));
         this.render();
       }));
     if (!this.scopePath) controls.addButton(button => button.setButtonText(t("Clear selection")).setDisabled(this.busy)

@@ -61,7 +61,7 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   }
   const { path, entry } = mappedSource(profile, review.id, client.config.source);
   const checkEntry=async()=>{
-    if (!review.category) return;
+    if (!review.category && !review.workingAncestors) return;
     client.config.checkLocalPathWrite?.();
     assertLocalPathOwnership(client.config,path,'page');
     workingOwnersCheck(client,profile,review.id,path);
@@ -89,14 +89,16 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
       }
       assertRemoteSyncIncluded(client.config, review.id, exclusionTrail, profile, review.nameProofs);
     }
-    const page = await client.page(review.id, undefined, true);
+    const [page,inventory] = review.workingAncestors ? await mapConcurrent([
+      () => client.page(review.id, undefined, true), () => client.attachments(review.id),
+    ],read=>read()) : [await client.page(review.id, undefined, true)];
     scope();
-    await checkReviewedLogicalRead(client, review, profile);
+    if (!review.workingAncestors) await checkReviewedLogicalRead(client, review, profile);
     if (review.category && String(page.id)===review.id && page.status==='current' &&
         String(page.spaceId)===client.spaceId && page.title===review.title && String(page.parentId)===review.parent &&
         Number.isSafeInteger(page.version?.number) && page.version.number>review.version)
       throw new NewerResolutionVersion(review.version,page.version.number);
-    const files = await client.attachments(review.id);
+    const files = review.workingAncestors ? inventory : await client.attachments(review.id);
     scope();
     if (String(page.id) !== review.id || page.status !== "current" || String(page.spaceId) !== client.spaceId || page.title !== review.title ||
         String(page.parentId) !== review.parent || page.version.number !== review.version ||
@@ -107,16 +109,18 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
     }
     await checkReviewedLogicalRead(client, review, profile);
   };
-  await checkRemote();
-  await client.check?.();
-  scope();
+  if (!review.workingAncestors || policy.contentBackup) {
+    await checkRemote();
+    await client.check?.();
+    scope();
+  }
   const copied = await saveNoteBackup(app, client.config, path, review.original, text, recordBackup, policy);
   const backup = copied?.backup ?? null;
   await checkRemote();
   await client.check?.();
   scope();
-  await checkEntry();
   const localInputsGuard = await verifyLocalInputs?.(false);
+  await checkEntry();
   const replace = current => {
     localInputsGuard?.();
     scope();

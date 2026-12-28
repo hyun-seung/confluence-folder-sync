@@ -1,9 +1,9 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
-const {fixture,own}=require('./local-paths-fixture.cjs');
+const {fixture,own,remote:addRemote}=require('./local-paths-fixture.cjs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+
-  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {applySyncChanges,prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergePlan,threeWayMergeModel,composeMarkdownMerge,independentChoices,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
+  '\nfromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {localMermaid,selectionRecheck,verifiedSelections,SelectionChanged,applySyncChanges,prepareLatestImport,applyLatestImport,prepareSyncChanges,verifiedMergePlan,threeWayMergeModel,composeMarkdownMerge,independentChoices,changeFolders,visibleSyncRows,digest,IMPORT_FORMAT_REVISION,changeKind,registerPathReview,noteLocalActivity,connectionContext,setOpener:fn=>{openSyncChanges=fn;}};')(
     ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 async function library(size=100) {
   const f=fixture(), counts={bodies:0,attachments:0,batches:0};
@@ -29,6 +29,33 @@ async function library(size=100) {
   const check=options=>lib.prepareSyncChanges(f.app,f.client,f.profile,()=>{},undefined,options);
   return {...f,check,counts};
 }
+for (const incomingOnly of [true,false]) test('access retry skips only previously unchanged siblings and preserves final checks · '+incomingOnly,async()=>{
+  const f=await library();
+  const accessSkip=new Set(Array.from({length:99},(_,i)=>String(1002+i)));
+  const target=f.client.records.get('1001');
+  target.version.number++;target.body.storage.value='<p>Restored</p>';
+  const options={incomingOnly,accessSkip,verifyIds:new Set(['1001'])};
+  const read=f.app.vault.read, files=new Set();
+  f.app.vault.read=async file=>{files.add(file.path);return read(file);};
+  const result=await f.check(options);
+  assert.deepEqual([...files],['Docs/Note0.md']);
+  assert.equal(result.accessSkipped.size,99);
+  assert.equal(result.rows.filter(row=>row.kind!=='folder').length,1);
+  assert.equal(f.counts.attachments,1);
+  assert.equal(f.counts.bodies,1);
+  const sibling=f.client.records.get('1003');
+  sibling.version.number++;sibling.body.storage.value='<p>Team</p>';
+  const changed=await f.check(options);
+  assert.equal(changed.accessSkipped.size,98);
+  assert.equal(changed.rows.find(row=>row.id==='1003').group,'Incoming');
+  assert.equal(f.counts.attachments,3);
+  const all=await f.check({incomingOnly});
+  assert.equal(all.accessSkipped,undefined);
+  assert.equal(f.counts.attachments,103);
+  target.version.number++;
+  await assert.rejects(lib.applySyncChanges(f.app,f.client,f.profile,f.save,result,'Incoming',['page:1001'],async()=>{}));
+  assert.notEqual(f.bodies.get('Docs/Note0.md'),'Restored\\n');
+});
 test('regular status skips unchanged bodies, still checking every independent attachment inventory', async()=>{
   const f=await library();
   const r=await f.check({});
@@ -44,7 +71,7 @@ for (const incomingOnly of [false,true]) test('selected import narrows revalidat
   assert.equal(f.counts.attachments,100);
   await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Incoming',['page:1001'],async()=>{});
   assert.equal(f.bodies.get('Docs/Note0.md'),'Changed\n');
-  assert.equal(f.counts.attachments,105);
+  assert.equal(f.counts.attachments,104);
 });
 for(const incomingOnly of [true,false])for(const stage of ['before','after'])
 test('selected import protects local image edits '+stage+' write, incoming='+incomingOnly,async()=>{
@@ -79,7 +106,11 @@ test('one selected upload among 100 notes checks all inventories once then only 
   assert.equal(f.counts.attachments,100);
   const read=f.client.attachments,ids=[];
   f.client.attachments=async id=>{ids.push(id);return read(id);};
-  await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',['page:1001'],async()=>{});
+  const reads=[];
+  await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',['page:1001'],async()=>{},
+    {stage:event=>{if(event.phase==='localRead')reads.push([event.current,event.total]);}});
+  // Working copy comparison, upload review, then the final writer preflight.
+  assert.deepEqual(reads,[['Docs/Note0.md',null],['Docs/Note0.md',1],['Docs/Note0.md',1]]);
   assert.equal(f.counts.attachments,105);
   assert.ok(ids.every(id=>id==='1001'));
   assert.equal(f.client.records.get('1001').version.number,2);
@@ -148,6 +179,16 @@ for (const incomingOnly of [true,false]) test('group changed bodies after metada
   assert.equal(review.rows.filter(row=>row.group==='Incoming').length,51);
   assert.equal(review.rows.filter(row=>row.group==='Unchanged').length,49);
   assert.deepEqual(f.counts,{bodies:51,attachments:100,batches:7});
+  assert.deepEqual(f.singles,[]);
+});
+test('access retry also batches unexpected remote edits without trusting a versionless catalog',async()=>{
+  const f=await versionlessReview(100,51);
+  const accessSkip=new Set(Array.from({length:99},(_,i)=>String(1002+i)));
+  const review=await f.check({incomingOnly:true,accessSkip,verifyIds:new Set(['1001'])});
+  assert.equal(review.rows.filter(row=>row.group==='Incoming').length,51);
+  assert.equal(review.accessSkipped.size,49);
+  assert.equal(f.counts.attachments,51);
+  assert.equal(f.counts.bodies,51);
   assert.deepEqual(f.singles,[]);
 });
 for (const mode of ['retryIds','recheckIds']) test('versionless '+mode+' batches changed targets and skips unchanged siblings',async()=>{
@@ -336,4 +377,115 @@ test('partially overlapping ranges stay together, adjacent distinct edits remain
   const adjacent=lib.threeWayMergeModel(before,before.replace('First','Alpha'),before.replace('Second','Beta'));
   assert.equal(adjacent.draft,left);
   assert.deepEqual([...lib.independentChoices(adjacent.model)],[[0,'local'],[1,'remote']]);
+});
+
+test('multiple local changes during approval stop the batch and restore only verified selections',async()=>{
+  const f=await library(4);
+  f.client.readOnly=false;
+  for(let i=0;i<3;i++) f.bodies.set('Docs/Note'+i+'.md','Local edit '+i+'\n');
+  const review=await f.check({}),keys=['page:1001','page:1002','page:1003'];
+  f.bodies.set('Docs/Note0.md','Second edit\n');
+  f.bodies.set('Docs/Note2.md','Third edit\n');
+  let held;
+  await assert.rejects(lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',keys,async()=>{}),error=>{
+    assert.ok(error instanceof lib.SelectionChanged);
+    assert.deepEqual(error.keys,['page:1001','page:1003']);
+    held=lib.selectionRecheck(review,new Set(keys),'',error.keys);
+    return true;
+  });
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  const fresh=await f.check({verifyIds:held.ids});
+  assert.deepEqual(lib.verifiedSelections(held.saved,fresh),['page:1002']);
+  assert.deepEqual(lib.verifiedSelections(held.saved,review),['page:1002']);
+  assert.deepEqual(lib.verifiedSelections(held.saved,{...fresh,reviewPath:'Docs/Note1.md'}),[]);
+});
+
+test('a remote revision bump reports both versions and keeps untouched upload choices',async()=>{
+  const f=await library(2);
+  f.client.readOnly=false;
+  for (let i=0;i<2;i++) f.bodies.set('Docs/Note'+i+'.md','Edited locally\n');
+  const review=await f.check({}), keys=['page:1001','page:1002'];
+  const remote=f.client.records.get('1001');
+  remote.body.storage.value='<p>Online</p>'; remote.version.number++;
+  await assert.rejects(lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',keys,async()=>{}),error=>{
+    assert.ok(error instanceof lib.SelectionChanged);
+    assert.deepEqual([error.before,error.after],[1,2]);
+    assert.deepEqual(error.keys,['page:1001']);
+    return true;
+  });
+  assert.equal(f.client.stats.updates,0);
+  const manual=lib.selectionRecheck(review,new Set(keys),'');
+  assert.deepEqual(lib.verifiedSelections(manual.saved,await f.check({verifyIds:manual.ids})),['page:1002']);
+});
+
+test('selected publication resolves linked page IDs without loading their images or diagrams again',async()=>{
+  const f=await library(3);
+  f.client.readOnly=false;
+  f.config.mermaidMode='image';
+  f.bodies.set('Docs/Note0.md','See [[Note1]] and [[Note2]]');
+  f.bodies.set('Docs/Note1.md','![asset](image.png)');
+  f.bodies.set('Docs/image.png','example bytes');
+  f.bodies.set('Docs/Note2.md','```mermaid\ngraph LR\nA --> B\n```');
+  const read=f.app.vault.readBinary;
+  let images=0,diagrams=0;
+  f.app.vault.readBinary=async file=>{images++;return read(file);};
+  lib.localMermaid(f.app).render=async()=>{
+    diagrams++;
+    const data=new Uint8Array([1,2,3]).buffer,hash=await lib.digest(data);
+    return {data,hash,name:'cfs-'+hash.slice(0,24)+'-mermaid.png'};
+  };
+  const review=await f.check({});
+  assert.ok(images>0 && diagrams>0);
+  images=diagrams=0;
+  await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,'Outgoing',['page:1001'],async()=>{});
+  assert.deepEqual({images,diagrams},{images:0,diagrams:0});
+  const html=f.client.records.get('1001').body.storage.value;
+  for(const id of ['1002','1003'])assert.ok(html.includes('pageId='+id));
+  assert.deepEqual(f.client.stats,{creates:0,updates:1,uploads:0});
+});
+
+for(const direction of ['Incoming','Outgoing'])for(const focused of [false,true])
+test('one selected '+direction+' keeps conversion and attachment reads local to the selection, focused='+focused, async()=>{
+  const f=await library(0);
+  f.client.readOnly=false;
+  const folder='Docs/Team',path=folder+'/Note0.md';
+  f.dirs.add(folder);
+  addRemote(f,'301','folder','Team');
+  f.profile.folders['dir:'+folder]={id:'301',title:'Team',parent:'100',remoteKind:'folder'};
+  for(let i=0;i<100;i++) {
+    const name=folder+'/Note'+i+'.md';
+    await own(f,name,String(i+1001),'Base\n','301');
+    f.profile.pages['file:'+name].importFormatRevision=lib.IMPORT_FORMAT_REVISION;
+  }
+  if (direction==='Incoming') {
+    const item=f.client.records.get('1001');
+    item.version.number++;item.body.storage.value='<p>Incoming</p>';
+  } else f.bodies.set(path,'Outgoing\n');
+  const review=await f.check(focused?{reviewPath:folder}:{});
+  assert.equal(review.rows.find(row=>row.id==='1001').group,direction);
+  // Other team members have updated the rest since the last review.
+  for (let i=1;i<100;i++) {
+    const peer=f.client.records.get(String(1001+i));
+    peer.version.number++;peer.body.storage.value='<p>Another edit</p>';
+  }
+  const bodyIds=new Set(),{currentPages,page}=f.client;
+  f.client.currentPages=(ids,options)=>{
+    if (options?.readBody) for(const id of ids) bodyIds.add(id);
+    return currentPages(ids,options);
+  };
+  f.client.page=(id,v,body)=>{if(body)bodyIds.add(id);return page(id,v,body);};
+  const converted=[],inventories=new Set(),read=f.client.attachments;
+  f.client.attachments=async id=>{inventories.add(id);return read(id);};
+  await lib.applySyncChanges(f.app,f.client,f.profile,f.save,review,direction,['page:1001'],async()=>{},
+    {stage:e=>{if(e.phase==='localRead' && e.total!=null)converted.push(e.current);}});
+  assert.deepEqual({converted:converted.length,unique:new Set(converted).size,inventories:inventories.size},
+    {converted:direction==='Incoming'?1:2,unique:1,inventories:1});
+  assert.ok(converted.every(p=>p===path) && inventories.has('1001'));
+  assert.deepEqual([...bodyIds],['1001']);
+  assert.equal(f.bodies.get(path),direction+'\n');
+  assert.equal(f.client.stats.updates,direction==='Incoming'?0:1);
+  assert.equal(f.profile.pages['file:'+folder+'/Note1.md'].version,1);
+  const after=await f.check(focused?{reviewPath:folder}:{});
+  assert.equal(after.rows.filter(row=>row.group==='Incoming' && row.id!=='1001').length,99);
+  assert.equal(after.rows.find(row=>row.id==='1001').group,'Unchanged');
 });

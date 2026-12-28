@@ -96,3 +96,66 @@ test('parallel local stats still reject a stale sibling before committing a down
   assert.ok(armed&&peak>1&&peak<=4);
   assert.equal(active,0);assert.equal(f.bodies.size,5);assert.equal(f.counts.remoteWrites,0);
 });
+
+async function updatedImport(pages,folders,contentBackup) {
+  const f=performanceFixture({pages,folders});
+  const review=()=>f.lib.reviewWorkingFolder(f.app,f.api,f.profile,false,{prefetchAttachments:true});
+  const apply=async plan=>f.lib.applyWorkingFolder(f.app,f.api,f.profile,f.save,plan,plan.rows.map(row=>row.id),
+    ()=>{},undefined,undefined,{contentBackup});
+  await apply(await review());
+  for(const item of f.records.values()) if(item.type==='page'){
+    item.version.number++;
+    item.body.storage.value='<p>Change '+item.id+'</p>';
+  }
+  f.operation='update';
+  const changed=await review();
+  await apply(changed);
+  const after=await review();
+  assert.ok(after.rows.every(row=>row.status==='Unchanged'));
+  assert.equal(f.counts.remoteWrites,0);
+  return f.summary().operations.update;
+}
+
+for (const backup of [false,true]) test('existing page imports share live checks only within one write boundary, backup='+backup,async()=>{
+  const result=await updatedImport(12,10,backup);
+  assert.ok(result.total<=(backup?270:186),JSON.stringify(result));
+  assert.equal(result.pageBody,backup?24:12);
+  assert.equal(result.attachments,backup?60:48);
+});
+
+for (const timing of ['during-read','after-backup']) for(const change of ['parent','mapping','editor','inventory','body']) {
+  test('existing import stops on '+change+' drift '+timing,async()=>{
+    const f=performanceFixture({pages:1,folders:1});
+    const review=()=>f.lib.reviewWorkingFolder(f.app,f.api,f.profile);
+    const apply=async (plan,backup=()=>{})=>f.lib.applyWorkingFolder(f.app,f.api,f.profile,f.save,plan,['2000'],
+      backup,undefined,undefined,{contentBackup:timing==='after-backup'});
+    await apply(await review());
+    const path='Docs/Folder 0/Document 0.md',key='file:'+path;
+    const original=f.bodies.get(path),item=f.records.get('2000');
+    item.version.number++;item.body.storage.value='<p>Reviewed</p>';
+    const plan=await review();
+    let armed=false,touched=false;
+    function drift(){
+      armed=true;
+      if(change==='parent') f.records.get('1000').title='Another name';
+      if(change==='mapping') f.profile.pages[key].parent='8888';
+      if(change==='editor') f.bodies.set(path,'Local draft');
+      if(change==='body') item.body.storage.value='<p>Not reviewed</p>';
+    }
+    f.hook=async({category})=>{
+      if (timing==='during-read' && category===(change==='inventory'?'attachments':'pageBody')) drift();
+      if (armed && category==='attachments' && change==='inventory')
+        return {status:200,json:{results:[{id:'att55',title:'changed.png',version:{number:1},fileSize:38}]}};
+    };
+    const process=f.vault.process;
+    f.vault.process=async(file,replace)=>process(file,text=>{
+      const next=replace(text);touched=true;return next;
+    });
+    await assert.rejects(apply(plan,drift));
+    assert.ok(armed);
+    assert.equal(touched,false);
+    assert.equal(f.bodies.get(path),change==='editor'?'Local draft':original);
+    assert.equal(f.profile.pages[key].version,1);
+    assert.equal(f.counts.remoteWrites,0);
+  });
+}

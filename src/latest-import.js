@@ -7,13 +7,14 @@ function latestContentProof(row) {
 
 // This is a single-use, in-memory approval. Durable recovery journals remain
 // owned by the existing writers; restarting never resumes a content approval.
-async function prepareLatestImport(app, client, profile, check = () => {}, progress, {retry,automatic=false,reviewIds=[]}={}) {
+async function prepareLatestImport(app, client, profile, check = () => {}, progress, {retry,automatic=false,reviewIds=[],reviewPath}={}) {
   const retryIds=retry?.size && [...retry].every(key=>/^page:\d+$/.test(key)) ?
     new Set([...reviewIds,...[...retry].map(key=>key.slice(5))]) : null;
-  const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, retryIds });
+  const review = await prepareSyncChanges(app, client, profile, check, progress, { incomingOnly: true, retryIds, reviewPath });
   if (profile.syncRecovery || review.pageOrder?.pending) throw new SyncError(SYNC_RECOVERY_PENDING);
   const manual=row=>[row.path,row.recovery?.from,row.recovery?.to].some(path=>teamRestricted(client.config,path,'manual',row.kind==='folder'));
-  const wanted = row=>(!retry || retry.has(row.key)) && (!automatic || !manual(row));
+  const inside=path=>!review.reviewPath || !path || teamInPath({path},review.reviewPath);
+  const wanted = row=>inside(row.path) && inside(row.recovery?.from) && inside(row.recovery?.to) && (!retry || retry.has(row.key)) && (!automatic || !manual(row));
   let locations = routineRemoteLocationRows(review,wanted);
   let keys = locations.map(row => row.recovery.key);
   // The full preview already contains link rewrites for all selectable
@@ -24,7 +25,8 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
     recovery=keys.length===review.recovery.rows.filter(row=>row.selectable).length ? review.recovery :
       await prepareSyncRecovery(app, client, profile, { selectedKeys: keys, incomingOnly: true });
   }
-  if (automatic && recovery?.rewrites.some(item=>teamRestricted(client.config,item.path,'manual') || profile.pages['file:'+item.path]?.sourceHash!==item.beforeHash)) {
+  if (recovery?.rewrites.some(item=>!inside(item.path) || !inside(item.to) ||
+      automatic && (teamRestricted(client.config,item.path,'manual') || profile.pages['file:'+item.path]?.sourceHash!==item.beforeHash))) {
     // A location update would also edit an unrelated or unpublished note.
     recovery=null; locations=[]; keys=[];
   }
@@ -88,7 +90,7 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
   // A move can now look unchanged at its new path. Its body and image proof
   // must still match the reviewed move, even if its version stayed the same.
   const verifyIds = new Set([...plan.documents,...(plan.deferred??[])].map(row=>row.id));
-  const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, verifyIds }) : before;
+  const current = plan.keys.length ? await prepareSyncChanges(app, client, profile, check, control.stage, { incomingOnly: true, verifyIds, reviewPath:plan.review.reviewPath }) : before;
   const selected = [];
   const byId=uniqueSyncRows(current.rows.filter(row=>row.kind!=='folder'),row=>String(row.id));
   const byKey=uniqueSyncRows(current.rows), priorByKey=uniqueSyncRows(plan.review.rows);
@@ -121,13 +123,13 @@ async function applyLatestImport(app, client, profile, save, plan, recordBackup,
   control.imported?.(imported);
   await check();
   const final = await prepareSyncChanges(app, client, profile, check, control.stage, {
-    incomingOnly: true, retryIds:plan.retryIds,
+    incomingOnly: true, retryIds:plan.retryIds, reviewPath:plan.review.reviewPath,
     verifyIds });
   return { locations, imported, review: final,
     remaining: final.rows.filter(row => row.group !== 'Unchanged').length };
 }
 
-async function applyLatestImportFromModal(modal,retry) {
+async function applyLatestImportFromModal(modal,retry,reviewPath=modal.review?.reviewPath) {
   if (modal.busy || !modal.opened) return;
   const begin=Date.now(), counts={created:0,updated:0,matched:0,folders:0};
   const previousStatus=modal.status;
@@ -147,14 +149,14 @@ async function applyLatestImportFromModal(modal,retry) {
         message:result ? modal.t('Locations updated {locations} · Imported {imported}',result) : modal.t('No documents to download.')};
       return;
     }
-    if (!retry) {
+    if (!retry && !reviewPath) {
       await rememberSyncCheck(modal.plugin,syncSummaryCounts(review),true,()=>modal.guard());
       modal.guard();
       reviewExplorer(modal.plugin,review.rows);
     }
     modal.review = review;
     modal.status = message;
-    setSyncSummary(modal.plugin,message);
+    if (!retry && !reviewPath) setSyncSummary(modal.plugin,message);
     modal.selected.clear();
     modal.group = initialSyncGroup(review);
     modal.query = modal.kindFilter = '';
@@ -165,7 +167,7 @@ async function applyLatestImportFromModal(modal,retry) {
     activateRemoteConnection(modal.plugin, modal); modal.guard();
     const policy = reviewedContentBackup(modal);
     const plan = await modal.plugin.withConnection(({ client, profile }) =>
-      prepareLatestImport(modal.app, client, profile, () => syncReadBoundary(modal), stage,{retry}), options);
+      prepareLatestImport(modal.app, client, profile, () => syncReadBoundary(modal), stage,{retry,reviewPath}), options);
     await finishPausableRead(modal);
     modal.guard();
     if (!plan.keys.length && !plan.incomingKeys.length) {
@@ -176,7 +178,7 @@ async function applyLatestImportFromModal(modal,retry) {
       return;
     }
     const protectedCount=syncDisplayCounts(plan.review.rows).Kept??0;
-    const summary = [modal.t('Locations {locations} · Download candidates {documents} · Need attention {attention}', {
+    const summary = [ ...(reviewPath?[reviewPath]:[]), modal.t('Locations {locations} · Download candidates {documents} · Need attention {attention}', {
       locations: plan.keys.length, documents: plan.documents.length + plan.deferred.length + plan.incomingKeys.filter(key => key.startsWith('folder:')).length, attention: Math.max(0,plan.attention-protectedCount) }),
       ...(protectedCount?[modal.t('PC edits kept ({count})',{count:protectedCount})]:[]),
       ...plan.locations.map(row => syncRecoverySummary(modal.t, row)),
@@ -202,12 +204,12 @@ async function applyLatestImportFromModal(modal,retry) {
         imported: count => { imported = count; },
       });
       modal.guard();
-      if (!retry && !applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
+      if (!retry && !reviewPath && !applied.remaining) {markDownloadSuccess(modal.plugin);await save();}
       return applied;
     }, options);
     modal.guard();
     modal.latestResult={review:result.review,context:connectionContext(modal.plugin),scope:downloadScheduleScope(modal.plugin),
-      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry),elapsed:Date.now()-begin};
+      counts,time:Date.now(),locations:result.locations,failed:0,remaining:result.remaining,scoped:Boolean(retry || reviewPath),elapsed:Date.now()-begin};
     const kept=syncDisplayCounts(result.review.rows).Kept??0;
     modal.latestResult.kept=kept;
     await finish(result.review,modal.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}', {...result,remaining:result.remaining-kept})+
@@ -222,7 +224,7 @@ async function applyLatestImportFromModal(modal,retry) {
     stopReviewProgress(modal); modal.busy = false; resetContentBackupChoice(modal);
     if (transfer && modal.opened && !modal.cancelled && !modal.plugin.unloaded) {
       modal.query=modal.kindFilter='';
-      await modal.load(false,false,null,null,transfer);
+      await modal.load(false,false,null,null,transfer,reviewPath);
     } else if (modal.opened) modal.render();
   }
 }

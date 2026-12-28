@@ -124,3 +124,39 @@ test('normal preparation checks the real adapter before reading stale indexed no
   f.app.vault.getFolderByPath = () => null;
   await assert.rejects(lib.preparedNotes(f.app, f.config), error => error.code === 'sync-index-stale');
 });
+
+test('explicit opt-outs stop selected and direct publication before mutation', async()=>{
+  const f=await authorityFixture(lib), path='Docs/One.md';
+  for(const text of [
+    '---\nconfluence-sync-publish: false\n---\nDraft',
+    'Shared?\n<!-- cfs:local-only -->\nPrivate',
+    '---\nconfluence-sync-publish: false\nPrivate',
+  ]) {
+    f.bodies.set(path,text);
+    const plan=await review(f),row=plan.rows.find(item=>item.path===path);
+    assert.equal(row.status,'Conflict');
+    assert.doesNotMatch(row.reason,/Private/);
+    await assert.rejects(publish(f,plan,[path]));
+    const tree=await lib.preparedNotes(f.app,f.config);
+    assert.equal(tree.notes.find(n=>n.path===path).original,text);
+    const writer=new lib.Publisher(f.client,f.app,f.profile,f.save);
+    await assert.rejects(writer.publish(tree,await f.client.catalog()),/local only/);
+    assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+  }
+});
+
+test('ordinary paths, headings and property examples do not opt a note out of publication',async()=>{
+  const f=await authorityFixture(lib), path='Docs/One.md';
+  const text=[
+    '## 개발 진행 사항', 'AI 작업 진행 상황: test', '## 개인 작업 메모',
+    '[note](obsidian://open?vault=Example)', '[draft](file:///Users/Example/Documents)',
+    'C:\\Users\\Example\\notes', '/home/example/files', '/Users/Example/Notes',
+    'Example configuration', 'confluence-sync-publish: false',
+  ].join('\n');
+  f.bodies.set(path,text);
+  const plan=await review(f);
+  assert.equal(plan.rows.find(row=>row.path===path).status,'Changed');
+  await publish(f,plan,[path]);
+  assert.equal(f.client.stats.updates,1);
+  assert.equal(f.bodies.get(path),text);
+});

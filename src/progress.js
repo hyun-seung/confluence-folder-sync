@@ -27,6 +27,15 @@ class ReviewProgress {
   }
   report(event) {
     this.advanceTiming();
+    // Only completed, sequential saves are attributable to one folder.
+    // Do not infer timings from the last path shown during parallel reads.
+    if (event.savedFolder && Number.isFinite(event.duration) && event.duration>0) {
+      this.folderTimes??=new Map();
+      const ms=(this.folderTimes.get(event.savedFolder)??0)+event.duration;
+      this.folderTimes.set(event.savedFolder,ms);
+      if (ms>(this.slowest?.ms??0)) this.slowest={path:event.savedFolder,ms};
+      return;
+    }
     if (event.phase!==undefined && event.phase!==this.phase || event.total!==undefined && event.total!==this.total ||
         event.done!==undefined && event.done<this.done || !this.pace) {
       this.pace={time:this.now(),done:event.done??0};
@@ -83,7 +92,7 @@ const REVIEW_PHASES = {
 function startReviewProgress(modal) {
   stopReviewProgress(modal);
   modal.lastFreshProgress = null;
-  modal.lastTimingSummary = null;
+  modal.lastTimingSummary = modal.lastSlowFolder = null;
   modal.progressLocalOnly = false;
   modal.scanProgress = new ReviewProgress();
   startSyncTaskProgress(modal);
@@ -97,7 +106,10 @@ function stopReviewProgress(modal) {
   if (modal.syncPause) releaseSyncPause(modal);
   if (modal.scanTimer !== undefined) clearInterval(modal.scanTimer);
   if (modal.scanProgress?.fresh) modal.lastFreshProgress=modal.scanProgress.snapshot();
-  if (modal.scanProgress?.timingSummary) modal.lastTimingSummary=modal.scanProgress.timingSummary();
+  if (modal.scanProgress?.timingSummary) {
+    modal.lastTimingSummary=modal.scanProgress.timingSummary();
+    modal.lastSlowFolder=modal.scanProgress.slowest;
+  }
   modal.scanTimer = undefined; modal.scanProgress = null; modal.scanElements = null;
 }
 function mountReviewProgress(modal, host) {
@@ -168,7 +180,7 @@ function renderReviewTimings(modal, host, summary) {
   details.createEl('p', { cls: 'cfs-field-hint', text: modal.t('Activity times do not overlap. Phase times describe the same elapsed time; do not add the two breakdowns.') });
   const phases = new Map(Object.entries({ ...REVIEW_PHASES, other: 'Other processing' }).map(([key, label]) =>
     [key, { label, element: details.createDiv({ cls: 'cfs-field-hint' }) }]));
-  const elements = { activity, phases };
+  const elements = { activity, phases, longest:details.createDiv({cls:'cfs-field-hint'}) };
   details.createEl('p', { cls: 'cfs-field-hint', text: modal.t('Timing reports contain only durations, stage names and read counts. Document names and connection details are excluded.') });
   new Setting(details).addButton(button => button.setButtonText(modal.t('Copy timing report')).onClick(async () => {
     try {
@@ -188,10 +200,19 @@ function updateReviewTimings(modal, elements, summary) {
   elements.activity.textContent = modal.t('Read wait {read}s · Retry wait {retry}s · Other processing {other}s', {
     read: seconds(summary.activity.readWait), retry: seconds(summary.activity.retryWait), other: seconds(summary.activity.other),
   });
+  const folder=modal.scanProgress?.slowest??modal.lastSlowFolder;
+  elements.longest.textContent=timingHighlights(modal.t,summary,folder);
   for (const [key, { label, element }] of elements.phases) {
     const value = summary.phases[key] ?? 0; element.hidden = value === 0;
     if (value) element.textContent = modal.t(label) + ' · ' + seconds(value) + 's';
   }
+}
+function timingHighlights(t,summary,folder) {
+  const top=Object.entries(summary.phases).filter(([key,ms])=>ms>0 && Object.hasOwn(REVIEW_PHASES,key))
+    .sort((a,b)=>b[1]-a[1])[0];
+  const seconds=ms=>(ms/1000).toFixed(1);
+  return [top?t('Longest stage · {stage} ({seconds}s)',{stage:t(REVIEW_PHASES[top[0]]),seconds:seconds(top[1])}):'',
+    folder?t('Most time saving · {path} ({seconds}s)',{path:folder.path,seconds:seconds(folder.ms)}):''].filter(Boolean).join(' · ');
 }
 function reviewTimingReport(summary) {
   const number = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;

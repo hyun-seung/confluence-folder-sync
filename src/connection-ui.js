@@ -97,7 +97,7 @@ class ConnectionsModal extends ConnectionScopedModal {
         const expected = this.connectionContext;
         const file = picker.files?.[0];
         if (!file) return;
-        if (file.size > 8192) throw new SyncError("The setup template is invalid or unsupported.");
+        if (file.size > TEAM_TEMPLATE_LIMIT) throw new SyncError("The setup template is invalid or unsupported.");
         const text = await file.text();
         assertConnection(plugin, expected);
         if (!this.opened) return;

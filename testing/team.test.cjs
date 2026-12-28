@@ -4,7 +4,7 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const notices=[];
 const cfs=new Function('require','module',readFileSync(join(__dirname,'../main.js'),'utf8')+
-  '\nreturn {preparePageOrder,pageOrderIndex,setupTemplate,parseSetupTemplate,localSyntax,retainedRestoreCopies,mixedMergeText,teamPlan,runTeamPlan,teamInPath,teamRestricted,teamCheckPaths,teamCheckGlobal,teamSetTokens,teamSetKey,readTeamSets,readTeamRules,alertEditedNote,recordTeamStash,automaticCandidates,publishSelection,loadConnections};')(
+  '\nreturn {reviewDiagramOutput,changeKind,rememberTeamPages,versionCaption,preparePageOrder,pageOrderIndex,setupTemplate,parseSetupTemplate,localSyntax,retainedRestoreCopies,mixedMergeText,teamPlan,runTeamPlan,teamInPath,teamRestricted,teamCheckPaths,teamCheckGlobal,teamSetTokens,teamSetKey,readTeamSets,readTeamRules,alertEditedNote,recordTeamStash,automaticCandidates,publishSelection,loadConnections};')(
   ()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{constructor(message){notices.push(message);}}}),{exports:{}});
 const config={source:'Docs',folderRules:[{path:'공통/',mode:'pull'},{path:'API/',mode:'manual'}]};
 const plugin=()=>({data:{activeConnectionId:'default',settings:{source:'Docs',folderUrl:'test'},connections:{default:{folderRules:structuredClone(config.folderRules)}}},t:key=>key});
@@ -195,4 +195,59 @@ test('numbered page preview indexes the vault once across 84 folders, preserving
   assert.equal(review.plans.length,83);
   assert(!review.plans.some(plan=>plan.path==='Docs/F1'));
   assert(review.plans.some(plan=>plan.path==='Docs/F10'));
+});
+
+test('100 Korean team paths fit a bounded v2 transfer without relaxing legacy input',()=>{
+  const folderRules=Array.from({length:100},(_,id)=>({path:'개발문서/공통설계자료/저장소'+id+'/',mode:'manual'}));
+  const text=cfs.setupTemplate({},false,{folderRules});
+  assert.ok(Buffer.byteLength(text)>8192);
+  assert.deepEqual(cfs.parseSetupTemplate(text).team.folderRules,folderRules);
+  assert.throws(()=>cfs.parseSetupTemplate(cfs.setupTemplate({})+' '.repeat(8192)));
+  assert.throws(()=>cfs.parseSetupTemplate(text+' '.repeat(256*1024)));
+  assert.throws(()=>cfs.setupTemplate({},false,{folderRules:[...folderRules,{path:'extra/',mode:'pull'}]}));
+});
+test('a note lookup keeps other versions with independent expiry and drops previous connections',()=>{
+  const p=plugin(),page=id=>[id,{id,status:'current',version:{number:3}}];
+  cfs.rememberTeamPages(p,[page('1'),page('2')]);
+  const first=p.teamVersions.versions.get('1');
+  first.checked-=30000;
+  const stamp=first.checked;
+  p.teamVersions.versions.get('2').checked-=121000;
+  cfs.rememberTeamPages(p,[page('3')],true);
+  assert.deepEqual([...p.teamVersions.versions.keys()],['1','3']);
+  assert.equal(p.teamVersions.versions.get('1').checked,stamp);
+  p.connectionEpoch=1;
+  cfs.rememberTeamPages(p,[page('4')],true);
+  assert.deepEqual([...p.teamVersions.versions.keys()],['4']);
+  p.data.settings.source='Other';
+  cfs.rememberTeamPages(p,[page('5')],true);
+  assert.deepEqual([...p.teamVersions.versions.keys()],['5']);
+  cfs.rememberTeamPages(p,[]);
+  assert.equal(p.teamVersions.versions.size,0);
+});
+test('history captions show display names and never substitute private author identifiers',()=>{
+  const entry={number:4,author:{displayName:' 민수 '},createdAt:'2026-01-01T00:03:00Z'};
+  assert.equal(cfs.versionCaption(entry,k=>k),'v4 · 민수 · '+new Date(entry.createdAt).toLocaleString());
+  assert.equal(cfs.versionCaption({number:6,authorId:'private',createdAt:'not a timestamp'},k=>k),'v6 · Editor unavailable');
+});
+
+test('different Mermaid rendering of unchanged Markdown needs explicit upload selection',()=>{
+  const modal=selection(),row=modal.review.rows[1],path=row.path;
+  const note={path,inputHash:'new-png',sourceHash:'same',diagrams:new Map([[0,{}]]),assets:new Map()};
+  const entry={id:row.id,inputHash:'old-png',sourceHash:'same',bodyHash:'body',remoteAttachments:[
+    {title:'cfs-'+'a'.repeat(24)+'-mermaid.png'}]};
+  const profile={pages:{['file:'+path]:entry}};
+  const output=row.outgoing={path,id:row.id,status:'Changed',dependencies:[]};
+  assert.equal(cfs.reviewDiagramOutput(note,entry,output),true);
+  for(const patch of [{sourceHash:'edited'},{inputHash:'new-png'},{remoteAttachments:[]},{pending:{}}])
+    assert.equal(cfs.reviewDiagramOutput(note,{...entry,...patch},output),false);
+  assert.equal(cfs.reviewDiagramOutput({...note,assets:new Map([['other',{}]])},entry,output),false);
+  assert.equal(cfs.reviewDiagramOutput(note,entry,{...output,move:true}),false);
+  output.diagramReview=true;
+  assert.equal(cfs.changeKind(row)[1],'Unchanged source · Check diagram');
+  assert.deepEqual(cfs.automaticCandidates({rows:[output]},profile,{notes:[note]},config),[]);
+  assert.deepEqual(cfs.teamPlan(modal).held,[row]);
+  assert.deepEqual(cfs.teamPlan(modal).outgoing,[]);
+  modal.selected.add(row.key);
+  assert.deepEqual(cfs.teamPlan(modal).outgoing,[row]);
 });

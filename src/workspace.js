@@ -95,7 +95,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   // A page retry still reserves all names, verifies ownership and checks
   // ancestor pages. Unrelated linked notes aren't part of this content scan.
-  const targets = options.recheckIds ?? options.retryIds;
+  const targets = options.recheckIds ?? options.retryIds ?? (options.accessSkip?.size ?
+    [...catalog.keys()].filter(id=>!options.accessSkip.has(id) || options.verifyIds?.has(id)) : null);
   const retryIds = targets && !pageIds ? new Set(targets) : null;
   if (retryIds) {
     for (const id of retryIds) {
@@ -109,10 +110,11 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   // inventories even if other team members have changed those documents.
   // Still reserve every name below and let the recovery pass verify moves.
   const outside=new Set();
-  if (options.reviewPath && retryIds) {
+  if (retryIds && (options.reviewPath || options.selectionOnly)) {
     const missingBodies=[];
     for (const [id,page] of remote.pages) {
       if (retryIds.has(id) || remote.nameErrors.has(id)) continue;
+      if (options.selectionOnly) { outside.add(id); continue; }
       const trail=namedLogicalTrail(remote.trails.get(id),remote.logicalNames.get(id));
       const path=client.config.source+'/'+trail.map(part=>part.title).join('/')+'.md';
       if (!teamInPath({path},options.reviewPath)) outside.add(id);
@@ -126,7 +128,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   if (quick.size) {
     const changed=[];
     for (const [id,page] of remote.pages) {
-      if (retryIds && !retryIds.has(id)) continue;
+      if (retryIds && !retryIds.has(id) && !options.accessSkip?.size) continue;
       const entry=quick.get(id);
       if (entry && !remote.nameErrors.has(id) && !client.bodyIds.has(id) &&
           page.status==='current' && String(page.spaceId)===client.spaceId &&
@@ -171,7 +173,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   const root = workingDestination(app.vault, source, true);
   const localFiles = root ? sourceMarkdownFiles(root, source, client.config) : [];
   const localPaths = new Map(localFiles.map(file => [syncPathFold(file.path), file.path]));
-  const titles = new Map(localFiles.map(file => [normalized(file.basename).toLowerCase(), file.path]));
+  const titles = new Map(localFiles.map(file => [sourcePageTitle(profile,file).toLowerCase(), file.path]));
   const plannedPaths = new Map();
   const rows = [];
   let inspected = 0;
@@ -218,7 +220,9 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
         if (occupied && !app.vault.getFolderByPath(directory)) throw new Error("A file or folder already uses that name.");
         row.folders.push({ path: directory, mapping });
       }
-      const newPath = directory + "/" + workingComponent(page.title) + ".md";
+      const leaf=mappedPageName(entry??resetPageNames.get(client.config)?.get(id),page);
+      if (!entry && leaf!==page.title) row.localName=leaf;
+      const newPath = directory + "/" + leaf + ".md";
       row.path = key ? key.slice(5) : newPath;
       // An existing ID with a new title/location is a connection move, not a
       // second download. Keep its current path until the reviewed recovery has
@@ -368,12 +372,13 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   }
   ownerSnapshot?.check();
   return { target: publicationTarget(client.config), exclusionKey, context: client.config.connectionContext ?? null, rows, folderRows, sourceMissing: !root,
-    ...(options.recheckIds ? {deferredContent:skipped} : {}), ...(options.partial ? {partial:true} : {}) };
+    ...(options.recheckIds || options.accessSkip?.size ? {deferredContent:skipped} : {}), ...(options.partial ? {partial:true} : {}) };
 }
 
 function workingContentConflict(row, prior, review) {
   return { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
         baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
+        entryHash: row.entryHash, workingAncestors: row.folders.map(folder=>folder.mapping),
         imageRecords: row.imageRecords, nameProofs: row.nameProofs, target: review.target, exclusionKey: review.exclusionKey ?? "",
         exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
           parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
@@ -439,7 +444,10 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       if (row.handled || row.status === 'Unchanged') continue;
       if (row.ancestors.some(item=>control.failures?.has(item.id))) continue;
       if (row.dependencies.some(key => key.startsWith('page:') && !folderDependencyReady(profile, row, key.slice(5), client.config.source))) { if (readyOnly) continue; throw new SyncError('Select and import the parent document before its folders.'); }
+      const started=Date.now();
+      reportReview(client,{phase:'folders',current:row.path,total:null});
       await applyWorkingFolderRow(app, client, profile, save, row, guard); row.handled = true;
+      reportReview(client,{savedFolder:row.path,duration:Date.now()-started});
       if (control.counts) control.counts.folders++;
     }
   };
@@ -457,16 +465,21 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
   for (const row of rows) {
     await guard(); assertSyncIncluded(client.config, row.path);
     if (row.folders.some(item=>control.failures?.has(item.mapping.id))) continue;
-    if (!FRESH_WRITES.has(client)) {
-    await checkWorkingAncestors(client, row.folders.map(folder=>folder.mapping), row.nameProofs);
-    const latest = await client.page(row.id, undefined, true);
-    const files = await client.attachments(row.id);
-    confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
-    if (latest.version.number !== row.version || await digest(latest.body?.storage?.value ?? "") !== row.bodyHash ||
-        JSON.stringify(attachmentInventory(files)) !== JSON.stringify(row.inventory) ||
-        JSON.stringify(conversionImageRecords(files)) !== JSON.stringify(row.imageRecords)) {
-      throw new Error("The Confluence page or destination changed. Review the latest version again.");
-    }
+    const started=Date.now();
+    reportReview(client,{phase:'revalidation',current:row.path,total:null});
+    // Replacements perform their live checks in resolveConflict, at the backup and write boundaries.
+    const replacing=!row.comparisonOnly && (row.status==='Remote changes' || row.status==='Formatting update');
+    if (!replacing && !FRESH_WRITES.has(client)) {
+      await checkWorkingAncestors(client, row.folders.map(folder=>folder.mapping), row.nameProofs);
+      const [latest,files] = await mapConcurrent([
+        () => client.page(row.id, undefined, true), () => client.attachments(row.id),
+      ], read=>read());
+      confirmParent("page", latest, { id: row.id }, row.parent, row.title, client.spaceId);
+      if (latest.version.number !== row.version || await digest(latest.body?.storage?.value ?? "") !== row.bodyHash ||
+          JSON.stringify(attachmentInventory(files)) !== JSON.stringify(row.inventory) ||
+          JSON.stringify(conversionImageRecords(files)) !== JSON.stringify(row.imageRecords)) {
+        throw new Error("The Confluence page or destination changed. Review the latest version again.");
+      }
     }
     const key = "file:" + row.path;
     const prior = profile.pages[key];
@@ -487,7 +500,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       client.config.checkLocalPathWrite?.();
       profile.pages[key]=next;
       try { await save(); } catch(error) { profile.pages[key]=prior; throw error; }
-    } else if (row.status === "Remote changes" || row.status === "Formatting update") {
+    } else if (replacing) {
       const conflict = workingContentConflict(row, prior, review);
       reportReview(client, { phase: "backups", current: row.path, total: null });
       await resolveConflict(app, client, profile, save, conflict, row.remote, recordBackup, policy,
@@ -538,6 +551,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       } else if (!prior) {
         for (const folder of row.folders) profile.folders["dir:" + folder.path] ??= { ...folder.mapping, ticket: "working-" + ticket };
         profile.pages[key] = { id: row.id, title: row.title, parent: row.parent, version: row.version, requiresReview: true,
+          ...(row.localName?{localName:row.localName}:{}),
           workingImport: { ticket, target: review.target, bodyHash: row.bodyHash, sourceHash, inventory: row.inventory,
             imageRecords: row.imageRecords, importFormatRevision: IMPORT_FORMAT_REVISION } };
         journalFingerprint = JSON.stringify(profile.pages[key]);
@@ -602,7 +616,9 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
         }
       }
       else if (await app.vault.read(file) !== text) throw new Error("A file or folder already uses that name.");
-      await journalGuard();
+      // Local verification is read-only. Check remote aliases once it has
+      // finished, immediately before committing the baseline.
+      await checkJournal();
       reportReview(client, { phase: "finalChecks", current: row.path, total: null });
       const tree = await preparedNotes(app, client.config, checkJournal, new Set([row.path]), profile);
       const note = tree.notes.find(item => item.path === row.path);
@@ -623,6 +639,7 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     }
     await FRESH_WRITES.get(client)?.committed(row);
     if (control.counts) control.counts[row.comparisonOnly?'matched':row.original===null?'created':'updated']++;
+    reportReview(client,{savedFolder:parentPath(row.path),duration:Date.now()-started});
     completed++;
     await progress(completed, rows.length);
     await guard();

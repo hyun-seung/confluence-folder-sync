@@ -136,6 +136,17 @@ test("throttled reads reduce admission and recover one slot after eight fast suc
   assert.equal(api.requests.readLimit, 4);
 });
 
+test('consecutive gateway failures reduce later read admission without replaying writes',()=>{
+  const queue=new lib.RequestQueue();
+  for(let i=0;i<4;i++)queue.observeRead(200,100,null);
+  for(const status of [503,200,502,404,504])queue.observeRead(status,100,null);
+  assert.equal(queue.readLimit,4);
+  queue.observeRead(503,100,null);
+  assert.equal(queue.readLimit,2);
+  for(let i=0;i<8;i++)queue.observeRead(200,100,null);
+  assert.equal(queue.readLimit,3);
+});
+
 test("latency regression reduces concurrency but a consistently slow connection does not", async () => {
   const timing = clock(); let duration = 2500;
   const api = client(async () => { await timing.sleep(duration); return { status: 200, json: {} }; }, timing);
@@ -208,6 +219,8 @@ test("a large automatic check batches metadata and reads each tracked attachment
   const fixture = await largeFixture(lib, 100);
   await new lib.AutomaticSync(fixture.plugin).run();
   assert.match(fixture.plugin.automaticStatus, /0 conflicts, 0 remote changes, 0 published/);
+  assert.ok(fixture.plugin.lastAutoTiming.summary.phases.attachmentMetadata>=0);
+  assert.ok(!Object.hasOwn(fixture.plugin.data,'lastAutoTiming'));
   assert.equal(fixture.counters.individualPages, 0);
   assert.equal(fixture.counters.bulkPages, 4);
   assert.equal(fixture.counters.attachments, 100);

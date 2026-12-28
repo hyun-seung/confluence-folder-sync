@@ -303,7 +303,10 @@ function rebuildClient(plugin, client, job, source, profile) {
   const profiles = freshOwnerProfiles(plugin.data.profiles,job.target);
   profiles[publicationTarget({...client.config,source})] = profile;
   const projected = freshClient(client,source,profiles,job.target);
-  if (source === job.destination && rebuildNameChanges(job).length) REBUILD_NAME_READS.add(projected.config);
+  if (source === job.destination) {
+    if (rebuildNameChanges(job).length) REBUILD_NAME_READS.add(projected.config);
+    rememberPageNames(projected.config,plugin.data.profiles[job.target]);
+  }
   return projected;
 }
 

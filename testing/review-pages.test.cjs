@@ -1,6 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
-const lib = new Function('require','module',readFileSync('main.js','utf8')+'\nreturn {mergeSyncReviews,restrictToDownloads,downloadReport,syncReviewPage,SyncChangesModal,syncReviewModeKey,syncSummaryCounts,syncDisplayGroup,remainingSelections,verifiedSelections,ReviewProgress,reviewDiffModel,contentDiffPlan};')(
+const lib = new Function('require','module',readFileSync('main.js','utf8')+'\nreturn {explorerScope,initialSyncGroup,bulkSyncEligible,mergeSyncReviews,restrictToDownloads,downloadReport,syncReviewPage,SyncChangesModal,syncReviewModeKey,syncSummaryCounts,syncDisplayGroup,remainingSelections,verifiedSelections,ReviewProgress,reviewDiffModel,contentDiffPlan};')(
   () => ({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const review = count => ({rows:Array.from({length:count},(_,i)=>({key:'page:'+i,title:'Document '+i,path:'Docs/'+i+'.md',group:'Incoming'}))});
 test('review pages cover empty and boundary sizes without skipping or duplicating rows',()=>{
@@ -150,4 +150,46 @@ test('diff reuse is bounded to the reviewed texts and never interprets code or H
   for(let i=0;i<8;i++)lib.reviewDiffModel(a,b,{...options,document:{path:String(i)}});
   assert.notEqual(lib.reviewDiffModel(a,b,options),entry);
   assert.notEqual(lib.reviewDiffModel(b,a,options).model,entry.model);
+});
+
+test('diagram reviews stay visible without entering ordinary counts or implicit page selections',()=>{
+  const data=review(53),modal={eligible:()=>true};
+  for (const row of data.rows) Object.assign(row,{group:'Outgoing',outgoing:{diagramReview:row!==data.rows[0]}});
+  const page=group=>lib.syncReviewPage(data,group,'',0,new Set([data.rows[2].key]));
+  assert.deepEqual(page('Changes').rows,[data.rows[0]]);
+  assert.deepEqual(page('Outgoing').rows,[data.rows[0]]);
+  assert.deepEqual(page('Selected').rows,[data.rows[2]]);
+  assert.equal(page('Diagrams').matching.length,52);
+  assert.equal(page('Diagrams').counts.Diagrams,52);
+  assert.equal(page('All').matching.length,53);
+  assert.deepEqual(page('All').matching.filter(row=>lib.bulkSyncEligible(modal,row)),[data.rows[0]]);
+  assert.equal(lib.initialSyncGroup(data),'Outgoing');
+  data.rows.shift();
+  assert.equal(lib.initialSyncGroup(data),'Diagrams');
+  data.rows[0].group='Conflict';
+  assert.equal(page('Conflict').rows.length,1);
+  assert.equal(page('Diagrams').counts.Changes,1);
+  data.recheckKeys=new Set(data.rows.map(row=>row.key));
+  assert.equal(page('Recheck').counts.Recheck,52);
+  assert.equal(lib.syncReviewPage(data,'Recheck','',1).rows.length,2);
+});
+
+test('selection retries are scoped, read-only and cannot be triggered by obsolete buttons',()=>{
+  const plugin={data:{activeConnectionId:'first',settings:{source:'Docs',folderUrl:'https://example.test/wiki/folder/100'}}};
+  const scope=lib.explorerScope(plugin),calls=[];
+  const retry={scope,path:'Docs/Team',incoming:false,full:true,transfer:{other:2}};
+  const panel=Object.assign(Object.create(lib.SyncChangesModal.prototype),{
+    plugin,opened:true,retrySelection:retry,load:(...args)=>calls.push(args),
+  });
+  panel.retryCheck({...retry});
+  plugin.data.activeConnectionId='second';panel.retryCheck(retry);
+  plugin.data.activeConnectionId='first';plugin.data.settings.excludedPaths='Team/';
+  panel.retryCheck(retry);delete plugin.data.settings.excludedPaths;
+  panel.busy=true;panel.retryCheck(retry);panel.busy=false;
+  panel.review={rows:[]};panel.retryCheck(retry);panel.review=null;
+  assert.equal(calls.length,0);
+  panel.retryCheck(retry);
+  assert.deepEqual(calls,[[false,true,null,null,retry.transfer,'Docs/Team']]);
+  panel.retrySelection=null;panel.retryCheck(retry);
+  assert.equal(calls.length,1);
 });

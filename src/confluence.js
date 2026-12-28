@@ -381,11 +381,12 @@ class ConfluenceCloud {
   async contentTitles(titles) {
     const found = new Map();
     const names = [...new Set(titles)];
+    const wanted=new Set(names.map(title=>normalized(title).toLowerCase()));
     for (let i = 0; i < names.length; i += 10) {
       const cql = 'type in (page,folder) AND (' + names.slice(i, i + 10).map(title => 'title = ' + JSON.stringify(title)).join(' OR ') + ')';
       const entries = await this.list('/wiki/rest/api/content/search', { cql, expand: 'space', limit: 100 });
       for (const item of entries) if (String(item.space?.id) === this.spaceId && ['page', 'folder'].includes(item.type) &&
-          names.some(title => normalized(title).toLowerCase() === normalized(item.title).toLowerCase())) found.set(numericId(item.id), item);
+          wanted.has(normalized(item.title).toLowerCase())) found.set(numericId(item.id), item);
     }
     return [...found.values()];
   }

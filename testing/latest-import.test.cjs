@@ -141,3 +141,31 @@ test('a file created before a lost response resumes its download without a compl
  const plan=await prepare(f);assert.equal(plan.review.rows.find(row=>row.id==='201').incoming.status,'Resume download');
  const result=await apply(f,plan);assert.equal(result.remaining,0);assert(!f.profile.pages['file:Docs/New.md'].workingImport);noWrites(f);
 });
+
+test('focused latest download only imports selected descendants, including new pages and after revalidation',async()=>{
+ const f=fixture(['Docs','Docs/모듈']);
+ remote(f,'301','folder','모듈');
+ f.profile.folders['dir:Docs/모듈']={id:'301',title:'모듈',parent:'100',remoteKind:'folder'};
+ remote(f,'201','page','Inside','301');
+ remote(f,'202','page','Outside');
+ const reviewPath='Docs/모듈';
+ const plan=await lib.prepareLatestImport(f.app,f.client,f.profile,undefined,undefined,{reviewPath});
+ assert.deepEqual(plan.documents.map(doc=>doc.id),['201']);
+ remote(f,'203','page','Elsewhere');
+ const result=await apply(f,plan);
+ assert.equal(result.review.reviewPath,reviewPath);
+ assert.equal(result.remaining,0);
+ assert.deepEqual([...f.bodies.keys()],['Docs/모듈/Inside.md']);
+ assert.equal(f.profile.pages['file:Docs/모듈/Inside.md'].id,'201');
+ assert.deepEqual((await prepare(f)).documents.map(doc=>doc.id).sort(),['202','203']);
+ noWrites(f);
+});
+test('focused download holds cross-boundary moves for an explicit broader review',async()=>{
+ const f=await movedFolder();
+ const plan=await lib.prepareLatestImport(f.app,f.client,f.profile,undefined,undefined,{reviewPath:'Docs/Old'});
+ assert.equal(plan.keys.length,0);
+ assert.equal(plan.incomingKeys.length,0);
+ assert.ok(plan.attention>0);
+ assert.equal(f.bodies.get('Docs/Old/One.md'),'Base\n');
+ noWrites(f);
+});

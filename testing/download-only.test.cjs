@@ -43,6 +43,19 @@ test('standard reset uses read-only access and preserves publication settings an
   assert.deepEqual(saved.connections.default.settings,f.lib.connectionSettings(settings));
   assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
 });
+test('reset keeps an approved local filename only for the same page ID and published title',async()=>{
+  const f=await standardConnection();
+  const entry=f.profile.pages['file:Docs/A.md'];
+  entry.localName='A';entry.title='Alpha A';
+  f.client.records.get('101').title=entry.title;
+  f.syncDisk();
+  await f.reset();
+  assert.match(f.bodies.get('Docs/A.md'),/Updated/);
+  assert.equal(f.bodies.has('Docs/Alpha A.md'),false);
+  const profile=Object.values(f.data.profiles).find(p=>p.pages['file:Docs/A.md']);
+  assert.equal(profile.pages['file:Docs/A.md'].localName,'A');
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
 test('standard reset refuses a writable client before approval',async()=>{
   const f=await standardConnection();
   f.client.readOnly=false;
@@ -1134,6 +1147,8 @@ test('unattended downloads are opt-in and bound to the current connection and wo
   await auto.run();
   assert.equal(f.bodies.get('Docs/A.md'),'Draft');
   assert.ok(f.bodies.has('Docs/Download.md'),p.automaticStatus);
+  assert.ok(p.lastAutoTiming.summary.phases.finalChecks>=0);
+  assert.ok(!Object.hasOwn(p.data,'lastAutoTiming'));
   assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
   f.data.settings.source='Other';assert.equal(lib.downloadInterval(p),0);
   auto.dispose();

@@ -8,6 +8,8 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 
 ![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
 
+**2.1.0 publishing titles** — Keep identical filenames in different folders. Choose **Check changes → Review duplicate titles** to review Confluence titles suggested from folder names. Save them on this PC and approve the upload separately. [User guide](GUIDE.md)
+
 **2.0.0 team sync** — Review moves, downloads and uploads together in **Sync plan**. Use **Resolve together** to choose a version per note or check for verified merges. **Stash and pull** sets aside your edits before downloading. [Team guide](GUIDE.md)
 
 **1.2.0 scheduled checks and PC cleanup** — Choose local times in **More sync tools → Scheduled checks on this PC**. Review document moves before cleaning up old folders. PC copies stay in place until you approve cleanup.

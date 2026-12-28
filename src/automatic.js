@@ -68,7 +68,7 @@ function automaticCandidates(review, profile, tree, config) {
     const entry = profile.pages["file:" + row.path];
     const note = notes.get(row.path);
     const baseline = entry?.inputHash ?? entry?.migratedInputHash;
-    return !teamRestricted(config,row.path) && ![...(note?.assets?.keys?.()??[])].some(path=>teamRestricted(config,path)) && (!config || !isSyncExcluded(config, row.path)) && row.status === "Changed" && !row.formatReviewRequired && row.id && entry && note && !entry.renamedFrom &&
+    return !teamRestricted(config,row.path) && ![...(note?.assets?.keys?.()??[])].some(path=>teamRestricted(config,path)) && (!config || !isSyncExcluded(config, row.path)) && row.status === "Changed" && !row.formatReviewRequired && !row.diagramReview && row.id && entry && note && !entry.renamedFrom &&
       entry.bodyHash && entry.sourceHash && !entry.requiresReview && !entry.pending && !entry.creating && !entry.workingImport && !row.dependencies.length &&
       (baseline ? baseline !== note.inputHash : entry.sourceHash !== note.sourceHash);
   }).map(row => row.path);
@@ -135,6 +135,11 @@ class AutomaticSync {
     }
     this.busy = true;
     this.lastAttempt = Date.now();
+    const tracker=new ReviewProgress(), stage=event=>tracker.report(event), onActivity=event=>tracker.network(event);
+    const rememberTiming=()=>{
+      if(!plugin.unloaded && !this.disposed && context===connectionContext(plugin))
+        plugin.lastAutoTiming={context,summary:tracker.timingSummary(),folder:tracker.slowest,time:new Date().toLocaleTimeString()};
+    };
     try {
       if (download) {
         const check=()=>{
@@ -145,9 +150,10 @@ class AutomaticSync {
         const result=await plugin.withConnection(async ctx=>{
           check();
           if (!ctx.client.readOnly || !ctx.client.config.downloadOnly) throw new SyncError(CONNECTION_STALE);
-          return syncDownloadOnly(plugin,ctx,{check,automatic:true,confirm:async()=>false,record:true});
-        },{fresh:true,readOnly:true,check});
+          return syncDownloadOnly(plugin,ctx,{check,stage,automatic:true,confirm:async()=>false,record:true});
+        },{fresh:true,readOnly:true,check,onActivity});
         check();
+        rememberTiming();
         const message=plugin.t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',result);
         plugin.automaticStatus=new Date().toLocaleTimeString()+' · '+message;
         setSyncSummary(plugin,message);
@@ -158,8 +164,11 @@ class AutomaticSync {
         return;
       }
       const result = await plugin.operation("Automatic check", async ({ client, profile, save }) => {
-        const tree = await preparedNotes(plugin.app, client.config, () => client.check?.(), undefined, profile);
+        stage({phase:'local'});
+        const tree = await preparedNotes(plugin.app, client.config, () => client.check?.(), undefined, profile,undefined,stage);
+        stage({phase:'catalog'});
         const catalog = await client.catalog();
+        stage({phase:'outgoing'});
         const reads = new ReviewReads(client);
         // Only advisory automatic checks can defer an empty inventory. A
         // skipped read never extends the deadline or becomes a write proof.
@@ -179,6 +188,7 @@ class AutomaticSync {
             deferred.add(entry.id);return true;
           }
         });
+        stage({phase:'incoming'});
         const remote = await remotePages(reads, catalog, profile);
         if (context===connectionContext(plugin) && !this.disposed) {
           rememberTeamPages(plugin,remote.pages);alertEditedNote(plugin,profile,remote.pages);
@@ -193,6 +203,7 @@ class AutomaticSync {
           if (entry?.remoteAttachments && !deferred.has(id)) tracked.push([id, entry]);
         }
         const versions=new Map();
+        stage({phase:'attachmentMetadata'});
         await mapConcurrent(tracked, async ([id, entry]) => {
           const inventory = attachmentInventory(await reads.attachments(id));
           if (attachmentDiff(entry.remoteAttachments, inventory).length) remoteChanges.add(id);
@@ -204,6 +215,7 @@ class AutomaticSync {
         if (!deferred.size && automaticPublicationEnabled(plugin.data.settings) && !automaticSettingsSaving(plugin)) {
           const paths = automaticCandidates(review, profile, tree, client.config);
           if (paths.length) {
+            stage({phase:"updates"});
             published = await plugin.recordOperation("Automatic publish", () =>
               publishSelection(plugin.app, client, profile, save, review, paths, {
                 check: () => {
@@ -218,7 +230,8 @@ class AutomaticSync {
           }
         }
         return { review, remoteChanges: remoteChanges.size, published, deferred:deferred.size };
-      });
+      },{onActivity});
+      rememberTiming();
       if (context !== connectionContext(plugin) || plugin.unloaded) return;
       const counts = Object.fromEntries(["New", "Changed", "Conflict"].map(status =>
         [status, result.review.rows.filter(row => row.status === status).length]));

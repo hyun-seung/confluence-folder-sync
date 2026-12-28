@@ -15,7 +15,8 @@ function teamPlan(modal) {
   const wanted=new Set(scope);
   const moves=routineRemoteLocationRows(review,row=>wanted.has(row));
   const incoming=scope.filter(row=>row.group==='Incoming');
-  const outgoing=scope.filter(row=>row.group==='Outgoing' && modal.eligible(row));
+  const outgoing=scope.filter(row=>row.group==='Outgoing' && modal.eligible(row) &&
+    (modal.selected.size || !row.outgoing?.diagramReview));
   const included=new Set([...moves,...incoming,...outgoing]);
   const held=scope.filter(row=>!included.has(row) && row.group!=='Unchanged');
   return {moves,incoming,outgoing,held};
@@ -29,7 +30,7 @@ async function runTeamPlan(modal,original,plan) {
   const {moves,incoming,outgoing}=plan;
   const guard=()=>{
     assertConnection(modal.plugin,context);
-    if (modal.plugin.data.settings.downloadOnly || original.mode==='incoming' || original.reviewPath) throw new SyncError(RESOLUTION_STALE);
+    if (modal.plugin.data.settings.downloadOnly || original.mode==='incoming' || original.reviewPath || original.accessSkipped) throw new SyncError(RESOLUTION_STALE);
     if (!modal.opened || modal.busy || modal.cancelled || !modal.review ||
         modal.connectionContext!==context) throw new SyncError(RESOLUTION_STALE);
   };
@@ -113,6 +114,8 @@ class TeamPlanModal extends ConnectionScopedModal {
     host.createEl('h2',{text:t('Sync plan')});
     host.createEl('p',{text:t(parent.selected.size?'Only checked items across all pages.':'All matching changes across tabs and pages.')});
     host.createEl('p',{cls:'cfs-field-hint',text:t('Confirm each step separately. Changed items are held for review. Completed steps are kept.')});
+    if (plan.held.some(row=>row.outgoing?.diagramReview))
+      host.createEl('p',{cls:'cfs-field-hint',text:t('Notes with unchanged Markdown and different diagram output are held. Select them explicitly to upload.')});
     for (const [name,rows] of [['1 · Follow team moves',plan.moves],['2 · Pull to this PC',plan.incoming],
         ['3 · Push to Confluence',plan.outgoing],['Held for review',plan.held]]) {
       const group=host.createEl('details',{cls:'cfs-team-step'});
@@ -151,8 +154,15 @@ class TeamPlanModal extends ConnectionScopedModal {
 function renderTeamTools(modal,host) {
   const {plugin,t,review}=modal;
   const bar=host.createDiv({cls:'cfs-team-tools'});
+  if (review.accessSkipped) {
+    bar.createSpan({cls:'cfs-access-scope',text:t('Partial check · {count} previously unchanged notes skipped',{count:review.accessSkipped.size})});
+    syncTool(modal,bar,'Check entire folder','refresh-cw',()=>modal.recheck(false,modal.incomingOnly));
+    return;
+  }
   if (review.reviewPath) {
     bar.createSpan({text:t('Scoped review')+' · '+review.reviewPath});
+    if (review.rows.some(row=>row.group==='Recovery'))
+      bar.createSpan({text:t('For moves or link updates outside this path, choose Check entire folder.')});
     syncTool(modal,bar,'Check entire folder','refresh-cw',()=>{
       modal.query=modal.kindFilter='';return modal.load(false);
     });
@@ -456,8 +466,9 @@ class FolderRulesModal extends ConnectionScopedModal {
         const next=[...draft.values()];
         const alerts=[...watching];
         if (alerts.length>100 || next.length>100) throw new SyncError('Use at most 100 folder rules.');
-        if (quick===(connection.quickChecks===true) && freshEqual(initialWatch,alerts) && freshEqual(current,next) && checkOnOpen===(connection.checkOnOpen===true) && order===(connection.orderAfterUpload!==false)) {this.close();return;}
-        if (!await plugin.confirm(t('Save folder rules'),[t('Automatic transfers will be turned off. Check changes again.'),
+        const rulesChanged=!freshEqual(current,next);
+        if (quick===(connection.quickChecks===true) && freshEqual(initialWatch,alerts) && !rulesChanged && checkOnOpen===(connection.checkOnOpen===true) && order===(connection.orderAfterUpload!==false)) {this.close();return;}
+        if (rulesChanged && !await plugin.confirm(t('Save folder rules'),[t('Automatic transfers will be turned off. Check changes again.'),
             ...next.map(rule=>rule.path+' · '+t(rule.mode==='pull'?'Pull only':'Manual only'))].join('\n'),t('Save folder rules'))) return;
         await plugin.exclusive(async()=>{
           this.checkConnection();assertFreshConnectionWrite(plugin);
@@ -468,16 +479,26 @@ class FolderRulesModal extends ConnectionScopedModal {
           const entry=plugin.data.connections[plugin.data.activeConnectionId];
           const before=structuredClone(entry);
           entry.quickChecks=quick;entry.folderRules=next;entry.watchedFolders=alerts;entry.checkOnOpen=checkOnOpen;entry.orderAfterUpload=order;
-          plugin.data.settings.autoPublish=false;
-          delete plugin.data.downloadSchedule;
+          const {autoPublish}=plugin.data.settings, schedule=plugin.data.downloadSchedule;
+          if (rulesChanged) {
+            plugin.data.settings.autoPublish=false;
+            delete plugin.data.downloadSchedule;
+          }
           plugin.connectionEpoch=(plugin.connectionEpoch??0)+1;
           try { await plugin.persist(); }
           catch (error) {
             // An uncertain save must not unlock any previously protected path.
             plugin.data.connections[plugin.data.activeConnectionId]=before;
+            if (rulesChanged) {
+              plugin.data.settings.autoPublish=autoPublish;
+              if (schedule) plugin.data.downloadSchedule=schedule;
+            }
             try {await plugin.persist();} catch {plugin.persistenceHold=true;}
             throw error;
-          } finally {plugin.automatic?.configure();}
+          } finally {
+            if (rulesChanged || plugin.persistenceHold) plugin.automatic?.configure();
+            else void plugin.automatic?.configureClock?.();
+          }
         });
         this.close();parent.connectionContext=connectionContext(plugin);parent.orderAfterUpload=order;
         parent.invalidateReview('Folder rules saved. Check changes again.');
@@ -593,7 +614,7 @@ function teamIssue(row) {
   if(group==='Unavailable') return 'Recheck access';
   if(row.blocker==='pull-only') return 'Folder rules';
   if(row.blocker==='occupied-local-path') return 'Open local document';
-  return 'Review individually';
+  return attentionStep(row)[0];
 }
 class TeamDiagnosticsModal extends ConnectionScopedModal {
   constructor(parent){super(parent.plugin);this.parent=parent;this.review=parent.review;}
@@ -626,13 +647,20 @@ class TeamDiagnosticsModal extends ConnectionScopedModal {
   onClose(){this.contentEl.empty();}
 }
 
-function rememberTeamPages(plugin,pages) {
-  const versions=new Map();
+function rememberTeamPages(plugin,pages,incremental=false) {
+  const context=connectionContext(plugin),scope=syncCheckIdentity(plugin),now=Date.now();
+  const prior=plugin.teamVersions;
+  const versions=incremental && prior?.context===context && prior.scope===scope ? prior.versions : new Map();
+  // Per-note reads must neither discard nor renew the rest of the snapshot.
+  if (incremental) for(const [id,value] of versions) {
+    if (!(now>=value.checked && now-value.checked<120000)) versions.delete(id);
+  }
   for (const [id,page] of pages) {
     if(page?.status==='current' && String(page.id)===id && Number.isSafeInteger(page.version?.number))
-      versions.set(id,{id,status:'current',version:{number:page.version.number}});
+      versions.set(id,{id,checked:now,status:'current',version:{number:page.version.number}});
+    else versions.delete(id);
   }
-  plugin.teamVersions={context:connectionContext(plugin),scope:syncCheckIdentity(plugin),time:Date.now(),versions};
+  plugin.teamVersions={context,scope,versions};
 }
 function rememberTeamVersions(plugin,review) {
   const pages=new Map();
@@ -651,8 +679,8 @@ async function checkTeamFile(plugin,file) {
     const profile=activePathProfile(plugin),entry=profile?.pages?.['file:'+path];
     if (!entry?.id || mappingInterrupted(entry)) return;
     const cache=plugin.teamVersions,scope=syncCheckIdentity(plugin);
-    if (cache?.context===context && cache.scope===scope && Date.now()-cache.time<120000 &&
-        cache.versions.has(entry.id)) return alertEditedNote(plugin,profile,cache.versions);
+    const age=Date.now()-cache?.versions.get(entry.id)?.checked;
+    if (cache?.context===context && cache.scope===scope && age>=0 && age<120000) return alertEditedNote(plugin,profile,cache.versions);
     const rules=plugin.data.connections?.[plugin.data.activeConnectionId];
     if (!rules?.checkOnOpen || !connectionReadiness(plugin).ready || plugin.persistenceHold || freshPending(plugin.data)) return;
     if(plugin.lastOpenCheck && Date.now()-plugin.lastOpenCheck<5000) return;
@@ -663,7 +691,7 @@ async function checkTeamFile(plugin,file) {
     },{readOnly:true,ephemeralProfile:true});
     if(!valid() || !page || scope!==syncCheckIdentity(plugin) || String(page.parentId)!==entry.parent || page.title!==entry.title) return;
     const pages=new Map([[entry.id,page]]);
-    rememberTeamPages(plugin,pages);alertEditedNote(plugin,profile,pages);
+    rememberTeamPages(plugin,pages,true);alertEditedNote(plugin,profile,pages);
   } catch { /* Advisory only. A failed metadata request cannot establish deletion. */ }
 }
 

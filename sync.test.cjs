@@ -793,6 +793,28 @@ test("offline local move reconnects the same ID and preserves the remote baselin
   assert.deepEqual(f.remote.stats, stats);
 });
 
+for (const action of ['reconnect','recover']) test('publishing titles survive verified mapping recovery · '+action, async () => {
+  const f=managementFixture(), key='file:Docs/One.md', title='Alpha One';
+  f.profile.pageTitles={[key]:title};
+  if (action==='recover') f.profile.pages[key]={creating:true,ticket:'verified'};
+  const page=await f.remote.create('page',title,'100','<p>Unrelated</p>');
+  const request={action,path:'Docs/One.md',id:page.id};
+  await assert.rejects(f.prepare(request),/cannot be proved|do not match/);
+  assert.equal(f.profile.pageTitles[key],title);
+  f.remote.records.get(page.id).body.storage.value=action==='recover'?
+    '<p>Confluence Folder Sync pending verified</p>':
+    '<h1><ac:structured-macro ac:name="anchor"><ac:parameter ac:name="">one</ac:parameter></ac:structured-macro>One</h1>';
+  const stats={...f.remote.stats}, bodies=[...f.bodies];
+  await f.apply(await f.prepare(request));
+  const saved=f.data.profiles[f.target];
+  assert.equal(saved.pages[key].localName,'One');
+  assert.equal(saved.pages[key].title,title);
+  assert.equal(saved.pages[key].id,page.id);
+  assert.equal(saved.pageTitles,undefined);
+  assert.deepEqual(f.remote.stats,stats);
+  assert.deepEqual([...f.bodies],bodies);
+});
+
 test("unknown page creation is recovered only by its exact unique placeholder; absent results keep markers", async () => {
   const f = managementFixture();
   f.profile.pages["file:Docs/One.md"] = { creating: true, ticket: "durable-fixture" };

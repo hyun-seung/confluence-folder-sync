@@ -9,7 +9,7 @@ function openSyncHome(plugin) {
 }
 
 function syncIcon(host, name) {
-  if (typeof setIcon !== 'function') return;
+  if (!name || typeof setIcon !== 'function') return;
   const icon = host.createSpan({cls:'cfs-ui-icon',attr:{'aria-hidden':'true'}});
   setIcon(icon, name);
   host.prepend(icon);
@@ -73,7 +73,7 @@ function renderSyncActions(modal, allowTransfers) {
       button.buttonEl.setAttribute('aria-description',modal.t(hint));
     }
   });
-  action('Check changes','refresh-cw','Compare this folder with Confluence.',()=>modal.load(false,false,null,null,null,modal.review?.reviewPath),true);
+  action('Check changes','refresh-cw','Compare this folder with Confluence.',()=>modal.recheck(),true);
   if (!allowTransfers) return;
   modal.canReviewUploads = true;
   if (home && !modal.plugin.data.settings.downloadOnly)
@@ -109,13 +109,19 @@ function renderSyncTools(modal,{showDownloads,pendingReload,titleOnly}) {
   const action = (label,callback,disabled=false) => button =>
     button.setButtonText(t(label)).setDisabled(busy || disabled).onClick(callback);
 
+  const timing=plugin.lastAutoTiming;
+  if (timing && timing.context===connectionContext(plugin)) {
+    const details=group('Last automatic check');
+    details.createEl('p',{text:timing.time+' · '+timingHighlights(t,timing.summary,timing.folder)});
+    renderReviewTimings({t,lastSlowFolder:timing.folder},details,timing.summary);
+  }
   const scope = group('Check scope and exclusions');
   if (plugin.app?.loadLocalStorage && plugin.app.saveLocalStorage)
     void renderCheckSchedule(group('Scheduled checks on this PC'),plugin,busy);
   if (!downloadOnly) new Setting(scope).setName(t('Additional checks'))
     .setDesc(t('Check downloads to skip upload preparation. Check all content if a normal review missed an edit.'))
-    .addButton(action('Check downloads',()=>modal.load(true)))
-    .addButton(action('Check all content',()=>modal.load(false,true)));
+    .addButton(action('Check downloads',()=>modal.recheck(false,true)))
+    .addButton(action('Check all content',()=>modal.recheck(true)));
   if (plugin.data.connections?.[plugin.data.activeConnectionId])
     new Setting(scope).setName(t('Folder rules')).addButton(action('Folder rules',()=>new FolderRulesModal(modal).open()));
   new Setting(scope).setName(t('Excluded rules: {count}',{count:syncExclusionRules(plugin.data.settings).length})).addButton(action('Sync exclusions',()=>modal.openExclusions()));
@@ -186,8 +192,50 @@ function renderReviewDivider(modal,split) {
   });
 }
 
+function renderReviewOutcome(modal,top,bench,counts) {
+  const {review,t}=modal;
+  if (modal.busy || review.pageOrder?.pending) return;
+  const missing=review.holds?.missing;
+  if (missing?.length) {
+    const details=top.createEl('details',{cls:'cfs-missing-selections'});
+    details.createEl('summary',{text:t('Cannot match {count} previous selections. Check location and access.',{count:missing.length})});
+    details.addEventListener('toggle',()=>{
+      if (!details.open || details.childElementCount>1) return;
+      for (const path of missing) details.createEl('div',{text:path});
+    });
+  }
+  if (review.rechecked || modal.latestResult?.review===review) {
+    const remaining=['Both','Unavailable','Conflict','Recovery','Kept','Diagrams','Incoming','Outgoing'].filter(group=>counts[group]);
+    if (remaining.length) {
+      const bar=top.createDiv({cls:'cfs-outcome-actions'});
+      for (const group of remaining) {
+        const label=modal.groupLabels[group];
+        resolutionButton(bar,t(label)+' · '+counts[group],()=>{
+          if (!modal.opened || modal.busy || modal.review!==review || !bar.isConnected) return;
+          modal.kindFilter=modal.query='';modal.searchInput.setValue('');
+          modal.showGroup(group);modal.tabButtons.get(group)?.focus();
+        });
+      }
+    }
+  }
+  if (review.rows.length!==counts.Unchanged || review.accessSkipped || review.reviewPath ||
+      review.recheckKeys?.size || missing?.length || review.aliasLinks || review.publication?.nameIssue ||
+      review.pageOrder?.plans?.length || review.recovery?.deferReason || review.recovery?.rows?.length ||
+      modal.latestResult?.scoped || modal.group!=='Changes' || modal.selected.size ||
+      modal.query || modal.kindFilter || modal.restoreInspection || reviewRecoveryReports.has(review)) return;
+  const summary=modal.quietSummary=modal.contentEl.createDiv({cls:'cfs-quiet-summary'});
+  bench.before(summary);
+  modal.contentEl.classList.add('cfs-clean');
+  if (modal.checkStamp) summary.appendChild(modal.checkStamp);
+  summary.createEl('strong',{text:t(modal.incomingOnly?'No downloads at last check':'No changes at last check')});
+  resolutionButton(summary,t('Show checked items ({count})',{count:review.rows.length}),()=>{
+    if (modal.busy || !summary.isConnected || modal.review!==review) return;
+    modal.showGroup('All');modal.tabButtons.get('All')?.focus();
+  });
+}
+
 function renderSyncNavigation(modal,host) {
-  const icons = {Changes:'list-filter',Selected:'list-checks',Incoming:'arrow-down',Outgoing:'arrow-up',
+  const icons = {Changes:'list-filter',Recheck:'list-restart',Diagrams:'image',Selected:'list-checks',Incoming:'arrow-down',Outgoing:'arrow-up',
     Recovery:'folder-sync',Kept:'shield-check',Both:'git-merge',Unavailable:'cloud-off',Conflict:'triangle-alert',All:'files',Unchanged:'check-check'};
   const nav = host.createDiv({cls:'cfs-review-nav'});
   nav.appendChild(modal.tabsEl);

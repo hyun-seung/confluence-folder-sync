@@ -14,7 +14,7 @@ async function prepareLocalLinkRepair(app, client, profile, manual = {}) {
   reportReview(client, { phase: 'local', done: 0, total: files.length });
   for (const file of files) {
     await client.check?.(); scope();
-    const title = normalized(file.basename), list = byTitle.get(title) ?? [];
+    const title = sourcePageTitle(profile,file), list = byTitle.get(title) ?? [];
     list.push(file.path); byTitle.set(title, list);
     const text = await app.vault.read(file); if (!editorMatches(app, file.path, text)) throw new SyncError('Save the open editor before publication.');
     locals.push([file.path, await digest(text)]); reportReview(client, { phase: 'local', done: locals.length, total: files.length, current: file.path });
