@@ -171,7 +171,11 @@ function renderSyncRecoveryRow(modal, item, row) {
   const { t } = modal, change = row.recovery;
   const {reason,identity,preservation}=recoveryDisplay(t,change);
   const missing=missingItem(change);
-  if (missing) renderMissingAdvice(modal,item,missing);
+  if (missing) {
+    renderMissingAdvice(modal,item,missing);
+    if (missing.kind==='page' && !missing.confirmed)
+      attentionButton(modal,item,'Recheck access',button=>recheckAttention(modal,row,button,'Recheck access'));
+  }
   if ((!missing || missing.kind==='page' && !change.oldRemoteProof) && !change.selectable && change.reason)
     item.createEl('p',{cls:'cfs-path-warning',text:t(change.reason)});
   if (!missing && change.mode!=='same-id') item.createEl('p',{cls:'cfs-field-hint',text:reason});

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0
+
+### Review removed notes and empty folders while downloading
+
+- In **Check changes**, choose a note marked **Removed in Confluence** to back it up and move it to Obsidian trash. If the local file is already absent, release just its old link.
+- In **Get latest documents**, review eligible notes and folders under **Optional PC cleanup**. All copies are kept by default. Moves and downloads run first. Cleanup checks the actual folder contents again before removing an empty folder.
+- Keep open or edited notes and possible replacement pages. A missing listing, access error or 404 cannot authorize moving a note to trash. Use **Open access details** and **Recheck access** for an uncertain result.
+- Verify all selected note backups and recheck the Confluence listing before moving the first note. If cleanup stops, review the completed count and check changes again. Automatic downloads and retries never reuse cleanup choices.
+- PC cleanup leaves Confluence unchanged.
+
 ## 2.1.0
 
 ### Publishing titles and guided review

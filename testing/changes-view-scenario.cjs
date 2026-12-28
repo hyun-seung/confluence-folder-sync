@@ -437,7 +437,35 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     const cleanup=panel.contentEl.querySelector('.cfs-pc-cleanup');
     assert(cleanup?.textContent.includes(removed),'Missing PC cleanup review: '+panel.status);
     assert(cleanup.textContent.includes(panel.t('Open note kept. Save and close it, then check changes again.')),'Open note must be excluded before bulk approval');
-    cleanup.open=true;
+    panel.restoreInspection=panel.review.rows.find(r=>r.recovery?.from===removed).key;
+    panel.showGroup('Recovery');
+    const direct=[...panel.inspector.querySelectorAll('button')].find(b=>b.textContent===panel.t('Back up and move to Obsidian trash'));
+    assert(direct && !direct.disabled,'No direct trash action on the removed Markdown file');
+    summary='';
+    plugin.confirm=async(_title,text)=>{summary=text;return false;};
+    direct.click();await wait(()=>!panel.busy);
+    assert(summary.includes(removed) && !summary.includes(held) && app.vault.getFileByPath(removed),'Single note confirmation did not isolate the removal');
+    // The active popout can own this dialog instead of the main window.
+    let approval;
+    const showApproval=(title,text,label,render)=>new Promise(resolve=>{
+      approval=new lib.Confirmation(app,title,text,label,panel.t('Cancel'),resolve,render);
+      approval.open();
+    });
+    plugin.confirm=showApproval;
+    const prompt=lib.applyLatestImportFromModal(panel);
+    await wait(()=>approval || !panel.busy);
+    const controls=approval?.contentEl,region=controls?.querySelector('.cfs-confirm-options');
+    assert(region,'No cleanup choices in the approval: '+panel.status+' '+controls?.textContent.slice(-120));
+    assert(region.textContent.includes(removed) && !region.textContent.includes(held),'Wrong notes in cleanup options');
+    assert(!region.querySelector('.is-enabled'),'Cleanup was preselected');
+    const bulk=[...region.querySelectorAll('button')].find(b=>b.textContent===panel.t('Select confirmed removals'));
+    bulk.click();
+    assert(controls.querySelector('.mod-cta').textContent.includes(panel.t('Apply PC cleanup')) ||
+      controls.querySelector('.mod-cta').textContent.includes(panel.t('Download and clean up selected PC items')),'Missing explicit download cleanup action');
+    [...controls.querySelectorAll('button')].find(b=>b.textContent===panel.t('Cancel')).click();
+    await prompt;
+    assert(app.vault.getFileByPath(removed) && profile.pages['file:'+removed],'Cancelling a combined download removed a PC document');
+    panel.contentEl.querySelector('.cfs-pc-cleanup').open=true;
     assert(app.vault.getFileByPath(removed),'Review touched a file');
     click('Select confirmed removals');
     plugin.confirm=async(_title,text)=>{summary=text;return false;};
@@ -451,6 +479,34 @@ module.exports = async function changesViewScenario(lib, plugin, options = {}) {
     assert(!app.vault.getFileByPath(removed) && !profile.pages['file:'+removed] && app.vault.getFileByPath(note.path),
       'Failed approved PC-only cleanup: '+panel.status);
     assert(app.vault.getFileByPath(held) && profile.pages['file:'+held],'Open document lost its PC link');
+    const combined=Object.entries(profile.pages).find(([,entry])=>entry.id==='1004')[0].slice(5);
+    records.delete('1004');
+    const confirmedStatus=client.trashStatus;
+    client.trashStatus=async(type,id)=>id==='1004'?{type,id,spaceId:'300',status:'archived'}:confirmedStatus(type,id);
+    await panel.load();
+    panel.restoreInspection=panel.review.rows.find(r=>r.recovery?.from===combined).key;
+    panel.showGroup('Recovery');
+    const access=[...panel.inspector.querySelectorAll('button')];
+    const recheck=access.find(b=>b.textContent===panel.t('Recheck access'));
+    assert(recheck && access.some(b=>b.textContent===panel.t('Open access details')) &&
+      !access.some(b=>b.textContent===panel.t('Back up and move to Obsidian trash')),'Unverified page exposed trash or lacked recheck');
+    client.trashStatus=confirmedStatus;
+    recheck.click();
+    await wait(()=>!panel.busy && panel.review?.rows.some(r=>r.recovery?.from===combined && r.recovery.removalProof));
+    assert(app.vault.getFileByPath(combined),'Rechecking changed the note');
+    approval=null;plugin.confirm=showApproval;
+    const approved=lib.applyLatestImportFromModal(panel);
+    await wait(()=>approval || !panel.busy);
+    const choices=approval?.contentEl.querySelector('.cfs-confirm-options');
+    assert(choices?.textContent.includes(combined) && !choices.textContent.includes(held),'Missing eligible cleanup-only file');
+    const toggle=choices.querySelector('.checkbox-container');
+    toggle.click();
+    assert(toggle.classList.contains('is-enabled'),'Could not opt in to cleaning up one note');
+    approval.contentEl.querySelector('.mod-cta').click();
+    await approved;
+    assert(!app.vault.getFileByPath(combined) && !profile.pages['file:'+combined] && app.vault.getFileByPath(held) &&
+      panel.latestResult?.counts.cleanedNotes===1,'Combined download failed to clean only the selected note: '+panel.status);
+    plugin.confirm=async()=>true;
     openLeaf.detach();
     // Several unlinked notes with one local name must remain at their old paths.
     const dupFiles=[];

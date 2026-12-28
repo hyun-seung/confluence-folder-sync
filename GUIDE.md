@@ -2,7 +2,7 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Team workflows in 2.1.0
+## Team workflows in 2.2.0
 
 Choose **Get latest documents** to download only. Choose **Sync plan** for a two-way review. Checked items across all pages take priority. If nothing is checked, the plan covers all tabs and pages matching the current search and type filter.
 
@@ -265,7 +265,7 @@ Use **Get latest documents** for daily updates. To replace the whole folder, exp
 
 In **Sync tab → Get latest documents**, review eligible downloads and same-ID location changes with unchanged local inputs together. Confirmation lists old/new paths, page IDs and versions, content replacements, internal-link changes and the backup policy. This reviews all eligible changes in the connection, not just the current search or selection. Use the existing selected-item import for a smaller scope.
 
-After approval, the existing recovery writer updates locations and links. A fresh comparison then imports only approved content. Changed remote bodies, attachments, local edits or connections stop the operation; completed moves remain. Use **Review remaining changes** for a new review. Two-sided edits, replacement IDs, inaccessible connections and occupied paths require separate attention. No remote pages or old folders are deleted. Restarting the app does not replay a content approval.
+After approval, the existing recovery writer updates locations and links. A fresh comparison then imports only approved content. Changed remote bodies, attachments, local edits or connections stop the operation; completed moves remain. Use **Review remaining changes** for a new review. Two-sided edits, replacement IDs, inaccessible connections and occupied paths require separate attention. Confluence pages and folders stay unchanged. Only old PC folders you select under **Optional PC cleanup** can be removed, after an empty-folder check. Restarting the app does not replay a content approval.
 
 The final comparison remains in the review with location/import/remaining counts. Each connection target's last full/download review mode is saved across app restarts, without changing permissions or automatic publication. A new remote target or local source without a remembered mode uses the default; no review, selection or write approval is restored. Exceptional tools share **Advanced tools → Recovery and new copies**. Conflict rows explain known causes and offer the local document alongside existing text comparison and connection review.
 
@@ -782,7 +782,13 @@ Mermaid PNG conversion in 0.28.1 is reproducible on the same rendering host afte
 
 If a previous folder is missing from the remote list, use **Review related moves** in **Check changes**. Apply verified same-ID moves first. Check again and open **Review previous PC items → Review empty folders** for remaining folders.
 
-PC copies are kept by default. For a confirmed remote removal, save and close the note. Select unchanged notes in **Review previous PC items**, then choose **Review PC cleanup → Apply PC cleanup** to back them up and move them to Obsidian trash. An absent file only releases its old link. Edits, possible replacement pages, access failures and 404 responses block note removal. If interrupted, check changes again to review the remaining items. Confluence stays unchanged.
+PC copies are kept by default. Save and close open notes before running **Check changes** again.
+
+- **One note** — Open the details of a note marked **Removed in Confluence** and choose **Back up and move to Obsidian trash → Apply PC cleanup**. If the file is already absent, only its old link is released.
+- **Several notes** — Select notes in **Review previous PC items** and choose **Review PC cleanup → Apply PC cleanup**.
+- **During a download** — Choose **Get latest documents** for the full connection. Under **Optional PC cleanup**, start with nothing selected. Pick individual paths or choose **Select confirmed removals**, then check the paths and counts before applying. Moves and downloads run first. Selected notes are backed up and moved to Obsidian trash. Select all eligible children to include a parent folder. The plugin checks that each folder is empty before removing it.
+
+PC cleanup leaves Confluence unchanged. The plugin verifies all selected note backups first. If any backup fails, every original stays in place. Only unchanged notes with a confirmed remote removal qualify. Open notes, edits, possible replacement pages, access failures and 404 responses block note removal. In **Check changes**, use **Open access details** and **Recheck access** when the removal cannot be verified. Automatic downloads, scoped downloads and retries do not use cleanup selections. After an interruption, check changes again and select any remaining items.
 
 Ordinary **Import** restores or updates documents and creates folders; it does not erase an old PC directory structure. After **Check changes**, use **Empty PC folders → Review empty folders** to review linked folders no longer visible in Confluence. A 404 does not prove deletion or distinguish access changes. Unproven rows require your own Confluence check and acknowledgement, then individual selection. Confirm the exact paths before cleanup. Nothing is selected automatically.
 

@@ -7,25 +7,30 @@ const DEFAULT_SETTINGS = {
 };
 
 class Confirmation extends Modal {
-  constructor(app, title, summary, buttonLabel, cancelLabel, accept) {
+  constructor(app, title, summary, buttonLabel, cancelLabel, accept, renderOptions) {
     super(app);
     this.title = title;
     this.summary = summary;
     this.buttonLabel = buttonLabel;
     this.cancelLabel = cancelLabel;
     this.accept = accept;
+    this.renderOptions = renderOptions;
     this.confirmed = false;
   }
 
   onOpen() {
     this.contentEl.createEl("h2", { text: this.title });
     this.contentEl.createEl("p", { cls: "cfs-confirmation-summary", text: this.summary });
+    const options=this.renderOptions && this.contentEl.createDiv({cls:'cfs-confirm-options'});
     new Setting(this.contentEl)
       .addButton(button => button.setButtonText(this.cancelLabel).onClick(() => this.close()))
-      .addButton(button => button.setButtonText(this.buttonLabel).setCta().onClick(() => {
-        this.confirmed = true;
-        this.close();
-      }));
+      .addButton(button => {
+        button.setButtonText(this.buttonLabel).setCta().onClick(() => {
+          this.confirmed = true;
+          this.close();
+        });
+        this.renderOptions?.(options,button);
+      });
   }
 
   onClose() {
@@ -419,8 +424,8 @@ class ConfluenceFolderSync extends Plugin {
     return saveNoteMermaidPreference(this, path, mode, expected, confirmedCode, check, expectedId);
   }
 
-  confirm(title, summary, button) {
-    return new Promise(resolve => new Confirmation(this.app, title, summary, button, this.t("Cancel"), resolve).open());
+  confirm(title, summary, button, renderOptions) {
+    return new Promise(resolve => new Confirmation(this.app, title, summary, button, this.t("Cancel"), resolve, renderOptions).open());
   }
 
   testSetup(draft, check, options = {}) {
@@ -480,7 +485,7 @@ class ConfluenceFolderSync extends Plugin {
     return this.exclusive(async () => {
       if (!connectionReadiness(this).ready) throw new SyncError("Connect Confluence before reviewing documents.");
       if (this.data.folderRebuild && !reset) throw new SyncError(REBUILD_PENDING);
-      if (freshPending(this.data) && !options.fresh) throw new SyncError(FRESH_PENDING);
+      if (freshPending(this.data) && (!options.fresh || options.latestCleanup)) throw new SyncError(FRESH_PENDING);
       const config = validatedConfig({ ...this.data.settings, language: this.language });
       const key = publicationTarget(config);
       if (!options.localCleanup && cleanupPending(this.data) &&
@@ -575,7 +580,7 @@ class ConfluenceFolderSync extends Plugin {
         if (profile.remoteTrash && !options.remoteItems) throw new SyncError('Check interrupted Confluence cleanup before syncing or changing this connection.');
       }
       config.checkLocalPathWrite = () => { checkLocalPathWrite(); if (!options.ephemeralProfile && this.data.profiles[key] !== profile) throw new SyncError(CONNECTION_STALE); };
-      if(options.localCleanup)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
+      if(options.localCleanup || options.latestCleanup && options.readOnly)config.prepareCleanupPersistence=()=>{config.checkLocalPathWrite();if(!options.fresh||!this.freshBaseConfirmed||!this.freshSavingScopes)throw new SyncError(FRESH_HOLD);this.data.freshPersistence=1;};
       config.workingOwners = id => mappingOwners(this.data.profiles, config, id);
       // Projected clients replace workingOwners and therefore cannot inherit this snapshot.
       config.workingOwners.reviewSnapshot = () => reviewMappingOwners(() => this.data.profiles, config);
@@ -598,8 +603,8 @@ class ConfluenceFolderSync extends Plugin {
         this.expectedPathRenames.push({ from, to, ticket });
       };
       config.finishSyncRename = ticket => { this.expectedPathRenames = this.expectedPathRenames.filter(event => event.ticket !== ticket); };
-      if (profile.folderNameOperation && !options.folderNames && !options.fresh) throw new SyncError(FOLDER_NAMES_PENDING);
-      if (profile.localPathOperation && !options.localPaths && !options.fresh) throw new SyncError(LOCAL_PATH_PENDING);
+      if (profile.folderNameOperation && !options.folderNames && (!options.fresh || options.latestCleanup)) throw new SyncError(FOLDER_NAMES_PENDING);
+      if (profile.localPathOperation && !options.localPaths && (!options.fresh || options.latestCleanup)) throw new SyncError(LOCAL_PATH_PENDING);
       config.exclusionMappedPaths = id => Object.entries(profile.pages).filter(([key, entry]) =>
         key.startsWith("file:" + config.source + "/") && String(entry.id) === String(id)).map(([key]) => key.slice(5));
       if (profile.movedTo && !options.management) throw new Error("This source profile was migrated. Use its destination source or migrate it back.");

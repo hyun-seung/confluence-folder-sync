@@ -1,5 +1,14 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  'Keep copies and view results': 'PC에 유지하고 결과 보기',
+  'Optional PC cleanup': 'PC 정리 (선택)',
+  'Unchecked items stay on this PC. Selected notes are backed up before moving to Obsidian trash. Only empty folders are removed. Confluence stays unchanged.': '선택하지 않은 항목은 PC에 남습니다. 선택한 문서는 백업 후 Obsidian 휴지통으로 옮기며, 빈 폴더만 정리합니다. Confluence에는 영향을 주지 않습니다.',
+  'Local edits and uncertain removals stay on this PC.': 'PC 수정본과 삭제 여부가 불확실한 항목은 유지합니다.',
+  'PC cleanup selected · Notes {notes} · Folders {folders}': 'PC 정리 선택 · 문서 {notes}개 · 폴더 {folders}개',
+  'PC cleanup complete · Notes {notes} · Folders {folders}': 'PC 정리 완료 · 문서 {notes}개 · 폴더 {folders}개',
+  'Download and clean up selected PC items': '받기 및 선택한 PC 항목 정리',
+  'Keep all PC copies': 'PC 사본 모두 유지',
+  'Select the contents first. Remove this folder only after it is empty.': '하위 항목을 먼저 선택하세요. 폴더가 비면 정리합니다.',
   'Duplicate document title': '문서 제목 중복',
   'Compare the paths below. Keep the connected note and distinguish the other names.': '폴더가 달라도 Confluence에 올릴 제목은 달라야 합니다. 아래 제안을 확인하거나 직접 수정하세요. 이미 연결된 문서의 제목은 유지합니다.',
   'Interrupted download': '가져오기 중단',
@@ -582,7 +591,7 @@ const KOREAN = {
   "Remote removal confirmed": "Confluence 삭제 확인됨",
   "Remote removal could not be confirmed. Two complete reads found no folder; access may have changed.": "Confluence 삭제 여부는 확인되지 않았습니다. 두 번 조회해도 보이지 않으며, 접근 권한이 바뀌었을 수도 있습니다.",
   "I checked Confluence and want to clean up this empty PC folder": "Confluence에서 확인했으며 이 PC 빈 폴더를 정리합니다",
-  "Release obsolete connection record": "PC에 없는 폴더의 연결 기록 정리",
+  "Release obsolete connection record": "PC에 없는 항목의 이전 연결만 해제",
   "Remove this empty PC folder": "이 PC 빈 폴더 정리",
   "No linked folders need cleanup.": "정리할 연결 폴더가 없습니다.",
   "Remove selected empty folders ({count})": "선택한 빈 폴더 {count}개 정리",

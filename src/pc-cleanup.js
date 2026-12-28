@@ -103,17 +103,32 @@ async function applyRemovedPCNotes(plugin,{client,profile,save},scope,items,chec
   guard();
   const backup=await mappingPathBackup(app,config,{ticket:crypto.randomUUID(),target:scope.target,
     action:'removed-pc-notes',pages:items.map((item,i)=>({path:item.path,entry:copies[i].entry}))},guard);
+  // Finish the whole backup set before moving the first file. A failed
+  // backup on a later note must leave every original in place.
+  for (const [index,item] of items.entries()) {
+    guard();
+    const copy=copies[index];
+    if (copy.file) copy.receipt=await saveNoteBackup(app,config,item.path,copy.original,'',r=>plugin.recordBackup(r));
+  }
+  const verifyCopy=async copy=>{
+    if (!copy.file) return;
+    const saved=app.vault.getFileByPath(copy.receipt.backup);
+    if (!saved || await app.vault.read(saved)!==copy.original) throw new SyncError(PC_NOTE_STALE);
+  };
+  for (const copy of copies) {
+    guard();
+    await verifyCopy(copy);
+  }
+  // A replacement with a new ID can appear while backups are being saved.
+  guard();
+  if (await pcCatalogHash(await client.catalog())!==catalogHash) throw new SyncError(PC_NOTE_STALE);
   for (const [index,item] of items.entries()) {
     const {file,original,entry}=copies[index], path=item.path;
     guard();
-    if (file) {
-      const receipt=await saveNoteBackup(app,config,path,original,'',r=>plugin.recordBackup(r));
-      const saved=app.vault.getFileByPath(receipt.backup);
-      if (!saved || await app.vault.read(saved)!==original) throw new SyncError(PC_NOTE_STALE);
-    }
     const mappingFile=app.vault.getFileByPath(backup.path);
     if (!mappingFile || await digest(await app.vault.read(mappingFile))!==backup.hash) throw new SyncError(PC_NOTE_STALE);
     await checkRemovedPage(client,item);
+    await verifyCopy(copies[index]);
     const fresh=await verifyPCNote(app,client,profile,item,guard,copies[index].identity);
     guard();
     if (fresh.entry!==entry || fresh.file!==file || fresh.original!==original ||
@@ -151,9 +166,34 @@ function openPCFolderReview(modal) {
     if (!activePathProfile(modal.plugin)?.localFolderCleanup) void panel.run('review');
   } catch(error) { new Notice(localizedError(error,modal.plugin.language)); }
 }
-function renderMissingAdvice(modal,host,item) {
+function canCleanPCNote(item) {
+  return item?.kind==='page' && item.confirmed && !item.edited && !!item.proof;
+}
+function renderMissingAdvice(modal,host,item,downloadReport) {
+  const scope=downloadReport ? downloadReport.cleanupScope : modal.review?.recovery;
   const {t}=modal;
   const setting=new Setting(host).setName(t(missingLabel(item))).setDesc(t(missingAdvice(item),{count:item.moves}));
+  if (item.kind==='page') {
+    const {plugin}=modal, review=modal.review, report=plugin.downloadReport;
+    const valid=()=>modal.opened && !modal.busy && setting.settingEl.isConnected &&
+      modal.review===review && plugin.downloadReport===report && modal.connectionContext===connectionContext(plugin);
+    if (canCleanPCNote(item) && scope) {
+      const open=openPCNotes(plugin.app).has(syncPathFold(item.path));
+      if (open) setting.setDesc(t('Open note kept. Save and close it, then check changes again.'));
+      setting.addButton(b=>b.setButtonText(t(item.absent?'Release obsolete connection record':'Back up and move to Obsidian trash'))
+        .setDisabled(modal.busy || open).onClick(()=>{
+          if (!valid()) return;
+          if (modal.selected?.size) {new Notice(t('Finish or clear your existing selection before cleaning up PC copies.'));return;}
+          return runPCCleanup(modal,scope,[item]);
+        }));
+    }
+    if (!downloadReport && plugin.app.vault.getFileByPath(item.path))
+      setting.addButton(b=>b.setButtonText(t('Open local document')).setDisabled(modal.busy).onClick(()=>{
+        if (valid() && plugin.app.vault.getFileByPath(item.path)) return plugin.app.workspace.openLinkText(item.path,'',true);
+      }));
+    if (!item.confirmed) setting.addButton(b=>b.setButtonText(t('Open access details')).setDisabled(modal.busy)
+      .onClick(()=>{if (valid()) new AccessModal(plugin).open();}));
+  }
   if (item.kind==='folder' && !item.moves)
     setting.addButton(b=>b.setButtonText(t('Review empty folders')).setDisabled(modal.busy).onClick(()=>openPCFolderReview(modal)));
   if (item.kind==='folder' && item.moves && modal.review && modal.showGroup)
@@ -167,7 +207,7 @@ function renderPCCleanup(modal,host,items,scope) {
   if (!items.length || !scope) return;
   const {t}=modal;
   const folders=items.filter(item=>item.kind==='folder');
-  const notes=items.filter(item=>item.kind==='page' && item.confirmed && !item.edited && item.proof);
+  const notes=items.filter(canCleanPCNote);
   if (!folders.length && !notes.length) return;
   const panel=host.createEl('details',{cls:'cfs-pc-cleanup'});
   panel.createEl('summary',{text:t('Review previous PC items · Folders {folders} · Removed notes {notes}',{folders:folders.length,notes:notes.length})});

@@ -972,3 +972,8 @@
 .cfs-title-form > div[hidden] { display: none; }
 .cfs-title-form [role=status] { color: var(--text-warning); margin-block: 5px; }
 .cfs-attention button, .cfs-title-form button { white-space: normal; height: auto; min-height: var(--input-height); }
+.cfs-confirm-options { overflow-wrap: anywhere; }
+.cfs-confirm-options .setting-item { flex-wrap: wrap; gap: 6px; }
+.cfs-confirm-options .setting-item-info { min-width: 0; }
+.cfs-confirm-options .setting-item-control { flex-wrap: wrap; }
+.cfs-confirm-options [role=status] { color: var(--text-muted); margin-block: 8px; }
