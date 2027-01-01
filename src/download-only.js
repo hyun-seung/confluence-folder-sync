@@ -19,13 +19,55 @@ function downloadReport(plugin,result,client) {
     items,kept:items.filter(item=>item.category==='Kept').length,counts:result.counts,locations:result.locations,failed:result.failed,elapsed:result.elapsed,scoped:result.scoped};
 }
 
+// Only scheduled downloads may classify a completed offline binding as metadata.
+// Keep the actual profile intact for the normal disk, editor and live page checks.
+function checkScheduledProfile(profile,config) {
+  const pages={...profile.pages},claimed=new Set();
+  let owners;
+  for (const [key,entry] of Object.entries(pages)) {
+    if (!entry || !Object.hasOwn(entry,'htmlBindings')) continue;
+    const {htmlBindings,...rest}=entry,guide=key.slice(5);
+    if (!plainRecord(entry) || !plainRecord(htmlBindings) || Object.keys(htmlBindings).length!==1 ||
+        !key.startsWith('file:') || !/\.md$/i.test(guide) || vaultPath(guide)!==guide ||
+        typeof entry.id!=='string' || !/^\d+$/.test(entry.id) || entry.workingCopy!==true ||
+        !Number.isSafeInteger(entry.version) || entry.version<1 ||
+        [entry.bodyHash,entry.sourceHash,entry.migratedInputHash??entry.inputHash].some(hash=>
+          typeof hash!=='string' || !/^[a-f0-9]{64}$/.test(hash)) ||
+        Object.hasOwn(entry,'workingImport') || Object.hasOwn(entry,'workingFolderImport'))
+      throw htmlLinkIssue('baseline');
+    const [[path,b]]=Object.entries(htmlBindings);
+    const match=plainRecord(b) && typeof b.title==='string' && MANAGED_HTML.exec(b.title);
+    if (!match || Object.keys(b).some(k=>!['id','title','size','version','hash','downloaded'].includes(k)) ||
+        b.downloaded!==true || b.version!==1 || typeof b.id!=='string' || !/^\d+$/.test(b.id) ||
+        !Number.isSafeInteger(b.size) || b.size<1 || b.size>MAX_ATTACHMENT_BYTES ||
+        typeof b.hash!=='string' || !/^[a-f0-9]{64}$/.test(b.hash) || b.hash.slice(0,24)!==match[1] ||
+        path!==parentPath(guide)+'/'+workingComponent(match[2]) || vaultPath(path)!==path ||
+        claimed.has(syncPathFold(path))) throw htmlLinkIssue('baseline');
+    for (const records of [entry.remoteAttachments,entry.importImages]) {
+      if (!Array.isArray(records) || !records.every(plainRecord)) throw htmlLinkIssue('baseline');
+      const hits=records.filter(item=>item.id===b.id || item.title===b.title);
+      if (hits.length!==1 || hits[0].id!==b.id || hits[0].title!==b.title ||
+          hits[0].size!==b.size || hits[0].version!==b.version ||
+          (records===entry.importImages && hits[0].comment!==b.hash)) throw htmlLinkIssue('baseline');
+    }
+    owners??=syncMappingsById(profile.pages);
+    // Exclusions filter individual documents in the import plan. A completed
+    // binding on an excluded guide must not block unrelated downloads.
+    assertMappedOwner(config,owners,key,entry);
+    assertLocalPathOwnership(config,path);
+    claimed.add(syncPathFold(path));
+    pages[key]=rest;
+  }
+  freshUnknown({...profile,pages});
+}
+
 async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,confirm,retry,reviewIds,automatic=false,onPlan,record=false,progress,confirmRetry,confirmCleanup,readCheck=check}) {
   const {app} = plugin, {config} = client;
   if (!config.downloadOnly || freshPending(plugin.data)) throw new SyncError(CONNECTION_STALE);
   const started=Date.now(), failures=new Set(), counts={created:0,updated:0,matched:0,folders:0};
   if (automatic) {
     if (!client.readOnly || !app.vault.getFolderByPath(config.source)) throw new SyncError('Check connection and remaining tasks');
-    freshUnknown(profile);
+    checkScheduledProfile(profile,config);
     assertLocalPathWritersReady(profile);
     if (Object.values(profile.pages).some(entry=>entry.workingImport))
       await freshJournalObservation(plugin,profile,publicationTarget(config));

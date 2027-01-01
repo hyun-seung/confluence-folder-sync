@@ -4,11 +4,12 @@ const {readFileSync}=require('node:fs');
 const {fixture,remote}=require('./local-paths-fixture.cjs');
 const lib=new Function('require','module',readFileSync('main.js','utf8')+`
   fromStorage=async (body,url,links,web,records)=>{
+    if(body==='<p>Independent</p>') return 'Independent';
     const item=records.find(r=>body.includes(r.title)),link=links.get(item.title);
     if (link) link.used=true;
     return '[Open](<'+(link?.path??htmlReferenceUrl(url,item))+'>)\\n';
   };
-  return {offlineHtmlGuides,openOfflineHtml,prepareLatestImport,applyLatestImport,digest,preparedNotes,Publisher};
+  return {AutomaticSync,downloadScheduleScope,loadPluginData,freshUnknown,syncDownloadOnly,offlineHtmlGuides,openOfflineHtml,prepareLatestImport,applyLatestImport,digest,preparedNotes,Publisher};
 `)(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const guide='Docs/Guide.md',html='Docs/reader.html',key='file:'+guide;
 const bytes=text=>new TextEncoder().encode(text).buffer;
@@ -216,4 +217,174 @@ test('automatic HTML binding reuses its fresh preparation and checks the remote 
   }
   await f.pull();
   assert.deepEqual(calls,['attachments','page','attachments','page-final','attachments-final']);
+});
+
+test('scheduled HTML refresh accepts verified completed bindings only and keeps local edits',async()=>{
+  const f=await example();
+  f.config.downloadOnly=true;
+  f.client.readOnly=true;
+  const plugin={app:f.app,data:{settings:f.config},recordBackup:async()=>{}};
+  const pull=()=>lib.syncDownloadOnly(plugin,f,{check:()=>{},automatic:true,record:true});
+  await pull();
+  assert.equal(f.bodies.get(html),f.content);
+  const entry=f.profile.pages[key],binding=entry.htmlBindings[html];
+  for(const edit of [{unexpected:true},{version:3},{downloaded:false},{size:0},{hash:'0'.repeat(64)}]){
+    entry.htmlBindings[html]={...binding,...edit};
+    await assert.rejects(pull);
+  }
+  entry.htmlBindings[html]=binding;
+  entry.unknownPending=true;
+  await assert.rejects(pull);
+  delete entry.unknownPending;
+  await f.update('<html>Updated</html>');
+  await pull();
+  assert.equal(f.bodies.get(html),f.content);
+  await pull();
+  assert.equal(f.downloads,2);
+  f.bodies.set(html,'local edits');
+  await f.update('<html>Next</html>');
+  await pull();
+  assert.equal(f.bodies.get(html),'local edits');
+  assert.deepEqual(f.client.stats,{creates:0,updates:0,uploads:0});
+});
+
+async function scheduledExample(){
+  const f=await example();
+  Object.assign(f.config,{downloadOnly:true,allowPublish:false});
+  f.client.readOnly=true;
+  const options={downloadOnly:true,downloadHtml:true,allowPublish:false};
+  Object.assign(f.data.settings,options);
+  Object.assign(f.data.connections.default.settings,options);
+  f.data.connectionSchema=1;
+  Object.assign(f.data,lib.loadPluginData(f.data));
+  f.data.downloadSchedule={minutes:5,scope:lib.downloadScheduleScope(f.plugin)};
+  f.app.secretStorage={getSecret:()=> 'synthetic'};
+  f.plugin.recordBackup=async()=>{};
+  f.plugin.t=key=>key;
+  f.opened=[];
+  f.app.openWithDefaultApp=f.app.workspace.openLinkText=(...args)=>f.opened.push(args);
+  f.pullAuto=()=>lib.syncDownloadOnly(f.plugin,f,{check:()=>{},automatic:true,record:true});
+  return f;
+}
+
+test('AutomaticSync reloads a scheduled reader, refreshes the same bookmark and skips unchanged copies',async()=>{
+  const f=await scheduledExample(),target=Object.keys(f.data.profiles)[0];
+  const remoteWrites=[];
+  for(const method of ['create','update','upload','trash','writeFolderName']){
+    f.client[method]=async()=>{remoteWrites.push(method);throw Error('read only');};
+  }
+  const run=async()=>{
+    let result;
+    f.plugin.withConnection=async(fn,options)=>{
+      assert.equal(options.readOnly,true);
+      result=await fn(f);
+      return result;
+    };
+    const timers={setTimeout:()=>1,setInterval:(fn,ms)=>{assert.equal(ms,300000);return 2;},clearInterval(){},clearTimeout(){}};
+    const auto=new lib.AutomaticSync(f.plugin,timers);
+    auto.configure();
+    assert.equal(auto.interval,2);
+    await auto.run();
+    auto.dispose();
+    assert.equal(result?.remaining,0,f.plugin.automaticStatus);
+    return result.imported;
+  };
+  const reload=()=>{
+    const restored=lib.loadPluginData(JSON.parse(JSON.stringify(f.disk)));
+    Object.assign(f.data,restored);
+    f.profile=f.data.profiles[target];
+  };
+  assert.equal(await run(),1);
+  const link=()=>f.bodies.get(guide).match(/\]\(<([^>]+)>\)/)?.[1];
+  assert.equal(link(),'reader.html');
+  assert.throws(()=>lib.freshUnknown(f.profile),/unknown or external/);
+  reload();
+  assert.equal(await run(),0);
+  assert.equal(f.downloads,1);
+  await f.update('<html>second</html>');
+  assert.equal(await run(),1);
+  assert.equal(link(),'reader.html');
+  assert.equal(f.bodies.get(html),f.content);
+  assert.deepEqual(Object.keys(f.profile.pages[key].htmlBindings),[html]);
+  assert.equal(f.profile.pages[key].htmlBindings[html].id,'911');
+  reload();
+  const files=[...f.bodies];
+  assert.equal(await run(),0);
+  assert.deepEqual([...f.bodies],files);
+  assert.equal(f.downloads,2);
+  assert.deepEqual(f.opened,[]);
+  assert.deepEqual(remoteWrites,[]);
+});
+
+test('scheduled HTML checks reject corrupt inventories, competing owners and unfinished records before transfers',async()=>{
+  const f=await scheduledExample();
+  await f.pullAuto();
+  const baseline=structuredClone(f.profile.pages[key]);
+  const files=[...f.bodies];
+  for(const edit of [
+    e=>e.htmlDownload={},e=>e.htmlLinkRepair={},e=>e.workingImport={},e=>e.pending={},
+    e=>e.htmlBindings=null,e=>e.htmlBindings[html].id='888',
+    e=>e.htmlBindings['Docs/other.html']=e.htmlBindings[html],
+    e=>e.htmlBindings={'Docs/other.html':e.htmlBindings[html]},
+    e=>e.remoteAttachments=[],e=>e.remoteAttachments[0].size++,
+    e=>e.importImages[0].comment='0'.repeat(64),e=>e.importImages.push({...e.importImages[0],id:'222'}),
+    e=>e.remoteAttachments.push({...e.remoteAttachments[0],title:'different'}),
+    e=>e.sourceHash=null,e=>e.migratedInputHash=null
+  ]){
+    const entry=f.profile.pages[key]=structuredClone(baseline);
+    edit(entry);
+    const before=structuredClone(entry);
+    await assert.rejects(f.pullAuto,String(edit));
+    assert.deepEqual(entry,before);
+  }
+  f.profile.pages[key]=baseline;
+  const owners=f.config.workingOwners;
+  f.config.workingOwners=()=>[{target:'other',path:key}];
+  await assert.rejects(f.pullAuto,/owns/);
+  f.config.workingOwners=owners;
+  f.config.localPathConnections=path=>path===html?[{id:'other'}]:[];
+  await assert.rejects(f.pullAuto,/owns/);
+  assert.equal(f.downloads,1);
+  assert.deepEqual([...f.bodies],files);
+});
+test('unsaved guide edits and unexpected remote file versions hold scheduled HTML replacement',async()=>{
+  for(const kind of ['editor','html-editor','version','digest']){
+    const f=await scheduledExample();
+    await f.pullAuto();
+    const before=[...f.bodies],prior=structuredClone(f.profile.pages);
+    await f.update('<html>new</html>');
+    if(kind==='editor')f.app.workspace.getLeavesOfType=()=>[{view:{file:f.vault.getFileByPath(guide),editor:{getValue:()=> 'draft'}}}];
+    if(kind==='html-editor')f.app.workspace.getLeavesOfType=()=>[{view:{file:f.vault.getFileByPath(html),editor:{getValue:()=> 'unsaved HTML'}}}];
+    if(kind==='version')f.files.at(-1).version.number++;
+    if(kind==='digest')f.files.at(-1).comment='0'.repeat(64);
+    const result=await f.pullAuto();
+    assert.ok(result.remaining,kind);
+    assert.deepEqual([...f.bodies],before);
+    assert.deepEqual(f.profile.pages,prior);
+    assert.equal(f.downloads,1);
+    assert.deepEqual(f.opened,[]);
+  }
+});
+
+test('an excluded or edited offline guide does not prevent independent scheduled downloads',async()=>{
+  for(const mode of ['excluded','edited']){
+    const f=await scheduledExample();
+    await f.pullAuto();
+    await f.update('<html>latest</html>');
+    remote(f,'202','page','Independent','100','<p>Independent</p>');
+    const attachments=f.client.attachments;
+    f.client.attachments=async id=>id==='202'?[]:attachments(id);
+    if(mode==='excluded'){
+      f.config.excludedPaths='Guide.md';
+      f.data.settings.excludedPaths='Guide.md';
+      f.data.downloadSchedule.scope=lib.downloadScheduleScope(f.plugin);
+    }else f.bodies.set(html,'local draft');
+    const before=[f.bodies.get(guide),f.bodies.get(html)];
+    const result=await f.pullAuto();
+    assert.equal(result.imported,1);
+    assert.match(f.bodies.get('Docs/Independent.md'),/Independent/);
+    assert.deepEqual([f.bodies.get(guide),f.bodies.get(html)],before);
+    assert.equal(f.downloads,1);
+    assert.equal(result.remaining,mode==='edited'?1:0);
+  }
 });
