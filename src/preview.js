@@ -53,7 +53,7 @@ async function preparePublicationPreviewCandidate(app, client, profile, review, 
       fresh.rows.length !== 1 || fresh.rows[0].fingerprint !== prior[0].fingerprint || !["New", "Changed"].includes(fresh.rows[0].status)) changed();
   const ids = new Map(Object.entries(profile.pages).filter(([key, entry]) =>
     key.startsWith("file:" + config.source + "/") && entry.id && catalog.has(entry.id)).map(([key, entry]) => [key.slice(5), entry.id]));
-  let storage = resolvedStorage(note, app, client, ids);
+  let storage = resolvedStorage(note, app, client, ids, profile.pages["file:" + path]);
   if (await digest(storage) !== fresh.rows[0].outputHash) changed();
   const entry = profile.pages["file:" + path];
   const preservedBody = preservePublishedBody(entry, note);

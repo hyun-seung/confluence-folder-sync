@@ -3,7 +3,7 @@ const DEFAULT_SETTINGS = {
   email: "", secretId: "", allowPublish: false, language: "auto",
   autoCheck: false, autoPublish: false, autoMinutes: 5,
   mermaidMode: "code",
-  connectionMode: "publisher", excludedPaths: "", downloadOnly: false,
+  connectionMode: "publisher", excludedPaths: "", downloadOnly: false, downloadHtml: false,
 };
 
 class Confirmation extends Modal {
@@ -89,6 +89,11 @@ class SyncSettings extends PluginSettingTab {
       .setDesc(t('Use Confluence as the source. Uploads are disabled. Scheduled downloads are optional.'))
       .addToggle(toggle => toggle.setValue(settings.downloadOnly === true).onChange(async enabled => {
         await configure('downloadOnly', enabled); this.display();
+      }));
+    if (ready) new Setting(containerEl).setName(t('Download offline HTML with guides'))
+      .setDesc(t('Save one verified HTML attachment beside its guide. Open it manually from the guide only if you trust the publisher.'))
+      .addToggle(toggle=>toggle.setValue(settings.downloadHtml===true).onChange(async enabled=>{
+        await configure('downloadHtml',enabled); this.display();
       }));
     if (ready) new Setting(containerEl).setName(t('PC text backups'))
       .setDesc(t('Choose when to save PC text before downloading. Manual mode also skips automatic copies during conflict resolution. Stashes, trash and remote replacements still require backups.'))
@@ -526,7 +531,7 @@ class ConfluenceFolderSync extends Plugin {
         readOnlyReason: titleOnly ? TITLE_ONLY_WARNING : undefined,
         requests: this.requestQueue ??= new RequestQueue(),
         activity: options.onActivity,
-        evidence: (operation, status) => observeAccess(this, access, operation, status),
+        evidence: (operation, status, details) => observeAccess(this, access, operation, status, details),
         check: () => {
           options.check?.();
           assertConnection(this, context);

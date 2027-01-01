@@ -1,5 +1,70 @@
 // English messages are stable translation keys. Interpolate values only after lookup.
 const KOREAN = {
+  'Download offline HTML': '오프라인 HTML 받기',
+  'Update downloaded HTML': '받아 둔 HTML 갱신',
+  'The guide will link to this local file. Open it manually only if you trust the publisher.': '안내 문서에서 이 파일로 연결합니다. 게시자를 신뢰할 때만 링크를 직접 눌러 여세요.',
+  'The offline HTML download is unfinished. Enable offline HTML and get the latest documents again.': 'HTML 받기가 중단됐습니다. 안내 문서와 오프라인 HTML 함께 받기를 켜고 최신 문서 받기를 다시 실행하세요.',
+  'Download offline HTML with guides': '안내 문서와 오프라인 HTML 함께 받기',
+  'Save one verified HTML attachment beside its guide. Open it manually from the guide only if you trust the publisher.': '검증한 HTML 한 개를 안내 문서와 같은 폴더에 저장합니다. 게시자를 신뢰할 때만 안내 문서의 링크를 눌러 여세요.',
+  'Another file or connection uses the HTML path. Keep it and choose a verified copy or move the unrelated file before retrying.': '같은 이름의 파일이나 다른 연결이 이 HTML 경로를 사용 중입니다. 파일을 보존하고 검증된 사본을 선택하거나 기존 파일을 옮긴 뒤 다시 받으세요.',
+  "Automatic check: content creation is listed as permitted in this space. Check the token write scopes and organization API rules next; parent content access may still restrict creation.": "자동 확인에서 스페이스의 콘텐츠 생성이 허용된 작업으로 조회됐습니다. 토큰 쓰기 권한과 조직 API 제한을 우선 확인하세요. 상위 문서 접근 제한으로 생성이 거절될 수도 있습니다.",
+  "Automatic check: the requested content creation was not listed as permitted in this space. Ask a space administrator to review the account creation permissions.": "자동 확인에서 해당 콘텐츠 생성이 스페이스의 허용된 작업으로 조회되지 않았습니다. 스페이스 관리자에게 계정의 생성 권한을 확인해 달라고 요청하세요.",
+  "Automatic space permission check was inconclusive. The optional check may require read:space:confluence. Do not change token scopes just for this diagnostic; check the requested write scope and account access first.": "스페이스 권한 자동 확인을 완료하지 못했습니다. 이 추가 조회에는 read:space:confluence가 필요할 수 있습니다. 진단만을 위해 토큰을 바꾸기보다 실패한 작업의 쓰기 권한과 계정 접근부터 확인하세요.",
+
+  "Automatic check: page editing is listed as permitted. Check the token write scope and organization API rules next; this read does not prove that publishing will succeed.": "자동 확인에서 페이지 편집이 허용된 작업으로 조회됐습니다. 토큰의 쓰기 권한과 조직의 API 제한을 우선 확인하세요. 이 조회만으로 게시 성공이 보장되지는 않습니다.",
+  "Automatic check: page editing was not listed as permitted. Ask the administrator to review space access and page editing restrictions first.": "자동 확인에서 페이지 편집이 허용된 작업으로 조회되지 않았습니다. 관리자에게 스페이스 권한과 페이지 편집 제한부터 확인해 달라고 요청하세요.",
+  "Automatic permission check was inconclusive. This does not prove missing token scope, page deletion or missing account permission. Follow the checks below.": "자동 권한 확인을 완료하지 못했습니다. 토큰 권한 부족·페이지 삭제·계정 권한 부족으로 단정할 수 없습니다. 아래 절차로 확인하세요.",
+
+  "To upload as well as download, add these Confluence token scopes when issuing the token:": "가져오기와 올리기를 모두 사용하려면 토큰 발급 시 다음 Confluence 토큰 권한도 추가하세요.",
+  "Manual uploads are off for this connection.": "이 연결은 가져오기 전용으로 설정돼 있어 수동 올리기가 꺼져 있습니다.",
+  "Manual uploads are enabled in this plugin. Confluence write access is unverified until an upload succeeds.": "플러그인의 수동 올리기는 켜져 있습니다. Confluence 쓰기 권한은 실제 올리기 성공 전까지 미확인입니다.",
+  "Automatic uploads remain off unless you enable them separately. Read checks do not grant or verify Confluence write access.": "자동 올리기는 별도로 켜야 실행됩니다. 읽기 확인으로 Confluence 쓰기 권한이 부여되거나 검증되지는 않습니다.",
+  "Use manual uploads": "수동 올리기 사용",
+  "Controls this plugin only. It does not change Confluence account or token permissions.": "이 플러그인의 가져오기 전용 모드를 전환합니다. Confluence 계정이나 토큰 권한은 변경하지 않습니다.",
+  "Setup verified read access only. Check account access and token scopes if an upload is denied.": "연결 마법사는 읽기 접근만 확인했습니다. 올리기가 거절되면 계정 권한과 토큰 권한을 확인하세요.",
+  "Connection saved. Review changes for this connection.": "연결을 저장했습니다. 이 연결의 변경사항을 확인하세요.",
+  "Resolve access for {operation}": "{operation} 권한 문제 해결",
+  "HTTP {status} · The account and token must both permit this operation.": "HTTP {status} · 계정 권한과 토큰 권한 모두 이 작업을 허용해야 합니다.",
+  "In Connection settings, check that the Atlassian email matches the account that issued the selected token.": "연결 설정에서 Atlassian 이메일과 선택한 토큰을 발급한 계정이 같은지 확인하세요.",
+  "Open Manage Atlassian tokens to check expiration or revocation. Save a replacement in Obsidian SecretStorage and select it in Connection settings.": "Atlassian 토큰 관리에서 만료·폐기 여부를 확인하세요. 교체한 토큰은 Obsidian 비밀 저장소에 저장하고 연결 설정에서 선택하세요.",
+  "Check read access, then review the remaining documents before uploading again. Read success does not verify write access.": "읽기 접근을 확인한 뒤 남은 변경사항을 다시 검토하고 올리세요. 읽기 성공은 쓰기 권한 검증을 의미하지 않습니다.",
+  "Sign in to Confluence with the token owner account. Ask a space administrator to check access in Space settings under Users or Permissions.": "토큰을 발급한 계정으로 Confluence에 로그인하세요. 스페이스 관리자에게 스페이스 설정의 사용자 또는 권한 메뉴에서 접근 권한을 확인해 달라고 요청하세요.",
+  "On the affected page, open Share and check who can edit. Browser sign-in must use the same account as the token.": "문제가 난 페이지에서 공유를 열어 편집 가능한 사용자를 확인하세요. 브라우저 로그인 계정도 토큰 발급 계정과 같아야 합니다.",
+  "Check permission to create content in the destination space and access to its parent folder. Attachments also need permission to add attachments.": "대상 스페이스의 콘텐츠 생성 권한과 상위 폴더 접근 권한을 확인하세요. 첨부파일은 첨부 추가 권한도 필요합니다.",
+  "Open Manage Atlassian tokens and check the required scopes below. A plugin setting cannot grant Confluence account or token permissions.": "Atlassian 토큰 관리에서 아래 필요한 토큰 권한을 확인하세요. 플러그인 설정으로 Confluence 계정이나 토큰 권한을 부여할 수는 없습니다.",
+  "After access is corrected, check changes again. Completed uploads are not automatically repeated.": "권한을 바로잡은 뒤 변경사항을 다시 확인하세요. 완료된 올리기를 자동으로 반복하지 않습니다.",
+  "Space access guide": "스페이스 권한 확인 방법",
+  "Page editing access guide": "페이지 편집 권한 확인 방법",
+  "Copy access request": "관리자 확인 요청 복사",
+  "Please check my Confluence space and page access for this operation.": "다음 Confluence 작업에 필요한 스페이스·페이지 접근 권한을 확인해 주세요.",
+  "Please check the permissions of the account that issued my token and these scopes.": "토큰 발급 계정의 권한과 다음 토큰 권한을 함께 확인해 주세요.",
+  "I will provide the affected page and account separately. No token is included in this request.": "대상 페이지와 계정은 별도로 알려드리겠습니다. 이 요청에는 토큰 값이 포함되지 않습니다.",
+  "Access request copied. Add the affected page and account before sending it to your administrator.": "확인 요청을 복사했습니다. 대상 페이지와 계정을 추가해 관리자에게 전달하세요.",
+
+  "The local HTML path is missing or points to another file. Choose the verified HTML file or restore its original path.": "로컬 HTML 경로가 없거나 다른 파일을 가리킵니다. 검증할 HTML 파일을 선택하거나 원래 경로를 복원하세요.",
+  "The HTML file is excluded from sync. Review the folder rules before linking it.": "HTML 파일이 동기화에서 제외돼 있습니다. 연결하기 전에 폴더 규칙을 확인하세요.",
+  "The local HTML contents differ from the published attachment. Review an upload or choose an unchanged downloaded copy.": "로컬 HTML 내용이 게시된 첨부와 일치하지 않습니다. 올릴 변경사항을 검토하거나 수정하지 않은 다운로드 사본을 선택하세요.",
+  "The HTML attachment identity, version or size changed on Confluence. Refresh the page and review its current attachment.": "Confluence의 HTML 첨부 ID·버전·크기가 달라졌습니다. 페이지를 새로 확인하고 현재 첨부를 검토하세요.",
+  "The Confluence HTML attachment format is not supported. Open the page and check its attachment preview before retrying.": "Confluence의 HTML 첨부 표시 형식을 처리할 수 없습니다. 페이지에서 첨부 미리보기를 확인한 뒤 다시 시도하세요.",
+  "The saved HTML comparison inputs cannot be verified. Keep local edits and review the guide and attachment together.": "저장된 HTML 비교 기준을 검증할 수 없습니다. 로컬 수정은 보존하고 안내 문서와 첨부를 함께 확인하세요.",
+  "An HTML link change is unfinished. Reopen Choose local HTML to review and finish it.": "HTML 연결 변경이 완료되지 않았습니다. 로컬 HTML 연결을 다시 열어 검토하고 마무리하세요.",
+  "The note, HTML file or connection changed during review. Check changes again before linking HTML.": "검토 중 문서·HTML 파일·연결 설정이 바뀌었습니다. 변경사항을 다시 확인한 뒤 HTML을 연결하세요.",
+  "Choose local HTML": "로컬 HTML 연결",
+  "Save the downloaded HTML in this connection folder, then choose it here. Only a copy matching the published attachment can be linked. The guide text and HTML contents are kept.": "내려받은 HTML을 이 연결의 폴더에 저장한 뒤 선택하세요. 게시된 첨부와 내용이 일치하는 파일만 연결합니다. 안내 문서의 수정 내용과 HTML 내용은 유지합니다.",
+  "Local HTML file": "연결할 HTML 파일",
+  "Choose a file": "파일 선택",
+  "Verify HTML file": "HTML 파일 검증",
+  "Verified HTML · {size} bytes": "HTML 일치 확인 · {size}바이트",
+  "Only the guide link will change. Confluence will not be updated.": "안내 문서의 링크만 변경합니다. Confluence 내용은 변경하지 않습니다.",
+  "Apply HTML link": "HTML 연결 적용",
+
+  'Cannot verify this HTML attachment on the linked page. Compare the current page and restore its attachment link before publishing.': '연결된 페이지의 HTML 첨부를 확인할 수 없습니다. 현재 페이지를 비교하고 첨부 링크를 복구한 뒤 올리세요.',
+  'Check the HTML attachment': 'HTML 첨부 확인',
+  'Check the relative path on this PC and the attachment on the linked page. If you only have a web link, save your edits separately and fetch the guide again.': '이 PC의 상대 경로와 연결된 페이지의 첨부를 확인하세요. 웹 링크만 있다면 수정한 내용을 별도로 저장하고 안내 문서를 다시 받으세요.',
+  'Restore the HTML attachment reference in this guide. No HTML file will be downloaded.': '안내 문서에서 HTML 첨부 연결을 복구합니다. HTML 파일은 내려받지 않습니다.',
+  'Keep existing HTML attachment': '기존 HTML 첨부 유지',
+  'Upload new HTML attachment': '새 HTML 첨부 올리기',
+  'Cannot verify the published HTML link. Check the original relative path, file contents, exclusions and Confluence attachment before downloading. Your local note was kept.': '게시한 HTML 연결을 확인할 수 없어 PC 문서를 유지했습니다. 원래 상대 경로와 파일 내용, 동기화 제외 설정, Confluence 첨부를 확인한 뒤 다시 받으세요.',
   'PC text backups': 'PC 본문 백업',
   'Keep existing defaults': '기존 방식 유지',
   'Only PC edits': 'PC 수정본만 백업',
@@ -1744,7 +1809,7 @@ class SyncError extends Error {
 function localizedError(error, language) {
   if (error instanceof SyncError) return translate(language, error.template, error.values);
   if (error instanceof ApiError) {
-    if (error.operation) return accessDeniedText(error.operation, error.status, language);
+    if (error.operation) return accessDeniedText(error.operation, error.status, language)+(error.permissionCheck?'\n'+translate(language,pageEditCheckText(error.permissionCheck)):'');
     return translate(language, "Confluence {method} returned HTTP {status}.", { method: error.method, status: error.status });
   }
   return translate(language, error instanceof Error ? error.message : "The operation failed.");

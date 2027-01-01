@@ -24,8 +24,10 @@ function attentionStep(row) {
   if (duplicateNotes.has(row)) return ['Duplicate document title','Compare the paths below. Keep the connected note and distinguish the other names.','duplicates'];
   if (row.incoming?.interrupted || cause==='working-import')
     return ['Interrupted download','Review the saved link before resuming this download. Keep your PC copy.','mapping'];
+  if ([cause,row.incoming?.blocker,row.outgoing?.blocker].includes('html-link'))
+    return ['Check the HTML attachment',HTML_ISSUES[row.incoming?.htmlIssue??row.outgoing?.htmlIssue] ?? HTML_ISSUES.attachment,'html'];
   if (cause==='local-only') return ['Local only','Keep the publication flag to skip uploads. To share this note, review its contents and remove the flag in the local document before checking again.','local'];
-  if (cause==='unavailable') return ['Could not check','Check access and try again. An unavailable page may still exist.','access'];
+  if (cause==='access-denied' || cause==='unavailable') return ['Could not check','Check access and try again. An unavailable page may still exist.','access'];
   if (cause==='pull-only') return ['Folder rules','This folder only accepts downloads. Keep local edits and check the folder rule before publishing.','rules'];
   if (cause==='alias-unconfirmed') return ['Review folder names','Check the actual folder titles in Confluence before publishing.','names'];
   if (cause==='remote-structure' || row.recovery) return ['Review connection changes',
@@ -64,8 +66,14 @@ function renderAttention(modal,host,row) {
   const controls=box.createDiv({cls:'cfs-attention-actions'});
   const action=(label,run)=>attentionButton(modal,controls,label,run);
   const path=row.recovery?.from || row.path;
+  const original=row.incoming?.original;
+  if (kind==='html' && (original?.includes(HTML_REFERENCE) || original?.includes('pageId='+row.id) ||
+      row.incoming?.htmlIssue==='pending' || row.outgoing?.htmlIssue==='pending'))
+    action('Choose local HTML',()=>new HtmlLinkModal(modal,row).open());
   if (kind==='duplicates') renderDuplicateHelp(modal,box,row);
   if (kind==='access') action('Open access details',()=>new AccessModal(plugin).open());
+  const failed=row.incoming?.accessFailure??row.outgoing?.accessFailure;
+  if (failed) renderAccessHelp(modal,box,failed,false);
   if (kind==='rules' && plugin.data.connections?.[plugin.data.activeConnectionId])
     action('Folder rules',()=>new FolderRulesModal(modal).open());
   if (kind==='names') action('Review folder names',()=>new FolderNameAlignmentModal(plugin).open());

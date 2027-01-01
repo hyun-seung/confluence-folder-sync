@@ -6,6 +6,78 @@ function reviewVersionTime(version) {
   return typeof time==='string' && /^\d{4}-\d{2}-\d{2}T/.test(time) && Number.isFinite(Date.parse(time)) ?
     new Date(time).toLocaleString() : '';
 }
+
+// Only paths already referenced by this PC can be restored. Never resolve a
+// local file from a name supplied by Confluence, or cache it across PCs.
+async function publishedHtmlLinks(app,config,file,original,entry,records) {
+  const links=new Map();
+  if (entry?.htmlLinkRepair) throw htmlLinkIssue('pending');
+  if (entry?.htmlDownload && config.downloadHtml!==true) throw htmlLinkIssue('download');
+  if (!file || !original || !entry || !/\.html?/i.test(original)) return links;
+  const {references}=localSyntax(app,file.path,original);
+  const local=references.filter(ref=>!/^([a-z][a-z+.-]*:|\/\/)/i.test(ref.target));
+  if (!local.some(ref=>/\.html?(?:#|$)/i.test(ref.target))) return links;
+  if (!entry.remoteAttachments?.some(item=>MANAGED_HTML.test(item.title)))
+    throw htmlLinkIssue('attachment');
+  const hashes=new Map();
+  for (const ref of local) {
+    const html=/\.html?(?:#|$)/i.test(ref.target);
+    const target=vaultReference(ref,file,app,config.source)?.file;
+    if (html && !exactHtmlPath(file.path,ref.target,target)) throw htmlLinkIssue('path');
+    if (!target || target.extension.toLowerCase()==='md') continue;
+    const path=target.path;
+    if (hashes.has(path)) continue;
+    if (isSyncExcluded(config,path)) throw htmlLinkIssue('excluded');
+    if (target.stat.size>MAX_ATTACHMENT_BYTES) throw htmlLinkIssue('contents');
+    const data=await app.vault.readBinary(target);
+    const hash=await digest(data);
+    if (target.path!==path || app.vault.getFileByPath(path)!==target || data.byteLength>MAX_ATTACHMENT_BYTES)
+      throw htmlLinkIssue('attachment');
+    hashes.set(path,hash);
+    if (!html) continue;
+    const name=localHtmlAssetName(entry,target,hash);
+    const prior=entry.remoteAttachments.filter(item=>item.title===name);
+    const matches=records.filter(item=>item.title===name);
+    const current=matches[0];
+    const relative=syncRecoveryRelative(file.path,path);
+    if (prior.length!==1 && sameAttachmentInventory(entry.remoteAttachments,records)) throw htmlLinkIssue('contents');
+    if (prior.length!==1 || matches.length!==1 || links.has(name) || current.version!==1 ||
+        current.id!==prior[0].id || current.version!==prior[0].version || current.size!==prior[0].size ||
+        current.size!==data.byteLength || current.comment && current.comment!==hash ||
+        vaultReference({target:relative},file,app,config.source)?.file!==target) throw htmlLinkIssue('attachment');
+    links.set(name,{path:relative,localPath:path,hash,version:current.version});
+  }
+  const proof=await publicationInputHash(entry.sourceHash,[...hashes].sort(([a],[b])=>a.localeCompare(b)),new Map());
+  if (!links.size || !entry.sourceHash || proof!==(entry.migratedInputHash??entry.inputHash))
+    throw htmlLinkIssue('baseline');
+  return links;
+}
+
+async function linkedHtmlText(body,url,records,links,webLinks) {
+  for (const link of links.values()) link.used=false;
+  const text=await fromStorage(body,url,links,webLinks,records);
+  if ([...links.values()].some(link=>!link.used)) throw htmlLinkIssue('format');
+  return text;
+}
+
+async function verifyHtmlBeforeWrite(app,config,file,links) {
+  const stamps=[];
+  for (const link of links) {
+    const asset=app.vault.getFileByPath(link.localPath);
+    assertSyncIncluded(config,link.localPath);
+    if (!asset || asset.stat.size>MAX_ATTACHMENT_BYTES) throw htmlLinkIssue('attachment');
+    stamps.push({asset,link,stamp:JSON.stringify(asset.stat)});
+    if (await digest(await app.vault.readBinary(asset))!==link.hash) throw htmlLinkIssue('attachment');
+  }
+  return ()=>{
+    for (const {asset,link,stamp} of stamps) {
+      if (asset.path!==link.localPath || JSON.stringify(asset.stat)!==stamp ||
+          vaultReference({target:link.path},file,app,config.source)?.file!==asset)
+        throw htmlLinkIssue('attachment');
+    }
+  };
+}
+
 function workingComponent(title) {
   if (typeof title !== "string" || normalized(title) !== title || title.length > 180 ||
       new TextEncoder().encode(title).byteLength > 240 || newVaultFolderPath("", title) !== title) {
@@ -83,7 +155,8 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   const quick = new Map();
   if (options.quick && !pageIds && !freshReads) {
     for (const entry of Object.values(profile.pages)) {
-      if (!options.verifyIds?.has(entry.id) && entry.workingCopy && entry.importFormatRevision===IMPORT_FORMAT_REVISION &&
+      if (!(client.config.downloadHtml===true && entry.remoteAttachments?.some(item=>MANAGED_HTML.test(item.title))) &&
+          !options.verifyIds?.has(entry.id) && entry.workingCopy && entry.importFormatRevision===IMPORT_FORMAT_REVISION &&
           entry.bodyHash && entry.sourceHash && entry.remoteAttachments && !entry.syncContentReview &&
           !mappingInterrupted(entry) && !entry.renamedFrom && !entry.structureMove && !entry.remoteRemoved &&
           Number.isSafeInteger(entry.version) && entry.version > 0) quick.set(entry.id,entry);
@@ -260,14 +333,16 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       row.original = file ? await app.vault.read(file) : null;
       if (file && !editorMatches(app, row.path, row.original)) throw new Error("Save the open editor before publication.");
       scope(); assertSyncIncluded(client.config, row.path);
-      if (file && entry && quick.get(id)===entry && entry.version===row.version &&
+      const legacyHtml=legacyHtmlLink(row.original,entry,client);
+      if (file && entry && !entry.htmlLinkRepair && !legacyHtml && quick.get(id)===entry && entry.version===row.version &&
           page.status==='current' && String(page.spaceId)===client.spaceId &&
           await digest(row.original)===entry.sourceHash &&
           (typeof page.body?.storage?.value!=='string' || await digest(page.body.storage.value)===entry.bodyHash)) {
         const files=await client.attachments(id);
-        if (freshEqual(entry.remoteAttachments,attachmentInventory(files)) &&
+        const inventory=attachmentInventory(files);
+        if (sameAttachmentInventory(entry.remoteAttachments,inventory) &&
             (!entry.importImages || freshEqual(entry.importImages,conversionImageRecords(files)))) {
-          row.status='Unchanged'; row.bodyHash=entry.bodyHash; row.inventory=entry.remoteAttachments;
+          row.status='Unchanged'; row.bodyHash=entry.bodyHash; row.inventory=inventory;
           row.fingerprint=await digest(JSON.stringify(row)); rows.push(row);
           reportReview(client,{phase:'incoming',done:inspected,total:remote.pages.size,current:page.title});
           continue;
@@ -282,7 +357,26 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       row.inventory = attachmentInventory(files);
       row.imageRecords = conversionImageRecords(files);
       reportReview(client, { phase: 'conversion', total: null, current: page.title });
-      row.remote = await reviewWorkingText(client, row.body, client.pageUrl(id), row.imageRecords);
+      const url=client.pageUrl(id);
+      try {
+        const links=await publishedHtmlLinks(app,client.config,file,row.original,entry,row.imageRecords);
+        if (client.config.downloadHtml===true && !freshReads && !entry?.syncContentReview)
+          await planOfflineHtml(app,client,profile,row,entry,links,url);
+        if (entry?.htmlDownload && !row.htmlDownload) throw htmlLinkIssue('download');
+        if (!row.htmlDownload && links.size) {
+          row.remote=await linkedHtmlText(row.body,url,row.imageRecords,links,true);
+          row.htmlLinks=[...links.values()];
+        }
+      } catch(error) {
+        // A local-only HTML edit must remain eligible to publish. Never use
+        // the fallback text to restore over a link we could not verify.
+        if (entry?.htmlDownload || (client.config.downloadHtml===true && error.htmlIssue!=='contents') ||
+            error.publicationBlocker!=='html-link' || error.htmlIssue==='pending' || entry?.version!==row.version || entry.bodyHash!==row.bodyHash ||
+            !sameAttachmentInventory(entry.remoteAttachments,row.inventory) ||
+            entry.importImages && !freshEqual(row.imageRecords,entry.importImages)) throw error;
+        row.htmlUnverified=true;
+      }
+      row.remote ??= await reviewWorkingText(client,row.body,url,row.imageRecords);
       row.entryHash = await digest(JSON.stringify(entry ?? null));
       if (entry?.workingImport) {
         const intent = entry.workingImport;
@@ -300,7 +394,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
       else if (!file) row.status = "Restore missing local note";
       else {
         const localChanged = await digest(row.original) !== entry.sourceHash;
-        const assetsChanged = !freshEqual(row.inventory,entry.remoteAttachments) ||
+        const assetsChanged = !sameAttachmentInventory(entry.remoteAttachments,row.inventory) ||
           Boolean(entry.importImages && !freshEqual(row.imageRecords,entry.importImages));
         const remoteChanged = row.version !== entry.version || row.bodyHash !== entry.bodyHash || assetsChanged;
         row.status = remoteChanged ? localChanged ? "Conflict" : "Remote changes" : localChanged ? "Local changes" : "Unchanged";
@@ -316,10 +410,21 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
           row.status = 'Local changes';
         }
         const comparable = row.original.replace(/^---\r?\nconfluence-sync-import: [a-f0-9-]{36}\r?\n---\r?\n\r?\n/, "");
-        if (!localChanged && !remoteChanged && entry.workingCopy && (entry.importFormatRevision ?? 0) < IMPORT_FORMAT_REVISION && row.remote !== comparable) {
+        if (row.htmlDownload && row.status==='Unchanged') {
+          row.status='Formatting update';
+          row.htmlOnly=true;
+          const reference=legacyHtml?url:htmlReferenceUrl(url,row.htmlDownload.record);
+          row.offlinePreview=rewriteHtmlReference(row.original,reference,syncRecoveryRelative(row.path,row.htmlDownload.path));
+        }
+        if (legacyHtml && !localChanged && !remoteChanged && !row.htmlUnverified && row.remote!==comparable &&
+            row.remote.replace(/#cfs-html-\d+-[a-f0-9]{24}(?=>\))/g,'')===comparable) {
+          row.status="Formatting update";
+          row.htmlRepair=true;
+        }
+        if (!row.htmlUnverified && !localChanged && !remoteChanged && entry.workingCopy && (entry.importFormatRevision ?? 0) < IMPORT_FORMAT_REVISION && row.remote !== comparable) {
           row.status = "Formatting update";
         }
-        if (row.status==="Local changes" || row.status==="Conflict") row.resolutionProof=await resolutionProof(row);
+        if (!row.htmlUnverified && (row.status==="Local changes" || row.status==="Conflict")) row.resolutionProof=await resolutionProof(row);
         if (row.status === "Conflict") {
           row.blocker = "both-changed";
           row.reason = "Both the local note and the Confluence page changed.";
@@ -328,9 +433,11 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
     } catch (error) {
       if (error.name === "AbortError") throw error;
       row.status = row.interrupted ? "Interrupted working download" : "Conflict";
+      if (error.publicationBlocker==='html-link') { row.blocker='html-link';row.htmlIssue=error.htmlIssue; }
       if (error.blockingFolder) row.blockingFolder = error.blockingFolder;
       if (options.partial && !row.interrupted && !row.blocker && error instanceof ApiError &&
           ([403,404,429].includes(error.status) || error.status>=500)) row.blocker='unavailable';
+      if (accessFailure(error)) row.accessFailure=accessFailure(error);
       row.reason = localizedError(error, client.config.language ?? "en");
     }
     row.fingerprint = await digest(JSON.stringify(row));
@@ -340,6 +447,16 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
   reportReview(client, { phase: "incoming", done: inspected, total: remote.pages.size, detail: "" });
   scope();
   reportReview(client, { phase: 'folders', total: null });
+  const htmlPaths=new Map();
+  for (const row of rows) if (row.htmlDownload) {
+    const key=syncPathFold(row.htmlDownload.path),other=htmlPaths.get(key);
+    if (other) {
+      for (const item of [other,row]) {
+        item.status='Conflict';item.blocker='html-link';item.htmlIssue='occupied';
+        item.reason=localizedError(htmlLinkIssue('occupied'),client.config.language??'en');
+      }
+    } else htmlPaths.set(key,row);
+  }
   const folderRows = await reviewWorkingFolders(app, client, profile, catalog, remote.unavailable);
   if (options.partial) {
     const blocked = new Map();
@@ -378,7 +495,7 @@ async function reviewWorkingFolder(app, client, profile, freshReads = false, opt
 function workingContentConflict(row, prior, review) {
   return { id: row.id, path: row.path, original: row.original, remote: row.remote, version: row.version,
         baseVersion: prior.version, title: row.title, parent: row.parent, bodyHash: row.bodyHash, inventory: row.inventory,
-        entryHash: row.entryHash, workingAncestors: row.folders.map(folder=>folder.mapping),
+        entryHash: row.entryHash, htmlDownload:row.htmlDownload, htmlLinks:row.htmlLinks, workingAncestors: row.folders.map(folder=>folder.mapping),
         imageRecords: row.imageRecords, nameProofs: row.nameProofs, target: review.target, exclusionKey: review.exclusionKey ?? "",
         exclusionTrail: [...row.folders.map(folder => ({ id: folder.mapping.id, title: folder.mapping.title,
           parentId: folder.mapping.parent, type: folder.mapping.remoteKind })), { id: row.id, title: row.title, parentId: row.parent, type: "page" }] };
@@ -484,7 +601,11 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
     const key = "file:" + row.path;
     const prior = profile.pages[key];
     if (await digest(JSON.stringify(prior ?? null)) !== row.entryHash) throw new Error("The Confluence page or its link changed. Review the latest version again.");
-    if (row.comparisonOnly) {
+    const htmlData=row.htmlDownload ? await stageOfflineHtml(app,client,profile,row,guard) : null;
+    if (row.htmlOnly) {
+      if (!prior || prior.sourceHash!==await digest(row.original)) throw htmlLinkIssue('changed');
+      await control.verifyLocalInputs?.(row,false);
+    } else if (row.comparisonOnly) {
       const file=app.vault.getFileByPath(row.path);
       const tree=await preparedNotes(app,client.config,guard,new Set([row.path]),profile);
       const note=tree.notes.find(item=>item.path===row.path);
@@ -637,6 +758,8 @@ async function applyReviewedWorkingFolder(app, client, profile, save, review, se
       delete entry.syncContentReview;
       try { await save(); } catch (error) { profile.pages[key] = pending; throw error; }
     }
+    if (row.htmlDownload) await finishOfflineHtml(app,client,profile,save,row,htmlData,guard,recordBackup,
+      row.htmlOnly?policy:{contentBackup:false});
     await FRESH_WRITES.get(client)?.committed(row);
     if (control.counts) control.counts[row.comparisonOnly?'matched':row.original===null?'created':'updated']++;
     reportReview(client,{savedFolder:parentPath(row.path),duration:Date.now()-started});

@@ -81,7 +81,7 @@ async function buildAuthoritativeReview(app, client, profile, options = {}) {
         // Preserve both baselines only while the actual stored body/inventory still
         // match. Independent remote edits must still be deliberately replaced.
         const confirmed = entry.bodyHash === snapshot.bodyHash && entry.version === snapshot.version &&
-          JSON.stringify(entry.remoteAttachments) === JSON.stringify(snapshot.inventory);
+          sameAttachmentInventory(entry.remoteAttachments,snapshot.inventory);
         if (!confirmed || entry.authoritative?.readyForReview) {
           Object.assign(baseline, { version: snapshot.version, bodyHash: snapshot.bodyHash, outputHash: snapshot.bodyHash, remoteAttachments: snapshot.inventory });
           delete baseline.migratedInputHash; delete baseline.inputHash; baseline.formatRevision = MARKDOWN_FORMAT_REVISION;

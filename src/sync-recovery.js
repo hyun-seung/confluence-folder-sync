@@ -214,7 +214,7 @@ async function prepareSyncRecovery(app,client,profile,options={}) {
       if(!file)throw new SyncError('The linked local Markdown file is unavailable. Choose its verified moved copy before recovering its connection.');
       const nextEntry={...structuredClone(entry),id:row.id,title:current.title,parent:current.parent,repairedFrom:from,requiresReview:true};
       if(row.mode==='same-id') {
-        if(entry.bodyHash===current.bodyHash&&JSON.stringify(entry.remoteAttachments)===JSON.stringify(current.inventory))nextEntry.version=current.version;
+        if(entry.bodyHash===current.bodyHash&&sameAttachmentInventory(entry.remoteAttachments,current.inventory))nextEntry.version=current.version;
       } else {
         nextEntry.version=current.version;
         const sameText=syncRecoveryComparable(row.localText)===syncRecoveryComparable(current.remoteText),sameInventory=syncRecoveryAttachmentEqual(entry.remoteAttachments,current.inventory);

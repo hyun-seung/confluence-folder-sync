@@ -309,3 +309,12 @@ test("a source folder removed during preparation prevents saving its obsolete pa
   }), error => error.code === "SOURCE");
   assert.equal(fixture.counters.saves, 0);
 });
+
+test('setup preserves an explicitly download-only connection and never treats a read check as write authorization', async()=>{
+ const f=setupFixture();f.plugin.data.settings.downloadOnly=true;
+ const baseline=JSON.stringify(f.plugin.data.settings),verified=await f.verify();
+ await f.plugin.saveSetup(f.plugin.data.settings,verified,baseline);
+ assert.equal(f.plugin.data.settings.downloadOnly,true);
+ assert.equal(f.plugin.data.settings.autoPublish,false);
+ assert.equal(f.counters.connects,1);
+});

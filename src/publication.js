@@ -131,15 +131,25 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       }
       row.version = page?.version.number ?? null;
       row.parent = page ? String(page.parentId) : null;
+      let files;
       if (page && entry.remoteAttachments && !options.deferEmptyInventory?.(page,entry,note)) {
-        const files = await client.attachments(page.id);
+        files = await client.attachments(page.id);
         row.inventoryHash = await digest(JSON.stringify(attachmentInventory(files)));
         if (attachmentsConflict(entry, note, files)) {
           row.blocker = "remote-attachments";
           throw new Error("Confluence attachments changed. Review the conflict before publishing.");
         }
       }
-      row.outputHash = await digest(resolvedStorage(note, app, client, ids));
+      const htmlRefs=new Set();
+      const output=resolvedStorage(note, app, client, ids, entry, htmlRefs);
+      const htmlAssets=[];
+      for (const asset of note.assets.values()) if (/\.html?$/i.test(asset.file.name)) {
+        const reuse=files?.some(file=>file.title===asset.name && file.comment===asset.hash && file.fileSize===asset.data.byteLength);
+        htmlAssets.push({name:asset.file.name,size:asset.data.byteLength,reuse:Boolean(reuse)});
+      }
+      for (const record of htmlRefs) htmlAssets.push({name:MANAGED_HTML.exec(record.title)[2],size:record.size,reuse:true});
+      if (htmlAssets.length) row.htmlAssets=htmlAssets;
+      row.outputHash = await digest(output);
       row.formatReviewRequired = Boolean(page && entry.bodyHash && (entry.formatRevision ?? 0) < MARKDOWN_FORMAT_REVISION &&
         entry.sourceHash === note.sourceHash && !preservePublishedBody(entry, note));
       if (row.formatReviewRequired) row.reason = translate(config.language,
@@ -147,7 +157,7 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       row.status = !page ? "New" : entry.creating || entry.pending ||
         page.title !== note.title || String(page.parentId) !== parent?.id ? "Changed" :
         preservePublishedBody(entry, note) ||
-        row.outputHash === (entry.outputHash ?? entry.bodyHash) ? "Unchanged" : "Changed";
+        await samePublishedOutput(client,page,entry,note,output,row.outputHash,files) ? "Unchanged" : "Changed";
       if (entry && (row.status!=='Unchanged' || entry.renamedFrom || entry.structureMove)) checkPublicationOptOut(note);
       if (options.structure === true) {
         row.dependencies = structureDependencies(profile, row);
@@ -166,6 +176,8 @@ async function publicationReview(app, client, profile, tree, catalog, options = 
       if (error.name === "AbortError") throw error;
       row.status = "Conflict";
       row.blocker = error.publicationBlocker ?? row.blocker ?? "other";
+      if (accessFailure(error)) {row.blocker='access-denied';row.accessFailure=accessFailure(error);}
+      if (error.htmlIssue) row.htmlIssue=error.htmlIssue;
       row.reason = localizedError(error, config.language);
     }
     reportReview(client, { phase: "outgoing", done: ++completed, total: candidates.length, current: note.path });

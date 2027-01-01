@@ -262,6 +262,20 @@ function renderChangeDetails(modal,host,row) {
   const {t}=modal,input=row.incoming,output=row.outgoing;
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
   renderPathComparison(host,from,to,t);
+  if (row.group==='Incoming' && input?.htmlDownload) {
+    const {path,record,previous}=input.htmlDownload;
+    host.createEl('p',{text:[t(previous?'Update downloaded HTML':'Download offline HTML'),path,record.size.toLocaleString()+' B'].join(' · ')});
+    host.createEl('p',{text:t('The guide will link to this local file. Open it manually only if you trust the publisher.')});
+  } else if (row.group==='Incoming' && input?.htmlRepair)
+    host.createEl('p',{text:t('Restore the HTML attachment reference in this guide. No HTML file will be downloaded.')});
+  if (row.group==='Outgoing' && output?.htmlAssets?.length) {
+    const list=host.createEl('ul');
+    for (const asset of output.htmlAssets) list.createEl('li',{text:[
+      t(asset.reuse?'Keep existing HTML attachment':'Upload new HTML attachment'),asset.name,asset.size.toLocaleString()+' B'
+    ].join(' · ')});
+  }
+  if (row.group!=='Conflict' && input?.original?.includes(HTML_REFERENCE))
+    resolutionButton(host,t('Choose local HTML'),()=>new HtmlLinkModal(modal,row).open()).disabled=Boolean(modal.busy);
   const kept=syncDisplayGroup(row)==='Kept';
   const action=resolutionItem(row);
   const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):
@@ -317,7 +331,7 @@ function renderChangeDetails(modal,host,row) {
   const local=input?.original??modal.review.newLocalText?.get(row.path);
   if (row.group==='Outgoing' && typeof local!=='string') return;
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
-    renderVersionReader(host,local,input?.remote,input?.version,t,{
+    renderVersionReader(host,local,input?.offlinePreview??input?.remote,input?.version,t,{
       peers:action?.category==='Both',
       direction:kept?'Kept':row.group,review:modal.review,view:modal,document:{plugin:modal.plugin,path:input?.path??row.path}
     });

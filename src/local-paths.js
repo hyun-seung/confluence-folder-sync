@@ -113,14 +113,24 @@ function assertPathJobWrite(app, client, profile, job, planState, indexedState, 
     assertLocalPathOwnership(client.config, row.to, row.kind === 'page' ? 'page' : 'folder');
   }
 }
-function projectedLinkTarget(target, path, paths) {
+// Compare canonical spellings, but keep the exact path for projection and disk I/O.
+function linkPathIndex(files) {
+  const paths = new Map();
+  for (const file of files) {
+    const key = file.normalize('NFC');
+    if (paths.has(key)) throw new SyncError('A local link is ambiguous. Review its target before moving.');
+    paths.set(key, file);
+  }
+  return paths;
+}
+function projectedLinkTarget(target, path, paths, normalize = value => value) {
   let decoded;
   try { decoded = decodeURIComponent(target.split('#', 1)[0]); } catch { throw new SyncError('A local link cannot be verified. Save or fix the link before moving.'); }
-  if (!decoded) return path;
+  if (!decoded) return normalize(path);
   const clean = value => {
     const parts = [];
     for (const part of value.split('/')) { if (part === '..') { if (!parts.length) return null; parts.pop(); } else if (part && part !== '.') parts.push(part); }
-    return parts.join('/');
+    return normalize(parts.join('/'));
   };
   // Wiki targets omit .md even when a numbered title contains a dot.
   const alternatives = value => value ? [value, ...(/\.md$/i.test(value) ? [] : [value + '.md'])] : [];
@@ -129,14 +139,28 @@ function projectedLinkTarget(target, path, paths) {
   if (candidates.length === 1) return candidates[0];
   if (candidates.length > 1) throw new SyncError('A local link is ambiguous. Review its target before moving.');
   if (decoded.startsWith('.') || decoded.startsWith('/')) return null;
-  const suffix = [...paths].filter(value => alternatives(absolute).some(name => value === name || value.endsWith('/' + name)));
+  const names = alternatives(absolute);
+  const suffix = [...paths.keys()].filter(value => names.some(name => value === name || value.endsWith('/' + name)));
   if (suffix.length > 1) throw new SyncError('A local link is ambiguous. Review its target before moving.');
   return suffix[0] ?? null;
+}
+function manifestLinkTarget(target, path, index) {
+  const key = projectedLinkTarget(target, path, index, value => value.normalize('NFC'));
+  return index.get(key);
+}
+function cachedLinkDestination(cache, decoded, path) {
+  // A different target is evidence of a conflict. Retry only a cache miss.
+  for (const spelling of new Set([decoded, decoded.normalize('NFC'), decoded.normalize('NFD')])) {
+    const actual = cache.getFirstLinkpathDest(spelling, path);
+    if (actual) return actual;
+  }
+  return null;
 }
 // Compare every source note, including inbound links from notes that stay put.
 // No external note body is read and no body is rewritten.
 async function pathLinkProof(app, source, manifest, project, guard = () => {}, readProject = path => path) {
-  const files = manifest.filter(item => item.kind === 'file').map(item => source + item.path), before = new Set(files), after = new Set(files.map(project)), proof = [];
+  const files = manifest.filter(item => item.kind === 'file').map(item => source + item.path);
+  const before = linkPathIndex(files), after = linkPathIndex(files.map(project)), proof = [];
   for (const path of files.filter(path => /\.md$/i.test(path))) {
     await guard();
     const file = app.vault.getFileByPath(readProject(path));
@@ -147,12 +171,12 @@ async function pathLinkProof(app, source, manifest, project, guard = () => {}, r
     for (const reference of references) {
       if (/^[a-z][a-z+.-]*:/i.test(reference.target) || reference.target.startsWith('//')) continue;
       let anchor; try { anchor = decodeURIComponent(reference.target.split('#').slice(1).join('#')); } catch { throw new SyncError('A local link cannot be verified. Save or fix the link before moving.'); }
-      const from = projectedLinkTarget(reference.target, path, before), to = projectedLinkTarget(reference.target, project(path), after);
+      const from = manifestLinkTarget(reference.target, path, before), to = manifestLinkTarget(reference.target, project(path), after);
       if (!file) throw new SyncError('A local link cannot be verified. Save or fix the link before moving.');
       if (readProject(path) === path && from) {
         let decoded; try { decoded = decodeURIComponent(reference.target.split('#', 1)[0]); } catch { throw new SyncError(LOCAL_PATH_STALE); }
-        const actual = decoded ? app.metadataCache.getFirstLinkpathDest(decoded, path) : file;
-        if (!actual || actual.path !== from) throw new SyncError('A local link cannot be verified. Save or fix the link before moving.');
+        const actual = decoded ? cachedLinkDestination(app.metadataCache, decoded, path) : file;
+        if (!actual || before.get(actual.path.normalize('NFC')) !== from) throw new SyncError('A local link cannot be verified. Save or fix the link before moving.');
       }
       if (!from || !to || project(from) !== to) throw new SyncError('Moving {path} would change a link target: {link}. Fix the link or restore its folder before retrying.', { path, link: reference.target });
       proof.push([path, reference.target, from, project(path), to, anchor]);

@@ -87,6 +87,18 @@ function unchangedSourcePaths(note, source) {
     Array.from(note.assets, ([path, asset]) => asset.file.path === path && visibleSourcePath(path, source)).every(Boolean);
 }
 
+function publishedAssetName(file,hash) {
+  return 'cfs-'+hash.slice(0,24)+'-'+file.name.replace(/[^a-zA-Z0-9_.-]/g,'_').slice(-100);
+}
+
+function localHtmlAssetName(entry,file,hash) {
+  const binding=entry?.htmlBindings?.[file.path];
+  if (binding?.hash===hash && binding.version===1 && MANAGED_HTML.exec(binding.title)?.[1]===hash.slice(0,24) &&
+      entry.remoteAttachments?.some(item=>item.id===binding.id && item.title===binding.title && item.version===1 && item.size===binding.size))
+    return binding.title;
+  return publishedAssetName(file,hash);
+}
+
 async function publicationInputHash(sourceHash, assetHashes, diagrams) {
   const inputs = [sourceHash, assetHashes];
   if (diagrams?.size) inputs.push([MERMAID_RENDER_REVISION, Array.from(diagrams, ([index, asset]) => [index, asset.hash])]);
@@ -253,6 +265,12 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
     progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     for (const reference of references) {
       const target = vaultReference(reference, file, app, config.source);
+      if (/\.html?(?:#|$)/i.test(reference.target) && !/^(?:[a-z][a-z+.-]*:|\/\/)/i.test(reference.target) &&
+          profile?.pages?.['file:'+path]?.remoteAttachments?.some(item=>MANAGED_HTML.test(item.title)) &&
+          !exactHtmlPath(path,reference.target,target?.file)) {
+        problem ??= htmlReferenceError('path');
+        continue;
+      }
       if (!target) continue;
       if (isSyncExcluded(config, target.file.path)) {
         if (target.file.extension?.toLowerCase() !== "md" || !profile?.pages?.["file:" + target.file.path]?.id) {
@@ -285,12 +303,11 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
           continue;
         }
         const hash = await digest(data);
-        const safeName = target.file.name.replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-100);
-        asset = { data, hash, file: target.file, name: "cfs-" + hash.slice(0, 24) + "-" + safeName };
+        asset = { data, hash, file: target.file, name: publishedAssetName(target.file,hash) };
         binaries.set(assetPath, asset);
         binaryBytes += data.byteLength;
       }
-      assets.set(assetPath, asset);
+      assets.set(assetPath, {...asset,name:localHtmlAssetName(profile?.pages?.["file:"+path],target.file,asset.hash)});
     }
     progress({ phase: 'conversion', current: path, detail: 'Converting document content' });
     const sourceHash = await digest(source);
@@ -315,7 +332,31 @@ async function preparedNotes(app, config, check, onlyPaths, profile, limits, pro
   return { notes, namespaceNotes, namingNotes: indexed.map(file => sourcePageTitle(profile,file)), exclusionKey, hierarchy: sourceFolderPaths(folder, config.source, config), folders: Array.from(folders).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b)) };
 }
 
-function resolvedStorage(note, app, client, ids) {
+function htmlReferenceError(code='attachment') { return htmlLinkIssue(code); }
+function checkHtmlReferences(client,app,profile,note) {
+  const entry=profile.pages['file:'+note.path];
+  if (entry?.htmlLinkRepair) throw htmlLinkIssue('pending');
+  if (entry?.htmlDownload) throw htmlLinkIssue('download');
+  if (legacyHtmlLink(note.original,entry,client) && note.inputHash!==entry.migratedInputHash)
+    throw htmlReferenceError();
+  if (!note.original?.includes(HTML_REFERENCE)) return;
+  for (const ref of localSyntax(app,note.path,note.original).references) linkedHtmlReference(client,entry,ref.target);
+}
+function linkedHtmlReference(client,entry,target) {
+  if (!/^https?:\/\//i.test(target) || !target.includes(HTML_REFERENCE)) return;
+  const url=entry?.id && client.pageUrl(entry.id);
+  const records=url && entry.remoteAttachments?.filter(record=>htmlReferenceUrl(url,record)===target);
+  if (records?.length!==1 || entry.remoteAttachments.filter(record=>record.title===records[0].title).length!==1) {
+    throw htmlReferenceError();
+  }
+  return records[0];
+}
+
+function resolvedStorage(note, app, client, ids, entry, htmlRefs) {
+  if (entry?.htmlLinkRepair) throw htmlLinkIssue('pending');
+  if (entry?.htmlDownload) throw htmlLinkIssue('download');
+  if (legacyHtmlLink(note.original,entry,client) && note.inputHash!==entry.migratedInputHash)
+    throw htmlReferenceError();
   assertSyncExclusionKey(client.config, note.exclusionKey ?? ""); assertSyncIncluded(client.config, note.path);
   return toStorage(note.units, reference => {
     const target = vaultReference(reference, note.file, app, client.config.source);
@@ -337,6 +378,9 @@ function resolvedStorage(note, app, client, ids) {
       }
     }
     if (/^https?:\/\//i.test(reference.target)) {
+      const attachment=linkedHtmlReference(client,entry,reference.target);
+      if (attachment) htmlRefs?.add(attachment);
+      if (attachment) return '<ac:link><ri:attachment ri:filename="'+xml(attachment.title)+'" /><ac:link-body>'+label+'</ac:link-body></ac:link>';
       const url = webLink(reference.target, client.config.origin);
       if (url) return '<a href="' + xml(url) + '">' + label + "</a>";
     }
@@ -371,6 +415,36 @@ async function confirmedPublicationHash(client, id, version, message, parent, ti
   const body = stored.body?.storage?.value;
   if (typeof body !== "string") throw new Error("Confluence did not return the page's storage body.");
   return digest(body);
+}
+
+// Confluence can annotate the generated link with the attachment version.
+// Ignore only this metadata on an unchanged, verified HTML attachment.
+// Neither arbitrary whitespace in text nor code samples are normalized.
+async function verifiedSameBody(client,page,entry,note,body,files) {
+  confirmParent('page',page,entry,entry.parent,entry.title,client.spaceId);
+  const stored=await checkedBody(client,page);
+  if (page.version.number!==entry.version || await digest(stored)!==entry.bodyHash)
+    throw new Error("The Confluence page changed. Review the conflict again.");
+  if (!sameAttachmentInventory(entry.remoteAttachments,attachmentInventory(files))) return false;
+  const verified=new Set();
+  for (const asset of publicationAssets(note)) {
+    const matches=files.filter(file=>file.title===asset.name);
+    if (matches.length!==1 || matches[0].comment!==asset.hash || matches[0].fileSize!==asset.data.byteLength) return false;
+    if (/\.html?$/i.test(asset.name) && matches[0].version.number===1) verified.add(asset.name);
+  }
+  if (stored===body) return true;
+  if (!verified.size) return false;
+  const canonical=stored.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<ac:link><ri:attachment ri:filename="(cfs-[a-f0-9]{24}-[a-zA-Z0-9_.-]+)"(?: ri:version-at-save="1")? ?\/>/g,
+    (match,name)=>verified.has(name)?'<ac:link><ri:attachment ri:filename="'+name+'" />':match);
+  return canonical===body;
+}
+
+async function samePublishedOutput(client,page,entry,note,body,hash,files) {
+  if (hash===(entry.outputHash??entry.bodyHash)) return true;
+  if (!entry.bodyHash || (entry.outputHash && !entry.pending) || entry.renamedFrom || entry.structureMove ||
+      ![...note.assets.values()].some(asset=>/\.html?$/i.test(asset.name) &&
+        entry.remoteAttachments?.some(item=>item.title===asset.name))) return false;
+  return verifiedSameBody(client,page,entry,note,body,files??await client.attachments(entry.id));
 }
 
 function placeholder(entry) {
@@ -488,6 +562,7 @@ class Publisher {
       assertSyncIncluded(this.client.config, note.path);
       for (const path of note.assets.keys()) assertSyncIncluded(this.client.config, path);
       if (note.problem) throw note.problem;
+      checkHtmlReferences(this.client,this.app,this.profile,note);
       checkPublicationOptOut(note);
       checkNoteMermaidMode(note, this.client.config, this.profile);
     }
@@ -583,6 +658,7 @@ class Publisher {
     if (pendingFolderImports(this.profile) || this.profile.workingRootImport) throw new SyncError(LOCAL_PATH_PENDING);
     for (const note of tree.notes) {
       if (note.problem) throw note.problem;
+      checkHtmlReferences(this.client,this.app,this.profile,note);
       checkPublicationOptOut(note);
     }
     this.sourceHierarchy = tree.hierarchy;
@@ -647,18 +723,17 @@ class Publisher {
         const inventory = attachmentInventory(recoveredFiles);
         const imageRecords = conversionImageRecords(recoveredFiles);
         const managed = new Set([...publicationAssets(note).map(asset => asset.name), ...Object.keys(entry.uploadIntents ?? {})]);
-        const merged = new Map((entry.remoteAttachments ?? []).map(asset => [asset.id, asset]));
-        for (const asset of inventory) if (managed.has(asset.title)) merged.set(asset.id, asset);
         await control.check?.(note);
         entry.inputHash = entry.pending.inputHash;
         entry.formatRevision = entry.pending.formatRevision ?? 0;
         entry.importImages = imageRecords;
-        entry.remoteAttachments = entry.remoteAttachments ? Array.from(merged.values()) : inventory;
+        entry.remoteAttachments = mergePublishedAttachments(entry,inventory,managed);
         delete entry.uploadIntents;
         entry.version = page.version.number;
         entry.bodyHash = storedBodyHash;
         entry.outputHash = entry.pending.bodyHash;
         entry.sourceHash = entry.pending.sourceHash;
+        refreshDownloadedHtml(entry,note);
         entry.title = entry.pending.title ?? note.title;
         entry.parent = entry.pending.parent ?? parent;
         delete entry.pending;
@@ -676,9 +751,10 @@ class Publisher {
         continue;
       }
       const body = preservePublishedBody(entry, note) ? await checkedBody(this.client, page, undefined, pageTrails(catalog, this.client.config.folderId).get(String(page.id))) :
-        resolvedStorage(note, this.app, this.client, ids);
+        resolvedStorage(note, this.app, this.client, ids, entry);
       const bodyHash = await digest(body);
-      if (bodyHash === (entry.outputHash ?? entry.bodyHash) && !relocation && !this.forcePaths?.has(note.path)) {
+      if (!relocation && !this.forcePaths?.has(note.path) &&
+          await samePublishedOutput(this.client,page,entry,note,body,bodyHash)) {
         const unfinished = Boolean(entry.pending || entry.uploadIntents);
         if (unfinished) {
           const files = await this.client.attachments(entry.id);
@@ -688,13 +764,17 @@ class Publisher {
           await control.check?.(note);
           const managed = new Set(Object.keys(entry.uploadIntents ?? {}));
           const inventory = attachmentInventory(files);
-          const merged = new Map((entry.remoteAttachments ?? []).map(asset => [asset.id, asset]));
-          for (const asset of inventory) if (managed.has(asset.title)) merged.set(asset.id, asset);
-          entry.remoteAttachments = entry.remoteAttachments ? Array.from(merged.values()) : inventory;
+          entry.remoteAttachments = mergePublishedAttachments(entry,inventory,managed);
           delete entry.pending;
           delete entry.uploadIntents;
         }
-        if (entry.sourceHash !== note.sourceHash || unfinished || this.authoritative && entry.authoritative || this.structure && entry.renamedFrom) {
+        const matchedStorage=!preserveMigrated && bodyHash!==(entry.outputHash??entry.bodyHash);
+        if (entry.sourceHash !== note.sourceHash || unfinished || matchedStorage || this.authoritative && entry.authoritative || this.structure && entry.renamedFrom) {
+          if (matchedStorage) {
+            entry.outputHash=bodyHash;
+            entry.formatRevision=MARKDOWN_FORMAT_REVISION;
+            delete entry.migratedInputHash;
+          }
           entry.sourceHash = note.sourceHash;
           entry.inputHash = note.inputHash;
           if (this.authoritative) delete entry.authoritative;
@@ -753,17 +833,26 @@ class Publisher {
         }
         throw error;
       }
-      if (numericId(result.id) !== entry.id || result.version.number !== page.version.number + 1 ||
+      // A successful PUT may leave the current version untouched. Accept
+      // only an independently verified no-op, never a lost response or move.
+      let unchangedVersion=false;
+      if (numericId(result.id)===entry.id && result.version.number===page.version.number &&
+          !relocation && !this.authoritative && !this.structure && !entry.uploadIntents) {
+        confirmParent('page',result,entry,parent,note.title,this.client.spaceId);
+        await control.check?.(note);
+        unchangedVersion=await verifiedSameBody(this.client,page,entry,note,body,await this.client.attachments(entry.id));
+      }
+      if (numericId(result.id) !== entry.id || (!unchangedVersion && result.version.number !== page.version.number + 1) ||
           (relocation && (result.title !== note.title || String(result.parentId) !== parent))) {
         throw new Error("Confluence did not confirm the expected update.");
       }
       await control.check?.(note);
       control.stage?.({ phase: "finalChecks", total: null, current: note.path, detail: "Verifying the saved page" });
-      const storedBodyHash = await confirmedPublicationHash(this.client, entry.id, result.version.number,
+      const storedBodyHash = unchangedVersion ? entry.bodyHash : await confirmedPublicationHash(this.client, entry.id, result.version.number,
         message, parent, note.title);
       if (this.authoritative && entry.authoritative || this.structure) { entry.pending.confirmedBodyHash = storedBodyHash; await this.save(); }
-      const updateInventory = !entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length;
-      const recordImages = entry.workingCopy || note.diagrams?.size || entry.importImages;
+      const updateInventory = !unchangedVersion && (!entry.remoteAttachments || assets.length || Object.keys(entry.uploadIntents ?? {}).length);
+      const recordImages = !unchangedVersion && (entry.workingCopy || note.diagrams?.size || entry.importImages);
       const finalFiles = updateInventory || recordImages ? await this.client.attachments(entry.id) : [];
       const inventory = attachmentInventory(finalFiles);
       const imageRecords = recordImages ? conversionImageRecords(finalFiles) : null;
@@ -773,13 +862,12 @@ class Publisher {
           entry.remoteAttachments = inventory;
         } else {
           const managed = new Set([...assets.map(asset => asset.name), ...Object.keys(entry.uploadIntents ?? {})]);
-          const merged = new Map(entry.remoteAttachments.map(asset => [asset.id, asset]));
-          for (const asset of inventory) if (managed.has(asset.title)) merged.set(asset.id, asset);
-          entry.remoteAttachments = Array.from(merged.values());
+          entry.remoteAttachments = mergePublishedAttachments(entry,inventory,managed);
         }
       }
       entry.version = result.version.number;
       if (imageRecords) entry.importImages = imageRecords;
+      refreshDownloadedHtml(entry,note);
       entry.bodyHash = storedBodyHash;
       entry.outputHash = bodyHash;
       if (!preserveMigrated) entry.formatRevision = MARKDOWN_FORMAT_REVISION;
@@ -796,7 +884,7 @@ class Publisher {
       if (this.authoritative) delete entry.authoritative;
       this.finishStructureMove(entry);
       await this.save();
-      changed++;
+      if (!unchangedVersion) changed++;
     }
     control.stage?.({ phase: "finalChecks", done: tree.notes.length, total: tree.notes.length, current: "", detail: "" });
     await control.progress?.(tree.notes.length, tree.notes.length, "");

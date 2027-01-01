@@ -2,7 +2,7 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Team workflows in 2.2.0
+## Team workflows in 2.3.0
 
 Choose **Get latest documents** to download only. Choose **Sync plan** for a two-way review. Checked items across all pages take priority. If nothing is checked, the plan covers all tabs and pages matching the current search and type filter.
 
@@ -510,6 +510,12 @@ Changed inputs, versions, attachment inventories, exclusions, ownership or conne
 
 ## Connection and access
 
+Setup verifies read access only. A normal connection supports manual uploads with automatic uploads off. Existing download-only connections keep that mode. The completion screen shows the actual state. Use **Open access details → Use manual uploads** to change the local mode. This grants no Confluence account or token permissions.
+
+After HTTP 401 or 403, follow the recovery steps beside the failed operation. A denied page update automatically triggers a GET for that page's permitted operations. Denied page or folder creation checks permitted creation operations in the space. Results distinguish a permitted operation, one not listed and an inconclusive check. These reads do not establish write-token scope. The optional space lookup may need read:space:confluence, but this scope is not required just for diagnostics. No test content is created, changed or deleted, and the failed write is not automatically repeated. Check the token owner account, expiration and revocation for 401. For 403, sign into the browser with that same account and ask the space administrator to check space access and page editing restrictions, then compare the token scopes with those listed for the failed operation. **Copy access request** includes only the operation, HTTP status and required scopes. Add the affected page and account separately and never send the token. Recheck changes and review the remaining uploads after access is corrected.
+
+See Atlassian's [space access guide](https://support.atlassian.com/confluence-cloud/docs/add-change-or-remove-peoples-access-from-your-space/) and [page restrictions guide](https://support.atlassian.com/confluence-cloud/docs/add-or-remove-page-restrictions/).
+
 Open **Connection and access** from plugin settings or **More sync tools → Check scope and exclusions → Open access details**. It shows the selected **Obsidian stored-secret name** and presence, current account/target, read verification, and each last actual successful/denied/failed operation separately. **Check read access** reads only the configured folder hierarchy and a known descendant page and attachment inventory. Empty targets leave page/attachment checks unverified. Diagnostics never create, update, upload or delete probe content.
 
 Tokens are opaque. The plugin cannot list an issued token's actual scopes or expiry; check them manually in [Atlassian token management](https://id.atlassian.com/manage-profile/security/api-tokens). Account permissions are different from token scopes. Expand **Required scopes by operation** for read/publication/optional-trash groups. Trash additionally needs `delete:page:confluence` and/or `delete:folder:confluence`. HTTP 401/403 guidance names the actual operation and required scopes; it does not prove a missing scope. A successful page update/attachment upload remains a success when a separate trash request is rejected.
@@ -556,6 +562,24 @@ Reload still protects current-ID remote moves, title changes and two-sided local
 ## What the backup folder is for
 
 The **Sync folder** holds editable working notes. New connections use **Confluence backups** in English or **Confluence 백업** in Korean as the default backup folder. This separate folder stores local-note backups, remote storage backups, exported snapshots and reports. It is created when an operation actually saves recovery data, not merely when you connect or check changes. Existing configured names such as `Confluence inbox` remain unchanged, along with their contents. Do not delete that folder just because its old name resembles an import destination.
+
+## Publish and update an offline HTML file
+
+Enable **Settings → Confluence Folder Sync → Download offline HTML with guides**, then use **Get latest documents**. The option defaults to off per connection. Existing web-only guides can migrate in place. Open a trusted file yourself via the relative link in its guide. The plugin never launches it automatically or changes extension settings.
+
+- One referenced UTF-8 HTML attachment is checked against its ID, version, size and full published SHA-256 digest. Multiple candidates or a missing digest require review. Integrity checks do not authenticate the publisher.
+- The first download uses the attachment name without its hash prefix. Replaced characters and truncated names cannot be reconstructed. Updates require the same page and filename and an unchanged local copy. Unrelated files are kept.
+- Retry **Get latest documents** after network or storage errors. A partially saved guide can retain a web link. For an interrupted link repair, verify the same copy under **Choose local HTML**. Turning the option off keeps downloaded files.
+
+Place `reader.html` next to a Markdown guide, add `[Download the latest HTML](reader.html)` and publish the guide. An HTML file alone does not create a page. If Confluence opens an attachment preview, choose **Download**. A self-contained file with embedded diagrams needs no separate image downloads.
+
+- When pulling the guide on the publishing PC, the plugin checks the relative path, recorded publication inputs, HTML contents and the attachment ID, version and size on that page. If they match, the link stays local. After editing only the HTML, use **Check changes → To upload** to publish the guide again.
+- If you moved or excluded the file or someone replaced the attachment, check the original link and file. Unverified links can hold a remote update for review. On a new PC, regular downloads keep web links for unknown attachments. A matching filename alone cannot establish a link.
+- Open the guide under **To upload** to see the HTML file name, size and whether the attachment will be reused. On a second PC, keep the `#cfs-html-…` suffix in the web link. It identifies the attachment on that page so editing the instructions can reuse it.
+- If an older import left a plain page URL, check incoming changes for a reference repair. This is offered only when the guide and page are otherwise unchanged. Save any PC edits separately. To resume publishing a local HTML file, verify the file and put its relative path back in the guide.
+- To reconnect downloaded HTML on another PC, save the file inside the connection folder, open the guide details and choose **Choose local HTML → Verify HTML file → Apply HTML link**. The review checks the attachment ID, version, size and full content hash, then shows the relative path. A renamed download can reuse the verified attachment. This changes only the guide link and preserves existing guide edits and HTML bytes, with no Confluence update.
+- Guidance distinguishes missing paths, changed contents or attachments, missing comparison inputs and unsupported attachment formats. If a link change was interrupted, choose the same file and verify and apply again. Changes during review stop the operation. An edited HTML copy will not match its published attachment and must be reviewed through the publication flow.
+- Changed HTML adds a new attachment with a content hash in its name. Follow the link in the current guide to find the latest version. Older attachments stay on the page.
 
 ## Attachment download options
 

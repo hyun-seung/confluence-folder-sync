@@ -157,6 +157,8 @@ function renderWorkspaceFolders(container, plugin, t, values, change, disabled =
 }
 
 function renderTokenHelp(container, t) {
+  container.createEl('p',{text:t('To upload as well as download, add these Confluence token scopes when issuing the token:')});
+  container.createEl('p',{cls:'cfs-scope-list',text:ACCESS_SCOPES.publish.join(', ')});
   container.createEl("p", { cls: "cfs-field-hint", text: t("ID: a name such as confluence-token. Secret: your API token, not your password.") });
   container.createEl("a", { text: t("Create or manage an Atlassian API token"),
     attr: { href: "https://id.atlassian.com/manage-profile/security/api-tokens", target: "_blank", rel: "noopener noreferrer" } });
@@ -376,7 +378,13 @@ class SetupModal extends ConnectionScopedModal {
 
     contentEl.createEl("p", { text: t("Active connection: {name}", { name: activeConnectionName(plugin) }) });
     if (this.saved) {
-      contentEl.createEl("p", { text: t("Connection saved. Select documents to import or upload. Automatic uploads stay off.") });
+      contentEl.createEl("p", { text: t("Connection saved. Review changes for this connection.") });
+      contentEl.createEl('p',{text:t(manualUploadState(plugin.data.settings))});
+      contentEl.createEl('p',{text:t('Setup verified read access only. Check account access and token scopes if an upload is denied.')});
+      contentEl.createEl('p',{text:t('Automatic uploads remain off unless you enable them separately. Read checks do not grant or verify Confluence write access.')});
+      new Setting(contentEl).addButton(button=>button.setButtonText(t('Open access details')).onClick(()=>{
+        this.checkConnection();new AccessModal(plugin).open();
+      }));
       if (this.issue) contentEl.createEl("p", { text: t(SETUP_ISSUES[this.issue][0]), attr: { role: "alert" } });
       new Setting(contentEl).addButton(button => button.setButtonText(t(this.issue ? "Recheck connection" : "Review document changes")).setCta().setDisabled(this.busy)
         .onClick(() => {
@@ -409,6 +417,7 @@ class SetupModal extends ConnectionScopedModal {
         new Setting(contentEl).setName(t(label)).setDesc(this.draft[key]);
       }
       contentEl.createEl("p", { text: t("Checks read access only; creates no test pages. Publishing permissions are checked when publishing.") });
+      contentEl.createEl('p',{text:t(manualUploadState(plugin.data.settings))});
       new Setting(contentEl).addButton(button => button.setButtonText(t("Run read-only check")).setDisabled(this.busy)
         .onClick(() => this.verify()));
       if (this.verified?.ok) contentEl.createEl("p", { text: t("Read access verified. {count} source Markdown notes found.", { count: this.verified.noteCount }) });

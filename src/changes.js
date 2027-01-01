@@ -100,7 +100,7 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
         output?.blocker === 'alias-unconfirmed' && !output.renamedFrom) {
       row.group = 'Unchanged';
     } else if (input && INCOMING_STATUSES.includes(input.status)) {
-      if (output?.status === "Conflict" && !(input.status === "Resume download" && output.blocker === "working-import") &&
+      if (output?.status === "Conflict" && !(input.htmlDownload && output.htmlIssue==='download') && !(input.status === "Resume download" && output.blocker === "working-import") &&
           !["remote-version", "remote-attachments", "sync-content-review", "alias-unconfirmed"].includes(output.blocker)) {
         row.reason = output.reason ?? "The document has no eligible sync action. Check changes again.";
       } else if (input.comparisonOnly) {
@@ -136,7 +136,7 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
 }
 
 function syncExecutionSettings(config) {
-  return (config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config)+(config.folderRules?.length?JSON.stringify(config.folderRules):'');
+  return (config.downloadHtml===true?'html:':'')+(config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config)+(config.folderRules?.length?JSON.stringify(config.folderRules):'');
 }
 
 async function prepareSyncChanges(app, client, profile, check = () => {}, progress, options = {}) {
@@ -691,6 +691,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status || Boolean(this.review) && this.latestResult?.review===this.review &&
       this.latestResult.status===this.status;
+    if(this.accessFailure?.context===connectionContext(this.plugin)) renderAccessHelp(this,contentEl,this.accessFailure);
     const retry=this.retrySelection;
     if (!this.review && !this.busy && retry) new Setting(contentEl)
       .setDesc(t('Recheck the previous selection. Completed items are skipped. Changes need fresh confirmation.'))
@@ -1235,6 +1236,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
     }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
+    this.accessFailure=null;
     startReviewProgress(this); this.pausable=Boolean(this.taskOwned); this.status = transfer?transfer.message+' · '+this.t('Rechecking remaining changes…'):""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
@@ -1375,6 +1377,7 @@ class SyncChangesModal extends WorkingFolderModal {
       applied=true;
       transfer={saved,other,message:this.status,ids:new Set(rows.map(row=>row.id).filter(Boolean))};
     } catch (error) {
+      this.accessFailure=accessFailure(error);if(this.accessFailure)this.accessFailure.context=connectionContext(this.plugin);
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       if (error instanceof SelectionChanged && !completed && !this.cancelled && this.opened &&
           this.connectionContext===connectionContext(this.plugin) && !this.plugin.unloaded) {
