@@ -8,7 +8,7 @@ const lib=new Function('require','module',readFileSync('main.js','utf8')+`
     if (link) link.used=true;
     return '[Open](<'+(link?.path??htmlReferenceUrl(url,item))+'>)\\n';
   };
-  return {prepareLatestImport,applyLatestImport,digest,preparedNotes,Publisher};
+  return {offlineHtmlGuides,openOfflineHtml,prepareLatestImport,applyLatestImport,digest,preparedNotes,Publisher};
 `)(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 const guide='Docs/Guide.md',html='Docs/reader.html',key='file:'+guide;
 const bytes=text=>new TextEncoder().encode(text).buffer;
@@ -157,4 +157,63 @@ test('reader edits the HTML, republishes once to the same page and keeps the con
   assert.equal(f.profile.pages[key].htmlBindings[html].id,'999');
   assert.equal(f.client.stats.creates,0);
   assert.equal(f.downloads,1);
+});
+
+test('open HTML uses the downloaded local file only on request and rejects stale guides, files or connections', async () => {
+  const f = await example(), opened = [];
+  f.app.workspace.openLinkText = (...args) => opened.push(args);
+  assert.deepEqual(lib.offlineHtmlGuides(f.plugin), []);
+  await f.pull();
+  assert.deepEqual(opened, []);
+  assert.deepEqual(lib.offlineHtmlGuides(f.plugin), [guide]);
+  const open = (check = () => {}) => lib.openOfflineHtml(f.plugin, guide, check);
+  await open();
+  assert.deepEqual(opened, [[html, '', false]]);
+  f.app.openWithDefaultApp = path => opened.push([path]);
+  await open();
+  assert.deepEqual(opened.pop(), [html]);
+  const original = f.bodies.get(guide);
+  f.bodies.set(guide, '[Link](https://example.com/reader.html)');
+  await assert.rejects(open());
+  f.bodies.set(guide, original);
+  f.bodies.set(html, 'Local edit');
+  await assert.rejects(open());
+  assert.equal(f.bodies.get(html), 'Local edit');
+  f.bodies.set(html, f.content);
+  let step = 0;
+  await assert.rejects(open(() => { if (++step === 2) throw Error('changed'); }), /changed/);
+  f.profile.pages[key].htmlDownload = {};
+  assert.deepEqual(lib.offlineHtmlGuides(f.plugin), []);
+  await assert.rejects(open());
+  assert.equal(opened.length, 1);
+  assert.equal(f.downloads, 1);
+});
+
+test('manual open stops if the guide changes while checking the HTML file',async()=>{
+  const f=await example();
+  await f.pull();
+  const read=f.vault.readBinary;
+  let opened=false;
+  f.app.openWithDefaultApp=()=>{opened=true;};
+  f.vault.readBinary=async file=>{
+    const bytes=await read(file);
+    f.bodies.set(guide,'[Other](<other.html>)');
+    return bytes;
+  };
+  await assert.rejects(lib.openOfflineHtml(f.plugin,guide,()=>{}),error=>error.htmlIssue==='changed');
+  assert.equal(opened,false);
+});
+
+test('automatic HTML binding reuses its fresh preparation and checks the remote again after journaling',async()=>{
+  const f=await example();
+  const calls=[],page=f.client.page,attachments=f.client.attachments;
+  for (const [name,method] of [['page',page],['attachments',attachments]]) {
+    f.client[name]=async(...args)=>{
+      const entry=f.profile.pages[key];
+      if(entry?.htmlDownload && f.bodies.has(html))calls.push(name+(entry.htmlLinkRepair?'-final':''));
+      return method(...args);
+    };
+  }
+  await f.pull();
+  assert.deepEqual(calls,['attachments','page','attachments','page-final','attachments-final']);
 });

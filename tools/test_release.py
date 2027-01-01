@@ -38,6 +38,15 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(len(archive.namelist()), len(FILES))
             self.assertNotIn(b'PRIVATE FIXTURE', b''.join(archive.read(name) for name in archive.namelist()))
 
+    def test_release_bump_cannot_relabel_an_npm_archive(self):
+        file = self.root / 'package-lock.json'
+        lock = json.loads(file.read_text(encoding='utf-8'))
+        lock['packages']['node_modules/example'] = {
+            'version': '1.2.3', 'resolved': 'https://registry.npmjs.org/example/-/example-1.2.2.tgz'}
+        file.write_text(json.dumps(lock), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Locked dependency'):
+            package_release(self.root, '1.2.3', self.base / 'invalid')
+
     def test_tag_version_and_compatibility_must_match(self):
         for tag in ('v1.2.3', '1.2.4', '1.2.3-rc1', '../1.2.3', '01.2.3'):
             with self.assertRaises(ValueError):

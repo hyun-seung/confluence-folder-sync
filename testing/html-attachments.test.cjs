@@ -300,3 +300,75 @@ test('a renamed or Unicode downloaded HTML copy reuses the verified attachment i
   assert.equal(f.client.stats.uploads,before.uploads);
   assert.ok(f.page.body.storage.value.includes(f.files[0].title));
 });
+
+test('identical HTML bytes under historical names require a unique explicit attachment reference',async()=>{
+  for (const mode of ['current','legacy','multiple','unrelated']) {
+    const f=await downloadedGuide();
+    const old={...f.files[0],id:'att765',title:f.files[0].title.replace('reader.html','archive.html')};
+    f.files.unshift(old);
+    f.entry.remoteAttachments=lib.attachmentInventory(f.files);
+    const url=f.client.pageUrl(f.entry.id);
+    const oldRef=lib.htmlReferenceUrl(url,f.entry.remoteAttachments.find(item=>item.id==='765'));
+    if(mode==='legacy')f.bodies.set(path,'[Open](<'+url+'>)\n');
+    if(mode==='multiple')f.bodies.set(path,f.web+'[Other](<'+oldRef+'>)\n');
+    if(mode==='unrelated')f.bodies.set(path,'[Other](<'+oldRef+'>)\n');
+    const plan=lib.prepareHtmlBinding(f.app,f.client,f.profile,path,html);
+    if(mode!=='current'){
+      await assert.rejects(plan,error=>error.publicationBlocker==='html-link',mode);
+      continue;
+    }
+    const selected=await plan;
+    assert.equal(selected.attachmentId,f.files[1].id.slice(3));
+    await lib.applyHtmlBinding(f.app,f.client,f.profile,f.save,selected,async()=>{});
+    assert.equal(f.entry.htmlBindings[html].id,selected.attachmentId);
+  }
+});
+
+test('HTML repair after a lost final save does not write the already updated guide again',async()=>{
+  const f=await downloadedGuide(),plan=await lib.prepareHtmlBinding(f.app,f.client,f.profile,path,html);
+  let writes=0,saves=0;
+  const process=f.vault.process;
+  f.vault.process=async(...args)=>{writes++;return process(...args);};
+  await assert.rejects(lib.applyHtmlBinding(f.app,f.client,f.profile,async()=>{
+    if(++saves===2)throw Error('lost save');
+    await f.save();
+  },plan,async()=>{}),/lost save/);
+  const resumed=await lib.prepareHtmlBinding(f.app,f.client,f.profile,path,html);
+  await lib.applyHtmlBinding(f.app,f.client,f.profile,f.save,resumed,async()=>{});
+  assert.equal(writes,1);
+  assert.equal(f.entry.htmlLinkRepair,undefined);
+});
+
+test('HTML repair detects a changed mapping while waiting for the final remote proof',async()=>{
+  const f=await downloadedGuide(),plan=await lib.prepareHtmlBinding(f.app,f.client,f.profile,path,html);
+  const original=f.client.attachments;
+  f.client.attachments=async id=>{
+    if(f.entry.htmlLinkRepair)f.entry.version++;
+    return original(id);
+  };
+  await assert.rejects(lib.applyHtmlBinding(f.app,f.client,f.profile,f.save,plan,async()=>{}),error=>error.htmlIssue==='changed');
+  assert.equal(f.bodies.get(path),f.web);
+});
+
+test('a guide displaying its bare attachment URL preserves the label and rewrites only the destination',async()=>{
+  const f=await downloadedGuide(),url=f.web.split('<')[1].split('>')[0];
+  f.bodies.set(path,'['+url+']('+url+')\n');
+  const plan=await lib.prepareHtmlBinding(f.app,f.client,f.profile,path,html);
+  assert.equal(plan.after,'['+url+'](<reader.html>)\n');
+});
+
+test('an asset edit during the last binding check keeps the original guide and comparison baseline',async()=>{
+  const f=await downloadedGuide(),image='Docs/image.png';
+  f.bodies.set(image,'before');
+  f.bodies.set(path,f.web+'![image](image.png)\n');
+  const original=f.bodies.get(path),baseline=f.entry.sourceHash;
+  const plan=await lib.prepareHtmlBinding(f.app,f.client,f.profile,path,html);
+  const attachments=f.client.attachments;
+  f.client.attachments=async id=>{
+    if (f.entry.htmlLinkRepair) f.bodies.set(image,'after');
+    return attachments(id);
+  };
+  await assert.rejects(lib.applyHtmlBinding(f.app,f.client,f.profile,f.save,plan,async()=>{}),error=>error.htmlIssue==='changed');
+  assert.equal(f.bodies.get(path),original);
+  assert.equal(f.entry.sourceHash,baseline);
+});

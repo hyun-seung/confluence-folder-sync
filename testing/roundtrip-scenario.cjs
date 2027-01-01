@@ -234,6 +234,14 @@ config,spaceId:'300',catalog:async()=>new Map([...records].map(([id,p])=>[id,clo
   const autoEntry=profile.pages['file:'+autoGuide],autoPath=Object.keys(autoEntry.htmlBindings)[0];
   check(autoPath===source+'/reader.html' && (await vault.read(vault.getFileByPath(autoGuide))).includes('](<reader.html>)'),'missing offline guide link');
   await unchanged([autoGuide]);
+  const opened=[];
+  const reader=Object.create(facade);
+  reader.app=Object.create(app);
+  reader.app.workspace={getLeavesOfType:()=>[],openLinkText:(...args)=>opened.push(args)};
+  reader.app.openWithDefaultApp=path=>opened.push([path]);
+  reader.data={...facade.data,profiles:{[lib.publicationTarget(config)]:profile}};
+  await lib.openOfflineHtml(reader,autoGuide,()=>{});
+  check(opened.length===1 && opened[0][0]===autoPath && stats.downloads===1,'offline open resolved another file or re-downloaded it');
   const priorUploads=stats.uploads;
   await vault.process(vault.getFileByPath(autoGuide),text=>text+'\nReader edit.\n');
   await apply('Outgoing',[autoGuide]);

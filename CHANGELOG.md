@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+
+### Open verified offline HTML from Sync
+
+- Choose offline HTML downloads during connection setup or later in settings. The option stays off by default. Use **Open HTML** in Sync to open a trusted local file with its default application. Select the guide when several are available.
+- Reduce repeated page and attachment reads when downloading a guide. Keep a final remote check after recording the intended link change.
+- Use the explicit attachment reference to distinguish older copies with identical contents. Keep ambiguous references on hold. Preserve link labels even when they display the URL itself.
+- Avoid rewriting an already updated guide after a lost save response. Stop when the guide, mapping or related assets change during verification.
+
 ## 2.3.0
 
 ### Offline HTML, conflict review and upload diagnostics
