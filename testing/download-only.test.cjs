@@ -1584,3 +1584,19 @@ test('interrupted download restores only remaining work after a fresh confirmati
   assert.equal(f.bodies.has('Docs/Unrelated.md'),false);
   assert.equal((await f.plugin.loadData()).history.some(row=>row.reviewBookmark),false);
 });
+test('scheduled downloads skip unchanged-PC backups only for a selected lighter policy',async()=>{
+ for(const mode of ['standard','edits','manual']){
+   const f=await downloadCase({automatic:true});
+   f.data.connections.default.pcBackupMode=mode;f.syncDisk();
+   const page=f.client.records.get('111');
+   page.version.number++;page.body.storage.value='<p>Team edit</p>';
+   const prior=f.data.backups?.length??0;
+   const result=await f.download();
+   assert.equal(result.imported,1);
+   assert.equal((f.data.backups?.length??0)-prior,mode==='standard'?1:0);
+   f.bodies.set('Docs/Old/Report.md','Local');
+   page.version.number++;page.body.storage.value='<p>More</p>';
+   await f.download();
+   assert.equal(f.bodies.get('Docs/Old/Report.md'),'Local');
+ }
+});

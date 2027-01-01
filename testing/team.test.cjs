@@ -142,6 +142,14 @@ test('cancelled push can restore selection digests, never contents or approval',
   assert.equal(tokens.length,2);
   assert(tokens.every(token=>/^[0-9a-f]{64}$/.test(token)));
 });
+test('manual backup history is bounded independently per connection and survives a large download',()=>{
+  const first={manual:true,connectionId:'other'};
+  const manual=Array.from({length:110},(_,i)=>({manual:true,index:i,connectionId:i%2?'default':undefined}));
+  const ordinary=Array.from({length:120},(_,index)=>({index}));
+  const stash={stash:{},connectionId:'default'};
+  const kept=cfs.retainedRestoreCopies([first,...manual,stash,...ordinary]);
+  assert.deepEqual(kept,[first,...manual.slice(-100),stash,...ordinary.slice(-100)]);
+});
 test('restore copy churn cannot evict another connection’s stashes',()=>{
   const first={connectionId:'other',stash:{},backup:'first'};
   const entries=Array.from({length:165},(_,index)=>[{index,stash:{}},{index}]).flat();

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0
+
+### Offline HTML, conflict review and upload diagnostics
+
+- Turn on **Download offline HTML with guides** for a connection to save a single verified HTML file beside its guide. Existing web links can migrate in place. Open trusted files manually from the guide. The first download uses the published filename without its hash prefix. Characters lost during publication cannot be recovered.
+- Keep edited or unrelated local files. Check the attachment ID, version, size and full digest before saving. Retry interrupted downloads and reconnect verified copies from the guide details.
+- Preserve HTML references after Confluence editor changes. Avoid false changes from attachment order and verify equivalent publish responses before retrying.
+- Resolve conflicts in sequence, revert outgoing edits to the Confluence version and choose when to keep PC text backups.
+- Review suggested steps after an upload denial. Read-only diagnostics help distinguish account access from token scope issues without retrying the write.
+- Recognize equivalent Unicode spellings during PC folder moves while blocking ambiguous links.
+
 ## 2.2.0
 
 ### Review removed notes and empty folders while downloading

@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
 const {fixture,own,remote}=require('./local-paths-fixture.cjs');
-const lib=new Function('require','module',fs.readFileSync('main.js','utf8')+';fromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {contentBackupPolicy,reviewedContentBackup,saveNoteBackup,restoreNoteBackup,resolveConflict,applyLocalReview,reviewWorkingFolder,applyWorkingFolder,prepareSyncChanges,applySyncChanges,prepareConfluenceReload,applyConfluenceReload,digest,publicationTarget};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
+const lib=new Function('require','module',fs.readFileSync('main.js','utf8')+';fromStorage=async body=>body.replace(/<[^>]+>/g, "")+"\\n";return {saveManualNoteCopy,compareNoteBackup,historyBackupConfig,pcBackupMode,setPCBackupMode,resetContentBackupChoice,WorkingFolderModal,SyncChangesModal,connectionContext,confirmConflictDownload,contentBackupPolicy,reviewedContentBackup,saveNoteBackup,restoreNoteBackup,resolveConflict,applyLocalReview,reviewWorkingFolder,applyWorkingFolder,prepareSyncChanges,applySyncChanges,prepareConfluenceReload,applyConfluenceReload,digest,publicationTarget};')(()=>({Plugin:class{},PluginSettingTab:class{},Modal:class{},Notice:class{}}),{exports:{}});
 async function changed(){const f=fixture(['Docs'],{});await own(f,'Docs/One.md','601');const page=f.client.records.get('601');page.version.number=2;page.body.storage.value='<p>Remote edit</p>';return f;}
 const backups=f=>[...f.bodies.keys()].filter(p=>p.includes('/Backups/'));
 test('per-operation policy defaults ON, is immutable and rejects unknown rather than guessing OFF',()=>{
@@ -23,4 +23,58 @@ test('reload OFF retains mandatory connection recovery record and pins its polic
 test('backup OFF still rejects an unsaved editor and does not weaken remote checks after an asynchronous skipped copy',async()=>{
  const f=await changed(),page=f.client.records.get('601'),review={id:'601',path:'Docs/One.md',original:'Base\n',remote:'Remote edit\n',version:2,baseVersion:1,title:'One',parent:'100',bodyHash:await lib.digest(page.body.storage.value),inventory:[],target:lib.publicationTarget(f.config)};
  f.app.workspace.getLeavesOfType=()=>[{view:{file:{path:'Docs/One.md'},editor:{getValue:()=> 'unsaved edit'}}}];await assert.rejects(lib.resolveConflict(f.app,f.client,f.profile,f.save,review,'Chosen',undefined,{contentBackup:false}),/local note changed/);assert.equal(f.bodies.get('Docs/One.md'),'Base\n');assert.deepEqual(backups(f),[]);
+});
+test('PC backup defaults are per connection, persist only on success and never change a pending reload',async()=>{
+ const {plugin}=await changed(),entry=plugin.data.connections.default;
+ plugin.exclusive=task=>task();
+ const context=lib.connectionContext(plugin);
+ const choices=(pending)=>{
+   const transfer=Object.assign(Object.create(lib.SyncChangesModal.prototype),{plugin});
+   const conflict={plugin};
+   lib.resetContentBackupChoice(transfer,pending);lib.resetContentBackupChoice(conflict);
+   return [lib.reviewedContentBackup(transfer).contentBackup,lib.reviewedContentBackup(conflict).contentBackup];
+ };
+ assert.deepEqual(choices(),[true,true]);
+ await lib.setPCBackupMode(plugin,context,'edits');
+ assert.deepEqual(choices(),[false,true]);
+ await lib.setPCBackupMode(plugin,context,'manual');
+ assert.deepEqual(choices(),[false,false]);
+ assert.deepEqual(choices({contentBackup:true}),[true,false]);
+ plugin.data.activeConnectionId='second';
+ assert.deepEqual(choices(),[true,true]);
+ await assert.rejects(lib.setPCBackupMode(plugin,context,'edits'));
+ plugin.data.activeConnectionId='default';
+ await assert.rejects(lib.setPCBackupMode(plugin,context,'bad'));
+ let saves=0;plugin.persist=async()=>{if(!saves++)throw Error('disk');};
+ await assert.rejects(lib.setPCBackupMode(plugin,context,'standard'),/disk/);
+ assert.equal(entry.pcBackupMode,'manual');
+ entry.pcBackupMode='unknown';assert.deepEqual(choices(),[true,true]);
+});
+test('manual backup validates the actual copy, skips identical manual copies and protects later edits',async()=>{
+ const f=await changed(),{plugin}=f,path='Docs/One.md';
+ const records=plugin.data.backups=[];
+ plugin.recordBackup=async receipt=>records.push(receipt);
+ plugin.data.connections.default.pcBackupMode='manual';
+ const save=()=>lib.saveManualNoteCopy(plugin,path,()=>{});
+ const first=await save();
+ assert.equal(first.receipt.manual,true);
+ assert.equal((await save()).existing,true);
+ assert.equal(records.length,1);
+ assert.equal(f.bodies.get(first.receipt.backup),'Base\n');
+ f.bodies.set(first.receipt.backup,'corrupt');
+ const second=await save();
+ assert.equal(second.existing,false);
+ assert.equal(records.length,2);
+ f.bodies.set(path,'later');
+ const config=lib.historyBackupConfig(plugin);
+ const compared=await lib.compareNoteBackup(f.app,config,second.receipt);
+ assert.equal(compared.canRestore,false);
+ assert.equal(compared.text,'Base\n');
+ const approved={...second.receipt,afterHash:await lib.digest(compared.original)};
+ f.bodies.set(path,'newest');
+ await assert.rejects(lib.restoreNoteBackup(f.app,config,approved,null,{contentBackup:false}));
+ assert.equal(f.bodies.get(path),'newest');
+ f.app.workspace.getLeavesOfType=()=>[{view:{file:{path},editor:{getValue:()=> 'unsaved'}}}];
+ await assert.rejects(save());
+ assert.equal(records.length,2);
 });

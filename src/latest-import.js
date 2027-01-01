@@ -49,7 +49,7 @@ async function prepareLatestImport(app, client, profile, check = () => {}, progr
     !(row.incoming.ancestors??row.incoming.folders??[]).some(item=>heldParents.has(item.mapping?.id??item.id)));
   const documents = incoming.filter(row => row.kind !== 'folder').map(row => ({
     id: String(row.id), path: row.path, title: row.title, original: row.incoming.original,
-    comparisonOnly: row.incoming.comparisonOnly === true,
+    htmlPath:row.incoming.htmlDownload?.path, comparisonOnly: row.incoming.comparisonOnly === true,
     remote: row.incoming.remote, version: row.incoming.version, proof: latestContentProof(row.incoming), moved: false,
   }));
   for (const row of locations.filter(row => row.kind === 'page')) {
@@ -194,7 +194,7 @@ async function applyLatestImportFromModal(modal,retry,reviewPath=modal.review?.r
       ...plan.locations.map(row => syncRecoverySummary(modal.t, row)),
       ...plan.deferred.map(row=>modal.t('New after move · {path}',row)+(row.kind==='folder'?'':'\n'+modal.t('Page {id} · Version {version}',row.incoming))),
       ...plan.folders.map(row => modal.t('Folder') + ': ' + row.path),
-      ...plan.documents.map(row => row.path + '\n' + modal.t('Page {id} · Version {version}',row) + '\n' + modal.t(
+      ...plan.documents.map(row => row.path + (row.htmlPath?'\nHTML → '+row.htmlPath:'') + '\n' + modal.t('Page {id} · Version {version}',row) + '\n' + modal.t(
         row.comparisonOnly ? 'Update the comparison baseline only. The local text already matches.' :
         row.original === null ? 'New remote page' : row.original === row.remote ? 'Local text and comparison baselines are kept.' : 'Import reviewed remote content')),
       ...(plan.recovery?.rewrites ?? []).map(row => modal.t('Local link update') + ': ' + row.path),

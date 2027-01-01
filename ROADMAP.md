@@ -4,6 +4,10 @@ English · [한국어](ROADMAP.ko.md) · [Usage guide](GUIDE.md)
 
 This redesign starts from **0.37.4**. See [CHANGELOG.md](CHANGELOG.md) for previous releases.
 
+## 2.3.0
+
+The [guide](GUIDE.md) covers opt-in offline HTML downloads and access diagnostics. PC folder moves preserve links when equivalent Unicode spellings identify a unique file.
+
 ## Change review redesign
 
 Version 1.0.0 marks the stable release of folder-based review and incremental sync. Selection rechecks and download retries batch changed content even when the hierarchy omits page versions. In a synthetic review of 51 changed targets among 100 documents under those conditions, 51 individual content calls in 0.38.0 became three batch calls. Metadata and attachment inventory calls are counted separately.

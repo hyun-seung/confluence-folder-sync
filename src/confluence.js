@@ -97,8 +97,25 @@ function attachmentEntry(file) {
   return { id, title: file.title, version, size };
 }
 
+function orderedAttachments(items) {
+  return Array.from(items).sort((left,right)=>left.id.localeCompare(right.id));
+}
+
+// Compare earlier releases' insertion-ordered inventories without editing their journals.
+function sameAttachmentInventory(stored,current) {
+  return Array.isArray(stored) && Array.isArray(current) && stored.length===current.length &&
+    !attachmentDiff(stored,current).length && new Set(stored.map(item=>item.id)).size===stored.length;
+}
+
+function mergePublishedAttachments(entry,inventory,managed) {
+  if (!entry.remoteAttachments) return inventory;
+  const merged=new Map(entry.remoteAttachments.map(item=>[item.id,item]));
+  for (const item of inventory) if (managed.has(item.title)) merged.set(item.id,item);
+  return orderedAttachments(merged.values());
+}
+
 function attachmentInventory(files) {
-  const entries = files.map(attachmentEntry).sort((left, right) => left.id.localeCompare(right.id));
+  const entries = orderedAttachments(files.map(attachmentEntry));
   if (new Set(entries.map(entry => entry.id)).size !== entries.length) {
     throw new Error("Confluence returned duplicate attachment IDs.");
   }
@@ -259,7 +276,7 @@ class ConfluenceCloud {
           const backoff = Math.min(30_000, 1000 * 2 ** attempt);
           const delay = Math.max(backoff, retryAfter ?? 0) + Math.floor(this.random() * backoff * 0.2);
           this.requests.defer(delay);
-          retry = method === "GET" && attempt < 3;
+          retry = method === "GET" && options.noRetry !== true && attempt < 3;
           if (retry && this.requests.now() + delay <= deadline) {
             try { this.activity?.({ type: "retry", milliseconds: delay }); } catch { /* Progress cannot affect retry policy. */ }
           }
@@ -275,7 +292,17 @@ class ConfluenceCloud {
     }
     const operation = accessOperation(method, path);
     this.evidence?.(operation, response.status);
-    if (response.status < 200 || response.status >= 300) { const error = new ApiError(method, response.status); error.operation = operation; throw error; }
+    if (response.status < 200 || response.status >= 300) {
+      const error = new ApiError(method, response.status); error.operation = operation;
+      const pageUpdate=method==='PUT' && [401,403].includes(response.status) && new RegExp('^'+API+'/pages/(\\d+)(?:/title)?$').exec(path);
+      const createKind=method==='POST' && [401,403].includes(response.status) ?
+        operation==='pageCreate'?'page':operation==='folderCreate'?'folder':null : null;
+      if (pageUpdate || createKind && /^\d+$/.test(this.spaceId)) {
+        error.permissionCheck=await inspectPageEditAccess(this,pageUpdate?pageUpdate[1]:this.spaceId,createKind);
+        this.evidence?.(operation,response.status,{permissionCheck:error.permissionCheck});
+      }
+      throw error;
+    }
     return response;
   }
 

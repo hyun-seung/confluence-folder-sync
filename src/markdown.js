@@ -168,6 +168,45 @@ function markdownText(text) {
     .replace(/([\\\x60*\[\]_|])/g, "\\$1");
 }
 
+// Keep an ordinary page URL on PCs with no local HTML. The fragment
+// identifies one existing attachment, never a file to find or download.
+const MANAGED_HTML=/^cfs-([a-f0-9]{24})-([a-zA-Z0-9_.-]+\.html?)$/i;
+const HTML_ISSUES={
+  download:'The offline HTML download is unfinished. Enable offline HTML and get the latest documents again.',
+  occupied:'Another file or connection uses the HTML path. Keep it and choose a verified copy or move the unrelated file before retrying.',
+  path:'The local HTML path is missing or points to another file. Choose the verified HTML file or restore its original path.',
+  excluded:'The HTML file is excluded from sync. Review the folder rules before linking it.',
+  contents:'The local HTML contents differ from the published attachment. Review an upload or choose an unchanged downloaded copy.',
+  attachment:'The HTML attachment identity, version or size changed on Confluence. Refresh the page and review its current attachment.',
+  format:'The Confluence HTML attachment format is not supported. Open the page and check its attachment preview before retrying.',
+  baseline:'The saved HTML comparison inputs cannot be verified. Keep local edits and review the guide and attachment together.',
+  pending:'An HTML link change is unfinished. Reopen Choose local HTML to review and finish it.',
+  changed:'The note, HTML file or connection changed during review. Check changes again before linking HTML.'
+};
+function htmlLinkIssue(code='attachment') {
+  const error=new SyncError(HTML_ISSUES[code]);
+  error.publicationBlocker='html-link';error.htmlIssue=code;
+  return error;
+}
+const HTML_REFERENCE='#cfs-html-';
+function exactHtmlPath(from,ref,file) {
+  if (!file || !/\.html?$/i.test(file.name)) return false;
+  try {
+    return decodeURIComponent(ref).replace(/^(\.\/)+/,'')===decodeURIComponent(syncRecoveryRelative(from,file.path));
+  } catch { return false; }
+}
+function legacyHtmlLink(text,entry,client) {
+  if (!entry?.migratedInputHash || !text || text.includes(HTML_REFERENCE) ||
+      !entry.remoteAttachments?.some(item=>MANAGED_HTML.test(item.title))) return false;
+  return text.includes('](<'+client.pageUrl(entry.id)+'>)');
+}
+function htmlReferenceUrl(pageUrl,record) {
+  const match=MANAGED_HTML.exec(record.title);
+  if (!match || !/^\d+$/.test(record.id) || record.version!==1 ||
+      record.comment && !record.comment.startsWith(match[1])) return null;
+  return pageUrl+HTML_REFERENCE+record.id+'-'+match[1];
+}
+
 async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPageLinks = false, imageRecords = []) {
   const ac = "http://atlassian.com/content";
   const ri = "http://atlassian.com/resource/identifier";
@@ -300,6 +339,26 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
       (native.images.length ? "\n\n" : "") + codeFence(native.text, "mermaid"));
     if (node.namespaceURI === ac && tag === "structured-macro") {
       const name = node.getAttributeNS(ac, "name") || "unknown";
+      // The Confluence editor turns attachment links into view-file macros.
+      // Reuse the attachment-link checks, including page scope and saved version.
+      if (name === 'view-file') {
+        const parameter=element(node,ac,'parameter');
+        const attachment=parameter && element(parameter,ri,'attachment');
+        const filename=attachment?.getAttributeNS(ri,'filename');
+        if (filename && (attachments.has(filename) || attachmentPageLinks && MANAGED_HTML.test(filename))) {
+          if (meaningful(node).length!==1 || parameter.getAttributeNS(ac,'name')!=='name' ||
+              meaningful(parameter).length!==1 || meaningful(parameter)[0]!==attachment ||
+              Array.from(parameter.attributes).some(attr=>attr.namespaceURI!==ac || attr.localName!=='name') ||
+              Array.from(node.attributes).some(attr=>attr.namespaceURI!==ac ||
+                !['name','schema-version','local-id','macro-id'].includes(attr.localName))) throw htmlLinkIssue('format');
+          const link=parsed.createElementNS(ac,'ac:link');
+          link.appendChild(attachment.cloneNode(true));
+          const label=parsed.createElementNS(ac,'ac:plain-text-link-body');
+          label.textContent=attachments.get(filename)?.path ?? MANAGED_HTML.exec(filename)?.[2] ?? filename;
+          link.appendChild(label);
+          return render(link);
+        }
+      }
       if (name === "anchor") return "";
       if (name === "code" || name === "noformat") {
         const language = Array.from(node.children).find(el => el.getAttributeNS(ac, "name") === "language");
@@ -348,7 +407,25 @@ async function fromStorage(body, pageUrl, attachments = new Map(), attachmentPag
       const label = (linkBody ? contents(linkBody) : text).trim() ||
         markdownText(node.getAttributeNS(ac, "alt") || node.getAttribute("alt") || attachment?.getAttributeNS(ri, "filename") ||
           targetPage?.getAttributeNS(ri, "content-title") || node.getAttribute("href") || "Confluence attachment");
-      const local = attachments.get(attachment?.getAttributeNS(ri, "filename"));
+      const filename=attachment?.getAttributeNS(ri,'filename');
+      const local=attachments.get(filename);
+      const webHtml=!local && attachmentPageLinks && filename && MANAGED_HTML.test(filename);
+      const records=webHtml ? imageRecords.filter(record=>record.title===filename) : [];
+      if (local?.localPath || webHtml) {
+        if (webHtml && records.length!==1) throw htmlLinkIssue('format');
+        const savedVersion=attachment.getAttributeNS(ri,'version-at-save');
+        if (node.namespaceURI!==ac || tag!=='link' || targetPage || imageUrl || node.hasAttribute('href') ||
+            node.hasAttributeNS(ac,'anchor') || meaningful(attachment).length ||
+            Array.from(node.children).filter(child=>child.namespaceURI===ri).length!==1 ||
+            Array.from(attachment.attributes).some(attr=>attr.namespaceURI!==ri || !['filename','version-at-save'].includes(attr.localName)) ||
+            savedVersion!==null && savedVersion!==String(local?.version??records[0].version)) throw htmlLinkIssue('format');
+        if (local) local.used=true;
+        else {
+          const target=records.length===1 && htmlReferenceUrl(pageUrl,records[0]);
+          if (!target) throw htmlLinkIssue('format');
+          return '['+label+'](<'+target+'>)';
+        }
+      }
       if (local) return (tag === "image" && local.image ? "!" : "") + "[" + label + "](<" + local.path + ">)";
       const anchor = node.getAttributeNS(ac, "anchor");
       const pageId = targetPage?.getAttributeNS(ri, "content-id");

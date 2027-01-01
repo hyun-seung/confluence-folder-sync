@@ -8,7 +8,7 @@ function mappingProfileKey(key) {
 }
 
 function mappingInterrupted(entry) {
-  return Boolean(entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || entry?.workingFolderImport || Object.keys(entry?.uploadIntents ?? {}).length);
+  return Boolean(entry?.htmlDownload || entry?.htmlLinkRepair || entry?.creating || entry?.pending || entry?.authoritative || entry?.trashPending || entry?.workingImport || entry?.workingFolderImport || Object.keys(entry?.uploadIntents ?? {}).length);
 }
 
 async function mappingInventory(app, client, profile) {

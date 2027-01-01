@@ -3,7 +3,7 @@ function localizedConnectionDefaults(language) {
   return { ...DEFAULT_SETTINGS, inbox: selected === "ko" ? "Confluence 백업" : "Confluence backups" };
 }
 
-const CONNECTION_KEYS = ["folderUrl", "source", "inbox", "email", "secretId", "allowPublish", "autoCheck", "autoPublish", "autoMinutes", "mermaidMode", "connectionMode", "excludedPaths", "downloadOnly"];
+const CONNECTION_KEYS = ["folderUrl", "source", "inbox", "email", "secretId", "allowPublish", "autoCheck", "autoPublish", "autoMinutes", "mermaidMode", "connectionMode", "excludedPaths", "downloadOnly", "downloadHtml"];
 const TEMPLATE_SCHEMA = "confluence-folder-sync/setup-template";
 const CONNECTION_STALE = "The active connection changed. Reopen this window and review again.";
 
@@ -29,6 +29,7 @@ function connectionSettings(settings) {
   const result = Object.fromEntries(CONNECTION_KEYS.map(key => [key, settings[key] ?? DEFAULT_SETTINGS[key]]));
   // Older download records compare settings exactly, including key absence.
   if (settings.downloadOnly === undefined) delete result.downloadOnly;
+  if (settings.downloadHtml === undefined) delete result.downloadHtml;
   if (result.downloadOnly) result.autoCheck = false;
   if (result.downloadOnly || result.connectionMode === "read-only") result.allowPublish = result.autoPublish = false;
   return result;
@@ -57,6 +58,7 @@ function loadConnections(stored) {
   if (stored.settings !== undefined && !plainRecord(stored.settings)) invalid();
   const settings = { ...localizedConnectionDefaults(stored.settings?.language), ...stored.settings };
   if (stored.settings && stored.settings.downloadOnly === undefined) delete settings.downloadOnly;
+  if (stored.settings && stored.settings.downloadHtml === undefined) delete settings.downloadHtml;
   if (settings.downloadOnly !== undefined && typeof settings.downloadOnly !== 'boolean') invalid();
   if (!["publisher", "read-only"].includes(settings.connectionMode)) invalid();
   try { canonicalSyncExclusions(settings.excludedPaths); } catch { invalid(); }
@@ -86,6 +88,7 @@ function loadConnections(stored) {
     connections[id] = structuredClone({ ...entry, name, settings: savedConnectionSettings(entry.settings,entry.settings) });
   }
   if (connections[stored.activeConnectionId].settings.downloadOnly === undefined) delete settings.downloadOnly;
+  if (connections[stored.activeConnectionId].settings.downloadHtml === undefined) delete settings.downloadHtml;
   return { connectionSchema: 1, connections, activeConnectionId: stored.activeConnectionId,
     settings: { ...settings, ...connectionSettings(connections[stored.activeConnectionId].settings) } };
 }
@@ -234,6 +237,7 @@ async function changeConnection(plugin, action, expected, check = () => {}) {
       nextId = action.id;
       settings = { ...settings, ...connectionSettings(book[nextId].settings) };
       if (book[nextId].settings.downloadOnly === undefined) delete settings.downloadOnly;
+      if (book[nextId].settings.downloadHtml === undefined) delete settings.downloadHtml;
     } else if (action.kind === "rename") {
       if (!Object.hasOwn(book, action.id)) throw new SyncError("Choose an existing connection.");
       const name = connectionName(action.name);

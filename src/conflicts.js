@@ -35,13 +35,15 @@ async function prepareConflict(app, client, profile, page, skipHistory=false) {
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
   scope(); assertSyncIncluded(client.config, path);
   await checkReviewedLogicalRead(client, { id: String(page.id), ...logical }, profile);
-  const remote = entry.workingCopy ? await reviewWorkingText(reads,latest,url,imageRecords) :
+  const links=await publishedHtmlLinks(app,client.config,file,original,entry,imageRecords);
+  const remote = links.size ? await linkedHtmlText(latest,url,imageRecords,links,Boolean(entry.workingCopy)) :
+    entry.workingCopy ? await reviewWorkingText(reads,latest,url,imageRecords) :
     await fromStorage(latest, url, new Map(), false, imageRecords);
   const base = prior===null ? replacement?.baseText ?? '' : prior===latest && baseImages===imageRecords ?
-    remote : await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages);
+    remote : await fromStorage(prior, url, links, Boolean(entry.workingCopy), baseImages);
   const inventory = attachmentInventory(files);
   const plan = prior===null ? null : await verifiedMergePlan(entry,prior,base,original,remote,inventory);
-  return { ...logical, id: String(page.id), exclusionKey, path, original, local: original, base, draft:plan?.draft??null, verifiedModel:plan?.model,
+  return { ...logical, id: String(page.id), exclusionKey, path, original, htmlLinks:[...links.values()], local: original, base, draft:plan?.draft??null, verifiedModel:plan?.model,
     baseAvailable: prior!==null || typeof replacement?.baseText === 'string',
     connectionReviewHash: await digest(JSON.stringify(replacement ?? null)),
     remote, version: page.version.number, baseVersion: entry.version,updatedAt:reviewVersionTime(page.version),
@@ -109,7 +111,10 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
     }
     await checkReviewedLogicalRead(client, review, profile);
   };
-  if (!review.workingAncestors || policy.contentBackup) {
+  // A proven selection was just read by prepareReviewedResolution. Without
+  // a backup there is no intervening write. Keep the final live check below.
+  const provenSelection=review.category && review.proof;
+  if (policy.contentBackup || (!review.workingAncestors && !provenSelection)) {
     await checkRemote();
     await client.check?.();
     scope();
@@ -121,8 +126,10 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
   scope();
   const localInputsGuard = await verifyLocalInputs?.(false);
   await checkEntry();
+  const checkHtml=review.htmlLinks?.length ? await verifyHtmlBeforeWrite(app,client.config,file,review.htmlLinks) : null;
   const replace = current => {
     localInputsGuard?.();
+    checkHtml?.();
     scope();
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
@@ -159,6 +166,9 @@ async function resolveConflict(app, client, profile, save, review, text, recordB
       if (!note || note.sourceHash !== await digest(text) || file.path !== path || !editorMatches(app, path, text)) {
         throw new Error("The local note changed after review. Review it again.");
       }
+      if (review.htmlDownload) entry.htmlDownload=structuredClone(review.htmlDownload);
+      else if (review.htmlLinks?.some(link=>note.assets.get(link.localPath)?.hash!==link.hash))
+        throw htmlLinkIssue('contents');
       entry.migratedInputHash = note.inputHash;
       entry.sourceHash = note.sourceHash;
       if (entry.workingCopy) entry.importFormatRevision = IMPORT_FORMAT_REVISION;

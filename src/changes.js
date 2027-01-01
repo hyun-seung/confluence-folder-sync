@@ -100,7 +100,7 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
         output?.blocker === 'alias-unconfirmed' && !output.renamedFrom) {
       row.group = 'Unchanged';
     } else if (input && INCOMING_STATUSES.includes(input.status)) {
-      if (output?.status === "Conflict" && !(input.status === "Resume download" && output.blocker === "working-import") &&
+      if (output?.status === "Conflict" && !(input.htmlDownload && output.htmlIssue==='download') && !(input.status === "Resume download" && output.blocker === "working-import") &&
           !["remote-version", "remote-attachments", "sync-content-review", "alias-unconfirmed"].includes(output.blocker)) {
         row.reason = output.reason ?? "The document has no eligible sync action. Check changes again.";
       } else if (input.comparisonOnly) {
@@ -136,7 +136,7 @@ function mergeSyncReviews(incoming, publication, localInputs = new Map()) {
 }
 
 function syncExecutionSettings(config) {
-  return (config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config)+(config.folderRules?.length?JSON.stringify(config.folderRules):'');
+  return (config.downloadHtml===true?'html:':'')+(config.downloadOnly===true?'download:':'standard:')+pathSettingsProof(config)+(config.folderRules?.length?JSON.stringify(config.folderRules):'');
 }
 
 async function prepareSyncChanges(app, client, profile, check = () => {}, progress, options = {}) {
@@ -599,6 +599,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.resolutionDrafts?.clear(); this.clearedSelection=this.retrySelection=null; this.releaseTree(); this.selected.clear(); this.mermaidDrafts.clear(); super.onClose();
   }
   releaseTree() {
+    if (this.resolutionSelection?.review!==this.review) this.resolutionSelection=null;
     this.canReviewUploads=false;
     this.quietSummary?.parentElement?.classList.remove('cfs-clean');
     this.quietSummary=null;
@@ -690,6 +691,7 @@ class SyncChangesModal extends WorkingFolderModal {
     this.statusEl = contentEl.createEl("p", { cls: "cfs-sync-status", text: this.status ?? "", attr: { role: "status", "aria-live": "polite" } });
     this.statusEl.hidden = !this.status || Boolean(this.review) && this.latestResult?.review===this.review &&
       this.latestResult.status===this.status;
+    if(this.accessFailure?.context===connectionContext(this.plugin)) renderAccessHelp(this,contentEl,this.accessFailure);
     const retry=this.retrySelection;
     if (!this.review && !this.busy && retry) new Setting(contentEl)
       .setDesc(t('Recheck the previous selection. Completed items are skipped. Changes need fresh confirmation.'))
@@ -698,6 +700,7 @@ class SyncChangesModal extends WorkingFolderModal {
       .addButton(button => button.setButtonText(t('Review remaining changes')).onClick(() => this.load()));
     mountReviewProgress(this, contentEl);
     renderResolutionUndo(this,contentEl);
+    renderResolutionProgress(this,contentEl);
     if (showDownloads && !pendingReload && !profile?.pageOrder) renderPreviousPCFolders(this,contentEl,profile);
     if (!this.review) { this.pageReview = null; return; }
     if (this.review.pageOrder?.pending) { renderPageOrderReview(this, contentEl); return; }
@@ -721,7 +724,8 @@ class SyncChangesModal extends WorkingFolderModal {
     this.tabsEl = contentEl.createDiv({ cls: "cfs-sync-tabs", attr: { role: "tablist", "aria-label": t("Sync direction") } });
     this.tabButtons = new Map();
     const labels = this.groupLabels = { Changes:"Changed items", Recheck:"Review again", Selected:"Selected items", Recovery: "Connections and locations", Incoming: this.review.rows.some(row => row.kind === "folder" && row.group === "Incoming") ? "To import items" : "To import", Outgoing: "To upload", Diagrams:"Review diagrams", Kept:'PC edits kept', Both:'Both edited', Unavailable:'Could not check', Conflict: "Needs attention", All: "All", Unchanged: "Unchanged" };
-    if (this.review!==this.pageReview) this.kindFilter='';
+    if (this.review!==this.pageReview && !this.restoreResolutionFilter) this.kindFilter='';
+    this.restoreResolutionFilter=false;
     const display=syncDisplayCounts(this.review.rows);
     const groups = ["Changes","Selected",...(this.review.recheckKeys?.size?["Recheck"]:[]),...(display.Recovery?["Recovery"]:[]),"Incoming","Outgoing",
       ...['Diagrams','Kept','Both','Unavailable'].filter(key=>display[key]),"Conflict","All","Unchanged"];
@@ -985,7 +989,7 @@ class SyncChangesModal extends WorkingFolderModal {
     if (this.pageReview!==this.review) this.collapsedFolders=new Set();
     this.pageReview = this.review; this.pageGroup = this.group; this.pageQuery = this.query;
     if (this.restoreInspection) {
-      const index=visibleSyncRows(this.review,this.group,this.query,this.selected).findIndex(row=>row.key===this.restoreInspection);
+      const index=syncRowsInGroup(filterSyncRows(this.review,this.query,this.kindFilter),this.group,this.selected,this.review).findIndex(row=>row.key===this.restoreInspection);
       if (index>=0) {
         this.rowPage=Math.floor(index/SYNC_REVIEW_PAGE_SIZE);
         this.inspectedKey=this.restoreInspection;
@@ -1071,6 +1075,7 @@ class SyncChangesModal extends WorkingFolderModal {
       'No items selected. Select changes in the other tabs to review them here.' :
       this.group==='Changes' && !this.query && !this.kindFilter ? 'No changes to apply.' : "No documents match this view.") });
     // Folder grouping can bring non-adjacent results together on the same page.
+    renderResolutionSelection(this,page);
     const entries=new Map();
     for (const row of rows) {
       renderChangeEntry(this,branch(row),row);
@@ -1231,6 +1236,7 @@ class SyncChangesModal extends WorkingFolderModal {
       this.recoveryChoices = {}; this.localRecoveryChoices = {}; this.requestedImportIds = null;
     }
     resetContentBackupChoice(this); this.busy = true; this.cancelled = false; this.review = null; this.selected.clear(); this.mermaidDrafts.clear(); this.orderSelection?.clear();
+    this.accessFailure=null;
     startReviewProgress(this); this.pausable=Boolean(this.taskOwned); this.status = transfer?transfer.message+' · '+this.t('Rechecking remaining changes…'):""; this.render();
     try {
       activateRemoteConnection(this.plugin, this); this.guard();
@@ -1261,12 +1267,13 @@ class SyncChangesModal extends WorkingFolderModal {
         }
         if (transfer.afterResolution) {
           const groups=syncDisplayCounts(review.rows);
+          this.restoreResolutionFilter=Boolean(this.kindFilter && filterSyncRows(review,this.query,this.kindFilter).length);
           if (groups.Both) this.group='Both';
           else if (groups.Kept) this.group='Kept';
         }
         if (transfer.changedKey && !review.pageOrder?.pending) {
           const row=uniqueSyncRows(review.rows).get(transfer.changedKey);
-          if (row && (!transfer.nextConflict || resolutionItem(row)?.category==='Both')) {
+          if (row && (!transfer.nextConflict || resolutionItem(row))) {
             this.group=syncDisplayGroup(row);
             this.restoreInspection=row.key;
           }
@@ -1370,6 +1377,7 @@ class SyncChangesModal extends WorkingFolderModal {
       applied=true;
       transfer={saved,other,message:this.status,ids:new Set(rows.map(row=>row.id).filter(Boolean))};
     } catch (error) {
+      this.accessFailure=accessFailure(error);if(this.accessFailure)this.accessFailure.context=connectionContext(this.plugin);
       this.status = (started ? this.t("Completed {count}; check changes again before retrying.", { count: completed }) + " " : "") + localizedError(error, this.plugin.language);
       if (error instanceof SelectionChanged && !completed && !this.cancelled && this.opened &&
           this.connectionContext===connectionContext(this.plugin) && !this.plugin.unloaded) {

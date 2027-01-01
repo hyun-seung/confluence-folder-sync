@@ -44,13 +44,15 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
   if (hasChanges && confirmRetry && !await confirmRetry(plan)) return null;
   await check();
   const apply=()=>applyLatestImport(app,client,profile,save,plan,backup,{check,stage,progress,
-    immediate:!confirmRetry && !plan.cleanup,counts,cleanupPlugin:plugin,failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic}});
+    immediate:!confirmRetry && !plan.cleanup,counts,cleanupPlugin:plugin,failures:automatic?failures:undefined,backupOptions:{contentBackup:automatic && pcBackupMode(plugin)==='standard'}});
   const track=record && !automatic && typeof plugin.recordOperation==='function';
   let {review,locations,imported} = !hasChanges ? {review:plan.review,locations:0,imported:0} :
     track ? await plugin.recordOperation('Import latest reviewed changes',apply,plan.keys.length || plan.incomingKeys.length ? downloadBookmark(plugin,plan) : undefined) : await apply();
   const edits = review.rows.filter(row => row.group === 'Conflict' && !row.recovery &&
     (localEditOnly(row) || row.blocker === 'both-changed')).map(row=>row.incoming);
-  if (!automatic && !retry && edits.length && await confirm?.(edits)) {
+  const approval=!automatic && !retry && edits.length && await confirm?.(edits);
+  if (approval) {
+    const policy=contentBackupPolicy(approval===true ? {} : approval);
     await assertSyncIndexReady(app,config,check);
     for (const row of edits) {
       const key = 'file:' + row.path, prior = profile.pages[key];
@@ -64,7 +66,7 @@ async function syncDownloadOnly(plugin, {client,profile,save}, {check,stage,conf
       await check(); guard();
       if (await digest(JSON.stringify(prior)) !== row.entryHash) throw new SyncError(LATEST_IMPORT_STALE);
       await resolveConflict(app,client,profile,save,workingContentConflict(row,prior,review),row.remote,
-        backup,{contentBackup:true},async () => {await check();guard();return guard;});
+        backup,policy,async () => {await check();guard();return guard;});
       imported++; counts.updated++;
     }
     review = await prepareSyncChanges(app,client,profile,check,stage,{incomingOnly:true});
@@ -362,8 +364,8 @@ async function runDownloadAction(modal, action, recoveryTicket,restoredKeys) {
           modal.retryKeys=new Set([...plan.incomingKeys,...plan.deferred.map(row=>row.key),...plan.keys.map(key=>'recovery:'+key)]);
           await finishPausableRead(modal);
         },
-        confirm:edits=>confirmSyncTask(modal,t('Replace local edits?'),[t('Cancel to keep PC edits and use “Compare and merge” for individual notes in the results. “Back up and replace” restores every listed note from Confluence.'),
-          ...edits.map(row=>row.path)].join('\n'),t('Back up and replace'))}),options);
+        confirm:edits=>confirmConflictDownload(modal,t('Replace local edits?'),[t('Replace the listed PC edits with Confluence text. Cancel to keep them and compare individual notes.'),
+          ...edits.map(row=>row.path+' · v'+row.version)].join('\n'),'Back up and replace',edits.length)}),options);
       if (!result) return;
       const kept=result.pending.filter(row=>!row.failed && !row.retryable && syncDisplayGroup(row)==='Kept').length;
       modal.status=t('Locations updated {locations} · Imported {imported} · Remaining {remaining}',{...result,remaining:result.remaining-kept})+latestCleanupSummary(t,result.counts)+

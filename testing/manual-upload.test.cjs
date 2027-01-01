@@ -37,11 +37,12 @@ test('a diagnostic capability blocks every mutation before transport and cannot 
 });
 
 for(const status of [401,403]) test(`legacy manual settings reach an actual HTTP ${status} response, without a local permission denial or retry`,async()=>{
-  let calls=0;
-  const client=new lib.ConfluenceCloud(lib.validatedConfig({...fixtureConfig,allowPublish:false,connectionMode:'read-only'}),'synthetic',async()=>{calls++;return{status,json:{}};});
+  const calls=[];
+  const client=new lib.ConfluenceCloud(lib.validatedConfig({...fixtureConfig,allowPublish:false,connectionMode:'read-only'}),'synthetic',async request=>{calls.push(request);return{status,json:{}};});
   client.gateway='https://api.atlassian.com/ex/confluence/synthetic';
   await assert.rejects(client.call('PUT','/wiki/api/v2/pages/201',{json:{id:'201'}}),error=>error.status===status&&error.method==='PUT');
-  assert.equal(calls,1);
+  assert.deepEqual(calls.map(call=>call.method),['PUT','GET']);
+  assert.match(calls[1].url,/pages\/201\/operations$/);
 });
 
 test('automatic publication accepts only strict existing consent; missing, string and dormant read-only values stay off',()=>{

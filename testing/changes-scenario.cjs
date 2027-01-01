@@ -37,7 +37,7 @@ config,spaceId:'300',catalog:async()=>new Map(records),
   await app.vault.process(file('503'),text=>text+'\nLocal conflict\n');
   for(const id of ['502','503']){records.get(id).version.number++;records.get(id).body.storage.value='<p>Remote edit '+id+'</p>';}
   const uiPlugin=Object.create(plugin);
-  uiPlugin.app=app;uiPlugin.data={...plugin.data,settings:config};
+  uiPlugin.app=app;uiPlugin.data={...plugin.data,activeConnectionId:plugin.data.activeConnectionId??'default',settings:config};
   // This synthetic UI client has no plugin-data store; review-diagnostics tests real mode persistence.
   uiPlugin.rememberSyncReviewMode=async (_mode,check)=>check();
   uiPlugin.withConnection=async task=>task({client,config,profile,save});
@@ -525,6 +525,90 @@ config,spaceId:'300',catalog:async()=>new Map(records),
         check(!batch.opened && !panel.downloadRemaining.length && receipts.length===6 && writes===3 &&
           (await app.vault.read(file(other))).includes('Server batch'),'Download-only restore failed: '+panel.status);
       } finally {delete config.downloadOnly;uiPlugin.downloadReport=null;}
+      // The quick buttons should walk the same filtered list without a fresh
+      // folder comparison between two decisions. The last one checks it once.
+      await setup('quick');
+      const quickQuery='path:'+source;
+      panel.searchInput.setValue(quickQuery);panel.query=quickQuery;panel.renderRows();
+      const picks=panel.rowsEl.querySelectorAll('.cfs-sync-row[data-direction=Both] input[type=checkbox]');
+      check(picks.length===2,'Missing conflict checkboxes');
+      picks[0].click();
+      check(!panel.selected.size,'Conflict selection leaked into upload choices');
+      button(panel.rowsEl.querySelector('.cfs-conflict-select'),'Take Confluence version').click();
+      check(batch.items.length===1 && batch.contentEl.querySelector('input[type=checkbox]').checked,'Wrong conflict selection');
+      batch.close();
+      const start=loads, before=receipts.length;
+      const key=panel.inspectedKey;
+      button(panel.inspector,'Take Confluence version').click();await idle();
+      check(loads===start && panel.query===quickQuery && panel.visibleRows().length===1 &&
+        panel.inspectedKey!==key && panel.contentEl.querySelector('.cfs-resolution-progress') &&
+        receipts.length===before+1,'Quick download lost queue or reloaded early: '+panel.status);
+      button(panel.inspector,'Take Confluence version').click();await idle();
+      check(loads===start+1 && panel.resolutionReceipts.items.length===2 &&
+        !panel.review.rows.some(r=>r.incoming?.blocker==='both-changed'),'Quick download missed final recheck or undo');
+      panel.query='';
+      const savedConnections=uiPlugin.data.connections;
+      const active=uiPlugin.data.activeConnectionId;
+      uiPlugin.data.connections={...savedConnections,[active]:{...savedConnections?.[active],settings:lib.connectionSettings(config),pcBackupMode:'manual'}};
+      try {
+        config.allowPublish=true;
+        const old=await app.vault.read(file('503'));
+        await app.vault.process(file('503'),text=>text+'\nDiscard this PC edit\n');
+        await panel.load(false);
+        panel.selected.add('page:503');
+        panel.restoreInspection='page:503';panel.showGroup('Outgoing');
+        check(panel.inspector,'No inspector after edit: '+panel.status+' '+panel.contentEl.textContent.slice(-180));
+        const revert=button(panel.inspector,'Revert to Confluence version');
+        check(revert,'No text rollback from Outgoing: '+panel.inspector.textContent.slice(0,220));
+        const count=receipts.length;
+        const previousConfirm=uiPlugin.confirm;
+        let checkedOptions=false;
+        uiPlugin.confirm=async (_title,_message,initial,renderOptions)=>{
+          const host=document.createElement('div'),buttonEl=document.createElement('button');
+          panel.contentEl.appendChild(host);
+          renderOptions(host,{buttonEl,setButtonText(value){buttonEl.textContent=value;}});
+          const toggle=host.querySelector('.checkbox-container, input[type=checkbox]');
+          const noCopy=plugin.t('Replace without backup ({count})',{count:1});
+          check(toggle && initial===noCopy && buttonEl.textContent===noCopy && buttonEl.classList.contains('mod-warning'),
+            'Manual download did not warn about losing the PC version');
+          toggle.click();
+          check(buttonEl.textContent===plugin.t('Back up and download') && !buttonEl.classList.contains('mod-warning'),
+            'Could not opt back into a restore copy');
+          toggle.click();
+          host.remove();
+          checkedOptions=buttonEl.textContent===noCopy;
+          return checkedOptions;
+        };
+        try {revert.click();await idle();} finally {uiPlugin.confirm=previousConfirm;}
+        check(checkedOptions,'No per-operation backup toggle: '+panel.inspector?.textContent.slice(-290));
+        check(!panel.selected.has('page:503') && writes===3 && receipts.length===count &&
+          await app.vault.read(file('503'))===old,'Rollback published, created a copy or failed: '+panel.status);
+        const snap=new lib.HistoryModal(uiPlugin,paths('503'));
+        snap.open();
+        try {
+          await snap.backUpNow();
+          const manual=receipts.at(-1);
+          check(manual?.manual,'Missing manual backup: '+snap.status);
+          await snap.backUpNow();
+          check(receipts.length===count+1 && receipts.at(-1)===manual,'Duplicate manual backup');
+          check(snap.list.children.length===1 && button(snap.contentEl,'Manual backups')?.disabled,
+            'Manual history did not isolate the saved copy');
+          button(snap.contentEl,'All restore copies').click();
+          check(snap.list.children.length>1,'Automatic copies disappeared from history');
+          button(snap.contentEl,'Manual backups').click();
+          check(snap.list.children.length===1,'Manual backup filter leaked automatic copies');
+          await app.vault.process(file('503'),text=>text+'\nLocal after snapshot\n');
+          const row=snap.list.firstElementChild, apply=button(row,'Restore backup');
+          check(apply?.disabled,'Manual restore available before comparison');
+          button(row,'Compare backup').click();
+          for(let i=0;i<200 && apply.disabled;i++) await new Promise(resolve=>setTimeout(resolve,10));
+          check(!apply.disabled,'Manual restore unavailable after comparison: '+row.textContent.slice(-160));
+          apply.click();
+          for(let i=0;i<500 && snap.busy;i++) await new Promise(resolve=>setTimeout(resolve,10));
+          check(!snap.busy && receipts.length===count+1 && writes===3 && await app.vault.read(file('503'))===old,
+            'Manual restore failed or created another copy: '+snap.status);
+        } finally {snap.close();}
+      } finally {uiPlugin.data.connections=savedConnections;}
     } finally {
       editor?.close();if(batch?.opened)batch.close();
       panel.load=oldLoad;lib.ConflictModal.prototype.onOpen=previousOpen;lib.ResolutionBatchModal.prototype.onOpen=previousBatch;client.page=previousPage;

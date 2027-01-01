@@ -110,13 +110,13 @@ function finishResolution(modal,item,context,result,published) {
   return finishResolutionFlow(modal,context,[{item,result,published}]);
 }
 
-function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
+function finishResolutionFlow(modal,context,completed,error='',recheckId=null,quick=false) {
   const {plugin,t}=modal;
   if (plugin.unloaded || context!==connectionContext(plugin)) return;
   // Focus only the next reviewed conflict. Never open a writer or choose a side.
   let next;
-  if (!error && !recheckId && completed.length===1 && completed[0].item.category==='Both') {
-    const list=resolutionItems(modal,'Both');
+  if (!error && !recheckId && completed.length===1 && !completed[0].item.rollback) {
+    const list=resolutionItems(modal,completed[0].item.category);
     const index=list.findIndex(item=>item.id===completed[0].item.id);
     if (index>=0 && list.length>1) next=list[(index+1)%list.length].id;
   }
@@ -132,10 +132,18 @@ function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
     completed.length>1 && uploads.length?t('Published {count} selected notes.',{count:uploads.length}):'',
     last && !(last.published && completed.length>1)?note+' · '+outcome:'',error].filter(Boolean).join(' · ');
   setSyncSummary(plugin,message);
-  modal.resolutionReceipts={context,items:completed.filter(x=>x.result?.backup && x.result.afterHash && !x.published).map(x=>x.result)};
+  const prior=modal.review?.resolutionProgress;
+  const earlier=prior && modal.resolutionReceipts?.context===context ? modal.resolutionReceipts : null;
+  const items=completed.filter(x=>x.result?.backup && x.result.afterHash && !x.published).map(x=>x.result);
+  modal.resolutionReceipts={context,items:[...(earlier?.items??[]),...items]};
   if (completed.length>1 && uploads.length) modal.resolutionReceipts.remoteBackups=uploads.map(entry=>({path:entry.remoteBackup,version:entry.item.version}));
   if (last?.published && last.remoteBackup)
     modal.resolutionReceipts.remoteBackup={path:last.remoteBackup,version:last.item.version};
+  if (earlier) {
+    const previous=earlier.remoteBackups??(earlier.remoteBackup?[earlier.remoteBackup]:[]);
+    const current=modal.resolutionReceipts;
+    if (previous.length) current.remoteBackups=[...previous,...(current.remoteBackups??(current.remoteBackup?[current.remoteBackup]:[]))];
+  }
   if (!modal.opened || modal.busy || modal.connectionContext!==context) return;
   modal.status=message;
   if (plugin.data.settings.downloadOnly) {
@@ -146,12 +154,157 @@ function finishResolutionFlow(modal,context,completed,error='',recheckId=null) {
     return;
   }
   if (!modal.review) return;
+  for (const {item} of completed) modal.selected.delete('page:'+item.id);
+  if (quick && !error && !recheckId && last && completed.length===1 &&
+      (last.published || last.result?.matchesRemote) && continueResolutionReview(modal,last)) return;
+  return recheckResolutions(modal,completed,message,recheckId,next);
+}
+
+function recheckResolutions(modal,completed,message,recheckId,next) {
   // Reuse transfer revalidation to retain only proven, unaffected selections.
   const saved=remainingSelections(modal.review,modal.selected,null);
   const ids=new Set(modal.review.rows.filter(row=>modal.selected.has(row.key)).map(row=>row.id).filter(Boolean));
   for (const {item} of completed) ids.add(item.id);
+  for (const id of modal.review.resolutionProgress?.ids??[]) ids.add(id);
   if (recheckId) ids.add(recheckId);
-  modal.query=modal.kindFilter='';
+  if (recheckId) modal.query=modal.kindFilter='';
   return modal.load(modal.incomingOnly,false,null,null,{saved,ids,other:modal.selected.size,message,afterResolution:true,
     nextConflict:!!next,changedKey:recheckId || next?'page:'+(recheckId || next):null});
+}
+
+// Only replace text at an existing, verified mapping. A new document, rename,
+// directory move or attachment-only change is not a text rollback.
+function rollbackItem(row) {
+  const out=row.outgoing;
+  if (row.group!=='Outgoing' || row.kind==='folder' || !out || out.status!=='Changed' ||
+      out.move || out.renamedFrom || out.diagramReview || out.recovery || out.blocker ||
+      row.incoming?.status!=='Local changes' || row.incoming.proposedPath && row.incoming.proposedPath!==row.path) return;
+  const candidate=resolutionItem({...row,group:'Conflict'});
+  if (candidate?.proof && row.incoming.original!==row.incoming.remote) return {...candidate,rollback:true};
+}
+
+function renderRollback(modal,host,item) {
+  const {t}=modal;
+  const box=host.createDiv({cls:'cfs-resolution-options'});
+  box.createEl('p',{text:t('Replace only the text on this PC. Nothing is uploaded.')});
+  const actions=box.createDiv({cls:'cfs-resolution-buttons'});
+  const status=box.createDiv({attr:{role:'status'}});
+  const button=resolutionButton(actions,t('Revert to Confluence version'),()=>{
+    if (modal.busy || !modal.opened || !modal.contentEl.contains(button)) return;
+    return new ResolutionFlow(modal,item,box,status).useWholeNote(item,false);
+  });
+  button.disabled=Boolean(modal.busy);
+  renderStashButton(modal,actions,item,box,status);
+  const review=modal.review;
+  const choices=filterSyncRows(review,modal.query,modal.kindFilter).map(rollbackItem).filter(Boolean);
+  if (choices.length>1) resolutionButton(actions,t('Revert several PC edits'),()=>{
+    if (modal.busy || !modal.opened || modal.review!==review || !modal.contentEl.contains(button)) return;
+    new ResolutionBatchModal(modal,choices).open();
+  }).disabled=Boolean(modal.busy);
+}
+
+function continueResolutionReview(modal,last) {
+  const {review,query,kindFilter}=modal,{item}=last;
+  const category=item.rollback?'Outgoing':item.category;
+  const candidates=filterSyncRows(review,query,kindFilter).filter(row=>{
+    if (syncDisplayGroup(row)!==category) return false;
+    return !!(item.rollback?rollbackItem(row):resolutionItem(row))?.proof;
+  });
+  const index=candidates.findIndex(row=>row.id===item.id && row.path===item.path);
+  if (index<0 || candidates.length<2 || review.pageOrder?.pending || review.holds?.reasons?.size) return false;
+  const current=candidates[index], next=candidates[(index+1)%candidates.length];
+  if (current.key===next.key || current.id===next.id) return false;
+  const ids=new Set(review.resolutionProgress?.ids);
+  ids.add(item.id);
+  // Keep the original proofs of all remaining rows. Never manufacture an
+  // "unchanged" row or advance a baseline from the result in the UI.
+  const remaining={...review,rows:review.rows.filter(row=>row!==current),
+    resolutionProgress:{ids},rechecked:false};
+  modal.review=remaining;
+  modal.pageReview=remaining;
+  modal.group=category;
+  modal.restoreInspection=next.key;
+  modal.inspectorClosed=false;
+  modal.latestResult=null;
+  modal.render();
+  modal.inspectButton?.scrollIntoView?.({block:'nearest'});
+  return true;
+}
+
+function renderResolutionProgress(modal,host) {
+  const {review,t}=modal,progress=review?.resolutionProgress;
+  if (!progress) return;
+  const bar=host.createDiv({cls:'cfs-resolution-buttons cfs-resolution-progress'});
+  bar.createSpan({text:t('Handled {count} · Remaining items are from the previous check.',{count:progress.ids.size}),attr:{role:'status'}});
+  const finish=resolutionButton(bar,t('Finish and recheck'),()=>{
+    if (!modal.opened || modal.busy || modal.review!==review || !modal.contentEl.contains(finish)) return;
+    return recheckResolutions(modal,[],modal.status);
+  });
+  finish.disabled=Boolean(modal.busy);
+}
+
+// These checkboxes never feed the ordinary upload/download selection. Changing
+// the search or tab clears them, so a hidden conflict cannot be overwritten.
+function renderResolutionSelection(modal,page) {
+  const {review,group,query,kindFilter,t}=modal;
+  const prior=modal.resolutionSelection;
+  modal.resolutionSelection=null;
+  if (!['Both','Kept'].includes(group) || page.matching.length<2) return;
+  const items=new Map();
+  for (const row of page.matching) {
+    const item=resolutionItem(row);
+    if (item?.proof) items.set(row,item);
+  }
+  if (items.size<2) return;
+  const selected=prior?.review===review && prior.group===group && prior.query===query && prior.kindFilter===kindFilter ?
+    new Set([...prior.selected].filter(row=>items.has(row))) : new Set();
+  const host=modal.rowsEl.createDiv({cls:'cfs-resolution-buttons cfs-conflict-select'});
+  const state=modal.resolutionSelection={review,group,query,kindFilter,selected,add};
+  const live=()=>modal.resolutionSelection===state && modal.opened && !modal.busy && modal.review===review && modal.contentEl.contains(host);
+  const checks=new Map();
+  function add(parent,row) {
+    if (!items.has(row)) return;
+    const input=parent.createEl('input',{attr:{type:'checkbox','aria-label':t('Select for resolution: {path}',{path:row.path})}});
+    checks.set(row,input);
+    input.checked=selected.has(row);input.disabled=Boolean(modal.busy);
+    input.addEventListener('change',()=>{
+      if (!live()) return;
+      if (input.checked) selected.add(row);else selected.delete(row);
+      update();
+    });
+  }
+  const all=resolutionButton(host,'',()=>{
+    if (!live()) return;
+    if (selected.size===items.size) selected.clear();
+    else for (const row of items.keys()) selected.add(row);
+    for (const [row,input] of checks) input.checked=selected.has(row);
+    update();
+  });
+  const buttons=host.createDiv({cls:'cfs-resolution-buttons'});
+  const count=buttons.createSpan({attr:{role:'status'}});
+  const action=(label,fn)=>resolutionButton(buttons,t(label),()=>{
+    if (!live() || !selected.size) return;
+    fn([...items].filter(([row])=>selected.has(row)).map(([,item])=>item));
+  }).disabled=Boolean(modal.busy);
+  action('Take Confluence version',list=>new ResolutionBatchModal(modal,list,false,true).open());
+  const config={...modal.plugin.data.settings,folderRules:readTeamRules(modal.plugin)};
+  const canPublish=!config.downloadOnly && !usesCurrentFolderTitles(activePathProfile(modal.plugin));
+  const publish=resolutionButton(buttons,t('Upload my PC version'),()=>{
+    if (!live() || !selected.size || publish.disabled) return;
+    new ResolutionBatchModal(modal,[...selected].map(row=>items.get(row)),true,true).open();
+  });
+  if (group==='Both') action('Check for safe merges',list=>{
+    const panel=new MixedResolutionModal(modal,list);
+    panel.open();
+    return panel.run(true);
+  });
+  function update() {
+    all.disabled=Boolean(modal.busy);
+    all.textContent=t(selected.size===items.size?'Clear all selections':'Select results ({count})',{count:items.size});
+    buttons.hidden=!selected.size;
+    count.textContent=t('Review choices ({count})',{count:selected.size});
+    publish.hidden=!canPublish;
+    publish.disabled=Boolean(modal.busy || !canPublish || [...selected].some(row=>teamRestricted(config,row.path,'pull')));
+  }
+  update();
 }

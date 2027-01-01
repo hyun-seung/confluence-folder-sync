@@ -114,13 +114,14 @@ async function prepareLocalReview(app, client, profile, page) {
   await checkReviewedLogicalRead(client, { id, ...logical }, profile);
   const imageRecords = conversionImageRecords(await client.attachments(id));
   const baseImages = page.version.number === entry.version ? imageRecords : entry.importImages ?? [];
-  const hunks = reviewHunks(await fromStorage(prior, url, new Map(), Boolean(entry.workingCopy), baseImages),
-    await fromStorage(latest, url, new Map(), Boolean(entry.workingCopy), imageRecords));
+  const links=await publishedHtmlLinks(app,client.config,file,original,entry,imageRecords);
+  const hunks = reviewHunks(await fromStorage(prior,url,links,Boolean(entry.workingCopy),baseImages),
+    await linkedHtmlText(latest,url,imageRecords,links,Boolean(entry.workingCopy)));
   scope(); assertSyncIncluded(client.config, path);
   await checkReviewedLogicalRead(client, { id, ...logical }, profile);
   return { ...logical, id, path, exclusionKey, original, baseVersion: entry.version, version: page.version.number,
     bodyHash: await digest(latest), origin: client.config.origin, folderId: client.config.folderId,
-    imageRecords, hunks: hunks.map(hunk => ({ ...hunk, at: matchHunk(textLines(original), hunk) })) };
+    imageRecords, htmlLinks:[...links.values()], hunks: hunks.map(hunk => ({ ...hunk, at: matchHunk(textLines(original), hunk) })) };
 }
 
 function editorMatches(app, path, original) {
@@ -172,8 +173,9 @@ async function applyLocalReview(app, client, profile, page, review, selection, r
   await checkReviewedLogicalRead(client, review, profile);
   if (profile.linkRepair) throw new SyncError(LINK_REPAIR_STALE);
   scope();
+  const checkHtml=review.htmlLinks?.length ? await verifyHtmlBeforeWrite(app,client.config,file,review.htmlLinks) : null;
   await app.vault.process(file, current => {
-    scope();
+    scope();checkHtml?.();
     if (current !== review.original || file.path !== path || !editorMatches(app, path, current)) {
       throw new Error("The local note changed while applying the selection. No local change was applied.");
     }

@@ -113,6 +113,7 @@ function renderChangeEntry(modal,parent,row) {
     });
     modal.rowToggles.set(row.key,toggle);
   }
+  else modal.resolutionSelection?.add(item,row);
   const button=item.createEl('button',{cls:'cfs-inspect-button',attr:{type:'button','aria-pressed':'false',
     title:location||title,'aria-label':[t('Inspect change'),location||title,t(modal.groupLabels[syncDisplayGroup(row)]??row.group),t(label)].join(' · ')}});
   modal.inspectButtons.set(row.key,button);
@@ -214,7 +215,8 @@ function reviewExclusionRules(source,row) {
 function renderPathOptions(modal,host,row) {
   const path=row.recovery?.from || row.path,t=modal.t;
   const count=path && row.kind!=='folder' ? connectionBackups(modal.plugin,path).length : 0;
-  if (count) new Setting(host).addButton(button=>button.setButtonText(t('Note backups ({count})',{count}))
+  if (count || path && row.kind!=='folder' && modal.app.vault.getFileByPath(path)?.extension==='md')
+    new Setting(host).addButton(button=>button.setButtonText(count?t('Note backups ({count})',{count}):t('Back up this note'))
     .setDisabled(modal.busy).onClick(()=>modal.openHistory(path)));
   const rules=reviewExclusionRules(modal.plugin.data.settings.source,row);
   if (!rules.length) return;
@@ -260,13 +262,31 @@ function renderChangeDetails(modal,host,row) {
   const {t}=modal,input=row.incoming,output=row.outgoing;
   const from=output?.renamedFrom || row.path,to=input?.proposedPath || row.path;
   renderPathComparison(host,from,to,t);
+  if (row.group==='Incoming' && input?.htmlDownload) {
+    const {path,record,previous}=input.htmlDownload;
+    host.createEl('p',{text:[t(previous?'Update downloaded HTML':'Download offline HTML'),path,record.size.toLocaleString()+' B'].join(' · ')});
+    host.createEl('p',{text:t('The guide will link to this local file. Open it manually only if you trust the publisher.')});
+  } else if (row.group==='Incoming' && input?.htmlRepair)
+    host.createEl('p',{text:t('Restore the HTML attachment reference in this guide. No HTML file will be downloaded.')});
+  if (row.group==='Outgoing' && output?.htmlAssets?.length) {
+    const list=host.createEl('ul');
+    for (const asset of output.htmlAssets) list.createEl('li',{text:[
+      t(asset.reuse?'Keep existing HTML attachment':'Upload new HTML attachment'),asset.name,asset.size.toLocaleString()+' B'
+    ].join(' · ')});
+  }
+  if (row.group!=='Conflict' && input?.original?.includes(HTML_REFERENCE))
+    resolutionButton(host,t('Choose local HTML'),()=>new HtmlLinkModal(modal,row).open()).disabled=Boolean(modal.busy);
   const kept=syncDisplayGroup(row)==='Kept';
   const action=resolutionItem(row);
   const detail=kept?t('Nothing was overwritten. Use Check changes to review an upload.'):
     output?.move && row.group==='Outgoing' ? t('Move document')+(output.content?' · '+t('Update content'):'') : row.reason ? t(row.reason) : '';
   if (row.group==='Outgoing' && input?.status==='Local changes' && !output?.move && !output?.renamedFrom) {
-    const candidate=resolutionItem({...row,group:'Conflict'});
-    if (candidate?.proof) renderStashButton(modal,host,candidate,host,host.createDiv({attr:{role:'status'}}));
+    const rollback=rollbackItem(row);
+    if (rollback) renderRollback(modal,host,rollback);
+    else {
+      const candidate=resolutionItem({...row,group:'Conflict'});
+      if (candidate?.proof) renderStashButton(modal,host,candidate,host,host.createDiv({attr:{role:'status'}}));
+    }
   }
   if (!action && row.group==='Conflict') renderAttention(modal,host,row);
   if (row.outgoing && row.path && row.outgoing.title && row.outgoing.title!==normalized(row.path.split('/').at(-1).replace(/\.md$/i,''))) {
@@ -311,7 +331,7 @@ function renderChangeDetails(modal,host,row) {
   const local=input?.original??modal.review.newLocalText?.get(row.path);
   if (row.group==='Outgoing' && typeof local!=='string') return;
   if (typeof input?.remote==='string' || output?.status==='New' && typeof local==='string')
-    renderVersionReader(host,local,input?.remote,input?.version,t,{
+    renderVersionReader(host,local,input?.offlinePreview??input?.remote,input?.version,t,{
       peers:action?.category==='Both',
       direction:kept?'Kept':row.group,review:modal.review,view:modal,document:{plugin:modal.plugin,path:input?.path??row.path}
     });

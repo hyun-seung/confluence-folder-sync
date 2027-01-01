@@ -2,7 +2,7 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Team workflows in 2.2.0
+## Team workflows in 2.3.0
 
 Choose **Get latest documents** to download only. Choose **Sync plan** for a two-way review. Checked items across all pages take priority. If nothing is checked, the plan covers all tabs and pages matching the current search and type filter.
 
@@ -148,7 +148,7 @@ In **Check changes**, open a note under **Both edited** or **PC edits kept**. If
 | Goal | Action | Result after confirmation |
 | --- | --- | --- |
 | Share my note with the team | **Upload my PC version → Back up and publish** | Back up the current Confluence body and publish to the same page ID. |
-| Use the team version | **Take Confluence version → Back up and download** | Save a restore copy and replace just this PC note. |
+| Use the team version | **Take Confluence version** | Check the backup option and replace just this PC note. |
 | Keep parts of each | **Compare and merge** | Review the draft, save it locally and approve any upload separately. |
 
 Check the path and version before confirming. Other checked notes are excluded. Uploading replaces any teammate edits missing from your copy. The remote body backup goes under `Remote backups` in the configured backup folder. Related attachments may be uploaded. The backup excludes attachment binaries. Download-only connections cannot publish. Resolve pending moves, mapping issues and unpublished dependencies in the regular review first.
@@ -176,11 +176,15 @@ Expand **Choose or edit the whole note** for whole-document actions. Editing the
 
 ### Review or restore several notes
 
+- On a standard connection, **Take Confluence version** or **Upload my PC version** advances to the next eligible note in the same filtered list. Each action checks the note again before applying. Remaining rows come from the last check. The list refreshes at the end or when you choose **Finish and recheck**. Pending ordering or held items can require an earlier refresh.
+- In **Both edited** or **PC edits kept**, check multiple notes to resolve together. Changing tabs or filters clears these choices. Regular upload selections are separate.
+- In **To upload**, use **Revert to Confluence version** or **Revert several PC edits** to discard local text edits without uploading. These actions require a verified link and exclude new notes, moves and renames.
+
 In **Both edited** and **PC edits kept**, the PC note stays on the left and Confluence stays on the right. **Preview saved result** shows headings, lists and tables without loading images or running diagrams. Check exact links and source text in the editor.
 
 1. In **Compare and merge**, choose sections and use **Save and open next note** to continue in the same category. **Skip for now** leaves the note untouched. **Previous note** returns to an earlier unresolved note. Standard connections refresh the list when you finish.
-2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Search by name, path, page ID or version (for example, `v3`), or filter by status. **Select results** adds only visible matches. If any selections are hidden, **Review all selected notes** shows the complete selection first. Check paths and versions before confirming. Each selected note gets a restore copy. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
-3. Use **Undo draft change** before saving. After saving, expand **Review or undo saved changes** and choose a note. If the note has changed since the save, open the backup and compare manually.
+2. With at least two eligible notes in the list, use **Restore several from Confluence**. Nothing starts selected. Search by name, path, page ID or version (for example, `v3`), or filter by status. **Select results** adds only visible matches. If any selections are hidden, **Review all selected notes** shows the complete selection first. Check paths and versions before confirming. Check the backup option. Only PC notes change. If interrupted, keep verified saves and recheck remaining items.
+3. Use **Undo draft change** before saving. If you kept a backup, expand **Review or undo saved changes** and choose a note. If the note has changed since the save, open the backup and compare manually.
 
 Reopen the comparison and choose **Resume unsaved draft** to retrieve an unfinished edit. The review keeps up to 20 drafts in memory. Drafts are unavailable after the relevant content or connection changes, the review session ends or the app restarts.
 
@@ -252,7 +256,7 @@ Choose **Sync tab → Get latest documents** to update notes and verified locati
 
 Use **Get latest documents** for daily updates. To replace the whole folder, expand **Reset and download again** and review the backup option before starting.
 
-- Enable **Download only** in settings to disable uploads. Replacing local edits manually requires confirmation and a verified restore copy.
+- Enable **Download only** in settings to disable uploads. Review the backup option before confirming replacement of local edits. Scheduled downloads leave local edits in place.
 - **Automatic downloads** are off by default. After connecting, select 5, 15, 30 or 60 minutes and confirm. The plugin checks at startup and at that interval while Obsidian is open. Edited notes, missing local notes and uncertain links wait for review.
 - **Pause automatic downloads** keeps the interval and stays paused after restart. Use **Resume automatic downloads** on the same connection when ready. Wait for an active download to finish before changing its schedule.
 - If automatic saving fails, independent notes can still download when the new file is absent or the existing text is unchanged. The failed note and its descendants wait. An uncertain write or changed connection stops the operation.
@@ -506,6 +510,12 @@ Changed inputs, versions, attachment inventories, exclusions, ownership or conne
 
 ## Connection and access
 
+Setup verifies read access only. A normal connection supports manual uploads with automatic uploads off. Existing download-only connections keep that mode. The completion screen shows the actual state. Use **Open access details → Use manual uploads** to change the local mode. This grants no Confluence account or token permissions.
+
+After HTTP 401 or 403, follow the recovery steps beside the failed operation. A denied page update automatically triggers a GET for that page's permitted operations. Denied page or folder creation checks permitted creation operations in the space. Results distinguish a permitted operation, one not listed and an inconclusive check. These reads do not establish write-token scope. The optional space lookup may need read:space:confluence, but this scope is not required just for diagnostics. No test content is created, changed or deleted, and the failed write is not automatically repeated. Check the token owner account, expiration and revocation for 401. For 403, sign into the browser with that same account and ask the space administrator to check space access and page editing restrictions, then compare the token scopes with those listed for the failed operation. **Copy access request** includes only the operation, HTTP status and required scopes. Add the affected page and account separately and never send the token. Recheck changes and review the remaining uploads after access is corrected.
+
+See Atlassian's [space access guide](https://support.atlassian.com/confluence-cloud/docs/add-change-or-remove-peoples-access-from-your-space/) and [page restrictions guide](https://support.atlassian.com/confluence-cloud/docs/add-or-remove-page-restrictions/).
+
 Open **Connection and access** from plugin settings or **More sync tools → Check scope and exclusions → Open access details**. It shows the selected **Obsidian stored-secret name** and presence, current account/target, read verification, and each last actual successful/denied/failed operation separately. **Check read access** reads only the configured folder hierarchy and a known descendant page and attachment inventory. Empty targets leave page/attachment checks unverified. Diagnostics never create, update, upload or delete probe content.
 
 Tokens are opaque. The plugin cannot list an issued token's actual scopes or expiry; check them manually in [Atlassian token management](https://id.atlassian.com/manage-profile/security/api-tokens). Account permissions are different from token scopes. Expand **Required scopes by operation** for read/publication/optional-trash groups. Trash additionally needs `delete:page:confluence` and/or `delete:folder:confluence`. HTTP 401/403 guidance names the actual operation and required scopes; it does not prove a missing scope. A successful page update/attachment upload remains a success when a separate trash request is rejected.
@@ -552,6 +562,24 @@ Reload still protects current-ID remote moves, title changes and two-sided local
 ## What the backup folder is for
 
 The **Sync folder** holds editable working notes. New connections use **Confluence backups** in English or **Confluence 백업** in Korean as the default backup folder. This separate folder stores local-note backups, remote storage backups, exported snapshots and reports. It is created when an operation actually saves recovery data, not merely when you connect or check changes. Existing configured names such as `Confluence inbox` remain unchanged, along with their contents. Do not delete that folder just because its old name resembles an import destination.
+
+## Publish and update an offline HTML file
+
+Enable **Settings → Confluence Folder Sync → Download offline HTML with guides**, then use **Get latest documents**. The option defaults to off per connection. Existing web-only guides can migrate in place. Open a trusted file yourself via the relative link in its guide. The plugin never launches it automatically or changes extension settings.
+
+- One referenced UTF-8 HTML attachment is checked against its ID, version, size and full published SHA-256 digest. Multiple candidates or a missing digest require review. Integrity checks do not authenticate the publisher.
+- The first download uses the attachment name without its hash prefix. Replaced characters and truncated names cannot be reconstructed. Updates require the same page and filename and an unchanged local copy. Unrelated files are kept.
+- Retry **Get latest documents** after network or storage errors. A partially saved guide can retain a web link. For an interrupted link repair, verify the same copy under **Choose local HTML**. Turning the option off keeps downloaded files.
+
+Place `reader.html` next to a Markdown guide, add `[Download the latest HTML](reader.html)` and publish the guide. An HTML file alone does not create a page. If Confluence opens an attachment preview, choose **Download**. A self-contained file with embedded diagrams needs no separate image downloads.
+
+- When pulling the guide on the publishing PC, the plugin checks the relative path, recorded publication inputs, HTML contents and the attachment ID, version and size on that page. If they match, the link stays local. After editing only the HTML, use **Check changes → To upload** to publish the guide again.
+- If you moved or excluded the file or someone replaced the attachment, check the original link and file. Unverified links can hold a remote update for review. On a new PC, regular downloads keep web links for unknown attachments. A matching filename alone cannot establish a link.
+- Open the guide under **To upload** to see the HTML file name, size and whether the attachment will be reused. On a second PC, keep the `#cfs-html-…` suffix in the web link. It identifies the attachment on that page so editing the instructions can reuse it.
+- If an older import left a plain page URL, check incoming changes for a reference repair. This is offered only when the guide and page are otherwise unchanged. Save any PC edits separately. To resume publishing a local HTML file, verify the file and put its relative path back in the guide.
+- To reconnect downloaded HTML on another PC, save the file inside the connection folder, open the guide details and choose **Choose local HTML → Verify HTML file → Apply HTML link**. The review checks the attachment ID, version, size and full content hash, then shows the relative path. A renamed download can reuse the verified attachment. This changes only the guide link and preserves existing guide edits and HTML bytes, with no Confluence update.
+- Guidance distinguishes missing paths, changed contents or attachments, missing comparison inputs and unsupported attachment formats. If a link change was interrupted, choose the same file and verify and apply again. Changes during review stop the operation. An edited HTML copy will not match its published attachment and must be reviewed through the publication flow.
+- Changed HTML adds a new attachment with a content hash in its name. Follow the link in the current guide to find the latest version. Older attachments stay on the page.
 
 ## Attachment download options
 
@@ -794,7 +822,21 @@ Ordinary **Import** restores or updates documents and creates folders; it does n
 
 Only empty, uniquely linked folders inside the current PC folder qualify. Files (including hidden files), unlinked child folders, linked-document parents, excluded/shared paths, incomplete catalogs and permission errors protect the folder. Select each managed child before a parent. Already absent folders only release their obsolete connection record. Interrupted cleanup preserves progress: **Reconcile removed folders** confirms absent paths; present folders require **End this review**, then a new review. No file or Confluence content is removed by this action. Empty directory removal has no system-trash restoration copy.
 
-Before replacing local text, **Keep a restore copy before replacing PC text** defaults on for that operation. Turn it off and acknowledge if you accept replacing text without a restore copy; the final confirmation repeats the choice. This applies to imports, conflicts, selected text changes, reloads and restoring an older backup. A skipped copy creates no backup file, history receipt or restore button. Failed requested copy storage stops before replacement. **Connection recovery records** and snapshots that prove approved remote changes remain required; they are not ordinary document copies. Interrupted reloads keep their original choice.
+### PC text backups
+
+Choose a default for this connection on this PC under **Settings → Confluence Folder Sync → PC text backups**.
+
+| Choice | Behavior |
+| --- | --- |
+| **Keep existing defaults** | New and existing connections keep the previous behavior for each operation. |
+| **Only PC edits** | Regular and scheduled downloads skip copies of unedited PC text. Conflict resolution and reverting PC edits still start with backups on. |
+| **Back up manually** | Optional copies start off, including when resolving conflicts or reverting edits. Turn on the backup switch in the confirmation to keep a copy for that operation. |
+
+In a note’s details, open **Back up this note** or **Note backups**, then choose **Back up now**. If a matching manual backup for this note and connection is still in history, the plugin verifies and reuses the file. Choose **Manual backups** to show only manually saved copies for this connection. Choose **Compare backup** to review differences before restoring.
+
+History keeps the most recent 100 manual records per connection separately from automatic copies. Large downloads cannot push them out of the list. Older files stay in place even when records reach the limit or you change the setting.
+
+You cannot undo replacements from history without a copy. If a requested copy fails, replacement stops. Required backups for stashes, trash and remote overwrites remain in place. A full reset has a separate folder backup option. **Connection recovery records** and snapshots that prove approved remote changes remain required; they are not ordinary document copies. Interrupted reloads keep their original choice.
 
 If **Download to a new folder → Preview download** points to your current connection folder, a local explanation offers **Check changes in current folder**. Clicking Preview does not connect or navigate; the explicit action opens an idle review. Choose **Check changes**, then import missing documents. A valid interrupted fresh download still resumes normally.
 
