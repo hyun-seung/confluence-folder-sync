@@ -565,6 +565,8 @@ The **Sync folder** holds editable working notes. New connections use **Confluen
 
 ## Publish and update an offline HTML file
 
+On a **Download only** connection, scheduled downloads can refresh the same HTML path after an Obsidian restart. Bookmarks keep working when the local path stays the same. Review PC edits separately. Scheduled downloads never open the file.
+
 Enable **Download offline HTML with guides** in the **Folders on this PC** setup step or under **Settings → Confluence Folder Sync** for an existing connection. The option defaults to off per connection. Use **Get latest documents** to download files or migrate existing web links in place.
 
 Use **Open HTML** in Confluence Sync or the relative link in the guide only if you trust the publisher. If several guides are available, select one by its path. Keep a copy of any local edits before reviewing differences. The plugin never launches it automatically or changes extension settings.

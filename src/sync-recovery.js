@@ -8,10 +8,14 @@ function syncRecoveryScopeCheck(config,scope,resume=false) {
   if(publicationTarget(config)!==scope.target||pathSettingsProof(config)!==scope.settingsProof||syncExclusionKey(config)!==scope.exclusionKey||!resume&&(config.connectionContext??null)!==scope.context)throw new SyncError(SYNC_RECOVERY_STALE);
 }
 function syncRecoveryOwner(config,index,key,entry,kind='page') {
+  assertMappedOwner(config,index,key,entry,kind);
+  assertSyncIncluded(config,kind==='page'?key.slice(5):key.slice(4)+'/');
+}
+function assertMappedOwner(config,index,key,entry,kind='page') {
   const path=key.slice(kind==='page'?5:4);
   if(!visibleSourcePath(path,config.source)||!entry?.id||mappingInterrupted(entry)||entry.remoteRemoved||entry.syncContentReview||entry.nameIntent)throw new SyncError('Finish the existing change or content review before recovering this connection.');
   if(index.get(String(entry.id))?.length!==1)throw new SyncError('This item has ambiguous ownership.');
-  assertSyncIncluded(config,path+(kind==='folder'?'/':''));assertLocalPathOwnership(config,path,kind);
+  assertLocalPathOwnership(config,path,kind);
   const owners=(kind==='page'?config.workingOwners:config.folderOwners)?.(String(entry.id))??[];
   if(owners.some(owner=>owner.target!==publicationTarget(config)||(owner.path??owner.key)!==key||owner.retired))throw new SyncError('Another saved connection owns this Confluence item.');
 }

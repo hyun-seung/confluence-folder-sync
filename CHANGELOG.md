@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.1
+
+### Repeat scheduled downloads of offline HTML
+
+- Keep scheduled downloads working after the first successful HTML download and after restarting. A verified update uses the same local filename and guide link. Unchanged HTML is not downloaded again.
+- Hold unsaved edits before replacing the guide. Excluded or edited guides no longer block unrelated downloads. Incomplete records, ambiguous ownership and inconsistent attachment details still require review.
+- Scheduled downloads do not open files or write to Confluence. Reset and cleanup checks remain unchanged.
+
 ## 2.4.0
 
 ### Open verified offline HTML from Sync

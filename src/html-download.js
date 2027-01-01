@@ -59,9 +59,12 @@ async function offlineHtmlState(app,client,profile,row,intent,resuming) {
   if (!previous && !resuming || file.stat.size>MAX_ATTACHMENT_BYTES) throw htmlLinkIssue('occupied');
   if ((await vault.adapter.stat(path))?.type!=='file') throw htmlLinkIssue('path');
   const data=await vault.readBinary(file),hash=await digest(data);
+  // Hold the guide too, before a pending editor change can leave a web-only link.
+  const text=offlineHtmlText(data);
+  if (!editorMatches(app,path,text)) throw htmlLinkIssue('contents');
   if (resuming && hash===record.comment && data.byteLength===record.size) return {file,done:true};
   if (!previous || hash!==previous) throw htmlLinkIssue('contents');
-  return {file,text:offlineHtmlText(data)};
+  return {file,text};
 }
 
 // Vault.process is a compare-and-swap for text. Only replace byte-exact UTF-8.
