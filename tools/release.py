@@ -25,6 +25,11 @@ def metadata(root, tag):
     if lock.get('lockfileVersion') != 3 or lock.get('version') != tag or locked_root.get('version') != tag or \
             lock.get('name') != package.get('name') or locked_root.get('name') != package.get('name'):
         raise ValueError('package-lock.json must match the package name and release version')
+    for key, dependency in lock['packages'].items():
+        resolved = dependency.get('resolved', '')
+        if key and resolved.startswith('https://registry.npmjs.org/') and resolved.endswith('.tgz'):
+            if not resolved.endswith('-' + dependency.get('version', '') + '.tgz'):
+                raise ValueError('Locked dependency version differs from npm archive: ' + key)
     plugin_id = manifest.get('id', '')
     if not re.fullmatch(r'[a-z][a-z0-9-]*', plugin_id) or 'obsidian' in plugin_id or plugin_id.endswith('plugin'):
         raise ValueError('Invalid plugin ID')

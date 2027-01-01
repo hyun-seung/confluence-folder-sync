@@ -90,11 +90,9 @@ class SyncSettings extends PluginSettingTab {
       .addToggle(toggle => toggle.setValue(settings.downloadOnly === true).onChange(async enabled => {
         await configure('downloadOnly', enabled); this.display();
       }));
-    if (ready) new Setting(containerEl).setName(t('Download offline HTML with guides'))
-      .setDesc(t('Save one verified HTML attachment beside its guide. Open it manually from the guide only if you trust the publisher.'))
-      .addToggle(toggle=>toggle.setValue(settings.downloadHtml===true).onChange(async enabled=>{
-        await configure('downloadHtml',enabled); this.display();
-      }));
+    if (ready) renderOfflineHtmlSetting(containerEl, t, settings, false, async enabled => {
+      await configure('downloadHtml',enabled); this.display();
+    });
     if (ready) new Setting(containerEl).setName(t('PC text backups'))
       .setDesc(t('Choose when to save PC text before downloading. Manual mode also skips automatic copies during conflict resolution. Stashes, trash and remote replacements still require backups.'))
       .addDropdown(input=>input.addOption('standard',t('Keep existing defaults')).addOption('edits',t('Only PC edits'))

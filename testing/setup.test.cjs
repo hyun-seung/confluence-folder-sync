@@ -318,3 +318,16 @@ test('setup preserves an explicitly download-only connection and never treats a 
  assert.equal(f.plugin.data.settings.autoPublish,false);
  assert.equal(f.counters.connects,1);
 });
+
+test('HTML download is opt-in during setup, part of the verified draft, and independent of automatic writes', async () => {
+  const f = setupFixture(), previous = f.plugin.data.settings;
+  const baseline = JSON.stringify(previous);
+  const draft = {...previous, downloadHtml:true};
+  const proof = await f.verify(draft);
+  assert.equal(proof.ok, true);
+  await assert.rejects(f.plugin.saveSetup({...draft, downloadHtml:false}, proof, baseline), err => err.code === 'STALE');
+  assert.equal(JSON.stringify(f.plugin.data.settings), baseline);
+  await f.plugin.saveSetup(draft, proof, baseline);
+  const {downloadHtml,autoCheck,autoPublish,allowPublish} = f.plugin.data.settings;
+  assert.deepEqual([downloadHtml,autoCheck,autoPublish,allowPublish], [true,false,false,false]);
+});

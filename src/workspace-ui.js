@@ -50,6 +50,7 @@ function renderSyncHeader(modal) {
   context.createSpan({text:source,attr:{title:t('PC: {path}',{path:source})}});
   if (plugin.data.settings.downloadOnly) bar.createSpan({cls:'cfs-mode',text:t('Download only')});
   const utilities = bar.createDiv({cls:'cfs-hub-tools'});
+  renderOfflineHtmlTool(modal,utilities);
   syncTool(modal,utilities,'Activity and backups','history',()=>modal.openHistory());
   syncTool(modal,utilities,'Open setup wizard','settings-2',()=>{
     openConnectionSetup(plugin,()=>{ if (modal.opened) modal.render(); });

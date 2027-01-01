@@ -2,7 +2,7 @@
 
 [Overview](https://github.com/hyun-seung/confluence-folder-sync) · [한국어](https://github.com/hyun-seung/confluence-folder-sync/blob/main/GUIDE.ko.md)
 
-## Team workflows in 2.3.0
+## Team workflows in 2.4.0
 
 Choose **Get latest documents** to download only. Choose **Sync plan** for a two-way review. Checked items across all pages take priority. If nothing is checked, the plan covers all tabs and pages matching the current search and type filter.
 
@@ -565,7 +565,9 @@ The **Sync folder** holds editable working notes. New connections use **Confluen
 
 ## Publish and update an offline HTML file
 
-Enable **Settings → Confluence Folder Sync → Download offline HTML with guides**, then use **Get latest documents**. The option defaults to off per connection. Existing web-only guides can migrate in place. Open a trusted file yourself via the relative link in its guide. The plugin never launches it automatically or changes extension settings.
+Enable **Download offline HTML with guides** in the **Folders on this PC** setup step or under **Settings → Confluence Folder Sync** for an existing connection. The option defaults to off per connection. Use **Get latest documents** to download files or migrate existing web links in place.
+
+Use **Open HTML** in Confluence Sync or the relative link in the guide only if you trust the publisher. If several guides are available, select one by its path. Keep a copy of any local edits before reviewing differences. The plugin never launches it automatically or changes extension settings.
 
 - One referenced UTF-8 HTML attachment is checked against its ID, version, size and full published SHA-256 digest. Multiple candidates or a missing digest require review. Integrity checks do not authenticate the publisher.
 - The first download uses the attachment name without its hash prefix. Replaced characters and truncated names cannot be reconstructed. Updates require the same page and filename and an unchanged local copy. Unrelated files are kept.

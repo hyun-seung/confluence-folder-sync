@@ -8,6 +8,8 @@ Connect a vault folder to Confluence Cloud. Review what changed, then choose the
 
 ![Compare a local note with Confluence beside the list of changed documents](https://raw.githubusercontent.com/hyun-seung/confluence-folder-sync/main/assets/sync-review-en.png)
 
+**2.4.0** · Choose offline HTML during connection setup. Use **Open HTML** in Sync to open a trusted local copy. Downloads make fewer repeated requests and preserve the guide label when reconnecting links.
+
 **2.3.0** · Enable **Download offline HTML with guides** per connection. Review conflicts in sequence, revert edits before uploading and see next steps after an upload denial.
 
 **2.2.0 PC cleanup** — In **Check changes**, back up an unchanged note and move it to Obsidian trash when Confluence confirms its removal. To review several notes and empty folders together, use **Get latest documents → Optional PC cleanup**. All copies are kept by default.

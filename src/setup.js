@@ -170,7 +170,9 @@ function renderTokenHelp(container, t) {
 }
 
 function setupDraft(settings) {
-  return Object.fromEntries(SETUP_KEYS.map(key => [key, typeof settings[key] === "string" ? settings[key] : ""]));
+  const draft = Object.fromEntries(SETUP_KEYS.map(key => [key, typeof settings[key] === "string" ? settings[key] : ""]));
+  if (typeof settings.downloadHtml === 'boolean') draft.downloadHtml = settings.downloadHtml;
+  return draft;
 }
 
 function setupFingerprint(settings) { return JSON.stringify(setupDraft(settings)); }
@@ -411,11 +413,13 @@ class SetupModal extends ConnectionScopedModal {
     } else if (this.step === 2) {
       renderWorkspaceFolders(contentEl, plugin, t, () => this.draft, (key, value) => this.change(key, value), this.busy,
         () => this.guard(setupFingerprint(this.draft)));
+      renderOfflineHtmlSetting(contentEl, t, this.draft, this.busy, value => this.change('downloadHtml', value));
     } else {
       for (const [label, key] of [["Confluence folder URL", "folderUrl"], ["Atlassian email", "email"],
         ["Source vault folder", "source"], ["Import vault folder", "inbox"]]) {
         new Setting(contentEl).setName(t(label)).setDesc(this.draft[key]);
       }
+      if (this.draft.downloadHtml) contentEl.createEl('p', {text:t('Download offline HTML with guides')});
       contentEl.createEl("p", { text: t("Checks read access only; creates no test pages. Publishing permissions are checked when publishing.") });
       contentEl.createEl('p',{text:t(manualUploadState(plugin.data.settings))});
       new Setting(contentEl).addButton(button => button.setButtonText(t("Run read-only check")).setDisabled(this.busy)

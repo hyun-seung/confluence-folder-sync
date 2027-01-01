@@ -101,10 +101,8 @@ async function finishOfflineHtml(app,client,profile,save,row,data,guard,recordBa
     client.config.checkLocalPathWrite?.();
   };
   await guard();check();
-  const page=await client.page(row.id,undefined,true);
-  confirmParent('page',page,{id:row.id},row.parent,row.title,client.spaceId);
-  if (page.version.number!==row.version || await digest(await checkedBody(client,page))!==row.bodyHash ||
-      !freshEqual(conversionImageRecords(await client.attachments(row.id)),row.imageRecords)) throw htmlLinkIssue('changed');
+  await checkedHtmlBody(client,row);
+  if (!freshEqual(conversionImageRecords(await client.attachments(row.id)),row.imageRecords)) throw htmlLinkIssue('changed');
   const text=await app.vault.read(guide);
   if (await digest(text)!==entry.sourceHash || !editorMatches(app,row.path,text)) throw htmlLinkIssue('changed');
   const state=await offlineHtmlState(app,client,profile,row,intent,resume);
@@ -124,7 +122,7 @@ async function finishOfflineHtml(app,client,profile,save,row,data,guard,recordBa
   if (!(await offlineHtmlState(app,client,profile,row,intent,true)).done) throw htmlLinkIssue('contents');
   const plan=await prepareHtmlBinding(app,client,profile,row.path,path,check);
   if (plan.attachmentId!==record.id || plan.before!==text) throw htmlLinkIssue('changed');
-  await applyHtmlBinding(app,client,profile,save,plan,recordBackup,check,policy);
+  await commitPreparedHtmlBinding(app,client,profile,save,plan,recordBackup,check,policy);
 }
 
 // A reader can also publish a new version of the HTML on the same page.
@@ -140,4 +138,79 @@ function refreshDownloadedHtml(entry,note) {
       entry.htmlBindings[path]={id,title,size,version,hash:asset.hash,downloaded:true};
     }
   }
+}
+
+function renderOfflineHtmlSetting(container, t, settings, busy, change) {
+  new Setting(container).setName(t('Download offline HTML with guides'))
+    .setDesc(t('Save HTML beside the guide. Open only trusted files.'))
+    .addToggle(toggle => toggle.setValue(settings.downloadHtml === true).setDisabled(busy).onChange(change));
+}
+
+// Only the active connection's managed guides can offer an open action.
+// Resolve the actual file from the current note, never from the attachment title.
+function offlineHtmlGuides(plugin) {
+  const profile = activePathProfile(plugin), settings = plugin.data.settings;
+  return Object.entries(profile?.pages ?? {}).filter(([key, entry]) =>
+    key.startsWith('file:') && /\.md$/i.test(key) && visibleSourcePath(key.slice(5), settings.source) &&
+    !isSyncExcluded(settings, key.slice(5)) && !mappingInterrupted(entry) &&
+    entry.remoteAttachments?.some(item => MANAGED_HTML.test(item.title))
+  ).map(([key]) => key.slice(5)).sort();
+}
+
+async function openOfflineHtml(plugin, path, check) {
+  check();
+  const {app} = plugin, profile = activePathProfile(plugin);
+  const config = validatedConfig(plugin.data.settings);
+  if (!offlineHtmlGuides(plugin).includes(path)) throw htmlLinkIssue('changed');
+  const entry = profile.pages['file:' + path], guide = app.vault.getFileByPath(path);
+  if (!guide) throw htmlLinkIssue('path');
+  const baseline = htmlBindingBase(entry);
+  const original = await app.vault.read(guide);
+  if (await digest(original) !== entry.sourceHash || !editorMatches(app, path, original)) throw htmlLinkIssue('changed');
+  const links = await publishedHtmlLinks(app, config, guide, original, entry, entry.remoteAttachments);
+  if (links.size !== 1) throw new SyncError('No verified local HTML link. Enable offline HTML for this connection and get the latest documents. Keep any local edits.');
+  const [link] = links.values();
+  const verify = await verifyHtmlBeforeWrite(app, config, guide, [link]);
+  if (await app.vault.read(guide) !== original || htmlBindingBase(entry) !== baseline) throw htmlLinkIssue('changed');
+  check();
+  if (activePathProfile(plugin)?.pages['file:' + path] !== entry || mappingInterrupted(entry) ||
+      app.vault.getFileByPath(path) !== guide || !editorMatches(app, path, original) ||
+      app.metadataCache.getFirstLinkpathDest(link.localPath, '')?.path !== link.localPath) throw htmlLinkIssue('changed');
+  verify();
+  // Opening an unsupported extension through a workspace leaf can leave an empty tab.
+  if (typeof app.openWithDefaultApp === 'function') return app.openWithDefaultApp(link.localPath);
+  await app.workspace.openLinkText(link.localPath, '', false);
+}
+
+function renderOfflineHtmlTool(modal, host) {
+  const {plugin, t} = modal;
+  const paths = offlineHtmlGuides(plugin);
+  if (!paths.length) return;
+  const context = connectionContext(plugin);
+  const open = async path => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await openOfflineHtml(plugin, path, () => {
+        assertConnection(plugin, context);
+        if (!modal.opened || modal.busy || !modal.contentEl.contains(button)) throw new SyncError(CONNECTION_STALE);
+      });
+    } catch (error) {
+      new Notice(localizedError(error, plugin.language));
+    } finally {
+      button.disabled = Boolean(modal.busy);
+    }
+  };
+  const button = syncTool(modal, host, 'Open HTML', 'file-code', () => {
+    if (paths.length === 1) return open(paths[0]);
+    const picker = new Modal(plugin.app);
+    picker.contentEl.createEl('h2', {text:t('Choose a guide to open its local HTML file.')});
+    for (const path of paths) {
+      new Setting(picker.contentEl).setName(path).addButton(item => {
+        item.setButtonText(t('Open HTML')).onClick(() => { picker.close(); return open(path); });
+        item.buttonEl.setAttribute('aria-label', t('Open HTML') + ' · ' + path);
+      });
+    }
+    picker.open();
+  });
 }
